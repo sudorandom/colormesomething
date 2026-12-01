@@ -9,7 +9,6 @@ interface ColorPickerPopoverProps {
   canRemoveSwatch: boolean;
   sheetTitle: string;
   onChange: (hex: string) => void;
-  onReplaceSwatch: (index: number, hex: string) => void;
   onAddSwatch: (hex: string) => void;
   onRemoveSwatch: (index: number) => void;
   onResetPalette: () => void;
@@ -24,7 +23,6 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
   canRemoveSwatch,
   sheetTitle,
   onChange,
-  onReplaceSwatch,
   onAddSwatch,
   onRemoveSwatch,
   onResetPalette,
@@ -88,10 +86,7 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
         <button
           type="button"
           className="ios-close-circle"
-          onClick={() => {
-            onClose();
-            onStartEyedropper();
-          }}
+          onClick={onStartEyedropper}
           aria-label="Sample color from canvas"
           title="Sample color from canvas"
         >
@@ -198,31 +193,28 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
 
       {/* Quick-Select Palette Customization Actions */}
       <div className="palette-edit-actions">
-        {editingSwatchIndex !== null && (
+        {editingSwatchIndex !== null ? (
+          <button
+            type="button"
+            className="palette-action-btn primary"
+            onClick={onClose}
+          >
+            <Check size={15} />
+            <span>Done</span>
+          </button>
+        ) : (
           <button
             type="button"
             className="palette-action-btn primary"
             onClick={() => {
-              onReplaceSwatch(editingSwatchIndex, currentHex);
+              onAddSwatch(currentHex);
               onClose();
             }}
           >
-            <Check size={15} />
-            <span>Save to Slot</span>
+            <Plus size={15} />
+            <span>Add Quick Color</span>
           </button>
         )}
-
-        <button
-          type="button"
-          className={`palette-action-btn ${editingSwatchIndex === null ? 'primary' : ''}`}
-          onClick={() => {
-            onAddSwatch(currentHex);
-            onClose();
-          }}
-        >
-          <Plus size={15} />
-          <span>Add Quick Color</span>
-        </button>
 
         {editingSwatchIndex !== null && canRemoveSwatch && (
           <button
@@ -241,7 +233,7 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
       </div>
 
       <div className="palette-footer-row">
-        <span className="palette-tip">Tip: hold any color dot to replace it</span>
+        <span className="palette-tip">Tip: hold any palette dot to change it</span>
         <button
           type="button"
           className="palette-reset-btn"

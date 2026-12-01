@@ -394,7 +394,7 @@ export function App() {
           paletteColors: normalized,
           updatedAtMs: BigInt(Date.now()),
         });
-        persistArtwork(next, true);
+        persistArtwork(next);
         return next;
       });
     },
@@ -428,7 +428,7 @@ export function App() {
   );
 
   const handleReplaceSwatch = useCallback(
-    (index: number, hex: string) => {
+    (index: number, hex: string, silent = false) => {
       const norm = normalizeHex(hex);
       const next = [...activePalette];
       if (index >= 0 && index < next.length) {
@@ -436,7 +436,9 @@ export function App() {
         updatePagePalette(next);
         setColor(norm);
         setSelectedSwatchIndex(index);
-        showToast(`Updated color #${index + 1}`);
+        if (!silent) {
+          showToast(`Updated color #${index + 1}`);
+        }
       }
     },
     [activePalette, updatePagePalette, showToast],
@@ -825,8 +827,13 @@ export function App() {
         pencilOnly={pencilOnly}
         onCommitOperation={handleCommitOperation}
         onPickColor={(hex) => {
-          selectColor(hex, true);
-          showToast(`Picked ${hex}`);
+          if (editingSwatchIndex !== null) {
+            handleReplaceSwatch(editingSwatchIndex, hex);
+            setEditingSwatchIndex(null);
+          } else {
+            selectColor(hex, true);
+            showToast(`Picked ${hex}`);
+          }
         }}
         onUndoGesture={() => {
           if (canUndo) {
@@ -858,17 +865,9 @@ export function App() {
         collapsed={dockCollapsed}
         onSelectTool={handleSelectDockTool}
         onTapActiveTool={handleTapActiveTool}
-        onSelectSwatch={(hex, idx) => selectColor(hex, false, idx)}
-        onHoldSwatch={(hex, idx) => {
-          if (hex.toUpperCase() !== color.toUpperCase()) {
-            handleReplaceSwatch(idx, color);
-          } else {
-            selectColor(hex, false, idx);
-            setEditingSwatchIndex(idx);
-            setToolOptionsOpen(false);
-            setMenuOpen(false);
-            setColorPickerOpen(true);
-          }
+        onSelectSwatch={(hex, idx) => {
+          setEditingSwatchIndex(null);
+          selectColor(hex, false, idx);
         }}
         onEditSwatch={(hex, idx) => {
           selectColor(hex, false, idx);
@@ -878,7 +877,7 @@ export function App() {
           setColorPickerOpen(true);
         }}
         onOpenColorMixer={() => {
-          setEditingSwatchIndex(selectedSwatchIndex);
+          setEditingSwatchIndex(null);
           setToolOptionsOpen(false);
           setMenuOpen(false);
           setColorPickerOpen((prev) => !prev);
@@ -924,16 +923,35 @@ export function App() {
           editingSwatchIndex={editingSwatchIndex}
           canRemoveSwatch={activePalette.length > 3}
           sheetTitle={artwork.sheetTitle}
-          onChange={(hex) => selectColor(hex, true, editingSwatchIndex)}
-          onReplaceSwatch={handleReplaceSwatch}
-          onAddSwatch={handleAddSwatch}
-          onRemoveSwatch={handleRemoveSwatch}
-          onResetPalette={handleResetPalette}
-          onStartEyedropper={() => {
-            setEyedropperActive(true);
-            showToast('Tap anywhere on the page to pick a color');
+          onChange={(hex) => {
+            if (editingSwatchIndex !== null) {
+              handleReplaceSwatch(editingSwatchIndex, hex, true);
+            } else {
+              selectColor(hex, true, null);
+            }
           }}
-          onClose={() => setColorPickerOpen(false)}
+          onAddSwatch={handleAddSwatch}
+          onRemoveSwatch={(idx) => {
+            handleRemoveSwatch(idx);
+            setEditingSwatchIndex(null);
+          }}
+          onResetPalette={() => {
+            handleResetPalette();
+            setEditingSwatchIndex(null);
+          }}
+          onStartEyedropper={() => {
+            setColorPickerOpen(false);
+            setEyedropperActive(true);
+            showToast(
+              editingSwatchIndex !== null
+                ? `Tap page to pick new color for slot #${editingSwatchIndex + 1}`
+                : 'Tap anywhere on the page to pick a color',
+            );
+          }}
+          onClose={() => {
+            setColorPickerOpen(false);
+            setEditingSwatchIndex(null);
+          }}
         />
       )}
 
