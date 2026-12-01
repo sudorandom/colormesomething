@@ -9,9 +9,12 @@ import {
   createNewArtwork,
   createStrokeOp,
   decodeArchive,
+  decodeArchiveOrArtworkJson,
   decodeArtwork,
+  decodeArtworkJson,
   encodeArchive,
   encodeArtwork,
+  encodeArtworkJson,
 } from '../storage';
 import { createSeededRng } from '../strokeRenderer';
 import { getDefaultPaletteForSheet } from '../../types/sheets';
@@ -145,6 +148,49 @@ describe('Protobuf operation-log save model', () => {
     const list = decodeArchive(bytes);
     expect(list).toHaveLength(2);
     expect(list.map((a) => a.sheetId)).toEqual(['squirrel', 'alpaca']);
+  });
+
+  it('exports and imports human-readable canonical ProtoJSON stroke logs', () => {
+    const base = createNewArtwork({
+      sheetId: 'pokemon-glaceon',
+      sheetTitle: 'Glaceon',
+      traceMode: true,
+    });
+    const stroke = createStrokeOp({
+      tool: StrokeTool.PENCIL,
+      color: '#1C1C1E',
+      opacity: 0.9,
+      size: 0.016,
+      seed: 12,
+      points: [{ x: 0.2, y: 0.3, pressure: 0.7, tilt: 0.1 }],
+    });
+    const fill = createFillOp({
+      x: 0.5,
+      y: 0.5,
+      color: '#007A95',
+      opacity: 1,
+      dynamicBoundary: true,
+    });
+    const artwork = create(SavedArtworkSchema, {
+      ...base,
+      operations: [stroke, fill],
+      cursor: 2,
+    });
+
+    const json = encodeArtworkJson(artwork);
+    // Pretty-printed readable ProtoJSON with canonical camelCase keys and enum names
+    expect(json).toContain('\n  "sheetId": "pokemon-glaceon"');
+    expect(json).toContain('"STROKE_TOOL_PENCIL"');
+    expect(json).toContain('"dynamicBoundary": true');
+
+    const decoded = decodeArtworkJson(json);
+    expect(decoded.sheetId).toBe('pokemon-glaceon');
+    expect(decoded.traceMode).toBe(true);
+    expect(decoded.operations).toHaveLength(2);
+
+    const importedList = decodeArchiveOrArtworkJson(json);
+    expect(importedList).toHaveLength(1);
+    expect(importedList[0].id).toBe(artwork.id);
   });
 });
 

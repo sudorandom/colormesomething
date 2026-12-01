@@ -1,4 +1,4 @@
-import { create, fromBinary, toBinary } from '@bufbuild/protobuf';
+import { create, fromBinary, fromJsonString, toBinary, toJsonString } from '@bufbuild/protobuf';
 import {
   ColoringBookArchiveSchema,
   DrawingOperationSchema,
@@ -124,6 +124,14 @@ export function decodeArtwork(bytes: Uint8Array): SavedArtwork {
   return fromBinary(SavedArtworkSchema, bytes);
 }
 
+export function encodeArtworkJson(artwork: SavedArtwork): string {
+  return toJsonString(SavedArtworkSchema, artwork, { prettySpaces: 2 });
+}
+
+export function decodeArtworkJson(json: string): SavedArtwork {
+  return fromJsonString(SavedArtworkSchema, json, { ignoreUnknownFields: true });
+}
+
 export function encodeArchive(artworks: SavedArtwork[]): Uint8Array {
   const archive = create(ColoringBookArchiveSchema, {
     schemaVersion: 1,
@@ -135,6 +143,15 @@ export function encodeArchive(artworks: SavedArtwork[]): Uint8Array {
 export function decodeArchive(bytes: Uint8Array): SavedArtwork[] {
   const archive = fromBinary(ColoringBookArchiveSchema, bytes);
   return archive.artworks;
+}
+
+export function decodeArchiveOrArtworkJson(json: string): SavedArtwork[] {
+  const parsed = JSON.parse(json) as Record<string, unknown>;
+  if (Array.isArray(parsed.artworks)) {
+    const archive = fromJsonString(ColoringBookArchiveSchema, json, { ignoreUnknownFields: true });
+    return archive.artworks;
+  }
+  return [decodeArtworkJson(json)];
 }
 
 export async function saveArtwork(artwork: SavedArtwork): Promise<number> {

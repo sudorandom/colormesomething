@@ -461,7 +461,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                 <input
                   ref={archiveFileRef}
                   type="file"
-                  accept=".pb,.bin,application/octet-stream"
+                  accept=".json,.pb,.bin,application/json,application/octet-stream"
                   style={{ display: 'none' }}
                   onChange={(e) => {
                     const f = e.target.files?.[0];
@@ -475,7 +475,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                   onClick={() => archiveFileRef.current?.click()}
                 >
                   <Upload size={16} />
-                  <span>Import .pb</span>
+                  <span>Import</span>
                 </button>
                 <button
                   type="button"

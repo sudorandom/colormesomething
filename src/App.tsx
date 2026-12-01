@@ -32,9 +32,10 @@ import {
   countArtworkOps,
   createNewArtwork,
   decodeArchive,
+  decodeArchiveOrArtworkJson,
   deleteArtwork,
   encodeArchive,
-  encodeArtwork,
+  encodeArtworkJson,
   listArtworks,
   saveArtwork,
 } from './lib/storage';
@@ -625,14 +626,14 @@ export function App() {
     [artwork.sheetId, traceMode, showToast],
   );
 
-  const handleExportCurrentProtobuf = useCallback(() => {
+  const handleExportCurrentStrokeLog = useCallback(() => {
     setMenuOpen(false);
-    const bytes = encodeArtwork(artwork);
+    const json = encodeArtworkJson(artwork);
     downloadBlob(
-      new Blob([new Uint8Array(bytes)], { type: 'application/x-protobuf' }),
-      `${artwork.sheetId}-strokes.pb`,
+      new Blob([json], { type: 'application/json;charset=utf-8' }),
+      `${artwork.sheetId}-strokes.json`,
     );
-    showToast(`Exported Protobuf log (${bytes.byteLength} B)`);
+    showToast(`Exported ProtoJSON stroke log (${json.length} chars)`);
   }, [artwork, showToast]);
 
   const handleExportArchive = useCallback(() => {
@@ -648,15 +649,18 @@ export function App() {
   const handleImportArchive = useCallback(
     async (file: File) => {
       try {
-        const buf = new Uint8Array(await file.arrayBuffer());
-        const imported = decodeArchive(buf);
+        const isJson =
+          file.name.toLowerCase().endsWith('.json') || file.type === 'application/json';
+        const imported = isJson
+          ? decodeArchiveOrArtworkJson(await file.text())
+          : decodeArchive(new Uint8Array(await file.arrayBuffer()));
         for (const item of imported) {
           await saveArtwork(item);
         }
         await refreshSavedList();
         showToast(`Imported ${imported.length} saved page${imported.length === 1 ? '' : 's'}`);
       } catch {
-        showToast('Could not read that .pb archive file');
+        showToast('Could not read that stroke log or archive file');
       }
     },
     [refreshSavedList, showToast],
@@ -1025,10 +1029,10 @@ export function App() {
             type="button"
             className="menu-item"
             role="menuitem"
-            onClick={handleExportCurrentProtobuf}
+            onClick={handleExportCurrentStrokeLog}
           >
             <FileCode2 size={17} />
-            <span>Export Stroke Log (.pb)</span>
+            <span>Export Stroke Log (.json)</span>
           </button>
 
           <button
