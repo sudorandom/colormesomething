@@ -45,6 +45,23 @@ const FLAGSHIP_SQUIRREL_SHEET = {
   adapted: false,
 };
 
+const CUSTOM_ORIGINAL_SHEETS = [
+  {
+    id: 'watermelon',
+    title: 'Sweet Watermelon',
+    category: 'food',
+    difficulty: 'easy',
+    svgUrl: '/sheets/watermelon.svg',
+    suggestedColors: ['#E63946', '#FF758F', '#2B9348', '#8AC926', '#FFE14D', '#2B2D42'],
+    sourceName: 'Squirrel Coloring Original',
+    author: 'Squirrel Coloring',
+    license: 'CC0-1.0',
+    licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/',
+    sourceUrl: 'https://coloring.kmcd.dev/sheets/watermelon.svg',
+    adapted: false,
+  },
+];
+
 const CURATED_PASTELKI = [
   // Animals
   { id: 'hedgehog', title: 'Woodland Hedgehog', file: 'svg/zwierzeta/hedgehog.svg', category: 'animals', difficulty: 'easy' },
@@ -118,7 +135,6 @@ const CURATED_PASTELKI = [
   { id: 'ice-cream-cone', title: 'Ice Cream Cone', file: 'svg/jedzenie/lody-w-rozku.svg', category: 'food', difficulty: 'easy' },
   { id: 'pizza-slice', title: 'Cheesy Pizza Slice', file: 'svg/jedzenie/pizza.svg', category: 'food', difficulty: 'easy' },
   { id: 'cool-pineapple', title: 'Cool Pineapple', file: 'svg/jedzenie/ananas-w-okularach.svg', category: 'food', difficulty: 'easy' },
-  { id: 'watermelon', title: 'Sweet Watermelon', file: 'svg/jedzenie/watermelon.svg', category: 'food', difficulty: 'easy' },
   { id: 'birthday-cake', title: 'Birthday Cake', file: 'svg/jedzenie/cake.svg', category: 'food', difficulty: 'easy' },
   { id: 'treehouse', title: 'Backyard Treehouse', file: 'svg/domki/domek-na-drzewie.svg', category: 'food', difficulty: 'medium' },
   { id: 'sandcastle', title: 'Beach Sandcastle', file: 'svg/domki/zamek-z-piasku.svg', category: 'food', difficulty: 'medium' },
@@ -688,11 +704,12 @@ async function main() {
     console.log('No src/data/card-sheets.json found yet; skipping vectorized card merge.');
   }
 
-  // Order: Custom flagship Squirrel first (default sheet), then Pokémon collection, Pokémon Cards, Pastelki & pavelkukov
+  // Order: Custom flagship Squirrel first (default sheet), then Pokémon collection, Pokémon Cards, custom originals, Pastelki & pavelkukov
   const manifest = [
     FLAGSHIP_SQUIRREL_SHEET,
     ...pokemonEntries,
     ...cardEntries,
+    ...CUSTOM_ORIGINAL_SHEETS,
     ...pastelkiEntries,
     ...pavelEntries,
   ];

@@ -6044,25 +6044,19 @@
     "difficulty": "easy",
     "svgUrl": "/sheets/watermelon.svg",
     "suggestedColors": [
-      "#3A3A44",
-      "#E5534B",
-      "#5BB36A",
-      "#F77F00",
-      "#FFE14D",
+      "#E63946",
+      "#FF758F",
       "#2B9348",
-      "#38BDF8",
-      "#2563EB",
-      "#9333EA",
-      "#EC4899",
-      "#B4693E",
-      "#FFFFFF"
+      "#8AC926",
+      "#FFE14D",
+      "#2B2D42"
     ],
-    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
-    "author": "Pastelki / tobob",
-    "license": "MIT",
-    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
-    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/jedzenie/watermelon.svg",
-    "adapted": true
+    "sourceName": "Squirrel Coloring Original",
+    "author": "Squirrel Coloring",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/watermelon.svg",
+    "adapted": false
   },
   {
     "id": "birthday-cake",
