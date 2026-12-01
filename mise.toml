@@ -1,0 +1,19 @@
+[tools]
+node = "22"
+pnpm = "10"
+
+[tasks.proto]
+description = "Generate TypeScript protobuf types from proto/"
+run = "pnpm run proto:gen"
+
+[tasks.dev]
+description = "Run Vite dev server"
+run = "pnpm dev"
+
+[tasks.build]
+description = "Type-check and build production bundle"
+run = "pnpm build"
+
+[tasks.test]
+description = "Run unit tests"
+run = "pnpm test"

@@ -1,0 +1,79 @@
+syntax = "proto3";
+
+package coloring.v1;
+
+enum StrokeTool {
+  STROKE_TOOL_UNSPECIFIED = 0;
+  STROKE_TOOL_MARKER = 1;
+  STROKE_TOOL_CRAYON = 2;
+  STROKE_TOOL_ERASER = 3;
+  STROKE_TOOL_PENCIL = 4;
+}
+
+// Normalized point along a freehand stroke.
+// Coordinates x and y are in [0, 1] relative to the canonical canvas dimensions.
+message StrokePoint {
+  float x = 1;
+  float y = 2;
+  // Pointer pressure in [0, 1] (Apple Pencil or touch fallback).
+  float pressure = 3;
+  // Normalized stylus tilt magnitude in [0, 1].
+  float tilt = 4;
+}
+
+message StrokeOperation {
+  StrokeTool tool = 1;
+  // Hex color string like "#E63946".
+  string color = 2;
+  // Opacity in (0, 1].
+  float opacity = 3;
+  // Brush diameter normalized relative to canonical canvas width.
+  float size = 4;
+  // Deterministic PRNG seed used for textured brushes (e.g. crayon) during replay.
+  uint32 seed = 5;
+  repeated StrokePoint points = 6;
+}
+
+message FillOperation {
+  // Normalized fill seed coordinates in [0, 1].
+  float x = 1;
+  float y = 2;
+  // Hex color string like "#2A9D8F".
+  string color = 3;
+  // Opacity in (0, 1].
+  float opacity = 4;
+}
+
+message DrawingOperation {
+  string id = 1;
+  int64 timestamp_ms = 2;
+  oneof action {
+    StrokeOperation stroke = 3;
+    FillOperation fill = 4;
+  }
+}
+
+// Persisted coloring artwork. Stores only the ordered sequence of strokes and fills,
+// never a flattened raster image.
+message SavedArtwork {
+  string id = 1;
+  string sheet_id = 2;
+  string sheet_title = 3;
+  // Optional inline SVG markup if the user imported a custom coloring sheet.
+  string custom_sheet_svg = 4;
+  // Ordered operation log (strokes and fills).
+  repeated DrawingOperation operations = 5;
+  // Number of active operations (0..operations.length) to preserve undo/redo state.
+  uint32 cursor = 6;
+  int64 created_at_ms = 7;
+  int64 updated_at_ms = 8;
+  // When true, this artwork was created in Trace (learn-to-draw) mode so the
+  // sheet acts as an optional translucent guide beneath the user's strokes.
+  bool trace_mode = 9;
+}
+
+// Container message for exporting/importing a user's local coloring book archive.
+message ColoringBookArchive {
+  uint32 schema_version = 1;
+  repeated SavedArtwork artworks = 2;
+}
