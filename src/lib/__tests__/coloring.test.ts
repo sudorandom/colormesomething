@@ -17,6 +17,7 @@ import {
   encodeArchive,
   encodeArchiveGzippedJson,
   encodeArtwork,
+  encodeArtworkGzippedJson,
   encodeArtworkJson,
   isGzipBytes,
 } from '../storage';
@@ -205,7 +206,14 @@ describe('Protobuf operation-log save model', () => {
       cursor: 1,
     });
 
-    // Gzipped ProtoJSON backup
+    // Gzipped single-drawing ProtoJSON backup
+    const singleGz = await encodeArtworkGzippedJson(a2);
+    expect(isGzipBytes(singleGz)).toBe(true);
+    const fromSingleGz = await decodeBackupBytes(singleGz);
+    expect(fromSingleGz).toHaveLength(1);
+    expect(fromSingleGz[0].id).toBe(a2.id);
+
+    // Gzipped ProtoJSON book backup
     const gz = await encodeArchiveGzippedJson([a1, a2]);
     expect(isGzipBytes(gz)).toBe(true);
     const fromGz = await decodeBackupBytes(gz);

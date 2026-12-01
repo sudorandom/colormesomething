@@ -196,6 +196,10 @@ export async function gunzipToText(bytes: Uint8Array): Promise<string> {
   return new Response(stream).text();
 }
 
+export async function encodeArtworkGzippedJson(artwork: SavedArtwork): Promise<Uint8Array> {
+  return gzipText(encodeArtworkJson(artwork));
+}
+
 export async function encodeArchiveGzippedJson(artworks: SavedArtwork[]): Promise<Uint8Array> {
   return gzipText(encodeArchiveJson(artworks));
 }

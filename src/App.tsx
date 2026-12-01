@@ -35,6 +35,7 @@ import {
   deleteArtwork,
   encodeArchiveGzippedJson,
   encodeArchiveJson,
+  encodeArtworkGzippedJson,
   encodeArtworkJson,
   listArtworks,
   saveArtwork,
@@ -654,14 +655,23 @@ export function App() {
     [artwork.sheetId, traceMode, showToast],
   );
 
-  const handleExportCurrentStrokeLog = useCallback(() => {
+  const handleBackupDrawing = useCallback(async () => {
     setMenuOpen(false);
-    const json = encodeArtworkJson(artwork);
-    downloadBlob(
-      new Blob([json], { type: 'application/json;charset=utf-8' }),
-      `${artwork.sheetId}-strokes.json`,
-    );
-    showToast(`Exported ProtoJSON stroke log (${json.length} chars)`);
+    try {
+      const gzBytes = await encodeArtworkGzippedJson(artwork);
+      downloadBlob(
+        new Blob([new Uint8Array(gzBytes)], { type: 'application/gzip' }),
+        `${artwork.sheetId}-backup.json.gz`,
+      );
+      showToast(`Backed up "${artwork.sheetTitle}" (.json.gz)`);
+    } catch {
+      const json = encodeArtworkJson(artwork);
+      downloadBlob(
+        new Blob([json], { type: 'application/json;charset=utf-8' }),
+        `${artwork.sheetId}-backup.json`,
+      );
+      showToast(`Backed up "${artwork.sheetTitle}" (.json)`);
+    }
   }, [artwork, showToast]);
 
   const handleExportArchive = useCallback(async () => {
@@ -694,7 +704,7 @@ export function App() {
         await refreshSavedList();
         showToast(`Imported ${imported.length} saved page${imported.length === 1 ? '' : 's'}`);
       } catch {
-        showToast('Could not read that backup or stroke log file');
+        showToast('Could not read that backup file');
       }
     },
     [refreshSavedList, showToast],
@@ -1063,10 +1073,10 @@ export function App() {
             type="button"
             className="menu-item"
             role="menuitem"
-            onClick={handleExportCurrentStrokeLog}
+            onClick={handleBackupDrawing}
           >
             <FileCode2 size={17} />
-            <span>Export Stroke Log (.json)</span>
+            <span>Backup Drawing (.json.gz)</span>
           </button>
 
           <button
