@@ -384,7 +384,7 @@ function extractSvgPalette(rawSvg, inkSet, maxHeroColors = 7) {
  * Combines a sheet's matching hero colors at the front with classic rainbow essentials
  * (deduplicated so the quick-select bar stays clean and vibrant).
  */
-function buildSheetPalette(heroColors, targetSize = 14) {
+function buildSheetPalette(heroColors, targetSize = 6) {
   const palette = [];
   for (const raw of heroColors) {
     const norm = normalizeSixHex(raw);

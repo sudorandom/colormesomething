@@ -166,7 +166,7 @@ def color_distance(hex_a: str, hex_b: str) -> float:
     )
 
 
-def extract_hero_palette(rgb_img: np.ndarray, max_hero: int = 6, target_size: int = 14) -> list[str]:
+def extract_hero_palette(rgb_img: np.ndarray, max_hero: int = 6, target_size: int = 6) -> list[str]:
     """Extracts distinct, vibrant hero colors from the cropped card illustration using k-means."""
     small = cv2.resize(rgb_img, (120, 90), interpolation=cv2.INTER_AREA)
     pixels = small.reshape(-1, 3).astype(np.float32)
@@ -356,7 +356,7 @@ def process_card_entry(entry: dict[str, Any]) -> dict[str, Any]:
     art_img = img.crop(crop_box)
     rgb = np.array(art_img)
 
-    suggested_colors = extract_hero_palette(rgb, max_hero=6, target_size=14)
+    suggested_colors = extract_hero_palette(rgb, max_hero=6, target_size=6)
     line_art = extract_coloring_line_art(rgb, detail=entry.get("detail", "balanced"))
 
     # Stage 1 / Stage 2 cards from DP onward have a small "Evolves from" oval overlapping

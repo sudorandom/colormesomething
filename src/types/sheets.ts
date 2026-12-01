@@ -74,6 +74,17 @@ export const KID_PALETTE: PaletteSwatch[] = [
   { name: 'Cloud White', hex: '#FFFFFF' },
 ];
 
+export const DEFAULT_QUICK_COLOR_COUNT = 6;
+
+export const FALLBACK_QUICK_COLORS: string[] = [
+  '#1C1C1E',
+  '#E63946',
+  '#F77F00',
+  '#FFE14D',
+  '#2B9348',
+  '#2563EB',
+];
+
 export function getSheetById(id: string): ColoringSheet | undefined {
   return COLORING_SHEETS.find((s) => s.id === id);
 }
@@ -81,7 +92,7 @@ export function getSheetById(id: string): ColoringSheet | undefined {
 export function getDefaultPaletteForSheet(sheetId: string): string[] {
   const sheet = getSheetById(sheetId);
   if (sheet?.suggestedColors && sheet.suggestedColors.length > 0) {
-    return [...sheet.suggestedColors];
+    return sheet.suggestedColors.slice(0, DEFAULT_QUICK_COLOR_COUNT);
   }
-  return KID_PALETTE.map((s) => s.hex);
+  return [...FALLBACK_QUICK_COLORS];
 }

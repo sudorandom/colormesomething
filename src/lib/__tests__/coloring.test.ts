@@ -114,11 +114,11 @@ describe('Protobuf operation-log save model', () => {
 
   it('round-trips custom per-page quick-select palette colors in protobuf and provides sheet defaults', () => {
     const glaceonDefaults = getDefaultPaletteForSheet('pokemon-glaceon');
-    expect(glaceonDefaults.length).toBeGreaterThanOrEqual(8);
+    expect(glaceonDefaults).toHaveLength(6);
     expect(glaceonDefaults[0]).toBe('#007A95'); // Glaceon icy teal hero swatch
 
     const cardGlaceonDefaults = getDefaultPaletteForSheet('card-glaceon-prismatic');
-    expect(cardGlaceonDefaults.length).toBeGreaterThanOrEqual(8);
+    expect(cardGlaceonDefaults).toHaveLength(6);
 
     const customPalette = ['#00A0CF', '#D2ECFA', '#FF99C8', '#2B2D42'];
     const base = createNewArtwork({
