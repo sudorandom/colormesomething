@@ -512,10 +512,10 @@ button:disabled {
 .pk-swatch-strip {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   overflow-x: auto;
   max-width: min(380px, 42vw);
-  padding: 6px 4px;
+  padding: 10px 8px;
   scrollbar-width: none;
   touch-action: pan-x;
   -webkit-overflow-scrolling: touch;
@@ -534,14 +534,14 @@ button:disabled {
 }
 
 .pk-color-dot:hover {
-  transform: scale(1.1);
+  transform: scale(1.08);
 }
 
 .pk-color-dot.selected {
-  transform: scale(1.14);
+  transform: scale(1.06);
   box-shadow:
-    0 0 0 2.5px #ffffff,
-    0 0 0 4.5px var(--ink) !important;
+    0 0 0 2px #ffffff,
+    0 0 0 4px var(--ink) !important;
 }
 
 .pk-add-dot {
@@ -1788,8 +1788,8 @@ button:disabled {
   .pk-swatch-strip {
     max-width: none;
     flex: 1;
-    padding: 4px 2px;
-    gap: 8px;
+    padding: 9px 8px;
+    gap: 10px;
   }
 
   .pk-color-dot,
