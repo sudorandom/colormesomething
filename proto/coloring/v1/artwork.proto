@@ -42,6 +42,9 @@ message FillOperation {
   string color = 3;
   // Opacity in (0, 1].
   float opacity = 4;
+  // When true (Trace mode), flood fill discovers regions dynamically from the
+  // user's drawn pixels rather than the underlying coloring sheet line-art mask.
+  bool dynamic_boundary = 5;
 }
 
 message DrawingOperation {

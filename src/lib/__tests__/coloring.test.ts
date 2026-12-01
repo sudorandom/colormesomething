@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { create } from '@bufbuild/protobuf';
 import { SavedArtworkSchema, StrokeTool } from '../../gen/coloring/v1/artwork_pb';
 import { hexToHsv, hexToRgb, hsvToHex, normalizeHex, rgbToHex } from '../color';
-import { computeFloodFillRegion } from '../floodFill';
+import { computeDynamicFloodFill, computeFloodFillRegion } from '../floodFill';
 import {
   countArtworkOps,
   createFillOp,
@@ -101,14 +101,22 @@ describe('Protobuf operation-log save model', () => {
     });
     const saved = create(SavedArtworkSchema, {
       ...base,
-      operations: [pencilStroke],
-      cursor: 1,
+      operations: [
+        pencilStroke,
+        createFillOp({ x: 0.3, y: 0.35, color: '#007AFF', opacity: 0.9, dynamicBoundary: true }),
+      ],
+      cursor: 2,
     });
     const decoded = decodeArtwork(encodeArtwork(saved));
     expect(decoded.traceMode).toBe(true);
     expect(decoded.operations[0].action.case).toBe('stroke');
     if (decoded.operations[0].action.case === 'stroke') {
       expect(decoded.operations[0].action.value.tool).toBe(StrokeTool.PENCIL);
+    }
+    expect(decoded.operations[1].action.case).toBe('fill');
+    if (decoded.operations[1].action.case === 'fill') {
+      expect(decoded.operations[1].action.value.dynamicBoundary).toBe(true);
+      expect(decoded.operations[1].action.value.color).toBe('#007AFF');
     }
   });
 
@@ -175,6 +183,68 @@ describe('Scanline flood fill on line-art boundary mask', () => {
 
     // Corner outline pixel (2,2) has no orthogonal interior neighbor so it stays transparent
     expect(res!.data[3]).toBe(0);
+  });
+
+  it('dynamically discovers sections from drawn strokes in Trace mode without bleeding outside thin strokes', () => {
+    // 12x12 RGBA buffer with a 1px-thick charcoal outline square at x/y in [3..8]
+    const w = 12;
+    const h = 12;
+    const rgba = new Uint8ClampedArray(w * h * 4);
+    const setPx = (x: number, y: number, r: number, g: number, b: number, a: number) => {
+      const o = (y * w + x) * 4;
+      rgba[o] = r;
+      rgba[o + 1] = g;
+      rgba[o + 2] = b;
+      rgba[o + 3] = a;
+    };
+
+    for (let y = 3; y <= 8; y++) {
+      for (let x = 3; x <= 8; x++) {
+        if (x === 3 || x === 8 || y === 3 || y === 8) {
+          setPx(x, y, 28, 28, 30, 255);
+        }
+      }
+    }
+
+    // 1) Tapping inside the empty traced square discovers the 4x4 interior and slips underneath strokes
+    const fill1 = computeDynamicFloodFill(rgba, w, h, 5, 5, '#007AFF');
+    expect(fill1).not.toBeNull();
+    expect(fill1!.compositeMode).toBe('destination-over');
+    expect(fill1!.pixelCount).toBe(16);
+
+    // Interior pixel (5, 5) must be colored #007AFF
+    const inIdx = ((5 - fill1!.minY) * fill1!.boxWidth + (5 - fill1!.minX)) * 4;
+    expect(fill1!.data[inIdx]).toBe(0x00);
+    expect(fill1!.data[inIdx + 1]).toBe(0x7a);
+    expect(fill1!.data[inIdx + 2]).toBe(0xff);
+    expect(fill1!.data[inIdx + 3]).toBe(255);
+
+    // Adjacent stroke pixel (3, 5) gets under-bleed dilation (hidden under opaque ink by destination-over)
+    const edgeIdx = ((5 - fill1!.minY) * fill1!.boxWidth + (3 - fill1!.minX)) * 4;
+    expect(fill1!.data[edgeIdx + 3]).toBe(255);
+
+    // Empty pixel immediately OUTSIDE the 1px stroke at (2, 5) must remain completely transparent (no bleed-through)
+    const outsideIdx = ((5 - fill1!.minY) * fill1!.boxWidth + (2 - fill1!.minX)) * 4;
+    expect(fill1!.data[outsideIdx + 3]).toBe(0);
+
+    // 2) Now paint the interior blue and tap it again to recolor red
+    for (let y = 4; y <= 7; y++) {
+      for (let x = 4; x <= 7; x++) {
+        setPx(x, y, 0x00, 0x7a, 0xff, 255);
+      }
+    }
+    const fill2 = computeDynamicFloodFill(rgba, w, h, 5, 5, '#FF3B30');
+    expect(fill2).not.toBeNull();
+    expect(fill2!.compositeMode).toBe('source-over');
+    expect(fill2!.pixelCount).toBe(16);
+    expect(fill2!.minX).toBe(4);
+    expect(fill2!.minY).toBe(4);
+    expect(fill2!.boxWidth).toBe(4);
+    expect(fill2!.boxHeight).toBe(4);
+    expect(fill2!.data[0]).toBe(0xff);
+    expect(fill2!.data[1]).toBe(0x3b);
+    expect(fill2!.data[2]).toBe(0x30);
+    expect(fill2!.data[3]).toBe(255);
   });
 });
 

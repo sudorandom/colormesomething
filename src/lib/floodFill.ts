@@ -8,6 +8,8 @@ export interface FloodFillResult {
   boxWidth: number;
   boxHeight: number;
   pixelCount: number;
+  /** How to composite onto paintCanvas ('destination-over' slips cleanly under hand-drawn strokes) */
+  compositeMode?: 'source-over' | 'destination-over';
 }
 
 /**
@@ -155,5 +157,184 @@ export function computeFloodFillRegion(
     boxWidth,
     boxHeight,
     pixelCount,
+    compositeMode: 'source-over',
+  };
+}
+
+/**
+ * Dynamic scanline flood-fill directly over the user's painted RGBA buffer (used in Trace mode).
+ *
+ * - If the tapped pixel is empty/transparent (`alpha < 85`), discovers the connected empty interior
+ *   bounded by the user's own hand-drawn strokes, expands 2px under anti-aliased stroke fringes,
+ *   and returns `compositeMode: 'destination-over'` so the fill slips cleanly UNDER drawn outlines.
+ * - If the tapped pixel is already painted (`alpha >= 85`), discovers the contiguous same-color
+ *   region within color tolerance and returns `compositeMode: 'source-over'` to recolor/glaze it.
+ */
+export function computeDynamicFloodFill(
+  rgba: Uint8ClampedArray,
+  width: number,
+  height: number,
+  startX: number,
+  startY: number,
+  colorHex: string,
+  tolerance = 48,
+): FloodFillResult | null {
+  const sx = Math.floor(startX);
+  const sy = Math.floor(startY);
+
+  if (sx < 0 || sx >= width || sy < 0 || sy >= height) {
+    return null;
+  }
+
+  const seedOffset = (sy * width + sx) * 4;
+  const sr = rgba[seedOffset];
+  const sg = rgba[seedOffset + 1];
+  const sb = rgba[seedOffset + 2];
+  const sa = rgba[seedOffset + 3];
+
+  const isEmptyInterior = sa < 85;
+  const { r: targetR, g: targetG, b: targetB } = hexToRgb(colorHex);
+
+  const matchesPixel = (idx: number): boolean => {
+    const off = idx * 4;
+    if (isEmptyInterior) {
+      return rgba[off + 3] < 85;
+    }
+    return (
+      Math.abs(rgba[off] - sr) <= tolerance &&
+      Math.abs(rgba[off + 1] - sg) <= tolerance &&
+      Math.abs(rgba[off + 2] - sb) <= tolerance &&
+      Math.abs(rgba[off + 3] - sa) <= tolerance
+    );
+  };
+
+  const total = width * height;
+  const visited = new Uint8Array(total);
+  const stack: number[] = [sy * width + sx];
+
+  let minX = sx;
+  let maxX = sx;
+  let minY = sy;
+  let maxY = sy;
+  let pixelCount = 0;
+
+  while (stack.length > 0) {
+    const idx = stack.pop()!;
+    const y = (idx / width) | 0;
+    let x = idx - y * width;
+    const rowOffset = y * width;
+
+    while (x > 0 && visited[rowOffset + x - 1] === 0 && matchesPixel(rowOffset + x - 1)) {
+      x--;
+    }
+
+    let spanAbove = false;
+    let spanBelow = false;
+
+    while (x < width && visited[rowOffset + x] === 0 && matchesPixel(rowOffset + x)) {
+      const cur = rowOffset + x;
+      visited[cur] = 1;
+      pixelCount++;
+
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+
+      if (y > 0) {
+        const up = cur - width;
+        const okUp = visited[up] === 0 && matchesPixel(up);
+        if (!spanAbove && okUp) {
+          stack.push(up);
+          spanAbove = true;
+        } else if (spanAbove && !okUp) {
+          spanAbove = false;
+        }
+      }
+
+      if (y < height - 1) {
+        const down = cur + width;
+        const okDown = visited[down] === 0 && matchesPixel(down);
+        if (!spanBelow && okDown) {
+          stack.push(down);
+          spanBelow = true;
+        } else if (spanBelow && !okDown) {
+          spanBelow = false;
+        }
+      }
+
+      x++;
+    }
+  }
+
+  if (pixelCount === 0) {
+    return null;
+  }
+
+  // For empty interiors bounded by drawn strokes, expand 2px under the anti-aliased stroke fringes
+  // (safe because we composite with 'destination-over', slipping cleanly behind opaque stroke ink).
+  const expandPx = isEmptyInterior ? 2 : 0;
+  const expMinX = Math.max(0, minX - expandPx);
+  const expMinY = Math.max(0, minY - expandPx);
+  const expMaxX = Math.min(width - 1, maxX + expandPx);
+  const expMaxY = Math.min(height - 1, maxY + expandPx);
+  const boxWidth = expMaxX - expMinX + 1;
+  const boxHeight = expMaxY - expMinY + 1;
+
+  // Build local mask inside bounding box and optionally dilate under stroke edges
+  let mask = new Uint8Array(boxWidth * boxHeight);
+  for (let y = expMinY; y <= expMaxY; y++) {
+    const rowOff = y * width;
+    const outRow = (y - expMinY) * boxWidth;
+    for (let x = expMinX; x <= expMaxX; x++) {
+      if (visited[rowOff + x] === 1) {
+        mask[outRow + (x - expMinX)] = 1;
+      }
+    }
+  }
+
+  for (let pass = 0; pass < expandPx; pass++) {
+    const nextMask = new Uint8Array(mask);
+    for (let y = 0; y < boxHeight; y++) {
+      const row = y * boxWidth;
+      const globalRow = (expMinY + y) * width;
+      for (let x = 0; x < boxWidth; x++) {
+        const i = row + x;
+        if (mask[i] === 1) continue;
+        // Only dilate into existing painted boundary pixels so thin 1px strokes never bleed through
+        const globalOff = (globalRow + expMinX + x) * 4;
+        if (rgba[globalOff + 3] < 85) continue;
+        if (
+          (x > 0 && mask[i - 1] === 1) ||
+          (x < boxWidth - 1 && mask[i + 1] === 1) ||
+          (y > 0 && mask[i - boxWidth] === 1) ||
+          (y < boxHeight - 1 && mask[i + boxWidth] === 1)
+        ) {
+          nextMask[i] = 1;
+        }
+      }
+    }
+    mask = nextMask;
+  }
+
+  const data = new Uint8ClampedArray(boxWidth * boxHeight * 4);
+  for (let i = 0; i < mask.length; i++) {
+    if (mask[i] === 1) {
+      const o = i * 4;
+      data[o] = targetR;
+      data[o + 1] = targetG;
+      data[o + 2] = targetB;
+      data[o + 3] = 255;
+    }
+  }
+
+  return {
+    data,
+    minX: expMinX,
+    minY: expMinY,
+    boxWidth,
+    boxHeight,
+    pixelCount,
+    compositeMode: isEmptyInterior ? 'destination-over' : 'source-over',
   };
 }

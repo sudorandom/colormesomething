@@ -22,18 +22,10 @@ import {
   type DrawingOperation,
   type SavedArtwork,
 } from './gen/coloring/v1/artwork_pb';
-import {
-  ColoringCanvas,
-  type ColoringCanvasHandle,
-  type ColoringMode,
-} from './components/ColoringCanvas';
+import { ColoringCanvas, type ColoringCanvasHandle } from './components/ColoringCanvas';
 import { ColorPickerPopover } from './components/ColorPickerPopover';
 import { GalleryModal } from './components/GalleryModal';
-import {
-  PencilKitDock,
-  strokeToolToDockId,
-  type DockToolId,
-} from './components/PencilKitDock';
+import { PencilKitDock, type DockToolId } from './components/PencilKitDock';
 import { ToolOptionsPopover } from './components/ToolOptionsPopover';
 import { normalizeHex } from './lib/color';
 import {
@@ -97,8 +89,9 @@ export function App() {
   );
 
   // Studio modes & Apple Notes per-tool memory
-  const [mode, setMode] = useState<ColoringMode>('fill');
-  const [freehandTool, setFreehandTool] = useState<StrokeTool>(StrokeTool.MARKER);
+  // traceMode (Color vs Trace sheet view) is independent of activeDockTool so Fill works in both modes
+  const [traceMode, setTraceMode] = useState<boolean>(false);
+  const [activeDockTool, setActiveDockTool] = useState<DockToolId>('fill');
   const [toolSizes, setToolSizes] = useState<Record<Exclude<DockToolId, 'fill'>, number>>(
     DEFAULT_TOOL_SIZES,
   );
@@ -113,12 +106,11 @@ export function App() {
   // Remember coloring vs tracing defaults when toggling Color | Trace
   const savedColorModePrefs = useRef({
     color: DEFAULT_SHEET_PALETTE[0],
-    mode: 'fill' as 'fill' | 'freehand',
-    tool: StrokeTool.MARKER as StrokeTool,
+    tool: 'fill' as DockToolId,
   });
   const savedTraceModePrefs = useRef({
     color: TRACE_DEFAULT_COLOR,
-    tool: StrokeTool.PENCIL as StrokeTool,
+    tool: 'pencil' as DockToolId,
   });
 
   // Popovers & UI state
@@ -164,11 +156,12 @@ export function App() {
             : getDefaultPaletteForSheet(latest.sheetId);
         setArtwork(latest);
         if (latest.traceMode) {
-          setMode('trace');
-          setFreehandTool(StrokeTool.PENCIL);
+          setTraceMode(true);
+          setActiveDockTool('pencil');
           setColor(TRACE_DEFAULT_COLOR);
           setSelectedSwatchIndex(null);
         } else if (resolvedPalette.length > 0) {
+          setTraceMode(false);
           setColor(resolvedPalette[0]);
           setSelectedSwatchIndex(0);
         }
@@ -205,7 +198,8 @@ export function App() {
     }
   }, []);
 
-  const activeDockTool: DockToolId = mode === 'fill' ? 'fill' : strokeToolToDockId(freehandTool);
+  const freehandTool: StrokeTool =
+    activeDockTool === 'fill' ? StrokeTool.MARKER : dockToolToStrokeTool(activeDockTool);
   const activeBrushSize =
     activeDockTool === 'fill' ? toolSizes.marker : toolSizes[activeDockTool];
 
@@ -221,22 +215,21 @@ export function App() {
       setEyedropperActive(false);
       closeAllPopovers();
 
-      if (wantsTrace && mode !== 'trace') {
+      if (wantsTrace && !traceMode) {
         savedColorModePrefs.current = {
           color,
-          mode: mode === 'fill' ? 'fill' : 'freehand',
-          tool: freehandTool,
+          tool: activeDockTool,
         };
         setColor(savedTraceModePrefs.current.color);
-        setFreehandTool(savedTraceModePrefs.current.tool);
+        setActiveDockTool(savedTraceModePrefs.current.tool);
         setSelectedSwatchIndex(null);
         setGuideVisible(true);
-        setMode('trace');
-      } else if (!wantsTrace && mode === 'trace') {
-        savedTraceModePrefs.current = { color, tool: freehandTool };
+        setTraceMode(true);
+      } else if (!wantsTrace && traceMode) {
+        savedTraceModePrefs.current = { color, tool: activeDockTool };
         setColor(savedColorModePrefs.current.color);
-        setFreehandTool(savedColorModePrefs.current.tool);
-        setMode(savedColorModePrefs.current.mode);
+        setActiveDockTool(savedColorModePrefs.current.tool);
+        setTraceMode(false);
       }
 
       setArtwork((prev) => {
@@ -252,33 +245,17 @@ export function App() {
         return next;
       });
     },
-    [mode, color, freehandTool, closeAllPopovers, persistArtwork],
+    [traceMode, color, activeDockTool, closeAllPopovers, persistArtwork],
   );
 
-  // Selecting an illustrated tool in the floating PencilKit dock
-  const handleSelectDockTool = useCallback(
-    (tool: DockToolId) => {
-      setEyedropperActive(false);
-      setToolOptionsOpen(false);
-      setColorPickerOpen(false);
-      setMenuOpen(false);
-
-      if (tool === 'fill') {
-        if (mode === 'trace') {
-          switchTraceMode(false);
-        }
-        setMode('fill');
-        return;
-      }
-
-      const strokeTool = dockToolToStrokeTool(tool);
-      setFreehandTool(strokeTool);
-      if (mode === 'fill') {
-        setMode('freehand');
-      }
-    },
-    [mode, switchTraceMode],
-  );
+  // Selecting an illustrated tool in the floating PencilKit dock (stays in Color or Trace mode)
+  const handleSelectDockTool = useCallback((tool: DockToolId) => {
+    setEyedropperActive(false);
+    setToolOptionsOpen(false);
+    setColorPickerOpen(false);
+    setMenuOpen(false);
+    setActiveDockTool(tool);
+  }, []);
 
   // Tapping the already-selected tool opens Apple Notes' thickness & opacity popover
   const handleTapActiveTool = useCallback(() => {
@@ -304,14 +281,14 @@ export function App() {
           ...prev,
           operations: nextOps,
           cursor: nextOps.length,
-          traceMode: mode === 'trace',
+          traceMode,
           updatedAtMs: BigInt(Date.now()),
         });
         persistArtwork(next);
         return next;
       });
     },
-    [mode, persistArtwork],
+    [traceMode, persistArtwork],
   );
 
   const canUndo = artwork.cursor > 0 && !isReplaying;
@@ -366,8 +343,8 @@ export function App() {
         else if (k === 'b' || k === 'm') handleSelectDockTool('marker');
         else if (k === 'c') handleSelectDockTool('crayon');
         else if (k === 'e') handleSelectDockTool('eraser');
-        else if (k === 't') switchTraceMode(mode !== 'trace');
-        else if (k === 'g' && mode === 'trace') setGuideVisible((prev) => !prev);
+        else if (k === 't') switchTraceMode(!traceMode);
+        else if (k === 'g' && traceMode) setGuideVisible((prev) => !prev);
         else if (k === 'i') setEyedropperActive((prev) => !prev);
         else if (k === 'escape') {
           closeAllPopovers();
@@ -378,7 +355,7 @@ export function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleUndo, handleRedo, handleSelectDockTool, switchTraceMode, mode, closeAllPopovers]);
+  }, [handleUndo, handleRedo, handleSelectDockTool, switchTraceMode, traceMode, closeAllPopovers]);
 
   const activePalette =
     artwork.paletteColors.length > 0
@@ -413,18 +390,14 @@ export function App() {
         setSelectedSwatchIndex(matchIdx >= 0 ? matchIdx : null);
       }
       // Picking a color while Eraser is selected switches back to Pencil (Trace) or Marker (Color)
-      setFreehandTool((prev) =>
-        prev === StrokeTool.ERASER
-          ? mode === 'trace'
-            ? StrokeTool.PENCIL
-            : StrokeTool.MARKER
-          : prev,
+      setActiveDockTool((prev) =>
+        prev === 'eraser' ? (traceMode ? 'pencil' : 'marker') : prev,
       );
       if (addToRecent && !activePalette.some((c) => c.toUpperCase() === norm)) {
         setRecentColors((prev) => [norm, ...prev.filter((c) => c !== norm)].slice(0, 8));
       }
     },
-    [activePalette, mode],
+    [activePalette, traceMode],
   );
 
   const handleReplaceSwatch = useCallback(
@@ -479,12 +452,12 @@ export function App() {
   const handleResetPalette = useCallback(() => {
     const defaults = getDefaultPaletteForSheet(artwork.sheetId);
     updatePagePalette(defaults);
-    if (defaults.length > 0 && mode !== 'trace') {
+    if (defaults.length > 0 && !traceMode) {
       setColor(defaults[0]);
       setSelectedSwatchIndex(0);
     }
     showToast(`Reset to ${artwork.sheetTitle} colors`);
-  }, [artwork.sheetId, artwork.sheetTitle, mode, updatePagePalette, showToast]);
+  }, [artwork.sheetId, artwork.sheetTitle, traceMode, updatePagePalette, showToast]);
 
   const handleSelectSheet = useCallback(
     (sheet: ColoringSheet) => {
@@ -493,18 +466,18 @@ export function App() {
       const fresh = createNewArtwork({
         sheetId: sheet.id,
         sheetTitle: sheet.title,
-        traceMode: mode === 'trace',
+        traceMode,
         paletteColors: sheetPalette,
       });
       setArtwork(fresh);
-      if (mode !== 'trace' && sheetPalette.length > 0) {
+      if (!traceMode && sheetPalette.length > 0) {
         setColor(sheetPalette[0]);
         setSelectedSwatchIndex(0);
         savedColorModePrefs.current.color = sheetPalette[0];
       }
       setGalleryOpen(false);
     },
-    [mode],
+    [traceMode],
   );
 
   const handleUploadCustomSheet = useCallback(
@@ -515,19 +488,19 @@ export function App() {
         sheetId: `custom-${Date.now()}`,
         sheetTitle: title,
         customSheetSvg: svg,
-        traceMode: mode === 'trace',
+        traceMode,
         paletteColors: customPalette,
       });
       setArtwork(fresh);
       persistArtwork(fresh, true);
-      if (mode !== 'trace' && customPalette.length > 0) {
+      if (!traceMode && customPalette.length > 0) {
         setColor(customPalette[0]);
         setSelectedSwatchIndex(0);
       }
       setGalleryOpen(false);
       showToast(`Imported "${title}"`);
     },
-    [mode, persistArtwork, showToast],
+    [traceMode, persistArtwork, showToast],
   );
 
   const handleSelectSaved = useCallback(
@@ -538,13 +511,16 @@ export function App() {
         saved.paletteColors.length > 0
           ? saved.paletteColors
           : getDefaultPaletteForSheet(saved.sheetId);
-      if (saved.traceMode && mode !== 'trace') {
-        setMode('trace');
-        setFreehandTool(StrokeTool.PENCIL);
+      if (saved.traceMode && !traceMode) {
+        setTraceMode(true);
+        setActiveDockTool('pencil');
         setColor(TRACE_DEFAULT_COLOR);
         setSelectedSwatchIndex(null);
       } else if (!saved.traceMode) {
-        if (mode === 'trace') setMode('fill');
+        if (traceMode) {
+          setTraceMode(false);
+          setActiveDockTool('fill');
+        }
         if (savedPalette.length > 0) {
           setColor(savedPalette[0]);
           setSelectedSwatchIndex(0);
@@ -552,7 +528,7 @@ export function App() {
       }
       setGalleryOpen(false);
     },
-    [mode],
+    [traceMode],
   );
 
   const handleDeleteSaved = useCallback(
@@ -567,7 +543,7 @@ export function App() {
             createNewArtwork({
               sheetId: DEFAULT_SHEET.id,
               sheetTitle: DEFAULT_SHEET.title,
-              traceMode: mode === 'trace',
+              traceMode,
               paletteColors: DEFAULT_SHEET_PALETTE,
             }),
           );
@@ -575,7 +551,7 @@ export function App() {
       }
       showToast('Removed saved page');
     },
-    [artwork.id, mode, refreshSavedList, showToast],
+    [artwork.id, traceMode, refreshSavedList, showToast],
   );
 
   const handleClearPage = useCallback(() => {
@@ -599,14 +575,14 @@ export function App() {
       if (!dataUrl) return;
       const a = document.createElement('a');
       a.href = dataUrl;
-      const suffix = mode === 'trace' ? (hideTraceGuide ? 'my-drawing' : 'traced') : 'colored';
+      const suffix = traceMode ? (hideTraceGuide ? 'my-drawing' : 'traced') : 'colored';
       a.download = `${artwork.sheetId}-${suffix}.png`;
       document.body.appendChild(a);
       a.click();
       a.remove();
       showToast(hideTraceGuide ? 'Saved your drawing' : 'Saved PNG image');
     },
-    [artwork.sheetId, mode, showToast],
+    [artwork.sheetId, traceMode, showToast],
   );
 
   const handleExportCurrentProtobuf = useCallback(() => {
@@ -698,16 +674,16 @@ export function App() {
         <div className="notes-segmented" role="group" aria-label="Sheet mode">
           <button
             type="button"
-            className={`notes-seg-btn ${mode !== 'trace' ? 'active' : ''}`}
-            aria-pressed={mode !== 'trace'}
+            className={`notes-seg-btn ${!traceMode ? 'active' : ''}`}
+            aria-pressed={!traceMode}
             onClick={() => switchTraceMode(false)}
           >
             Color
           </button>
           <button
             type="button"
-            className={`notes-seg-btn ${mode === 'trace' ? 'active' : ''}`}
-            aria-pressed={mode === 'trace'}
+            className={`notes-seg-btn ${traceMode ? 'active' : ''}`}
+            aria-pressed={traceMode}
             onClick={() => switchTraceMode(true)}
           >
             Trace
@@ -754,9 +730,9 @@ export function App() {
           <button
             type="button"
             className="notes-circle-btn hide-on-phone"
-            onClick={() => handleDownloadPng(mode === 'trace')}
+            onClick={() => handleDownloadPng(traceMode)}
             aria-label="Save image"
-            title={mode === 'trace' ? 'Save my drawing (.png)' : 'Save picture (.png)'}
+            title={traceMode ? 'Save my drawing (.png)' : 'Save picture (.png)'}
           >
             <Share size={17} strokeWidth={2} />
           </button>
@@ -779,7 +755,7 @@ export function App() {
       </header>
 
       {/* Floating Trace Guide Pill (only shown in Trace mode) */}
-      {mode === 'trace' && (
+      {traceMode && (
         <div
           className="trace-float-pill"
           onPointerDown={(e) => e.stopPropagation()}
@@ -816,7 +792,8 @@ export function App() {
         ref={canvasRef}
         artwork={artwork}
         sheetSvgUrl={currentSheet?.svgUrl}
-        mode={mode}
+        traceMode={traceMode}
+        isFillTool={activeDockTool === 'fill'}
         freehandTool={freehandTool}
         color={color}
         opacity={opacity}
@@ -1007,7 +984,7 @@ export function App() {
 
           <div className="menu-divider" />
 
-          {mode === 'trace' ? (
+          {traceMode ? (
             <>
               <button
                 type="button"

@@ -15,8 +15,6 @@ import {
   type StrokePointLike,
 } from '../lib/strokeRenderer';
 
-export type ColoringMode = 'fill' | 'freehand' | 'trace';
-
 export interface ColoringCanvasHandle {
   exportPngDataUrl: (options?: { hideTraceGuide?: boolean }) => string | null;
   startReplay: () => void;
@@ -27,7 +25,8 @@ export interface ColoringCanvasHandle {
 interface ColoringCanvasProps {
   artwork: SavedArtwork;
   sheetSvgUrl?: string;
-  mode: ColoringMode;
+  traceMode: boolean;
+  isFillTool: boolean;
   freehandTool: StrokeTool;
   color: string;
   opacity: number;
@@ -73,7 +72,8 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
     {
       artwork,
       sheetSvgUrl,
-      mode,
+      traceMode,
+      isFillTool,
       freehandTool,
       color,
       opacity,
@@ -135,6 +135,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       startY: number;
       nx: number;
       ny: number;
+      dynamicBoundary: boolean;
     } | null>(null);
     const pinchStartRef = useRef<{
       dist: number;
@@ -154,7 +155,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
     const eyedropperPointerRef = useRef<number | null>(null);
     const penSeenRef = useRef(false);
 
-    const isTraceMode = mode === 'trace';
+    const isTraceMode = traceMode;
     const effectiveGuideOpacity = guideVisible ? guideOpacity : 0;
 
     // Compute fit-to-stage view transform with comfortable breathing room for floating iOS Notes chrome
@@ -681,10 +682,12 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
 
       if (!coords.inside) return;
 
-      // FILL MODE:
+      // FILL TOOL:
+      // In Color mode, fills against the sheet's line-art mask; in Trace mode, dynamically discovers
+      // sections bounded by the user's own drawn strokes & fills.
       // For pen/mouse, fill immediately on down for instant response.
       // For touch, defer until pointerup so a 2-finger pinch-to-zoom never accidentally fills a section!
-      if (mode === 'fill') {
+      if (isFillTool) {
         if (native.pointerType === 'touch') {
           pendingFillTapRef.current = {
             pointerId: native.pointerId,
@@ -692,6 +695,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
             startY: native.clientY,
             nx: clamp(coords.nx, 0, 1),
             ny: clamp(coords.ny, 0, 1),
+            dynamicBoundary: traceMode,
           };
           return;
         }
@@ -700,6 +704,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           y: clamp(coords.ny, 0, 1),
           color,
           opacity,
+          dynamicBoundary: traceMode,
         });
         const applied = engineRef.current.applyOperation(op, true);
         if (applied) {
@@ -919,6 +924,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
             y: pending.ny,
             color,
             opacity,
+            dynamicBoundary: pending.dynamicBoundary,
           });
           const applied = engineRef.current.applyOperation(op, true);
           if (applied) {

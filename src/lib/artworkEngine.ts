@@ -1,5 +1,5 @@
 import { StrokeTool, type DrawingOperation } from '../gen/coloring/v1/artwork_pb';
-import { computeFloodFillRegion } from './floodFill';
+import { computeDynamicFloodFill, computeFloodFillRegion } from './floodFill';
 import type { PreparedLineArt } from './lineArt';
 import { renderStrokeToScratch } from './strokeRenderer';
 
@@ -150,7 +150,16 @@ export class ArtworkEngine {
       const fill = op.action.value;
       const px = fill.x * width;
       const py = fill.y * height;
-      const region = computeFloodFillRegion(boundaryMask, width, height, px, py, fill.color);
+      const region = fill.dynamicBoundary
+        ? computeDynamicFloodFill(
+            this.paintCtx.getImageData(0, 0, width, height).data,
+            width,
+            height,
+            px,
+            py,
+            fill.color,
+          )
+        : computeFloodFillRegion(boundaryMask, width, height, px, py, fill.color);
       if (!region) return false;
 
       // Put the region mask into scratchCanvas, then composite once at fill.opacity
@@ -163,7 +172,7 @@ export class ArtworkEngine {
       this.scratchCtx.putImageData(imgData, region.minX, region.minY);
 
       this.paintCtx.save();
-      this.paintCtx.globalCompositeOperation = 'source-over';
+      this.paintCtx.globalCompositeOperation = region.compositeMode ?? 'source-over';
       this.paintCtx.globalAlpha = Math.max(0.05, Math.min(1, fill.opacity));
       this.paintCtx.drawImage(
         this.scratchCanvas,

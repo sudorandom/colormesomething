@@ -66,6 +66,7 @@ export function createFillOp(params: {
   y: number;
   color: string;
   opacity: number;
+  dynamicBoundary?: boolean;
 }): DrawingOperation {
   return create(DrawingOperationSchema, {
     id: generateId(),
@@ -77,6 +78,7 @@ export function createFillOp(params: {
         y: params.y,
         color: params.color,
         opacity: params.opacity,
+        dynamicBoundary: params.dynamicBoundary ?? false,
       }),
     },
   });
