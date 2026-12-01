@@ -1030,14 +1030,14 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
             }}
           >
             <div className="paper-frame" style={{ width: lineArt.width, height: lineArt.height }}>
-              {/* Layer A: Line art (top in Fill/Freehand; translucent blueprint guide underneath in Trace) */}
+              {/* Layer A: Line art / Trace guide (composited on top so guide lines remain visible over paint) */}
               <canvas
                 ref={lineCanvasRef}
                 className="coloring-canvas canvas-layer"
                 width={lineArt.width}
                 height={lineArt.height}
                 style={{
-                  zIndex: isTraceMode ? 1 : 4,
+                  zIndex: 4,
                   opacity: isTraceMode ? effectiveGuideOpacity : 1,
                 }}
                 aria-hidden="true"
