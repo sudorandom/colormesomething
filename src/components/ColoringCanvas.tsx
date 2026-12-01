@@ -263,7 +263,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       replayProgress.active,
     ]);
 
-    // Flush queued Apple Pencil / finger points to scratchCanvas inside requestAnimationFrame
+    // Flush queued Apple Pencil / finger points to scratchCanvas (or directly via destination-out for Eraser)
     const flushPendingStrokePoints = useCallback(() => {
       strokeRafRef.current = null;
       const active = activeStrokeRef.current;
@@ -272,6 +272,34 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
 
       const pts = active.points;
       const { width, height } = engine.lineArt;
+      const isEraser = active.tool === StrokeTool.ERASER;
+
+      if (isEraser && active.opacity >= 0.99) {
+        // Direct GPU destination-out on paintCanvas: 120fps, never covers the Trace guide!
+        engine.paintCtx.save();
+        engine.paintCtx.globalCompositeOperation = 'destination-out';
+        engine.paintCtx.globalAlpha = 1;
+        while (active.lastDrawnIndex < pts.length - 1) {
+          const prev = pts[active.lastDrawnIndex];
+          const curr = pts[active.lastDrawnIndex + 1];
+          renderLiveSegmentToScratch(
+            engine.paintCtx,
+            prev,
+            curr,
+            active.tool,
+            active.color,
+            active.size,
+            width,
+            height,
+            active.rng,
+          );
+          active.lastDrawnIndex += 1;
+        }
+        engine.paintCtx.restore();
+        return;
+      }
+
+      let drew = false;
       while (active.lastDrawnIndex < pts.length - 1) {
         const prev = pts[active.lastDrawnIndex];
         const curr = pts[active.lastDrawnIndex + 1];
@@ -287,6 +315,12 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           active.rng,
         );
         active.lastDrawnIndex += 1;
+        drew = true;
+      }
+
+      if (isEraser && drew) {
+        // Non-compounding translucent eraser applied to paintCanvas; scratchCanvas stays hidden
+        engine.applyLiveTranslucentEraser(active.opacity);
       }
     }, []);
 
@@ -474,8 +508,13 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         strokeRafRef.current = null;
       }
       if (activeStrokeRef.current && engine) {
+        const wasEraser = activeStrokeRef.current.tool === StrokeTool.ERASER;
         activeStrokeRef.current = null;
-        engine.scratchCtx.clearRect(0, 0, engine.lineArt.width, engine.lineArt.height);
+        if (wasEraser) {
+          engine.cancelLiveEraser();
+        } else {
+          engine.scratchCtx.clearRect(0, 0, engine.lineArt.width, engine.lineArt.height);
+        }
       }
     }, []);
 
@@ -609,23 +648,60 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       };
 
       const scratchEl = scratchCanvasRef.current;
-      if (scratchEl) {
-        // Non-compounding uniform stroke opacity handled directly by the iPad GPU compositor
-        scratchEl.style.opacity = String(Math.max(0.05, Math.min(1, opacity)));
-      }
+      const isEraser = freehandTool === StrokeTool.ERASER;
 
-      engineRef.current.scratchCtx.clearRect(0, 0, lineArt.width, lineArt.height);
-      renderLiveSegmentToScratch(
-        engineRef.current.scratchCtx,
-        firstPt,
-        firstPt,
-        freehandTool,
-        color,
-        brushSize,
-        lineArt.width,
-        lineArt.height,
-        rng,
-      );
+      if (isEraser) {
+        // Keep scratchCanvas visually invisible while erasing so it never covers the Trace guide
+        if (scratchEl) scratchEl.style.opacity = '0';
+        engineRef.current.beginLiveEraser();
+        if (opacity >= 0.99) {
+          engineRef.current.paintCtx.save();
+          engineRef.current.paintCtx.globalCompositeOperation = 'destination-out';
+          engineRef.current.paintCtx.globalAlpha = 1;
+          renderLiveSegmentToScratch(
+            engineRef.current.paintCtx,
+            firstPt,
+            firstPt,
+            freehandTool,
+            color,
+            brushSize,
+            lineArt.width,
+            lineArt.height,
+            rng,
+          );
+          engineRef.current.paintCtx.restore();
+        } else {
+          renderLiveSegmentToScratch(
+            engineRef.current.scratchCtx,
+            firstPt,
+            firstPt,
+            freehandTool,
+            color,
+            brushSize,
+            lineArt.width,
+            lineArt.height,
+            rng,
+          );
+          engineRef.current.applyLiveTranslucentEraser(opacity);
+        }
+      } else {
+        if (scratchEl) {
+          // Non-compounding uniform stroke opacity handled directly by the iPad GPU compositor
+          scratchEl.style.opacity = String(Math.max(0.05, Math.min(1, opacity)));
+        }
+        engineRef.current.scratchCtx.clearRect(0, 0, lineArt.width, lineArt.height);
+        renderLiveSegmentToScratch(
+          engineRef.current.scratchCtx,
+          firstPt,
+          firstPt,
+          freehandTool,
+          color,
+          brushSize,
+          lineArt.width,
+          lineArt.height,
+          rng,
+        );
+      }
 
       activeStrokeRef.current = {
         pointerId: native.pointerId,
@@ -767,8 +843,13 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           strokeRafRef.current = null;
         }
         if (cancelled) {
+          const wasEraser = active.tool === StrokeTool.ERASER;
           activeStrokeRef.current = null;
-          engine.scratchCtx.clearRect(0, 0, engine.lineArt.width, engine.lineArt.height);
+          if (wasEraser) {
+            engine.cancelLiveEraser();
+          } else {
+            engine.scratchCtx.clearRect(0, 0, engine.lineArt.width, engine.lineArt.height);
+          }
           return;
         }
 
@@ -776,8 +857,12 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         flushPendingStrokePoints();
         activeStrokeRef.current = null;
 
-        // Instant GPU commit: stamp scratchCanvas onto paintCanvas once (zero re-render lag!)
-        engine.commitLiveScratchStroke(active.tool, active.opacity);
+        if (active.tool === StrokeTool.ERASER) {
+          engine.finishLiveEraser();
+        } else {
+          // Instant GPU commit: stamp scratchCanvas onto paintCanvas once (zero re-render lag!)
+          engine.commitLiveScratchStroke(active.tool, active.opacity);
+        }
 
         const op = createStrokeOp({
           tool: active.tool,

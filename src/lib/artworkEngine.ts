@@ -16,6 +16,8 @@ export class ArtworkEngine {
   readonly paintCtx: CanvasRenderingContext2D;
   readonly scratchCanvas: HTMLCanvasElement;
   readonly scratchCtx: CanvasRenderingContext2D;
+  private eraserBaseCanvas: HTMLCanvasElement | null = null;
+  private eraserBaseCtx: CanvasRenderingContext2D | null = null;
 
   private checkpoints = new Map<number, HTMLCanvasElement>();
   renderedCount = 0;
@@ -57,6 +59,67 @@ export class ArtworkEngine {
         this.checkpoints.delete(key);
       }
     }
+  }
+
+  /**
+   * Captures a fast GPU-to-GPU snapshot of `paintCanvas` before a live Eraser stroke begins,
+   * allowing true `destination-out` live erasing (so the Trace guide underneath is never covered)
+   * while supporting non-compounding translucent erasing and instant cancel/restore.
+   */
+  beginLiveEraser(): void {
+    const { width, height } = this.lineArt;
+    if (!this.eraserBaseCanvas) {
+      this.eraserBaseCanvas = document.createElement('canvas');
+      this.eraserBaseCanvas.width = width;
+      this.eraserBaseCanvas.height = height;
+      this.eraserBaseCtx = this.eraserBaseCanvas.getContext('2d');
+    }
+    if (this.eraserBaseCtx) {
+      this.eraserBaseCtx.clearRect(0, 0, width, height);
+      this.eraserBaseCtx.drawImage(this.paintCanvas, 0, 0);
+    }
+    this.scratchCtx.clearRect(0, 0, width, height);
+  }
+
+  /**
+   * Re-composites a translucent live eraser stroke cleanly from the GPU snapshot so overlapping
+   * eraser passes within a single stroke do not self-compound, without ever touching the guide layer.
+   */
+  applyLiveTranslucentEraser(opacity: number): void {
+    if (!this.eraserBaseCanvas) return;
+    this.paintCtx.save();
+    this.paintCtx.globalCompositeOperation = 'copy';
+    this.paintCtx.globalAlpha = 1;
+    this.paintCtx.drawImage(this.eraserBaseCanvas, 0, 0);
+    this.paintCtx.globalCompositeOperation = 'destination-out';
+    this.paintCtx.globalAlpha = Math.max(0.05, Math.min(1, opacity));
+    this.paintCtx.drawImage(this.scratchCanvas, 0, 0);
+    this.paintCtx.restore();
+  }
+
+  /**
+   * Restores `paintCanvas` from the pre-eraser GPU snapshot when a live eraser stroke is cancelled.
+   */
+  cancelLiveEraser(): void {
+    const { width, height } = this.lineArt;
+    if (this.eraserBaseCanvas) {
+      this.paintCtx.save();
+      this.paintCtx.globalCompositeOperation = 'copy';
+      this.paintCtx.globalAlpha = 1;
+      this.paintCtx.drawImage(this.eraserBaseCanvas, 0, 0);
+      this.paintCtx.restore();
+    }
+    this.scratchCtx.clearRect(0, 0, width, height);
+  }
+
+  /**
+   * Finalizes a live Eraser stroke already rendered into `paintCanvas`.
+   */
+  finishLiveEraser(): void {
+    const { width, height } = this.lineArt;
+    this.scratchCtx.clearRect(0, 0, width, height);
+    this.renderedCount += 1;
+    this.maybeSaveCheckpoint(this.renderedCount);
   }
 
   /**
