@@ -859,6 +859,17 @@ export function App() {
         onSelectTool={handleSelectDockTool}
         onTapActiveTool={handleTapActiveTool}
         onSelectSwatch={(hex, idx) => selectColor(hex, false, idx)}
+        onHoldSwatch={(hex, idx) => {
+          if (hex.toUpperCase() !== color.toUpperCase()) {
+            handleReplaceSwatch(idx, color);
+          } else {
+            selectColor(hex, false, idx);
+            setEditingSwatchIndex(idx);
+            setToolOptionsOpen(false);
+            setMenuOpen(false);
+            setColorPickerOpen(true);
+          }
+        }}
         onEditSwatch={(hex, idx) => {
           selectColor(hex, false, idx);
           setEditingSwatchIndex(idx);

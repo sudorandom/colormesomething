@@ -17,6 +17,7 @@ interface PencilKitDockProps {
   onSelectTool: (tool: DockToolId) => void;
   onTapActiveTool: (tool: DockToolId) => void;
   onSelectSwatch: (hex: string, index: number) => void;
+  onHoldSwatch: (hex: string, index: number) => void;
   onEditSwatch: (hex: string, index: number) => void;
   onOpenColorMixer: () => void;
   onAddQuickColor: () => void;
@@ -243,6 +244,7 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
   onSelectTool,
   onTapActiveTool,
   onSelectSwatch,
+  onHoldSwatch,
   onEditSwatch,
   onOpenColorMixer,
   onAddQuickColor,
@@ -344,7 +346,7 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
                   role="radio"
                   aria-checked={selected}
                   aria-label={`Color ${index + 1} (${hex})`}
-                  title={`${hex} (hold or right-click to edit)`}
+                  title={`${hex} (hold to replace with current color, right-click to edit)`}
                   className={`pk-color-dot ${selected ? 'selected' : ''}`}
                   style={{
                     backgroundColor: hex,
@@ -357,7 +359,7 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
                     }
                     longPressTimerRef.current = window.setTimeout(() => {
                       longPressTriggeredRef.current = true;
-                      onEditSwatch(hex, index);
+                      onHoldSwatch(hex, index);
                     }, 440);
                   }}
                   onPointerUp={() => {

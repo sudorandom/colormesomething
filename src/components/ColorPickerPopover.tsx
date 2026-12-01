@@ -241,7 +241,7 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
       </div>
 
       <div className="palette-footer-row">
-        <span className="palette-tip">Tip: hold or right-click any swatch to edit</span>
+        <span className="palette-tip">Tip: hold any color dot to replace it</span>
         <button
           type="button"
           className="palette-reset-btn"
