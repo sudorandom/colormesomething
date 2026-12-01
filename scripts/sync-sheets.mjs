@@ -19,6 +19,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
 const SHEETS_DIR = path.join(ROOT, 'public', 'sheets');
 const MANIFEST_PATH = path.join(ROOT, 'src', 'data', 'sheets.json');
+const CARD_MANIFEST_PATH = path.join(ROOT, 'src', 'data', 'card-sheets.json');
 const CREDITS_PATH = path.join(ROOT, 'CREDITS.md');
 
 const PASTELKI_BASE = 'https://raw.githubusercontent.com/tobob/pastelki-assets/main';
@@ -126,17 +127,81 @@ const CURATED_POKEMON = [
 
   // Classic starters & kid favorites
   { id: 'pokemon-bulbasaur', title: 'Bulbasaur', pokedexId: 1, difficulty: 'easy' },
+  { id: 'pokemon-venusaur', title: 'Venusaur', pokedexId: 3, difficulty: 'detailed' },
   { id: 'pokemon-charmander', title: 'Charmander', pokedexId: 4, difficulty: 'easy', strokePathIndices: [9], strokeWidth: 1.4 },
+  { id: 'pokemon-charizard', title: 'Charizard', pokedexId: 6, difficulty: 'detailed' },
   { id: 'pokemon-squirtle', title: 'Squirtle', pokedexId: 7, difficulty: 'easy' },
+  { id: 'pokemon-blastoise', title: 'Blastoise', pokedexId: 9, difficulty: 'detailed' },
+  { id: 'pokemon-butterfree', title: 'Butterfree', pokedexId: 12, difficulty: 'medium' },
+  { id: 'pokemon-raichu', title: 'Raichu', pokedexId: 26, difficulty: 'medium' },
+  { id: 'pokemon-clefairy', title: 'Clefairy', pokedexId: 35, difficulty: 'easy' },
+  { id: 'pokemon-vulpix', title: 'Vulpix', pokedexId: 37, difficulty: 'medium' },
+  { id: 'pokemon-ninetales', title: 'Ninetales', pokedexId: 38, difficulty: 'detailed' },
   { id: 'pokemon-jigglypuff', title: 'Jigglypuff', pokedexId: 39, difficulty: 'easy' },
-  { id: 'pokemon-snorlax', title: 'Snorlax', pokedexId: 143, difficulty: 'easy' },
+  { id: 'pokemon-oddish', title: 'Oddish', pokedexId: 43, difficulty: 'easy' },
+  { id: 'pokemon-meowth', title: 'Meowth', pokedexId: 52, difficulty: 'medium' },
   { id: 'pokemon-psyduck', title: 'Psyduck', pokedexId: 54, difficulty: 'easy' },
-  { id: 'pokemon-togepi', title: 'Togepi', pokedexId: 175, difficulty: 'easy' },
-  { id: 'pokemon-piplup', title: 'Piplup', pokedexId: 393, difficulty: 'easy' },
-  { id: 'pokemon-mew', title: 'Mew', pokedexId: 151, difficulty: 'easy' },
-  { id: 'pokemon-pichu', title: 'Pichu', pokedexId: 172, difficulty: 'easy', strokePathIndices: [17, 18], strokeWidth: 1.4 },
+  { id: 'pokemon-growlithe', title: 'Growlithe', pokedexId: 58, difficulty: 'medium' },
+  { id: 'pokemon-arcanine', title: 'Arcanine', pokedexId: 59, difficulty: 'detailed' },
+  { id: 'pokemon-poliwag', title: 'Poliwag', pokedexId: 60, difficulty: 'easy' },
+  { id: 'pokemon-ponyta', title: 'Ponyta', pokedexId: 77, difficulty: 'medium' },
+  { id: 'pokemon-rapidash', title: 'Rapidash', pokedexId: 78, difficulty: 'detailed' },
+  { id: 'pokemon-slowpoke', title: 'Slowpoke', pokedexId: 79, difficulty: 'easy' },
+  { id: 'pokemon-gengar', title: 'Gengar', pokedexId: 94, difficulty: 'easy' },
+  { id: 'pokemon-cubone', title: 'Cubone', pokedexId: 104, difficulty: 'medium' },
+  { id: 'pokemon-chansey', title: 'Chansey', pokedexId: 113, difficulty: 'easy' },
+  { id: 'pokemon-horsea', title: 'Horsea', pokedexId: 116, difficulty: 'easy' },
   { id: 'pokemon-lapras', title: 'Lapras', pokedexId: 131, difficulty: 'medium' },
+  { id: 'pokemon-ditto', title: 'Ditto', pokedexId: 132, difficulty: 'easy' },
+  { id: 'pokemon-snorlax', title: 'Snorlax', pokedexId: 143, difficulty: 'easy' },
+  { id: 'pokemon-dratini', title: 'Dratini', pokedexId: 147, difficulty: 'easy' },
+  { id: 'pokemon-dragonite', title: 'Dragonite', pokedexId: 149, difficulty: 'medium' },
+  { id: 'pokemon-mewtwo', title: 'Mewtwo', pokedexId: 150, difficulty: 'medium' },
+  { id: 'pokemon-mew', title: 'Mew', pokedexId: 151, difficulty: 'easy' },
+
+  // Johto favorites
+  { id: 'pokemon-chikorita', title: 'Chikorita', pokedexId: 152, difficulty: 'easy' },
+  { id: 'pokemon-cyndaquil', title: 'Cyndaquil', pokedexId: 155, difficulty: 'easy' },
+  { id: 'pokemon-totodile', title: 'Totodile', pokedexId: 158, difficulty: 'easy' },
+  { id: 'pokemon-pichu', title: 'Pichu', pokedexId: 172, difficulty: 'easy', strokePathIndices: [17, 18], strokeWidth: 1.4 },
+  { id: 'pokemon-togepi', title: 'Togepi', pokedexId: 175, difficulty: 'easy' },
+  { id: 'pokemon-ampharos', title: 'Ampharos', pokedexId: 181, difficulty: 'medium' },
+  { id: 'pokemon-marill', title: 'Marill', pokedexId: 183, difficulty: 'easy' },
+  { id: 'pokemon-teddiursa', title: 'Teddiursa', pokedexId: 216, difficulty: 'easy' },
+  { id: 'pokemon-phanpy', title: 'Phanpy', pokedexId: 231, difficulty: 'easy' },
+  { id: 'pokemon-lugia', title: 'Lugia', pokedexId: 249, difficulty: 'detailed' },
+  { id: 'pokemon-celebi', title: 'Celebi', pokedexId: 251, difficulty: 'medium' },
+
+  // Hoenn favorites
+  { id: 'pokemon-treecko', title: 'Treecko', pokedexId: 252, difficulty: 'easy' },
   { id: 'pokemon-torchic', title: 'Torchic', pokedexId: 255, difficulty: 'easy' },
+  { id: 'pokemon-mudkip', title: 'Mudkip', pokedexId: 258, difficulty: 'easy' },
+  { id: 'pokemon-gardevoir', title: 'Gardevoir', pokedexId: 282, difficulty: 'medium' },
+  { id: 'pokemon-skitty', title: 'Skitty', pokedexId: 300, difficulty: 'easy' },
+  { id: 'pokemon-swablu', title: 'Swablu', pokedexId: 333, difficulty: 'easy' },
+  { id: 'pokemon-rayquaza', title: 'Rayquaza', pokedexId: 384, difficulty: 'detailed' },
+  { id: 'pokemon-jirachi', title: 'Jirachi', pokedexId: 385, difficulty: 'medium' },
+
+  // Sinnoh favorites
+  { id: 'pokemon-turtwig', title: 'Turtwig', pokedexId: 387, difficulty: 'easy' },
+  { id: 'pokemon-chimchar', title: 'Chimchar', pokedexId: 390, difficulty: 'easy' },
+  { id: 'pokemon-piplup', title: 'Piplup', pokedexId: 393, difficulty: 'easy' },
+  { id: 'pokemon-shinx', title: 'Shinx', pokedexId: 403, difficulty: 'easy' },
+  { id: 'pokemon-pachirisu', title: 'Pachirisu', pokedexId: 417, difficulty: 'easy' },
+  { id: 'pokemon-buneary', title: 'Buneary', pokedexId: 427, difficulty: 'easy' },
+  { id: 'pokemon-riolu', title: 'Riolu', pokedexId: 447, difficulty: 'medium' },
+  { id: 'pokemon-lucario', title: 'Lucario', pokedexId: 448, difficulty: 'detailed' },
+  { id: 'pokemon-shaymin', title: 'Shaymin', pokedexId: 492, difficulty: 'easy' },
+
+  // Unova favorites
+  { id: 'pokemon-victini', title: 'Victini', pokedexId: 494, difficulty: 'medium' },
+  { id: 'pokemon-snivy', title: 'Snivy', pokedexId: 495, difficulty: 'easy' },
+  { id: 'pokemon-tepig', title: 'Tepig', pokedexId: 498, difficulty: 'easy' },
+  { id: 'pokemon-oshawott', title: 'Oshawott', pokedexId: 501, difficulty: 'easy' },
+  { id: 'pokemon-zorua', title: 'Zorua', pokedexId: 570, difficulty: 'medium' },
+  { id: 'pokemon-minccino', title: 'Minccino', pokedexId: 572, difficulty: 'easy' },
+  { id: 'pokemon-emolga', title: 'Emolga', pokedexId: 587, difficulty: 'easy' },
+  { id: 'pokemon-axew', title: 'Axew', pokedexId: 610, difficulty: 'easy' },
 ];
 
 const CURATED_PAVELKUKOV = [
@@ -582,9 +647,24 @@ async function main() {
     };
   });
 
-  // Order: Squirrel first (default sheet), then Pokémon trio & collection, then Pastelki & pavelkukov
+  // Merge any vectorized Pokemon TCG card sheets generated by scripts/vectorize-cards.py
+  let cardEntries = [];
+  try {
+    cardEntries = JSON.parse(await fs.readFile(CARD_MANIFEST_PATH, 'utf8'));
+    console.log(`Merged ${cardEntries.length} vectorized Pokemon card sheets from src/data/card-sheets.json.`);
+  } catch {
+    console.log('No src/data/card-sheets.json found yet; skipping vectorized card merge.');
+  }
+
+  // Order: Squirrel first (default sheet), then Pokémon trio & collection, then Pokémon Cards, then Pastelki & pavelkukov
   const [squirrelSheet, ...restPastelki] = pastelkiEntries;
-  const manifest = [squirrelSheet, ...pokemonEntries, ...restPastelki, ...pavelEntries];
+  const manifest = [
+    squirrelSheet,
+    ...pokemonEntries,
+    ...cardEntries,
+    ...restPastelki,
+    ...pavelEntries,
+  ];
 
   // Remove any stale .svg files in public/sheets/ not in the manifest
   const validFilenames = new Set(manifest.map((s) => `${s.id}.svg`));

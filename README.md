@@ -18,8 +18,8 @@ A touch- and Apple Pencil-optimized coloring and learn-to-draw web application b
 - **Event-Sourced Protobuf Persistence**:
   - Save data is modeled in [`proto/coloring/v1/artwork.proto`](proto/coloring/v1/artwork.proto) and stored locally in IndexedDB as compact binary Protobuf logs of ordered strokes and fills (never flattened raster images).
   - Includes live **Replay** playback and `.pb` backup/restore archives.
-- **108 Curated Child-Friendly Coloring Sheets**:
-  - Sourced across Animals, Pokémon (22 sheets including Eevee, Pikachu, and Glaceon), Dinosaurs, Ocean, Food & Fun, Vehicles, Nature, Space, and Magic, plus custom SVG/PNG/JPG sheet import and instant gallery search. See [`CREDITS.md`](CREDITS.md) for full attribution.
+- **180 Curated Child-Friendly Coloring Sheets**:
+  - Sourced across Animals (23), Pokémon (78 Dream World vectors including Eevee, Pikachu, Glaceon, all Eeveelutions, starters, and legendaries), Pokémon Cards (16 vectorized pure-artwork TCG card scenes), Dinosaurs (10), Ocean (10), Food & Fun (10), Vehicles (9), Nature (9), Space (8), and Magic (7), plus custom SVG/PNG/JPG sheet import and instant gallery search. See [`CREDITS.md`](CREDITS.md) for full attribution.
 
 ## Development
 
@@ -34,7 +34,9 @@ pnpm dev
 ### Useful Commands
 
 - `pnpm run proto:gen`: Regenerate TypeScript Protobuf types from `proto/coloring/v1/artwork.proto`
-- `pnpm run sync-sheets`: Refresh curated SVG coloring sheets and `CREDITS.md`
+- `pnpm run sync-sheets`: Refresh curated SVG coloring sheets, per-sheet palettes, and `CREDITS.md`
+- `pnpm run vectorize-cards`: Vectorize all curated Pokémon TCG card artworks in `scripts/card-sheets.json` (uses `uv` + OpenCV + VTracer) and rebuild the manifest
+- `uv run scripts/vectorize-cards.py --card <cardId> --title "Name"`: Vectorize any individual Pokémon TCG card artwork by ID (crops strictly inside the art window with zero card text)
 - `pnpm test`: Run Vitest unit tests
 - `pnpm build`: Type-check and build the production bundle (`dist/`)
 

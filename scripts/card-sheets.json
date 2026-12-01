@@ -1,0 +1,149 @@
+[
+  {
+    "id": "card-glaceon-prismatic",
+    "cardId": "sv8pt5-25",
+    "title": "Glaceon (Prismatic Art)",
+    "category": "pokemon-cards",
+    "difficulty": "medium",
+    "crop": "sv",
+    "detail": "clean",
+    "maskStageCorner": true
+  },
+  {
+    "id": "card-eevee-151",
+    "cardId": "sv3pt5-133",
+    "title": "Eevee (151 Art)",
+    "category": "pokemon-cards",
+    "difficulty": "medium",
+    "crop": "sv",
+    "detail": "clean"
+  },
+  {
+    "id": "card-pikachu-base",
+    "cardId": "base1-58",
+    "title": "Pikachu (Classic Base Art)",
+    "category": "pokemon-cards",
+    "difficulty": "easy",
+    "crop": "wotc",
+    "detail": "clean"
+  },
+  {
+    "id": "card-eevee-evolving",
+    "cardId": "swsh7-125",
+    "title": "Eevee (Meadow Art)",
+    "category": "pokemon-cards",
+    "difficulty": "medium",
+    "crop": "swsh",
+    "detail": "clean"
+  },
+  {
+    "id": "card-eevee-prismatic",
+    "cardId": "sv8pt5-74",
+    "title": "Eevee (Prismatic Art)",
+    "category": "pokemon-cards",
+    "difficulty": "medium",
+    "crop": "sv",
+    "detail": "clean"
+  },
+  {
+    "id": "card-pikachu-151",
+    "cardId": "sv3pt5-25",
+    "title": "Pikachu (151 Art)",
+    "category": "pokemon-cards",
+    "difficulty": "medium",
+    "crop": "sv",
+    "detail": "clean"
+  },
+  {
+    "id": "card-pikachu-evolving",
+    "cardId": "swsh7-49",
+    "title": "Pikachu (Evolving Skies Art)",
+    "category": "pokemon-cards",
+    "difficulty": "easy",
+    "crop": "swsh",
+    "detail": "clean"
+  },
+  {
+    "id": "card-sylveon-prismatic",
+    "cardId": "sv8pt5-40",
+    "title": "Sylveon (Prismatic Art)",
+    "category": "pokemon-cards",
+    "difficulty": "medium",
+    "crop": "sv",
+    "detail": "clean",
+    "maskStageCorner": true
+  },
+  {
+    "id": "card-umbreon-prismatic",
+    "cardId": "sv8pt5-59",
+    "title": "Umbreon (Prismatic Art)",
+    "category": "pokemon-cards",
+    "difficulty": "medium",
+    "crop": "sv",
+    "detail": "clean",
+    "maskStageCorner": true
+  },
+  {
+    "id": "card-charizard-base",
+    "cardId": "base1-4",
+    "title": "Charizard (Classic Base Art)",
+    "category": "pokemon-cards",
+    "difficulty": "detailed",
+    "crop": "wotc",
+    "detail": "balanced"
+  },
+  {
+    "id": "card-bulbasaur-base",
+    "cardId": "base1-44",
+    "title": "Bulbasaur (Classic Base Art)",
+    "category": "pokemon-cards",
+    "difficulty": "easy",
+    "crop": "wotc",
+    "detail": "clean"
+  },
+  {
+    "id": "card-charmander-base",
+    "cardId": "base1-46",
+    "title": "Charmander (Classic Base Art)",
+    "category": "pokemon-cards",
+    "difficulty": "easy",
+    "crop": "wotc",
+    "detail": "clean"
+  },
+  {
+    "id": "card-squirtle-base",
+    "cardId": "base1-63",
+    "title": "Squirtle (Classic Base Art)",
+    "category": "pokemon-cards",
+    "difficulty": "easy",
+    "crop": "wotc",
+    "detail": "clean"
+  },
+  {
+    "id": "card-bulbasaur-151",
+    "cardId": "sv3pt5-1",
+    "title": "Bulbasaur (151 Art)",
+    "category": "pokemon-cards",
+    "difficulty": "medium",
+    "crop": "sv",
+    "detail": "clean"
+  },
+  {
+    "id": "card-charmander-151",
+    "cardId": "sv3pt5-4",
+    "title": "Charmander (151 Art)",
+    "category": "pokemon-cards",
+    "difficulty": "medium",
+    "crop": "sv",
+    "detail": "clean"
+  },
+  {
+    "id": "card-squirtle-151",
+    "cardId": "sv3pt5-7",
+    "title": "Squirtle (151 Art)",
+    "category": "pokemon-cards",
+    "difficulty": "medium",
+    "crop": "sv",
+    "detail": "clean"
+  }
+]

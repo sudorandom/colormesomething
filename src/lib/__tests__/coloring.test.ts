@@ -117,6 +117,9 @@ describe('Protobuf operation-log save model', () => {
     expect(glaceonDefaults.length).toBeGreaterThanOrEqual(8);
     expect(glaceonDefaults[0]).toBe('#007A95'); // Glaceon icy teal hero swatch
 
+    const cardGlaceonDefaults = getDefaultPaletteForSheet('card-glaceon-prismatic');
+    expect(cardGlaceonDefaults.length).toBeGreaterThanOrEqual(8);
+
     const customPalette = ['#00A0CF', '#D2ECFA', '#FF99C8', '#2B2D42'];
     const base = createNewArtwork({
       sheetId: 'pokemon-glaceon',
