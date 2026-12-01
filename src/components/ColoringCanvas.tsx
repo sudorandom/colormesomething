@@ -219,7 +219,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       setEngineVersion((v) => v + 1);
     }, [lineArt, loading]);
 
-    // Draw line overlay / trace guide canvas ONCE when sheet or Fill/Freehand vs Trace mode changes
+    // Draw line overlay / trace guide canvas whenever artwork, sheet, or Color/Trace mode changes
     useEffect(() => {
       if (!lineArt || loading) return;
       const lineEl = lineCanvasRef.current;
@@ -229,7 +229,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
 
       ctx.clearRect(0, 0, lineArt.width, lineArt.height);
       ctx.drawImage(isTraceMode ? lineArt.traceGuideCanvas : lineArt.lineOverlayCanvas, 0, 0);
-    }, [lineArt, loading, isTraceMode]);
+    }, [artwork.id, lineArt, loading, isTraceMode]);
 
     // Refit cleanly on container resize (e.g. iPad orientation flip)
     useEffect(() => {

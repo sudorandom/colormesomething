@@ -1,5 +1,5 @@
 import React, { useRef } from 'react';
-import { ChevronDown, PenTool, Pipette, Plus } from 'lucide-react';
+import { ChevronDown, PenTool, Plus } from 'lucide-react';
 import { StrokeTool } from '../gen/coloring/v1/artwork_pb';
 import { isLightColor } from '../lib/color';
 
@@ -20,7 +20,6 @@ interface PencilKitDockProps {
   onEditSwatch: (hex: string, index: number) => void;
   onOpenColorMixer: () => void;
   onAddQuickColor: () => void;
-  onToggleEyedropper: () => void;
   onToggleCollapsed: () => void;
 }
 
@@ -246,7 +245,6 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
   onEditSwatch,
   onOpenColorMixer,
   onAddQuickColor,
-  onToggleEyedropper,
   onToggleCollapsed,
 }) => {
   const longPressTimerRef = useRef<number | null>(null);
@@ -339,7 +337,7 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
               const light = isLightColor(hex);
               return (
                 <button
-                  key={`${index}-${hex}`}
+                  key={index}
                   type="button"
                   role="radio"
                   aria-checked={selected}
@@ -418,18 +416,6 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
               style={{ backgroundColor: color, opacity }}
               aria-hidden="true"
             />
-          </button>
-
-          {/* Quick Eyedropper */}
-          <button
-            type="button"
-            className={`pk-utility-btn ${eyedropperActive ? 'active' : ''}`}
-            aria-pressed={eyedropperActive}
-            onClick={onToggleEyedropper}
-            aria-label="Sample color from page"
-            title="Pick color from page (I)"
-          >
-            <Pipette size={17} />
           </button>
 
           {/* Collapse floating palette (iPadOS Notes style) */}

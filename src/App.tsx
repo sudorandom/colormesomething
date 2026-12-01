@@ -157,6 +157,7 @@ export function App() {
         setArtwork(latest);
         if (latest.traceMode) {
           setTraceMode(true);
+          setGuideVisible(true);
           setActiveDockTool('pencil');
           setColor(TRACE_DEFAULT_COLOR);
           setSelectedSwatchIndex(null);
@@ -459,6 +460,23 @@ export function App() {
     showToast(`Reset to ${artwork.sheetTitle} colors`);
   }, [artwork.sheetId, artwork.sheetTitle, traceMode, updatePagePalette, showToast]);
 
+  const handleCreateQuickSwatch = useCallback(() => {
+    const initialHex = '#000000';
+    const next = [...activePalette, initialHex];
+    const newIndex = next.length - 1;
+    updatePagePalette(next);
+    setColor(initialHex);
+    setSelectedSwatchIndex(newIndex);
+    setEditingSwatchIndex(newIndex);
+    setEyedropperActive(false);
+    setToolOptionsOpen(false);
+    setMenuOpen(false);
+    setActiveDockTool((prev) =>
+      prev === 'eraser' ? (traceMode ? 'pencil' : 'marker') : prev,
+    );
+    setColorPickerOpen(true);
+  }, [activePalette, traceMode, updatePagePalette]);
+
   const handleSelectSheet = useCallback(
     (sheet: ColoringSheet) => {
       canvasRef.current?.stopReplay();
@@ -470,7 +488,10 @@ export function App() {
         paletteColors: sheetPalette,
       });
       setArtwork(fresh);
-      if (!traceMode && sheetPalette.length > 0) {
+      if (traceMode) {
+        setGuideVisible(true);
+        setGuideOpacity((prev) => (prev < 0.08 ? 0.28 : prev));
+      } else if (sheetPalette.length > 0) {
         setColor(sheetPalette[0]);
         setSelectedSwatchIndex(0);
         savedColorModePrefs.current.color = sheetPalette[0];
@@ -493,7 +514,10 @@ export function App() {
       });
       setArtwork(fresh);
       persistArtwork(fresh, true);
-      if (!traceMode && customPalette.length > 0) {
+      if (traceMode) {
+        setGuideVisible(true);
+        setGuideOpacity((prev) => (prev < 0.08 ? 0.28 : prev));
+      } else if (customPalette.length > 0) {
         setColor(customPalette[0]);
         setSelectedSwatchIndex(0);
       }
@@ -511,12 +535,16 @@ export function App() {
         saved.paletteColors.length > 0
           ? saved.paletteColors
           : getDefaultPaletteForSheet(saved.sheetId);
-      if (saved.traceMode && !traceMode) {
-        setTraceMode(true);
-        setActiveDockTool('pencil');
-        setColor(TRACE_DEFAULT_COLOR);
-        setSelectedSwatchIndex(null);
-      } else if (!saved.traceMode) {
+      if (saved.traceMode) {
+        setGuideVisible(true);
+        setGuideOpacity((prev) => (prev < 0.08 ? 0.28 : prev));
+        if (!traceMode) {
+          setTraceMode(true);
+          setActiveDockTool('pencil');
+          setColor(TRACE_DEFAULT_COLOR);
+          setSelectedSwatchIndex(null);
+        }
+      } else {
         if (traceMode) {
           setTraceMode(false);
           setActiveDockTool('fill');
@@ -538,6 +566,10 @@ export function App() {
       if (id === artwork.id) {
         if (remaining.length > 0) {
           setArtwork(remaining[0].artwork);
+          if (remaining[0].artwork.traceMode) {
+            setGuideVisible(true);
+            setGuideOpacity((prev) => (prev < 0.08 ? 0.28 : prev));
+          }
         } else {
           setArtwork(
             createNewArtwork({
@@ -547,6 +579,10 @@ export function App() {
               paletteColors: DEFAULT_SHEET_PALETTE,
             }),
           );
+          if (traceMode) {
+            setGuideVisible(true);
+            setGuideOpacity((prev) => (prev < 0.08 ? 0.28 : prev));
+          }
         }
       }
       showToast('Removed saved page');
@@ -565,8 +601,12 @@ export function App() {
     });
     setArtwork(next);
     persistArtwork(next, true);
+    if (traceMode) {
+      setGuideVisible(true);
+      setGuideOpacity((prev) => (prev < 0.08 ? 0.28 : prev));
+    }
     showToast('Page cleared (tap Redo to restore)');
-  }, [artwork, persistArtwork, showToast]);
+  }, [artwork, traceMode, persistArtwork, showToast]);
 
   const handleDownloadPng = useCallback(
     (hideTraceGuide = false) => {
@@ -854,25 +894,12 @@ export function App() {
           setColorPickerOpen(true);
         }}
         onOpenColorMixer={() => {
-          setEditingSwatchIndex(null);
+          setEditingSwatchIndex(selectedSwatchIndex);
           setToolOptionsOpen(false);
           setMenuOpen(false);
           setColorPickerOpen((prev) => !prev);
         }}
-        onAddQuickColor={() => {
-          setEditingSwatchIndex(null);
-          setToolOptionsOpen(false);
-          setMenuOpen(false);
-          setColorPickerOpen(true);
-        }}
-        onToggleEyedropper={() => {
-          closeAllPopovers();
-          setEyedropperActive((prev) => {
-            const next = !prev;
-            if (next) showToast('Tap anywhere on the page to pick a color');
-            return next;
-          });
-        }}
+        onAddQuickColor={handleCreateQuickSwatch}
         onToggleCollapsed={() => {
           closeAllPopovers();
           setDockCollapsed((prev) => !prev);
@@ -984,38 +1011,15 @@ export function App() {
 
           <div className="menu-divider" />
 
-          {traceMode ? (
-            <>
-              <button
-                type="button"
-                className="menu-item"
-                role="menuitem"
-                onClick={() => handleDownloadPng(true)}
-              >
-                <Download size={17} />
-                <span>Save My Drawing (.png)</span>
-              </button>
-              <button
-                type="button"
-                className="menu-item"
-                role="menuitem"
-                onClick={() => handleDownloadPng(false)}
-              >
-                <Download size={17} />
-                <span>Save With Guide (.png)</span>
-              </button>
-            </>
-          ) : (
-            <button
-              type="button"
-              className="menu-item"
-              role="menuitem"
-              onClick={() => handleDownloadPng(false)}
-            >
-              <Download size={17} />
-              <span>Save Picture (.png)</span>
-            </button>
-          )}
+          <button
+            type="button"
+            className="menu-item"
+            role="menuitem"
+            onClick={() => handleDownloadPng(traceMode)}
+          >
+            <Download size={17} />
+            <span>{traceMode ? 'Save My Drawing (.png)' : 'Save Picture (.png)'}</span>
+          </button>
 
           <button
             type="button"

@@ -1,5 +1,23 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { BookOpen, Download, FolderHeart, Scale, Search, Trash2, Upload, X } from 'lucide-react';
+import {
+  Bone,
+  BookOpen,
+  Car,
+  Download,
+  Fish,
+  FolderHeart,
+  IceCreamCone,
+  Layers,
+  LayoutGrid,
+  PawPrint,
+  Rocket,
+  Search,
+  Trash2,
+  Trees,
+  Upload,
+  WandSparkles,
+  X,
+} from 'lucide-react';
 import type { SavedArtwork } from '../gen/coloring/v1/artwork_pb';
 import { renderArtworkPreviewCanvas } from '../lib/artworkEngine';
 import { convertUploadedFileToSvg, prepareLineArt } from '../lib/lineArt';
@@ -13,6 +31,52 @@ import {
 } from '../types/sheets';
 
 type GalleryTab = 'sheets' | 'saved' | 'credits';
+
+const PokeballIcon: React.FC<{ size?: number }> = ({ size = 14 }) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <circle cx="12" cy="12" r="9.5" />
+    <line x1="2.5" y1="12" x2="9" y2="12" />
+    <line x1="15" y1="12" x2="21.5" y2="12" />
+    <circle cx="12" cy="12" r="3" />
+  </svg>
+);
+
+const CategoryIcon: React.FC<{ id: SheetCategory }> = ({ id }) => {
+  switch (id) {
+    case 'all':
+      return <LayoutGrid size={14} aria-hidden="true" />;
+    case 'pokemon':
+      return <PokeballIcon size={14} />;
+    case 'pokemon-cards':
+      return <Layers size={14} aria-hidden="true" />;
+    case 'animals':
+      return <PawPrint size={14} aria-hidden="true" />;
+    case 'dinosaurs':
+      return <Bone size={14} aria-hidden="true" />;
+    case 'ocean':
+      return <Fish size={14} aria-hidden="true" />;
+    case 'space':
+      return <Rocket size={14} aria-hidden="true" />;
+    case 'vehicles':
+      return <Car size={14} aria-hidden="true" />;
+    case 'magic':
+      return <WandSparkles size={14} aria-hidden="true" />;
+    case 'nature':
+      return <Trees size={14} aria-hidden="true" />;
+    case 'food':
+      return <IceCreamCone size={14} aria-hidden="true" />;
+  }
+};
 
 interface SavedArtworkItem {
   artwork: SavedArtwork;
@@ -228,39 +292,33 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
       <div className="gallery-sheet" onClick={(e) => e.stopPropagation()}>
         <header className="gallery-header">
           <div className="gallery-title-group">
-            <h1 className="gallery-title">Squirrel Coloring</h1>
-            <div className="gallery-tabs" role="tablist">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={tab === 'sheets'}
-                className={`gallery-tab ${tab === 'sheets' ? 'active' : ''}`}
-                onClick={() => setTab('sheets')}
-              >
-                <BookOpen size={16} />
-                <span>Pages ({COLORING_SHEETS.length})</span>
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={tab === 'saved'}
-                className={`gallery-tab ${tab === 'saved' ? 'active' : ''}`}
-                onClick={() => setTab('saved')}
-              >
-                <FolderHeart size={16} />
-                <span>My Book ({savedArtworks.length})</span>
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={tab === 'credits'}
-                className={`gallery-tab ${tab === 'credits' ? 'active' : ''}`}
-                onClick={() => setTab('credits')}
-              >
-                <Scale size={16} />
-                <span>Credits</span>
-              </button>
-            </div>
+            <h1 className="gallery-title">
+              {tab === 'credits' ? 'Sheet Credits & Licenses' : 'Squirrel Coloring'}
+            </h1>
+            {tab !== 'credits' && (
+              <div className="gallery-tabs" role="tablist">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={tab === 'sheets'}
+                  className={`gallery-tab ${tab === 'sheets' ? 'active' : ''}`}
+                  onClick={() => setTab('sheets')}
+                >
+                  <BookOpen size={16} />
+                  <span>Pages ({COLORING_SHEETS.length})</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={tab === 'saved'}
+                  className={`gallery-tab ${tab === 'saved' ? 'active' : ''}`}
+                  onClick={() => setTab('saved')}
+                >
+                  <FolderHeart size={16} />
+                  <span>My Book ({savedArtworks.length})</span>
+                </button>
+              </div>
+            )}
           </div>
 
           <button
@@ -284,7 +342,8 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                     className={`category-pill ${category === cat.id ? 'active' : ''}`}
                     onClick={() => setCategory(cat.id)}
                   >
-                    {cat.label}
+                    <CategoryIcon id={cat.id} />
+                    <span>{cat.label}</span>
                   </button>
                 ))}
               </div>
