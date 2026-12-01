@@ -30,48 +30,48 @@ interface PencilKitDockProps {
  */
 const FillBucketToolSvg: React.FC<{ color: string; opacity: number }> = ({ color, opacity }) => (
   <svg viewBox="0 0 44 68" className="pk-tool-svg" aria-hidden="true">
-    {/* Falling paint drop */}
-    <path
-      d="M11 23 C11 23 6 30 6 33.5 C6 36.5 8.2 38.5 11 38.5 C13.8 38.5 16 36.5 16 33.5 C16 30 11 23 11 23 Z"
-      fill={color}
-      fillOpacity={Math.max(0.28, opacity)}
-      stroke="#1C1C1E"
-      strokeWidth="1.5"
-    />
-    {/* Tilted bucket body */}
-    <g transform="translate(3, 4)">
+    {/* Clean tilted paint bucket + falling paint drop */}
+    <g transform="translate(0, 10)">
+      {/* Falling paint drop */}
       <path
-        d="M11 20 L27 11 L37 29 C38.3 31.4 37.5 34.4 35.1 35.7 L25.6 41 C23.2 42.3 20.2 41.5 18.9 39.1 Z"
-        fill="#F4F4F6"
-        stroke="#1C1C1E"
-        strokeWidth="1.8"
-        strokeLinejoin="round"
-      />
-      {/* Paint band inside bucket */}
-      <path
-        d="M13 24 L29 15 L33.5 23 L17.5 32 Z"
+        d="M9.5 23 C9.5 23 4.5 30 4.5 34 C4.5 37.2 6.8 39.5 9.5 39.5 C12.2 39.5 14.5 37.2 14.5 34 C14.5 30 9.5 23 9.5 23 Z"
         fill={color}
         fillOpacity={Math.max(0.28, opacity)}
-      />
-      {/* Bucket rim lip */}
-      <path
-        d="M9.5 20.5 L28 10.2"
         stroke="#1C1C1E"
-        strokeWidth="2.4"
-        strokeLinecap="round"
+        strokeWidth="1.6"
       />
-      {/* Wire handle */}
-      <path
-        d="M19 15 C19 8.5 28 7 29.5 13"
-        fill="none"
-        stroke="#6E6E73"
-        strokeWidth="1.7"
-        strokeLinecap="round"
-      />
+      {/* Tilted bucket body */}
+      <g transform="translate(3, 1)">
+        <path
+          d="M10 21 L27 11 L38 30 C39.4 32.5 38.5 35.6 36 37 L26 42.6 C23.5 44 20.4 43.1 19 40.6 Z"
+          fill="#F4F4F6"
+          stroke="#1C1C1E"
+          strokeWidth="1.8"
+          strokeLinejoin="round"
+        />
+        {/* Paint fill band */}
+        <path
+          d="M12.5 25 L29.5 15.5 L34.5 24.5 L17.5 34 Z"
+          fill={color}
+          fillOpacity={Math.max(0.28, opacity)}
+        />
+        {/* Bucket rim lip */}
+        <path
+          d="M8.5 21.8 L28.2 10.4"
+          stroke="#1C1C1E"
+          strokeWidth="2.5"
+          strokeLinecap="round"
+        />
+        {/* Wire handle */}
+        <path
+          d="M18.5 15.5 C18.5 8.5 28.5 7 30 13.5"
+          fill="none"
+          stroke="#6E6E73"
+          strokeWidth="1.8"
+          strokeLinecap="round"
+        />
+      </g>
     </g>
-    {/* Subtle lower handle stem so it aligns with other upright tools */}
-    <rect x="16" y="45" width="12" height="24" rx="4" fill="#EAEAEF" stroke="#1C1C1E" strokeWidth="1.5" />
-    <rect x="16" y="51" width="12" height="6" fill={color} fillOpacity={Math.max(0.28, opacity)} />
   </svg>
 );
 
