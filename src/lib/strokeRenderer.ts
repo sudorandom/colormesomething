@@ -1,6 +1,13 @@
 import { StrokeTool, type StrokeOperation, type StrokePoint } from '../gen/coloring/v1/artwork_pb';
 import { hexToRgb } from './color';
 
+export interface StrokePointLike {
+  x: number;
+  y: number;
+  pressure: number;
+  tilt: number;
+}
+
 /**
  * Fast, deterministic 32-bit PRNG (Mulberry32) so textured strokes like Crayon
  * replay pixel-for-pixel identically across sessions and devices.
@@ -48,39 +55,48 @@ function getEffectiveRadius(
 
 /**
  * Stamps a single textured waxy crayon dab onto the target context using the deterministic RNG.
+ * Uses pre-built fill styles to minimize allocations during 120Hz Apple Pencil strokes.
  */
 function drawCrayonDab(
   ctx: CanvasRenderingContext2D,
   x: number,
   y: number,
   radius: number,
-  r: number,
-  g: number,
-  b: number,
+  styles: [string, string, string],
   rng: () => number,
 ) {
   // Subtle solid core for color presence
-  ctx.fillStyle = `rgba(${r},${g},${b},0.35)`;
+  ctx.fillStyle = styles[0];
   ctx.beginPath();
-  ctx.arc(x, y, radius * 0.58, 0, Math.PI * 2);
+  ctx.arc(x, y, radius * 0.56, 0, Math.PI * 2);
   ctx.fill();
 
-  // Granular waxy speckles that mimic paper tooth
-  const grains = Math.max(8, Math.min(36, Math.floor(radius * 2.2)));
+  // Granular waxy speckles that mimic paper tooth (capped for silky 120fps on iPad)
+  const grains = Math.max(6, Math.min(20, Math.floor(radius * 1.45)));
+  const scale = Math.min(2.3, radius / 8.5);
   for (let i = 0; i < grains; i++) {
     const angle = rng() * Math.PI * 2;
     const dist = Math.sqrt(rng()) * radius;
     const gx = x + Math.cos(angle) * dist;
     const gy = y + Math.sin(angle) * dist;
-    const grainSize = Math.max(1.2, (0.8 + rng() * 1.9) * Math.min(2.2, radius / 9));
-    const grainAlpha = 0.35 + rng() * 0.65;
-    ctx.fillStyle = `rgba(${r},${g},${b},${grainAlpha.toFixed(2)})`;
+    const grainSize = Math.max(1.3, (0.9 + rng() * 1.9) * scale);
+    ctx.fillStyle = rng() > 0.45 ? styles[2] : styles[1];
     ctx.fillRect(gx - grainSize * 0.5, gy - grainSize * 0.5, grainSize, grainSize);
   }
 }
 
+function makeCrayonStyles(r: number, g: number, b: number): [string, string, string] {
+  return [
+    `rgba(${r},${g},${b},0.36)`,
+    `rgba(${r},${g},${b},0.62)`,
+    `rgba(${r},${g},${b},0.92)`,
+  ];
+}
+
 /**
- * Draws a smooth marker/eraser dab segment between two points with interpolated radius.
+ * Fast GPU-friendly round-cap segment renderer for Marker, Pencil, and Eraser.
+ * Uses a single `stroke()` call when width change is small (typical for 120Hz Apple Pencil events)
+ * and subdivides cleanly only when pressure changes sharply over a longer jump.
  */
 function drawSmoothSegment(
   ctx: CanvasRenderingContext2D,
@@ -95,19 +111,45 @@ function drawSmoothSegment(
   const dx = x1 - x0;
   const dy = y1 - y0;
   const dist = Math.hypot(dx, dy);
-  const avgR = (r0 + r1) * 0.5;
-  const step = Math.max(1.2, avgR * 0.25);
-  const steps = Math.max(1, Math.ceil(dist / step));
 
-  ctx.fillStyle = color;
-  for (let i = 0; i <= steps; i++) {
-    const t = i / steps;
-    const px = x0 + dx * t;
-    const py = y0 + dy * t;
-    const pr = r0 + (r1 - r0) * t;
+  if (dist < 0.5) {
+    ctx.fillStyle = color;
     ctx.beginPath();
-    ctx.arc(px, py, pr, 0, Math.PI * 2);
+    ctx.arc(x0, y0, Math.max(r0, r1), 0, Math.PI * 2);
     ctx.fill();
+    return;
+  }
+
+  ctx.strokeStyle = color;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  const dr = Math.abs(r1 - r0);
+  if (dr <= 1.2 || dist <= 4) {
+    ctx.lineWidth = r0 + r1;
+    ctx.beginPath();
+    ctx.moveTo(x0, y0);
+    ctx.lineTo(x1, y1);
+    ctx.stroke();
+    return;
+  }
+
+  // Smooth pressure taper over longer strokes with minimal draw calls
+  const steps = Math.max(2, Math.min(8, Math.ceil(dr / 1.2)));
+  let px = x0;
+  let py = y0;
+  for (let i = 1; i <= steps; i++) {
+    const t = i / steps;
+    const nx = x0 + dx * t;
+    const ny = y0 + dy * t;
+    const r = r0 + (r1 - r0) * ((i - 0.5) / steps);
+    ctx.lineWidth = r * 2;
+    ctx.beginPath();
+    ctx.moveTo(px, py);
+    ctx.lineTo(nx, ny);
+    ctx.stroke();
+    px = nx;
+    py = ny;
   }
 }
 
@@ -122,14 +164,14 @@ function drawCrayonSegment(
   x1: number,
   y1: number,
   r1: number,
-  rgb: { r: number; g: number; b: number },
+  styles: [string, string, string],
   rng: () => number,
 ) {
   const dx = x1 - x0;
   const dy = y1 - y0;
   const dist = Math.hypot(dx, dy);
   const avgR = (r0 + r1) * 0.5;
-  const step = Math.max(2.0, avgR * 0.36);
+  const step = Math.max(2.6, avgR * 0.45);
   const steps = Math.max(1, Math.ceil(dist / step));
 
   for (let i = 0; i <= steps; i++) {
@@ -137,7 +179,7 @@ function drawCrayonSegment(
     const px = x0 + dx * t;
     const py = y0 + dy * t;
     const pr = r0 + (r1 - r0) * t;
-    drawCrayonDab(ctx, px, py, pr, rgb.r, rgb.g, rgb.b, rng);
+    drawCrayonDab(ctx, px, py, pr, styles, rng);
   }
 }
 
@@ -159,6 +201,7 @@ export function renderStrokeToScratch(
   const tool = op.tool;
   const drawColor = tool === StrokeTool.ERASER ? '#000000' : op.color;
   const rgb = hexToRgb(drawColor);
+  const crayonStyles = makeCrayonStyles(rgb.r, rgb.g, rgb.b);
   const rng = createSeededRng(op.seed || 1);
 
   const ptX = (p: StrokePoint) => p.x * width;
@@ -170,7 +213,7 @@ export function renderStrokeToScratch(
     const y = ptY(points[0]);
     const r = ptR(points[0]);
     if (tool === StrokeTool.CRAYON) {
-      drawCrayonDab(scratchCtx, x, y, r, rgb.r, rgb.g, rgb.b, rng);
+      drawCrayonDab(scratchCtx, x, y, r, crayonStyles, rng);
     } else {
       scratchCtx.fillStyle = drawColor;
       scratchCtx.beginPath();
@@ -180,7 +223,6 @@ export function renderStrokeToScratch(
     return;
   }
 
-  // Quadratic midpoint smoothing across stroke points for silky Apple Pencil & finger curves
   let prevX = ptX(points[0]);
   let prevY = ptY(points[0]);
   let prevR = ptR(points[0]);
@@ -196,9 +238,8 @@ export function renderStrokeToScratch(
       const midY = (currY + ptY(next)) * 0.5;
       const midR = (currR + ptR(next)) * 0.5;
 
-      // Subdivide quadratic curve (prev -> curr control -> mid) into small linear steps
       const chord = Math.hypot(midX - prevX, midY - prevY);
-      const subSteps = Math.max(1, Math.min(8, Math.ceil(chord / Math.max(4, currR * 0.5))));
+      const subSteps = Math.max(1, Math.min(5, Math.ceil(chord / Math.max(8, currR * 0.85))));
 
       let sx = prevX;
       let sy = prevY;
@@ -212,7 +253,7 @@ export function renderStrokeToScratch(
         const nr = inv * prevR + t * midR;
 
         if (tool === StrokeTool.CRAYON) {
-          drawCrayonSegment(scratchCtx, sx, sy, sr, nx, ny, nr, rgb, rng);
+          drawCrayonSegment(scratchCtx, sx, sy, sr, nx, ny, nr, crayonStyles, rng);
         } else {
           drawSmoothSegment(scratchCtx, sx, sy, sr, nx, ny, nr, drawColor);
         }
@@ -227,7 +268,7 @@ export function renderStrokeToScratch(
       prevR = midR;
     } else {
       if (tool === StrokeTool.CRAYON) {
-        drawCrayonSegment(scratchCtx, prevX, prevY, prevR, currX, currY, currR, rgb, rng);
+        drawCrayonSegment(scratchCtx, prevX, prevY, prevR, currX, currY, currR, crayonStyles, rng);
       } else {
         drawSmoothSegment(scratchCtx, prevX, prevY, prevR, currX, currY, currR, drawColor);
       }
@@ -238,16 +279,9 @@ export function renderStrokeToScratch(
   }
 }
 
-export interface StrokePointLike {
-  x: number;
-  y: number;
-  pressure: number;
-  tilt: number;
-}
-
 /**
  * Incremental live segment renderer used while the user is actively dragging a finger or Apple Pencil,
- * keeping 60-120fps responsiveness without re-rendering the entire stroke from point 0 on every move.
+ * drawing straight to the GPU-composited scratch canvas layer with zero full-canvas redraws.
  */
 export function renderLiveSegmentToScratch(
   scratchCtx: CanvasRenderingContext2D,
@@ -261,7 +295,9 @@ export function renderLiveSegmentToScratch(
   rng: () => number,
 ): void {
   const baseDiameterPx = Math.max(2, size * width);
-  const drawColor = tool === StrokeTool.ERASER ? '#000000' : color;
+  // Live eraser draws crisp white onto the scratch layer (above paintCanvas) for zero-copy preview;
+  // on pointerup, scratchCanvas's alpha channel is stamped onto paintCanvas with `destination-out`.
+  const drawColor = tool === StrokeTool.ERASER ? '#FFFFFF' : color;
   const x0 = prev.x * width;
   const y0 = prev.y * height;
   const r0 = getEffectiveRadius(baseDiameterPx, prev.pressure, prev.tilt, tool);
@@ -271,7 +307,7 @@ export function renderLiveSegmentToScratch(
 
   if (tool === StrokeTool.CRAYON) {
     const rgb = hexToRgb(drawColor);
-    drawCrayonSegment(scratchCtx, x0, y0, r0, x1, y1, r1, rgb, rng);
+    drawCrayonSegment(scratchCtx, x0, y0, r0, x1, y1, r1, makeCrayonStyles(rgb.r, rgb.g, rgb.b), rng);
   } else {
     drawSmoothSegment(scratchCtx, x0, y0, r0, x1, y1, r1, drawColor);
   }

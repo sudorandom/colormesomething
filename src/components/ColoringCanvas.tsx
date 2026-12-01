@@ -9,7 +9,11 @@ import { ArtworkEngine } from '../lib/artworkEngine';
 import { clamp } from '../lib/color';
 import { prepareLineArt, type PreparedLineArt } from '../lib/lineArt';
 import { createFillOp, createStrokeOp } from '../lib/storage';
-import { createSeededRng, renderLiveSegmentToScratch } from '../lib/strokeRenderer';
+import {
+  createSeededRng,
+  renderLiveSegmentToScratch,
+  type StrokePointLike,
+} from '../lib/strokeRenderer';
 
 export type ColoringMode = 'fill' | 'freehand' | 'trace';
 
@@ -50,7 +54,8 @@ interface ActiveStrokeState {
   seed: number;
   rng: () => number;
   startedAt: number;
-  points: { x: number; y: number; pressure: number; tilt: number }[];
+  points: StrokePointLike[];
+  lastDrawnIndex: number;
 }
 
 interface GesturePoint {
@@ -88,10 +93,14 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
     ref,
   ) => {
     const stageRef = useRef<HTMLDivElement>(null);
-    const canvasRef = useRef<HTMLCanvasElement>(null);
+    // 3 GPU-composited stacked canvases: paint (committed), scratch (active stroke), line (outlines/guide)
+    const paintCanvasRef = useRef<HTMLCanvasElement>(null);
+    const scratchCanvasRef = useRef<HTMLCanvasElement>(null);
+    const lineCanvasRef = useRef<HTMLCanvasElement>(null);
 
     const engineRef = useRef<ArtworkEngine | null>(null);
     const [lineArt, setLineArt] = useState<PreparedLineArt | null>(null);
+    const [engineVersion, setEngineVersion] = useState(0);
     const [loading, setLoading] = useState(true);
     const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -113,8 +122,9 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
     const replayTimerRef = useRef<number | null>(null);
     const replaySpeedRef = useRef<1 | 2 | 4>(1);
 
-    // Active pointer & multi-touch gesture refs
+    // Active pointer, rAF stroke batching, & multi-touch gesture refs
     const activeStrokeRef = useRef<ActiveStrokeState | null>(null);
+    const strokeRafRef = useRef<number | null>(null);
     const touchPointersRef = useRef<Map<number, GesturePoint>>(new Map());
     const maxTouchCountRef = useRef(0);
     const gestureStartTimeRef = useRef(0);
@@ -136,6 +146,9 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
     const eyedropperPointerRef = useRef<number | null>(null);
     const penSeenRef = useRef(false);
 
+    const isTraceMode = mode === 'trace';
+    const effectiveGuideOpacity = guideVisible ? guideOpacity : 0;
+
     // Compute fit-to-stage view transform
     const fitToStage = useCallback((art: PreparedLineArt) => {
       const stage = stageRef.current;
@@ -150,35 +163,12 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       setView({ x, y, scale });
     }, []);
 
-    const isTraceMode = mode === 'trace';
-    const effectiveGuideOpacity = guideVisible ? guideOpacity : 0;
-
-    // Composite current engine state to the visible display canvas
-    const redrawDisplay = useCallback(() => {
-      const engine = engineRef.current;
-      const canvas = canvasRef.current;
-      if (!engine || !canvas) return;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return;
-
-      const active = activeStrokeRef.current;
-      engine.compositeTo(
-        ctx,
-        active ? { opacity: active.opacity, tool: active.tool } : null,
-        { traceMode: isTraceMode, guideOpacity: effectiveGuideOpacity },
-      );
-    }, [isTraceMode, effectiveGuideOpacity]);
-
-    // Re-composite immediately when Trace mode or guide visibility/opacity changes
-    useEffect(() => {
-      redrawDisplay();
-    }, [redrawDisplay]);
-
     // Load & rasterize line art when sheet changes
     useEffect(() => {
       let cancelled = false;
       setLoading(true);
       setLoadError(null);
+      engineRef.current = null;
 
       const cacheKey = artwork.customSheetSvg
         ? `custom:${artwork.id}:${artwork.customSheetSvg.length}`
@@ -190,7 +180,6 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       })
         .then((prepared) => {
           if (cancelled) return;
-          engineRef.current = new ArtworkEngine(prepared);
           setLineArt(prepared);
           setLoading(false);
           requestAnimationFrame(() => fitToStage(prepared));
@@ -206,6 +195,29 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       };
     }, [artwork.id, artwork.sheetId, artwork.customSheetSvg, sheetSvgUrl, fitToStage]);
 
+    // Bind ArtworkEngine directly to the visible GPU-composited paint & scratch <canvas> elements
+    useEffect(() => {
+      if (!lineArt || loading) return;
+      const paintEl = paintCanvasRef.current;
+      const scratchEl = scratchCanvasRef.current;
+      if (!paintEl || !scratchEl) return;
+
+      engineRef.current = new ArtworkEngine(lineArt, paintEl, scratchEl);
+      setEngineVersion((v) => v + 1);
+    }, [lineArt, loading]);
+
+    // Draw line overlay / trace guide canvas ONCE when sheet or Fill/Freehand vs Trace mode changes
+    useEffect(() => {
+      if (!lineArt || loading) return;
+      const lineEl = lineCanvasRef.current;
+      if (!lineEl) return;
+      const ctx = lineEl.getContext('2d');
+      if (!ctx) return;
+
+      ctx.clearRect(0, 0, lineArt.width, lineArt.height);
+      ctx.drawImage(isTraceMode ? lineArt.traceGuideCanvas : lineArt.lineOverlayCanvas, 0, 0);
+    }, [lineArt, loading, isTraceMode]);
+
     // Refit cleanly on container resize (e.g. iPad orientation flip)
     useEffect(() => {
       if (!lineArt) return;
@@ -218,20 +230,19 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       return () => ro.disconnect();
     }, [lineArt, fitToStage]);
 
-    // Replay operations whenever artwork ops or cursor changes (unless actively running timelapse replay)
-    const lastArtworkIdRef = useRef<string>(artwork.id);
+    // Replay operations whenever artwork ops or cursor changes (no-op when live stroke already committed)
+    const lastArtworkIdRef = useRef<string>('');
     const lastOpsRef = useRef(artwork.operations);
 
     useEffect(() => {
       const engine = engineRef.current;
-      if (!engine || !lineArt || replayProgress.active) return;
+      if (!engine || !lineArt || loading || replayProgress.active) return;
 
-      const artworkChanged = lastArtworkIdRef.current !== artwork.id;
+      const artworkChanged = lastArtworkIdRef.current !== artwork.id || engine.renderedCount === 0;
       const opsTruncatedOrReplaced =
         artworkChanged ||
         artwork.operations.length < lastOpsRef.current.length ||
-        (artwork.operations.length > 0 &&
-          lastOpsRef.current.length > 0 &&
+        (artwork.cursor > 0 &&
           artwork.operations[artwork.cursor - 1]?.id !== lastOpsRef.current[artwork.cursor - 1]?.id);
 
       if (opsTruncatedOrReplaced) {
@@ -239,11 +250,45 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       }
 
       engine.renderUpTo(artwork.operations, artwork.cursor, artworkChanged);
-      redrawDisplay();
 
       lastArtworkIdRef.current = artwork.id;
       lastOpsRef.current = artwork.operations;
-    }, [artwork.id, artwork.operations, artwork.cursor, lineArt, replayProgress.active, redrawDisplay]);
+    }, [
+      artwork.id,
+      artwork.operations,
+      artwork.cursor,
+      lineArt,
+      loading,
+      engineVersion,
+      replayProgress.active,
+    ]);
+
+    // Flush queued Apple Pencil / finger points to scratchCanvas inside requestAnimationFrame
+    const flushPendingStrokePoints = useCallback(() => {
+      strokeRafRef.current = null;
+      const active = activeStrokeRef.current;
+      const engine = engineRef.current;
+      if (!active || !engine) return;
+
+      const pts = active.points;
+      const { width, height } = engine.lineArt;
+      while (active.lastDrawnIndex < pts.length - 1) {
+        const prev = pts[active.lastDrawnIndex];
+        const curr = pts[active.lastDrawnIndex + 1];
+        renderLiveSegmentToScratch(
+          engine.scratchCtx,
+          prev,
+          curr,
+          active.tool,
+          active.color,
+          active.size,
+          width,
+          height,
+          active.rng,
+        );
+        active.lastDrawnIndex += 1;
+      }
+    }, []);
 
     // Stop replay cleanly
     const stopReplay = useCallback(() => {
@@ -257,9 +302,8 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       const engine = engineRef.current;
       if (engine) {
         engine.renderUpTo(artwork.operations, artwork.cursor, true);
-        redrawDisplay();
       }
-    }, [artwork.operations, artwork.cursor, onReplayStateChange, redrawDisplay]);
+    }, [artwork.operations, artwork.cursor, onReplayStateChange]);
 
     // Start step-by-step replay of stored strokes & fills in exact order
     const startReplay = useCallback(() => {
@@ -272,7 +316,6 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       }
 
       engine.clear();
-      redrawDisplay();
       onReplayStateChange(true);
       setReplayProgress({ active: true, step: 0, total, speed: replaySpeedRef.current });
 
@@ -285,8 +328,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           }, 900);
           return;
         }
-        engine.applyOperation(artwork.operations[idx]);
-        redrawDisplay();
+        engine.applyOperation(artwork.operations[idx], true);
         idx++;
         setReplayProgress({
           active: true,
@@ -300,12 +342,15 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       };
 
       replayTimerRef.current = window.setTimeout(runNext, 250);
-    }, [artwork.operations, artwork.cursor, onReplayStateChange, redrawDisplay]);
+    }, [artwork.operations, artwork.cursor, onReplayStateChange]);
 
     useEffect(() => {
       return () => {
         if (replayTimerRef.current !== null) {
           window.clearTimeout(replayTimerRef.current);
+        }
+        if (strokeRafRef.current !== null) {
+          cancelAnimationFrame(strokeRafRef.current);
         }
       };
     }, []);
@@ -316,18 +361,17 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       () => ({
         exportPngDataUrl: (options) => {
           const engine = engineRef.current;
-          const canvas = canvasRef.current;
-          if (!engine || !canvas) return null;
-          if (isTraceMode && options?.hideTraceGuide) {
-            const temp = document.createElement('canvas');
-            temp.width = engine.lineArt.width;
-            temp.height = engine.lineArt.height;
-            const ctx = temp.getContext('2d');
-            if (!ctx) return canvas.toDataURL('image/png');
-            engine.compositeTo(ctx, null, { traceMode: true, guideOpacity: 0 });
-            return temp.toDataURL('image/png');
-          }
-          return canvas.toDataURL('image/png');
+          if (!engine) return null;
+          const out = document.createElement('canvas');
+          out.width = engine.lineArt.width;
+          out.height = engine.lineArt.height;
+          const ctx = out.getContext('2d');
+          if (!ctx) return null;
+          engine.compositeForExport(ctx, {
+            traceMode: isTraceMode,
+            guideOpacity: options?.hideTraceGuide ? 0 : effectiveGuideOpacity,
+          });
+          return out.toDataURL('image/png');
         },
         startReplay,
         stopReplay,
@@ -335,7 +379,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           if (lineArt) fitToStage(lineArt);
         },
       }),
-      [isTraceMode, startReplay, stopReplay, lineArt, fitToStage],
+      [isTraceMode, effectiveGuideOpacity, startReplay, stopReplay, lineArt, fitToStage],
     );
 
     // Spacebar pan on desktop
@@ -383,7 +427,6 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       if (e.pointerType === 'pen') {
         const pressure = e.pressure > 0 ? clamp(e.pressure, 0.08, 1) : 0.55;
         const tiltMag = Math.hypot(e.tiltX || 0, e.tiltY || 0);
-        // Apple Pencil tilt ranges ~0° (vertical) to ~65° (shaded side)
         const tilt = clamp((tiltMag - 12) / 50, 0, 1);
         return { pressure, tilt };
       }
@@ -415,7 +458,6 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       [],
     );
 
-    // Wheel zoom on desktop / trackpad pinch
     const handleWheel = useCallback(
       (e: React.WheelEvent) => {
         e.preventDefault();
@@ -425,30 +467,29 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       [zoomByFactor],
     );
 
-    // Cancel an in-progress accidental stroke (e.g. when a 2nd finger lands to pinch-zoom)
     const cancelActiveStroke = useCallback(() => {
       const engine = engineRef.current;
+      if (strokeRafRef.current !== null) {
+        cancelAnimationFrame(strokeRafRef.current);
+        strokeRafRef.current = null;
+      }
       if (activeStrokeRef.current && engine) {
         activeStrokeRef.current = null;
         engine.scratchCtx.clearRect(0, 0, engine.lineArt.width, engine.lineArt.height);
-        redrawDisplay();
       }
-    }, [redrawDisplay]);
+    }, []);
 
     const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
       if (!lineArt || !engineRef.current || replayProgress.active) return;
 
       const native = e.nativeEvent;
 
-      // Detect Apple Pencil / Stylus
       if (native.pointerType === 'pen' && !penSeenRef.current) {
         penSeenRef.current = true;
         onPenDetected();
       }
 
-      // Track touch pointers for pinch-zoom, 2-finger pan, and 2/3-finger undo/redo taps
       if (native.pointerType === 'touch') {
-        // Basic palm rejection: ignore huge flat palm contacts
         if (native.width > 52 || native.height > 52) {
           return;
         }
@@ -471,9 +512,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           touchPointersRef.current.size,
         );
 
-        // Two or more fingers down -> switch cleanly into pinch-zoom / pan mode!
         if (touchPointersRef.current.size >= 2) {
-          // If a finger just started a stroke < 160ms ago before 2nd finger landed, discard it cleanly
           if (
             activeStrokeRef.current &&
             activeStrokeRef.current.pointerType === 'touch' &&
@@ -501,7 +540,6 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           return;
         }
 
-        // Apple Pencil Only mode: single finger pans the paper cleanly instead of drawing!
         if (pencilOnly && !eyedropperActive) {
           panDragRef.current = {
             pointerId: native.pointerId,
@@ -515,7 +553,6 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         }
       }
 
-      // Desktop pan via Space+drag or middle mouse button
       if (native.button === 1 || spacePressed) {
         panDragRef.current = {
           pointerId: native.pointerId,
@@ -528,13 +565,11 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         return;
       }
 
-      // Ignore right click
       if (native.pointerType === 'mouse' && native.button !== 0) return;
 
       const coords = clientToCanvas(native.clientX, native.clientY);
       if (!coords) return;
 
-      // Eyedropper mode: sample live color with magnifying loupe
       if (eyedropperActive) {
         if (!coords.inside) return;
         eyedropperPointerRef.current = native.pointerId;
@@ -554,25 +589,30 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           color,
           opacity,
         });
-        const applied = engineRef.current.applyOperation(op);
+        const applied = engineRef.current.applyOperation(op, true);
         if (applied) {
-          redrawDisplay();
           onCommitOperation(op);
         }
         return;
       }
 
-      // FREEHAND MODE: make real marks on the page (can color outside the lines!)
+      // FREEHAND / TRACE MODE: direct GPU-layered Apple Pencil & touch stroke
       e.currentTarget.setPointerCapture(native.pointerId);
       const { pressure, tilt } = extractPressureAndTilt(native);
       const seed = (Math.floor(Math.random() * 0xffffffff) >>> 0) || 1;
       const rng = createSeededRng(seed);
-      const firstPt = {
+      const firstPt: StrokePointLike = {
         x: clamp(coords.nx, 0, 1),
         y: clamp(coords.ny, 0, 1),
         pressure,
         tilt,
       };
+
+      const scratchEl = scratchCanvasRef.current;
+      if (scratchEl) {
+        // Non-compounding uniform stroke opacity handled directly by the iPad GPU compositor
+        scratchEl.style.opacity = String(Math.max(0.05, Math.min(1, opacity)));
+      }
 
       engineRef.current.scratchCtx.clearRect(0, 0, lineArt.width, lineArt.height);
       renderLiveSegmentToScratch(
@@ -598,15 +638,13 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         rng,
         startedAt: performance.now(),
         points: [firstPt],
+        lastDrawnIndex: 0,
       };
-
-      redrawDisplay();
     };
 
     const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
       const native = e.nativeEvent;
 
-      // Update tracked touch pointers for pinch-zoom & pan
       if (native.pointerType === 'touch' && touchPointersRef.current.has(native.pointerId)) {
         const existing = touchPointersRef.current.get(native.pointerId)!;
         existing.x = native.clientX;
@@ -630,7 +668,6 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         }
       }
 
-      // Single-finger / Spacebar pan drag
       if (panDragRef.current && panDragRef.current.pointerId === native.pointerId) {
         const dx = native.clientX - panDragRef.current.startX;
         const dy = native.clientY - panDragRef.current.startY;
@@ -642,7 +679,6 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         return;
       }
 
-      // Live Eyedropper loupe
       if (eyedropperPointerRef.current === native.pointerId && engineRef.current) {
         const coords = clientToCanvas(native.clientX, native.clientY);
         if (coords && coords.inside) {
@@ -652,10 +688,9 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         return;
       }
 
-      // Active Freehand stroke: leverage getCoalescedEvents() for silky 120Hz Apple Pencil lines
+      // Active Freehand / Trace stroke: queue coalesced 120Hz Apple Pencil events & flush once per rAF
       const active = activeStrokeRef.current;
-      const engine = engineRef.current;
-      if (!active || !engine || !lineArt || active.pointerId !== native.pointerId) return;
+      if (!active || !lineArt || active.pointerId !== native.pointerId) return;
 
       const events: PointerEvent[] =
         typeof native.getCoalescedEvents === 'function'
@@ -663,7 +698,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           : [native];
       const list = events.length > 0 ? events : [native];
 
-      let drewAny = false;
+      let added = false;
       for (const ev of list) {
         const coords = clientToCanvas(ev.clientX, ev.clientY);
         if (!coords) continue;
@@ -672,37 +707,22 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         const ny = clamp(coords.ny, -0.02, 1.02);
         const prev = active.points[active.points.length - 1];
 
-        // Skip redundant micro-jitter points < 1.5px apart to keep protobuf op logs lean
         const distPx = Math.hypot((nx - prev.x) * lineArt.width, (ny - prev.y) * lineArt.height);
-        if (distPx < 1.5) continue;
+        if (distPx < 1.8) continue;
 
         const { pressure, tilt } = extractPressureAndTilt(ev);
-        const nextPt = { x: nx, y: ny, pressure, tilt };
-        active.points.push(nextPt);
-
-        renderLiveSegmentToScratch(
-          engine.scratchCtx,
-          prev,
-          nextPt,
-          active.tool,
-          active.color,
-          active.size,
-          lineArt.width,
-          lineArt.height,
-          active.rng,
-        );
-        drewAny = true;
+        active.points.push({ x: nx, y: ny, pressure, tilt });
+        added = true;
       }
 
-      if (drewAny) {
-        redrawDisplay();
+      if (added && strokeRafRef.current === null) {
+        strokeRafRef.current = requestAnimationFrame(flushPendingStrokePoints);
       }
     };
 
     const finishPointer = (e: React.PointerEvent<HTMLDivElement>, cancelled: boolean) => {
       const native = e.nativeEvent;
 
-      // Handle touch pointer release + 2-finger Undo / 3-finger Redo quick tap gestures
       if (native.pointerType === 'touch' && touchPointersRef.current.has(native.pointerId)) {
         const info = touchPointersRef.current.get(native.pointerId)!;
         const moveDist = Math.hypot(info.x - info.startX, info.y - info.startY);
@@ -729,7 +749,6 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         panDragRef.current = null;
       }
 
-      // Commit eyedropper sample
       if (eyedropperPointerRef.current === native.pointerId) {
         eyedropperPointerRef.current = null;
         if (!cancelled && loupe) {
@@ -739,16 +758,26 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         return;
       }
 
-      // Commit freehand stroke as a Protobuf StrokeOperation
+      // Commit freehand/trace stroke in ONE GPU drawImage call + persist Protobuf op
       const active = activeStrokeRef.current;
       const engine = engineRef.current;
       if (active && engine && active.pointerId === native.pointerId) {
-        activeStrokeRef.current = null;
+        if (strokeRafRef.current !== null) {
+          cancelAnimationFrame(strokeRafRef.current);
+          strokeRafRef.current = null;
+        }
         if (cancelled) {
+          activeStrokeRef.current = null;
           engine.scratchCtx.clearRect(0, 0, engine.lineArt.width, engine.lineArt.height);
-          redrawDisplay();
           return;
         }
+
+        // Flush any remaining sub-frame points before committing
+        flushPendingStrokePoints();
+        activeStrokeRef.current = null;
+
+        // Instant GPU commit: stamp scratchCanvas onto paintCanvas once (zero re-render lag!)
+        engine.commitLiveScratchStroke(active.tool, active.opacity);
 
         const op = createStrokeOp({
           tool: active.tool,
@@ -758,11 +787,6 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           seed: active.seed,
           points: active.points,
         });
-
-        // Commit deterministically through the exact same replay path so live == replay
-        engine.applyOperation(op);
-        engine.scratchCtx.clearRect(0, 0, engine.lineArt.width, engine.lineArt.height);
-        redrawDisplay();
         onCommitOperation(op);
       }
     };
@@ -810,12 +834,37 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
             }}
           >
             <div className="paper-frame" style={{ width: lineArt.width, height: lineArt.height }}>
+              {/* Layer A: Line art (top in Fill/Freehand; translucent blueprint guide underneath in Trace) */}
               <canvas
-                ref={canvasRef}
-                className="coloring-canvas"
+                ref={lineCanvasRef}
+                className="coloring-canvas canvas-layer"
                 width={lineArt.width}
                 height={lineArt.height}
+                style={{
+                  zIndex: isTraceMode ? 1 : 4,
+                  opacity: isTraceMode ? effectiveGuideOpacity : 1,
+                }}
+                aria-hidden="true"
+              />
+
+              {/* Layer B: Committed paint (fills & strokes) */}
+              <canvas
+                ref={paintCanvasRef}
+                className="coloring-canvas canvas-layer"
+                width={lineArt.width}
+                height={lineArt.height}
+                style={{ zIndex: 2 }}
                 aria-label={`Coloring canvas for ${artwork.sheetTitle}`}
+              />
+
+              {/* Layer C: Active live stroke (GPU-composited at stroke opacity for locked 120fps Apple Pencil) */}
+              <canvas
+                ref={scratchCanvasRef}
+                className="coloring-canvas canvas-layer"
+                width={lineArt.width}
+                height={lineArt.height}
+                style={{ zIndex: 3 }}
+                aria-hidden="true"
               />
             </div>
           </div>
@@ -837,7 +886,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
                 setReplayProgress((prev) => ({ ...prev, speed: next }));
               }}
             >
-              {replayProgress.speed}x
+              {replaySpeedRef.current}x
             </button>
             <button type="button" className="replay-hud-btn" onClick={stopReplay}>
               <Square size={13} fill="currentColor" />

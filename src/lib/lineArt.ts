@@ -35,14 +35,27 @@ function parseSvgAspectRatio(svgMarkup: string): { w: number; h: number } {
   return { w: 1, h: 1 };
 }
 
-function loadImage(src: string): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error(`Failed to decode coloring sheet image`));
-    img.src = src;
+async function loadImage(src: string): Promise<HTMLImageElement> {
+  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const el = new Image();
+    // Avoid setting crossOrigin on blob:/data: URLs, which can fail on some iOS Safari versions
+    if (src.startsWith('http://') || src.startsWith('https://')) {
+      el.crossOrigin = 'anonymous';
+    }
+    el.onload = () => resolve(el);
+    el.onerror = () => reject(new Error('Failed to decode coloring sheet image'));
+    el.src = src;
   });
+
+  // Wait for WebKit's async SVG rasterizer to finish before ctx.drawImage runs
+  if (typeof img.decode === 'function') {
+    try {
+      await img.decode();
+    } catch {
+      // Fallback: onload already fired
+    }
+  }
+  return img;
 }
 
 function extractLineArtFromRaster(

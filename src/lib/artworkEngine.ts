@@ -7,8 +7,8 @@ const CHECKPOINT_INTERVAL = 12;
 
 /**
  * Deterministic event-sourced canvas renderer.
- * Replays ordered protobuf DrawingOperations (fills and strokes) onto a paint canvas.
- * Keeps transient in-memory checkpoints for sub-16ms undo/redo; nothing raster is persisted.
+ * Replays ordered protobuf DrawingOperations (fills and strokes) onto a GPU-accelerated paint canvas.
+ * Keeps transient GPU canvas checkpoints (no CPU getImageData stalls!) for instant undo/redo.
  */
 export class ArtworkEngine {
   readonly lineArt: PreparedLineArt;
@@ -16,39 +16,37 @@ export class ArtworkEngine {
   readonly paintCtx: CanvasRenderingContext2D;
   readonly scratchCanvas: HTMLCanvasElement;
   readonly scratchCtx: CanvasRenderingContext2D;
-  private readonly previewCanvas: HTMLCanvasElement;
-  private readonly previewCtx: CanvasRenderingContext2D;
 
-  private checkpoints = new Map<number, ImageData>();
-  private renderedCount = 0;
+  private checkpoints = new Map<number, HTMLCanvasElement>();
+  renderedCount = 0;
 
-  constructor(lineArt: PreparedLineArt) {
+  constructor(
+    lineArt: PreparedLineArt,
+    targetPaintCanvas?: HTMLCanvasElement,
+    targetScratchCanvas?: HTMLCanvasElement,
+  ) {
     this.lineArt = lineArt;
 
-    this.paintCanvas = document.createElement('canvas');
+    this.paintCanvas = targetPaintCanvas ?? document.createElement('canvas');
     this.paintCanvas.width = lineArt.width;
     this.paintCanvas.height = lineArt.height;
-    const pCtx = this.paintCanvas.getContext('2d', { willReadFrequently: true });
+    // Do NOT set willReadFrequently: true here; keeping Metal/GPU acceleration active
+    // is critical for lag-free 120Hz Apple Pencil drawing on iPadOS Safari.
+    const pCtx = this.paintCanvas.getContext('2d');
     if (!pCtx) throw new Error('2D context unavailable');
     this.paintCtx = pCtx;
 
-    this.scratchCanvas = document.createElement('canvas');
+    this.scratchCanvas = targetScratchCanvas ?? document.createElement('canvas');
     this.scratchCanvas.width = lineArt.width;
     this.scratchCanvas.height = lineArt.height;
     const sCtx = this.scratchCanvas.getContext('2d');
     if (!sCtx) throw new Error('2D context unavailable');
     this.scratchCtx = sCtx;
-
-    this.previewCanvas = document.createElement('canvas');
-    this.previewCanvas.width = lineArt.width;
-    this.previewCanvas.height = lineArt.height;
-    const prCtx = this.previewCanvas.getContext('2d');
-    if (!prCtx) throw new Error('2D context unavailable');
-    this.previewCtx = prCtx;
   }
 
   clear(): void {
     this.paintCtx.clearRect(0, 0, this.lineArt.width, this.lineArt.height);
+    this.scratchCtx.clearRect(0, 0, this.lineArt.width, this.lineArt.height);
     this.checkpoints.clear();
     this.renderedCount = 0;
   }
@@ -62,9 +60,27 @@ export class ArtworkEngine {
   }
 
   /**
+   * Commits an already-drawn live stroke on `scratchCanvas` directly onto `paintCanvas` in a
+   * single GPU drawImage call (zero re-rendering on pointerup).
+   */
+  commitLiveScratchStroke(tool: StrokeTool, opacity: number): void {
+    const { width, height } = this.lineArt;
+    this.paintCtx.save();
+    this.paintCtx.globalCompositeOperation =
+      tool === StrokeTool.ERASER ? 'destination-out' : 'source-over';
+    this.paintCtx.globalAlpha = Math.max(0.05, Math.min(1, opacity));
+    this.paintCtx.drawImage(this.scratchCanvas, 0, 0);
+    this.paintCtx.restore();
+
+    this.scratchCtx.clearRect(0, 0, width, height);
+    this.renderedCount += 1;
+    this.maybeSaveCheckpoint(this.renderedCount);
+  }
+
+  /**
    * Applies a single FillOperation or StrokeOperation directly onto `paintCanvas`.
    */
-  applyOperation(op: DrawingOperation): boolean {
+  applyOperation(op: DrawingOperation, advanceCount = false): boolean {
     const { width, height, boundaryMask } = this.lineArt;
 
     if (op.action.case === 'fill') {
@@ -98,6 +114,12 @@ export class ArtworkEngine {
         region.boxHeight,
       );
       this.paintCtx.restore();
+      this.scratchCtx.clearRect(0, 0, width, height);
+
+      if (advanceCount) {
+        this.renderedCount += 1;
+        this.maybeSaveCheckpoint(this.renderedCount);
+      }
       return true;
     }
 
@@ -112,6 +134,12 @@ export class ArtworkEngine {
       this.paintCtx.globalAlpha = Math.max(0.05, Math.min(1, stroke.opacity));
       this.paintCtx.drawImage(this.scratchCanvas, 0, 0);
       this.paintCtx.restore();
+      this.scratchCtx.clearRect(0, 0, width, height);
+
+      if (advanceCount) {
+        this.renderedCount += 1;
+        this.maybeSaveCheckpoint(this.renderedCount);
+      }
       return true;
     }
 
@@ -119,10 +147,14 @@ export class ArtworkEngine {
   }
 
   /**
-   * Replays operations[0..cursor-1] deterministically, using transient checkpoints for fast undo/redo.
+   * Replays operations[0..cursor-1] deterministically, using GPU canvas checkpoints for fast undo/redo.
    */
   renderUpTo(operations: readonly DrawingOperation[], cursor: number, forceFull = false): void {
     const target = Math.max(0, Math.min(cursor, operations.length));
+
+    if (!forceFull && target === this.renderedCount) {
+      return;
+    }
 
     if (forceFull) {
       this.checkpoints.clear();
@@ -139,20 +171,20 @@ export class ArtworkEngine {
       return;
     }
 
-    // Find nearest checkpoint <= target
+    // Find nearest GPU checkpoint <= target
     let startIdx = 0;
-    let bestCheckpoint: ImageData | undefined;
-    for (const [cpIdx, cpData] of this.checkpoints.entries()) {
+    let bestCheckpoint: HTMLCanvasElement | undefined;
+    for (const [cpIdx, cpCanvas] of this.checkpoints.entries()) {
       if (cpIdx <= target && cpIdx > startIdx) {
         startIdx = cpIdx;
-        bestCheckpoint = cpData;
+        bestCheckpoint = cpCanvas;
       }
     }
 
+    this.paintCtx.clearRect(0, 0, this.lineArt.width, this.lineArt.height);
     if (bestCheckpoint) {
-      this.paintCtx.putImageData(bestCheckpoint, 0, 0);
+      this.paintCtx.drawImage(bestCheckpoint, 0, 0);
     } else {
-      this.paintCtx.clearRect(0, 0, this.lineArt.width, this.lineArt.height);
       startIdx = 0;
     }
 
@@ -164,67 +196,35 @@ export class ArtworkEngine {
   }
 
   /**
-   * Composites paper white + committed paint + optional active scratch stroke + line art
-   * onto the visible target canvas.
-   *
-   * In Trace mode, the sheet renders as a translucent animator-blue guide UNDER the user's strokes
-   * so traced ink lines clearly cover the guide.
+   * Composites paper white + paint + line art/trace guide onto a target canvas for PNG export.
    */
-  compositeTo(
-    displayCtx: CanvasRenderingContext2D,
-    activeStroke?: { opacity: number; tool: StrokeTool } | null,
+  compositeForExport(
+    targetCtx: CanvasRenderingContext2D,
     options?: { traceMode?: boolean; guideOpacity?: number },
   ): void {
     const { width, height, lineOverlayCanvas, traceGuideCanvas } = this.lineArt;
     const traceMode = options?.traceMode ?? false;
     const guideOpacity = Math.max(0, Math.min(1, options?.guideOpacity ?? 0.28));
 
-    displayCtx.save();
-    displayCtx.globalCompositeOperation = 'source-over';
-    displayCtx.globalAlpha = 1;
+    targetCtx.save();
+    targetCtx.globalCompositeOperation = 'source-over';
+    targetCtx.globalAlpha = 1;
+    targetCtx.fillStyle = '#FFFFFF';
+    targetCtx.fillRect(0, 0, width, height);
 
-    // 1. Crisp paper white background
-    displayCtx.fillStyle = '#FFFFFF';
-    displayCtx.fillRect(0, 0, width, height);
-
-    // 1b. In Trace mode, draw the translucent blueprint guide UNDER the user's drawing
     if (traceMode && guideOpacity > 0.005) {
-      displayCtx.save();
-      displayCtx.globalAlpha = guideOpacity;
-      displayCtx.drawImage(traceGuideCanvas, 0, 0);
-      displayCtx.restore();
+      targetCtx.save();
+      targetCtx.globalAlpha = guideOpacity;
+      targetCtx.drawImage(traceGuideCanvas, 0, 0);
+      targetCtx.restore();
     }
 
-    if (activeStroke && activeStroke.tool === StrokeTool.ERASER) {
-      // Live eraser preview: composite paintCanvas minus scratchCanvas onto white paper
-      this.previewCtx.save();
-      this.previewCtx.clearRect(0, 0, width, height);
-      this.previewCtx.globalCompositeOperation = 'source-over';
-      this.previewCtx.globalAlpha = 1;
-      this.previewCtx.drawImage(this.paintCanvas, 0, 0);
-      this.previewCtx.globalCompositeOperation = 'destination-out';
-      this.previewCtx.globalAlpha = Math.max(0.05, Math.min(1, activeStroke.opacity));
-      this.previewCtx.drawImage(this.scratchCanvas, 0, 0);
-      this.previewCtx.restore();
+    targetCtx.drawImage(this.paintCanvas, 0, 0);
 
-      displayCtx.drawImage(this.previewCanvas, 0, 0);
-    } else {
-      // 2. Committed paint layer
-      displayCtx.drawImage(this.paintCanvas, 0, 0);
-
-      // 3. Active in-progress stroke at its single uniform opacity (no self-compounding!)
-      if (activeStroke) {
-        displayCtx.globalAlpha = Math.max(0.05, Math.min(1, activeStroke.opacity));
-        displayCtx.drawImage(this.scratchCanvas, 0, 0);
-        displayCtx.globalAlpha = 1;
-      }
-    }
-
-    // 4. In Fill/Freehand modes, crisp black line art sits ON TOP like a real coloring book
     if (!traceMode) {
-      displayCtx.drawImage(lineOverlayCanvas, 0, 0);
+      targetCtx.drawImage(lineOverlayCanvas, 0, 0);
     }
-    displayCtx.restore();
+    targetCtx.restore();
   }
 
   /**
@@ -237,7 +237,6 @@ export class ArtworkEngine {
     if (data[3] < 10) {
       return '#FFFFFF';
     }
-    // Blend semi-transparent paint over white paper so picked color matches what the user sees
     const alpha = data[3] / 255;
     const r = Math.round(data[0] * alpha + 255 * (1 - alpha));
     const g = Math.round(data[1] * alpha + 255 * (1 - alpha));
@@ -248,17 +247,21 @@ export class ArtworkEngine {
 
   private maybeSaveCheckpoint(opCount: number): void {
     if (opCount > 0 && opCount % CHECKPOINT_INTERVAL === 0 && !this.checkpoints.has(opCount)) {
-      // Cap in-memory checkpoint count to keep memory lean on iPads
-      if (this.checkpoints.size >= 16) {
+      // Cap in-memory GPU checkpoint count to keep memory lean on iPads
+      if (this.checkpoints.size >= 10) {
         const oldestKey = this.checkpoints.keys().next().value;
         if (oldestKey !== undefined) {
           this.checkpoints.delete(oldestKey);
         }
       }
-      this.checkpoints.set(
-        opCount,
-        this.paintCtx.getImageData(0, 0, this.lineArt.width, this.lineArt.height),
-      );
+      const cpCanvas = document.createElement('canvas');
+      cpCanvas.width = this.lineArt.width;
+      cpCanvas.height = this.lineArt.height;
+      const cpCtx = cpCanvas.getContext('2d');
+      if (cpCtx) {
+        cpCtx.drawImage(this.paintCanvas, 0, 0);
+        this.checkpoints.set(opCount, cpCanvas);
+      }
     }
   }
 }
@@ -288,7 +291,6 @@ export function renderArtworkPreviewCanvas(
     ctx.fillStyle = '#FFFFFF';
     ctx.fillRect(0, 0, tw, th);
     if (traceMode) {
-      // Show a faint blueprint whisper only if blank; otherwise celebrate the user's own traced drawing
       if (cursor === 0) {
         ctx.save();
         ctx.globalAlpha = 0.25;

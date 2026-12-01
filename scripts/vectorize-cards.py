@@ -336,7 +336,7 @@ def vectorize_line_art_to_svg(paper_gray: np.ndarray) -> str:
     vb_h = h + pad * 2
     inner = "\n    ".join(cleaned_paths)
     return (
-        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {vb_w} {vb_h}">\n'
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{vb_w}" height="{vb_h}" viewBox="0 0 {vb_w} {vb_h}">\n'
         f'  <g transform="translate({pad}, {pad})">\n'
         f"    {inner}\n"
         f"  </g>\n"

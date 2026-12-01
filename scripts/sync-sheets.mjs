@@ -418,8 +418,8 @@ function hexLuminance(hex) {
 function convertPastelkiToLineArt(svg) {
   let out = svg;
 
-  // Expand viewBox slightly for comfortable page margins
-  out = out.replace(/viewBox="0 0 100 100"/, 'viewBox="-10 -10 120 120"');
+  // Expand viewBox slightly for comfortable page margins and set explicit width/height for Safari <img>
+  out = out.replace(/viewBox="0 0 100 100"/, 'width="120" height="120" viewBox="-10 -10 120 120"');
 
   // Remove highlight/shine strokes and blush cheeks (both individual and grouped)
   out = out.replace(/<(path|ellipse|circle|rect)[^>]*id="pk-(?:shine|shade)[^"]*"[^>]*\/>/gi, '');
@@ -482,6 +482,17 @@ function convertPokemonDreamWorldToLineArt(svg, options = {}) {
     vbH = h;
     const pad = Math.max(w, h) * 0.06;
     return `viewBox="${(x - pad).toFixed(2)} ${(y - pad).toFixed(2)} ${(w + pad * 2).toFixed(2)} ${(h + pad * 2).toFixed(2)}"`;
+  });
+
+  // Ensure explicit width/height attributes on root <svg> so Safari <img> never collapses to 0x0
+  out = out.replace(/<svg\b([^>]*)>/i, (_m, attrs) => {
+    if (/\bwidth=/i.test(attrs) && /\bheight=/i.test(attrs)) return `<svg${attrs}>`;
+    const wPx = Math.max(1, Math.round(vbW * 1.12));
+    const hPx = Math.max(1, Math.round(vbH * 1.12));
+    const cleaned = attrs
+      .replace(/\s*\bwidth="[^"]*"/gi, '')
+      .replace(/\s*\bheight="[^"]*"/gi, '');
+    return `<svg${cleaned} width="${wPx}" height="${hPx}">`;
   });
 
   const scaledStrokeWidth = ((strokeWidth * Math.max(vbW, vbH)) / 160).toFixed(2);

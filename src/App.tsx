@@ -167,19 +167,33 @@ export function App() {
     };
   }, [refreshSavedList]);
 
-  // Persist artwork to IndexedDB as binary Protobuf whenever operations or cursor change
-  const persistArtwork = useCallback(
-    async (next: SavedArtwork) => {
+  // Persist artwork to IndexedDB as binary Protobuf asynchronously without blocking drawing
+  const saveTimerRef = useRef<number | null>(null);
+  const persistArtwork = useCallback((next: SavedArtwork, immediate = false) => {
+    const runSave = async () => {
       try {
         const bytes = await saveArtwork(next);
         setSaveBytes(bytes);
-        refreshSavedList();
       } catch {
         // Ignore private browsing quota errors gracefully
       }
-    },
-    [refreshSavedList],
-  );
+    };
+
+    if (saveTimerRef.current !== null) {
+      window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+
+    if (immediate) {
+      void runSave();
+    } else {
+      // Gentle debounce so rapid Apple Pencil sketching batches IndexedDB writes off the draw path
+      saveTimerRef.current = window.setTimeout(() => {
+        saveTimerRef.current = null;
+        void runSave();
+      }, 280);
+    }
+  }, []);
 
   // Switch cleanly between Fill, Freehand, and Trace modes
   const switchMode = useCallback(
@@ -630,6 +644,7 @@ export function App() {
             type="button"
             className="brand-pages-btn"
             onClick={() => {
+              void refreshSavedList();
               setGalleryTab('sheets');
               setGalleryOpen(true);
             }}
@@ -1089,6 +1104,7 @@ export function App() {
             role="menuitem"
             onClick={() => {
               setMenuOpen(false);
+              void refreshSavedList();
               setGalleryTab('saved');
               setGalleryOpen(true);
             }}

@@ -47,6 +47,66 @@ function formatRelativeDate(ms: bigint): string {
 }
 
 /**
+ * Reliable lazy SVG thumbnail loader for iPadOS/iOS Safari.
+ * Native <img loading="lazy"> often stalls inside fixed overflow-y modals on WebKit;
+ * IntersectionObserver with generous rootMargin triggers reliably on every scroll.
+ */
+const SheetThumbImg: React.FC<{ src: string; alt: string }> = ({ src, alt }) => {
+  const holderRef = useRef<HTMLDivElement>(null);
+  const [shouldLoad, setShouldLoad] = useState(
+    () => typeof IntersectionObserver === 'undefined',
+  );
+  const [loaded, setLoaded] = useState(false);
+
+  useEffect(() => {
+    setLoaded(false);
+    if (shouldLoad) return;
+    const el = holderRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') {
+      setShouldLoad(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setShouldLoad(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: '500px 0px' },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [src, shouldLoad]);
+
+  return (
+    <div
+      ref={holderRef}
+      style={{
+        width: '100%',
+        height: '100%',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+      }}
+    >
+      {shouldLoad && (
+        <img
+          src={src}
+          alt={alt}
+          decoding="async"
+          onLoad={() => setLoaded(true)}
+          style={{
+            opacity: loaded ? 1 : 0,
+            transition: 'opacity 0.16s ease',
+          }}
+        />
+      )}
+    </div>
+  );
+};
+
+/**
  * Replays an artwork's stored Protobuf strokes & fills onto a live thumbnail canvas on demand.
  * No raster image is ever persisted in storage.
  */
@@ -311,7 +371,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                       onClick={() => onSelectSheet(sheet)}
                     >
                       <div className="sheet-card-thumb">
-                        <img src={sheet.svgUrl} alt={sheet.title} loading="lazy" />
+                        <SheetThumbImg src={sheet.svgUrl} alt={sheet.title} />
                         <span className="difficulty-tag">{sheet.difficulty}</span>
                       </div>
                       <div className="sheet-card-info">
