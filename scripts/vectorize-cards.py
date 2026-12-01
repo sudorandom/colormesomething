@@ -31,6 +31,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import io
 import json
 import math
@@ -38,6 +39,7 @@ import os
 import re
 import ssl
 import tempfile
+import threading
 import urllib.request
 from pathlib import Path
 from typing import Any
@@ -60,15 +62,20 @@ TCG_DATA_BASE = "https://raw.githubusercontent.com/PokemonTCG/pokemon-tcg-data/m
 CROP_PRESETS: dict[str, tuple[float, float, float, float]] = {
     # Classic Wizards of the Coast (Base / Jungle / Fossil / Neo)
     "wotc": (0.108, 0.128, 0.892, 0.512),
+    # Diamond & Pearl / Platinum / Black & White / XY / Sun & Moon
+    "classic_modern": (0.096, 0.132, 0.904, 0.474),
     # Sword & Shield standard frame (stops above the Pokedex stat bar)
-    "swsh": (0.086, 0.128, 0.914, 0.476),
+    "swsh": (0.088, 0.128, 0.912, 0.474),
     # Scarlet & Violet standard frame (stops above the Pokedex stat bar)
-    "sv": (0.086, 0.128, 0.914, 0.474),
+    "sv": (0.088, 0.128, 0.912, 0.472),
     # Full-art / Illustration Rare (crops outer border only)
     "fullart": (0.050, 0.050, 0.950, 0.950),
     # No crop (already-cropped artwork)
     "none": (0.0, 0.0, 1.0, 1.0),
 }
+
+_SET_LOCKS: dict[str, threading.Lock] = {}
+_SET_LOCKS_GUARD = threading.Lock()
 
 BASE_CLASSIC_COLORS = [
     "#E63946",
@@ -100,14 +107,18 @@ def http_get_bytes(url: str) -> bytes:
 
 def fetch_card_metadata(card_id: str) -> dict[str, Any]:
     set_id = card_id.split("-")[0]
-    cache_file = CACHE_DIR / f"set-{set_id}.json"
-    if cache_file.exists():
-        cards = json.loads(cache_file.read_text("utf-8"))
-    else:
-        CACHE_DIR.mkdir(parents=True, exist_ok=True)
-        raw = http_get_bytes(f"{TCG_DATA_BASE}/{set_id}.json")
-        cards = json.loads(raw.decode("utf-8"))
-        cache_file.write_text(json.dumps(cards), "utf-8")
+    with _SET_LOCKS_GUARD:
+        lock = _SET_LOCKS.setdefault(set_id, threading.Lock())
+
+    with lock:
+        cache_file = CACHE_DIR / f"set-{set_id}.json"
+        if cache_file.exists():
+            cards = json.loads(cache_file.read_text("utf-8"))
+        else:
+            CACHE_DIR.mkdir(parents=True, exist_ok=True)
+            raw = http_get_bytes(f"{TCG_DATA_BASE}/{set_id}.json")
+            cards = json.loads(raw.decode("utf-8"))
+            cache_file.write_text(json.dumps(cards), "utf-8")
 
     for card in cards:
         if card.get("id") == card_id:
@@ -136,6 +147,8 @@ def infer_crop_preset(card_id: str, explicit_crop: str | None) -> tuple[float, f
     set_id = card_id.split("-")[0].lower()
     if set_id.startswith(("base", "jungle", "fossil", "neo", "gym")):
         return CROP_PRESETS["wotc"]
+    if set_id.startswith(("dp", "pl", "hgss", "bw", "xy", "sm")):
+        return CROP_PRESETS["classic_modern"]
     if set_id.startswith(("sv", "me", "rsv", "zsv")):
         return CROP_PRESETS["sv"]
     return CROP_PRESETS["swsh"]
@@ -346,14 +359,20 @@ def process_card_entry(entry: dict[str, Any]) -> dict[str, Any]:
     suggested_colors = extract_hero_palette(rgb, max_hero=6, target_size=14)
     line_art = extract_coloring_line_art(rgb, detail=entry.get("detail", "balanced"))
 
-    # Stage 1 / Stage 2 Scarlet & Violet cards have a tiny "Evolves from" oval overlapping
-    # the very top-left corner of the art box; clear that corner cleanly if flagged.
-    if entry.get("maskStageCorner"):
+    # Stage 1 / Stage 2 cards from DP onward have a small "Evolves from" oval overlapping
+    # the very top-left corner of the art box; clear that corner automatically.
+    subtypes = meta.get("subtypes") or []
+    set_id = card_id.split("-")[0].lower()
+    is_modern_stage = (
+        ("Stage 1" in subtypes or "Stage 2" in subtypes)
+        and not set_id.startswith(("base", "jungle", "fossil", "neo", "gym"))
+    )
+    if entry.get("maskStageCorner", is_modern_stage):
         lh, lw = line_art.shape[:2]
         cv2.ellipse(
             line_art,
             center=(0, 0),
-            axes=(int(lw * 0.115), int(lh * 0.19)),
+            axes=(int(lw * 0.12), int(lh * 0.21)),
             angle=0,
             startAngle=0,
             endAngle=360,
@@ -426,12 +445,15 @@ def main() -> None:
         raise FileNotFoundError(f"Missing {CARD_CONFIG_PATH}")
 
     config_entries = json.loads(CARD_CONFIG_PATH.read_text("utf-8"))
-    results = []
-    for entry in config_entries:
-        print(f"Vectorizing card {entry['cardId']} -> {entry['id']} ({entry['title']})...")
+    print(f"Vectorizing {len(config_entries)} Pokemon cards in parallel...")
+
+    def run_one(entry: dict[str, Any]) -> dict[str, Any]:
         res = process_card_entry(entry)
-        results.append(res)
-        print(f"  Palette: {res['suggestedColors'][:6]}")
+        print(f"  Done: {entry['cardId']:12} -> {entry['id']} ({entry['title']})")
+        return res
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        results = list(pool.map(run_one, config_entries))
 
     CARD_MANIFEST_PATH.parent.mkdir(parents=True, exist_ok=True)
     CARD_MANIFEST_PATH.write_text(json.dumps(results, indent=2) + "\n", "utf-8")

@@ -18,8 +18,8 @@ A touch- and Apple Pencil-optimized coloring and learn-to-draw web application b
 - **Event-Sourced Protobuf Persistence**:
   - Save data is modeled in [`proto/coloring/v1/artwork.proto`](proto/coloring/v1/artwork.proto) and stored locally in IndexedDB as compact binary Protobuf logs of ordered strokes and fills (never flattened raster images).
   - Includes live **Replay** playback and `.pb` backup/restore archives.
-- **180 Curated Child-Friendly Coloring Sheets**:
-  - Sourced across Animals (23), Pokémon (78 Dream World vectors including Eevee, Pikachu, Glaceon, all Eeveelutions, starters, and legendaries), Pokémon Cards (16 vectorized pure-artwork TCG card scenes), Dinosaurs (10), Ocean (10), Food & Fun (10), Vehicles (9), Nature (9), Space (8), and Magic (7), plus custom SVG/PNG/JPG sheet import and instant gallery search. See [`CREDITS.md`](CREDITS.md) for full attribution.
+- **238 Curated Child-Friendly Coloring Sheets**:
+  - Sourced across Animals (23), Pokémon (78 Dream World vectors including Eevee, Pikachu, Glaceon, all Eeveelutions, starters, and legendaries), Pokémon Cards (74 visually verified pure-artwork TCG card scenes including 5 Glaceon, 4 Eevee, 5 Pikachu, every Eeveelution, and Gen 1 to Gen 9 favorites), Dinosaurs (10), Ocean (10), Food & Fun (10), Vehicles (9), Nature (9), Space (8), and Magic (7), plus custom SVG/PNG/JPG sheet import and instant gallery search. See [`CREDITS.md`](CREDITS.md) for full attribution.
 
 ## Development
 
