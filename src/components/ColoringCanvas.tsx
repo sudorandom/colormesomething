@@ -455,12 +455,38 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       ],
     );
 
-    // Spacebar pan on desktop
+    // Spacebar drag-pan and Arrow-key panning on desktop
     useEffect(() => {
+      const isTextTarget = (target: EventTarget | null) =>
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        target instanceof HTMLSelectElement ||
+        (target instanceof HTMLElement && target.isContentEditable);
+
       const onKeyDown = (e: KeyboardEvent) => {
-        if (e.code === 'Space' && !(e.target instanceof HTMLInputElement)) {
+        if (isTextTarget(e.target)) return;
+
+        if (e.code === 'Space') {
           e.preventDefault();
           setSpacePressed(true);
+          return;
+        }
+
+        if (e.metaKey || e.ctrlKey || e.altKey) return;
+
+        const step = e.shiftKey ? 120 : 48;
+        if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          setView((v) => ({ ...v, x: v.x + step }));
+        } else if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          setView((v) => ({ ...v, x: v.x - step }));
+        } else if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          setView((v) => ({ ...v, y: v.y + step }));
+        } else if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          setView((v) => ({ ...v, y: v.y - step }));
         }
       };
       const onKeyUp = (e: KeyboardEvent) => {
