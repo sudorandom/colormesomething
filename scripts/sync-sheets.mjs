@@ -47,6 +47,62 @@ const DEFAULT_LANDING_SHEET = {
 
 const CUSTOM_ORIGINAL_SHEETS = [
   {
+    id: 'christmas-sleigh',
+    title: "Santa's Sleigh & Reindeer",
+    category: 'christmas',
+    difficulty: 'medium',
+    svgUrl: '/sheets/christmas-sleigh.svg',
+    suggestedColors: ['#D62828', '#2B9348', '#F4C430', '#B4693E', '#1D4ED8', '#38BDF8'],
+    sourceName: 'Squirrel Coloring Original',
+    author: 'Squirrel Coloring',
+    license: 'CC0-1.0',
+    licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/',
+    sourceUrl: 'https://coloring.kmcd.dev/sheets/christmas-sleigh.svg',
+    adapted: false,
+  },
+  {
+    id: 'christmas-tree-kitten',
+    title: 'Christmas Tree & Kitten',
+    category: 'christmas',
+    difficulty: 'medium',
+    svgUrl: '/sheets/christmas-tree-kitten.svg',
+    suggestedColors: ['#2B9348', '#D62828', '#FFE14D', '#F4A261', '#38BDF8', '#EC4899'],
+    sourceName: 'Squirrel Coloring Original',
+    author: 'Squirrel Coloring',
+    license: 'CC0-1.0',
+    licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/',
+    sourceUrl: 'https://coloring.kmcd.dev/sheets/christmas-tree-kitten.svg',
+    adapted: false,
+  },
+  {
+    id: 'christmas-gingerbread-house',
+    title: 'Gingerbread House',
+    category: 'christmas',
+    difficulty: 'medium',
+    svgUrl: '/sheets/christmas-gingerbread-house.svg',
+    suggestedColors: ['#B4693E', '#E63946', '#2B9348', '#F9A8D4', '#38BDF8', '#FFE14D'],
+    sourceName: 'Squirrel Coloring Original',
+    author: 'Squirrel Coloring',
+    license: 'CC0-1.0',
+    licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/',
+    sourceUrl: 'https://coloring.kmcd.dev/sheets/christmas-gingerbread-house.svg',
+    adapted: false,
+  },
+  {
+    id: 'christmas-wreath',
+    title: 'Festive Christmas Wreath',
+    category: 'christmas',
+    difficulty: 'medium',
+    svgUrl: '/sheets/christmas-wreath.svg',
+    suggestedColors: ['#2B9348', '#D62828', '#F4C430', '#8AC926', '#EC4899', '#38BDF8'],
+    sourceName: 'Squirrel Coloring Original',
+    author: 'Squirrel Coloring',
+    license: 'CC0-1.0',
+    licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/',
+    sourceUrl: 'https://coloring.kmcd.dev/sheets/christmas-wreath.svg',
+    adapted: false,
+  },
+  {
     id: 'squirrel',
     title: 'Squirrel with Acorn',
     category: 'animals',
@@ -77,6 +133,19 @@ const CUSTOM_ORIGINAL_SHEETS = [
 ];
 
 const CURATED_PASTELKI = [
+  // Christmas & Winter
+  { id: 'christmas-tree', title: 'Christmas Tree', file: 'svg/swieta/choinka.svg', category: 'christmas', difficulty: 'easy' },
+  { id: 'christmas-reindeer', title: 'Christmas Reindeer', file: 'svg/swieta/renifer.svg', category: 'christmas', difficulty: 'easy' },
+  { id: 'jolly-santa', title: 'Jolly Santa', file: 'svg/swieta/mikolaj.svg', category: 'christmas', difficulty: 'easy' },
+  { id: 'skating-snowman', title: 'Skating Snowman', file: 'svg/sport/balwan-na-lyzwach.svg', category: 'christmas', difficulty: 'easy' },
+  { id: 'winter-fox', title: 'Winter Fox in Scarf', file: 'svg/ubrania/pomaranczowy-lis-zima-w-szaliku.svg', category: 'christmas', difficulty: 'easy' },
+  { id: 'toy-rocking-horse', title: 'Toy Rocking Horse', file: 'svg/zabawki/kon-na-biegunach.svg', category: 'christmas', difficulty: 'easy' },
+  { id: 'cozy-fireplace', title: 'Cozy Fireplace', file: 'svg/domki/kominek.svg', category: 'christmas', difficulty: 'easy' },
+  { id: 'christmas-present', title: 'Christmas Present', file: 'svg/zabawki/gift.svg', category: 'christmas', difficulty: 'easy' },
+  { id: 'holiday-bell', title: 'Holiday Bell', file: 'svg/swieta/dzwonek.svg', category: 'christmas', difficulty: 'easy' },
+  { id: 'winter-sled', title: 'Winter Sled', file: 'svg/sport/sanki.svg', category: 'christmas', difficulty: 'easy' },
+  { id: 'winter-snowflake', title: 'Winter Snowflake', file: 'svg/natura/snowflake.svg', category: 'christmas', difficulty: 'easy' },
+
   // Animals
   { id: 'hedgehog', title: 'Woodland Hedgehog', file: 'svg/zwierzeta/hedgehog.svg', category: 'animals', difficulty: 'easy' },
   { id: 'fox', title: 'Friendly Fox', file: 'svg/zwierzeta/fox.svg', category: 'animals', difficulty: 'easy' },
@@ -212,6 +281,7 @@ const CURATED_POKEMON = [
   { id: 'pokemon-ampharos', title: 'Ampharos', pokedexId: 181, difficulty: 'medium' },
   { id: 'pokemon-marill', title: 'Marill', pokedexId: 183, difficulty: 'easy' },
   { id: 'pokemon-teddiursa', title: 'Teddiursa', pokedexId: 216, difficulty: 'easy' },
+  { id: 'pokemon-delibird', title: 'Delibird', pokedexId: 225, difficulty: 'easy' },
   { id: 'pokemon-phanpy', title: 'Phanpy', pokedexId: 231, difficulty: 'easy' },
   { id: 'pokemon-lugia', title: 'Lugia', pokedexId: 249, difficulty: 'detailed' },
   { id: 'pokemon-celebi', title: 'Celebi', pokedexId: 251, difficulty: 'medium' },
@@ -270,10 +340,14 @@ const CURATED_PAVELKUKOV = [
   { id: 'chibi-princess', title: 'Little Princess', file: 'chibi_princess.svg', category: 'magic', difficulty: 'medium' },
   { id: 'brave-knight', title: 'Knight on Horse', file: 'knight_on_horse.svg', category: 'magic', difficulty: 'detailed' },
 
+  // Christmas
+  { id: 'santa-rudolph', title: 'Santa & Rudolph', file: 'santa_and_rudolf.svg', category: 'christmas', difficulty: 'medium' },
+  { id: 'winter-snowman', title: 'Winter Snowman', file: 'snowman.svg', category: 'christmas', difficulty: 'medium' },
+  { id: 'gingerbread-man', title: 'Gingerbread Man', file: 'gingerbread_man.svg', category: 'christmas', difficulty: 'easy' },
+
   // Nature
   { id: 'ladybug-leaf', title: 'Ladybug on a Leaf', file: 'ladybug_on_leaf.svg', category: 'nature', difficulty: 'easy' },
   { id: 'sunny-beach', title: 'Sunny Beach', file: 'summer_beach.svg', category: 'nature', difficulty: 'medium' },
-  { id: 'winter-snowman', title: 'Winter Snowman', file: 'snowman.svg', category: 'nature', difficulty: 'medium' },
   { id: 'smiling-butterfly', title: 'Smiling Butterfly', file: 'cute_butterfly.svg', category: 'nature', difficulty: 'easy' },
   { id: 'spring-flowers', title: 'Spring Bouquet', file: 'spring_flowers.svg', category: 'nature', difficulty: 'medium' },
 
@@ -283,7 +357,6 @@ const CURATED_PAVELKUKOV = [
   // Food & Fun
   { id: 'cake-slice', title: 'C is for Cake', file: 'c_is_for_cake.svg', category: 'food', difficulty: 'easy' },
   { id: 'yummy-donut', title: 'D is for Donut', file: 'd_is_for_donut.svg', category: 'food', difficulty: 'easy' },
-  { id: 'gingerbread-man', title: 'Gingerbread Man', file: 'gingerbread_man.svg', category: 'food', difficulty: 'easy' },
 ];
 
 const PASTELKI_INK_COLORS = new Set([
@@ -328,6 +401,7 @@ const PAVELKUKOV_PALETTES = {
   'brave-knight': ['#94A3B8', '#CBD5E1', '#DC2626', '#F59E0B', '#2563EB', '#7C4A2D'],
   'ladybug-leaf': ['#E63946', '#2B2D42', '#52B788', '#95D5B2', '#FFD166', '#38BDF8'],
   'sunny-beach': ['#38BDF8', '#0284C7', '#FDE047', '#F5D08A', '#F97316', '#22C55E'],
+  'santa-rudolph': ['#D62828', '#B4693E', '#2B9348', '#F4C430', '#FDBA74', '#1C1C1E'],
   'winter-snowman': ['#FFFFFF', '#BAE6FD', '#E63946', '#F97316', '#334155', '#15803D'],
   'smiling-butterfly': ['#F72585', '#FFBE0B', '#3A86FF', '#8338EC', '#06D6A0', '#FB5607'],
   'spring-flowers': ['#FF5D8F', '#FFD166', '#9B5DE5', '#38BDF8', '#4CAF50', '#FF8C42'],
@@ -594,6 +668,22 @@ function cleanPavelkukovSvg(svg) {
     const hMatch = out.match(/height="([0-9.]+)/i);
     if (wMatch && hMatch) {
       out = out.replace(/<svg\b/i, `<svg viewBox="0 0 ${wMatch[1]} ${hMatch[1]}"`);
+    }
+  }
+  // Ensure explicit width/height attributes on root <svg> so Safari <img> never collapses to 0x0
+  const vbMatch = out.match(/viewBox="([^"]+)"/i);
+  if (vbMatch) {
+    const parts = vbMatch[1].trim().split(/[\s,]+/).map(Number);
+    if (parts.length === 4 && parts[2] > 0 && parts[3] > 0) {
+      out = out.replace(/<svg\b([^>]*)>/i, (_m, attrs) => {
+        if (/\bwidth=/i.test(attrs) && /\bheight=/i.test(attrs)) return `<svg${attrs}>`;
+        const wPx = Math.max(1, Math.round(parts[2]));
+        const hPx = Math.max(1, Math.round(parts[3]));
+        const cleaned = attrs
+          .replace(/\s*\bwidth="[^"]*"/gi, '')
+          .replace(/\s*\bheight="[^"]*"/gi, '');
+        return `<svg${cleaned} width="${wPx}" height="${hPx}">`;
+      });
     }
   }
   // Remove full-page Inkscape frame rectangle if present (e.g. cute_horse.svg)

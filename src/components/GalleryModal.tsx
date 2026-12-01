@@ -13,6 +13,7 @@ import {
   Rocket,
   Search,
   Trash2,
+  TreePine,
   Trees,
   Upload,
   WandSparkles,
@@ -59,6 +60,8 @@ const CategoryIcon: React.FC<{ id: SheetCategory }> = ({ id }) => {
   switch (id) {
     case 'all':
       return <LayoutGrid size={14} aria-hidden="true" />;
+    case 'christmas':
+      return <TreePine size={14} aria-hidden="true" />;
     case 'pokemon':
       return <PokeballIcon size={14} />;
     case 'pokemon-cards':

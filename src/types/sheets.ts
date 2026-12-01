@@ -2,6 +2,7 @@ import rawSheets from '../data/sheets.json';
 
 export type SheetCategory =
   | 'all'
+  | 'christmas'
   | 'pokemon'
   | 'pokemon-cards'
   | 'animals'
@@ -35,6 +36,7 @@ export const COLORING_SHEETS: ColoringSheet[] = rawSheets as ColoringSheet[];
 
 export const SHEET_CATEGORIES: { id: SheetCategory; label: string }[] = [
   { id: 'all', label: 'All Pages' },
+  { id: 'christmas', label: 'Christmas' },
   { id: 'pokemon', label: 'Pokémon' },
   { id: 'pokemon-cards', label: 'Pokémon Cards' },
   { id: 'animals', label: 'Animals' },
