@@ -66,8 +66,7 @@ interface GesturePoint {
   startTime: number;
 }
 
-const MIN_SCALE = 0.6;
-const MAX_SCALE = 5.0;
+const MAX_SCALE = 6.0;
 
 export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCanvasProps>(
   (
@@ -108,6 +107,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
     const [view, setView] = useState({ x: 0, y: 0, scale: 1 });
     const viewRef = useRef(view);
     viewRef.current = view;
+    const fitScaleRef = useRef(1);
 
     const [spacePressed, setSpacePressed] = useState(false);
     const [loupe, setLoupe] = useState<{ x: number; y: number; hex: string } | null>(null);
@@ -128,6 +128,14 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
     const touchPointersRef = useRef<Map<number, GesturePoint>>(new Map());
     const maxTouchCountRef = useRef(0);
     const gestureStartTimeRef = useRef(0);
+    const wasMultiTouchRef = useRef(false);
+    const pendingFillTapRef = useRef<{
+      pointerId: number;
+      startX: number;
+      startY: number;
+      nx: number;
+      ny: number;
+    } | null>(null);
     const pinchStartRef = useRef<{
       dist: number;
       midX: number;
@@ -161,6 +169,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       const availW = Math.max(120, rect.width - padX * 2);
       const availH = Math.max(120, rect.height - padTop - padBottom);
       const scale = Math.min(availW / art.width, availH / art.height);
+      fitScaleRef.current = scale;
       const x = (rect.width - art.width * scale) * 0.5;
       const y = padTop + (availH - art.height * scale) * 0.5;
       setView({ x, y, scale });
@@ -481,9 +490,10 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         const rect = stage.getBoundingClientRect();
         const cx = centerClientX !== undefined ? centerClientX - rect.left : rect.width * 0.5;
         const cy = centerClientY !== undefined ? centerClientY - rect.top : rect.height * 0.5;
+        const minScale = Math.min(0.22, fitScaleRef.current * 0.65);
 
         setView((v) => {
-          const nextScale = clamp(v.scale * factor, MIN_SCALE, MAX_SCALE);
+          const nextScale = clamp(v.scale * factor, minScale, MAX_SCALE);
           const ratio = nextScale / v.scale;
           return {
             scale: nextScale,
@@ -495,14 +505,46 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       [],
     );
 
-    const handleWheel = useCallback(
-      (e: React.WheelEvent) => {
+    // Non-passive Safari gesture, touchmove, and trackpad-pinch wheel listeners so iPadOS/iOS Safari
+    // never hijacks 2-finger pinch-to-zoom or cancels our touch pointers.
+    useEffect(() => {
+      const stage = stageRef.current;
+      if (!stage) return;
+
+      const preventDefault = (e: Event) => {
         e.preventDefault();
-        const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
+      };
+
+      const onTouchMove = (e: TouchEvent) => {
+        // Prevent Safari page bounce / native zoom whenever touching the canvas stage
+        e.preventDefault();
+      };
+
+      const onNativeWheel = (e: WheelEvent) => {
+        e.preventDefault();
+        // Trackpad pinch sets ctrlKey=true with smaller deltaY steps; mouse wheel has larger deltaY
+        const factor = e.ctrlKey
+          ? Math.exp(-e.deltaY * 0.01)
+          : e.deltaY < 0
+            ? 1.12
+            : 1 / 1.12;
         zoomByFactor(factor, e.clientX, e.clientY);
-      },
-      [zoomByFactor],
-    );
+      };
+
+      stage.addEventListener('gesturestart', preventDefault, { passive: false });
+      stage.addEventListener('gesturechange', preventDefault, { passive: false });
+      stage.addEventListener('gestureend', preventDefault, { passive: false });
+      stage.addEventListener('touchmove', onTouchMove, { passive: false });
+      stage.addEventListener('wheel', onNativeWheel, { passive: false });
+
+      return () => {
+        stage.removeEventListener('gesturestart', preventDefault);
+        stage.removeEventListener('gesturechange', preventDefault);
+        stage.removeEventListener('gestureend', preventDefault);
+        stage.removeEventListener('touchmove', onTouchMove);
+        stage.removeEventListener('wheel', onNativeWheel);
+      };
+    }, [zoomByFactor]);
 
     const cancelActiveStroke = useCallback(() => {
       const engine = engineRef.current;
@@ -532,13 +574,15 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       }
 
       if (native.pointerType === 'touch') {
-        if (native.width > 52 || native.height > 52) {
+        // Ignore only massive palm rests when no other finger is active; never drop a 2nd pinch finger
+        if (touchPointersRef.current.size === 0 && (native.width > 96 || native.height > 96)) {
           return;
         }
 
         const now = performance.now();
         if (touchPointersRef.current.size === 0) {
           maxTouchCountRef.current = 0;
+          wasMultiTouchRef.current = false;
           gestureStartTimeRef.current = now;
         }
 
@@ -554,11 +598,22 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           touchPointersRef.current.size,
         );
 
+        try {
+          e.currentTarget.setPointerCapture(native.pointerId);
+        } catch {
+          // Ignore capture errors on synthetic pointers
+        }
+
         if (touchPointersRef.current.size >= 2) {
+          wasMultiTouchRef.current = true;
+          pendingFillTapRef.current = null;
+          panDragRef.current = null;
+
+          // Cancel any accidental single-finger stroke that just started before the 2nd pinch finger landed
           if (
             activeStrokeRef.current &&
             activeStrokeRef.current.pointerType === 'touch' &&
-            now - activeStrokeRef.current.startedAt < 180
+            now - activeStrokeRef.current.startedAt < 350
           ) {
             cancelActiveStroke();
           }
@@ -570,7 +625,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
             const midX = (pts[0].x + pts[1].x) * 0.5 - stageRect.left;
             const midY = (pts[0].y + pts[1].y) * 0.5 - stageRect.top;
             pinchStartRef.current = {
-              dist: Math.max(10, dist),
+              dist: Math.max(8, dist),
               midX,
               midY,
               viewX: viewRef.current.x,
@@ -578,7 +633,11 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
               viewScale: viewRef.current.scale,
             };
           }
-          e.currentTarget.setPointerCapture(native.pointerId);
+          return;
+        }
+
+        // If a multi-touch pinch was just happening and one finger is still down, don't start drawing
+        if (wasMultiTouchRef.current) {
           return;
         }
 
@@ -590,7 +649,6 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
             viewX: viewRef.current.x,
             viewY: viewRef.current.y,
           };
-          e.currentTarget.setPointerCapture(native.pointerId);
           return;
         }
       }
@@ -623,8 +681,20 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
 
       if (!coords.inside) return;
 
-      // FILL MODE: tap inside a region to flood-fill up to the black outlines
+      // FILL MODE:
+      // For pen/mouse, fill immediately on down for instant response.
+      // For touch, defer until pointerup so a 2-finger pinch-to-zoom never accidentally fills a section!
       if (mode === 'fill') {
+        if (native.pointerType === 'touch') {
+          pendingFillTapRef.current = {
+            pointerId: native.pointerId,
+            startX: native.clientX,
+            startY: native.clientY,
+            nx: clamp(coords.nx, 0, 1),
+            ny: clamp(coords.ny, 0, 1),
+          };
+          return;
+        }
         const op = createFillOp({
           x: clamp(coords.nx, 0, 1),
           y: clamp(coords.ny, 0, 1),
@@ -731,19 +801,31 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
 
         if (touchPointersRef.current.size === 2 && pinchStartRef.current && stageRef.current) {
           const pts = Array.from(touchPointersRef.current.values());
-          const dist = Math.max(10, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y));
+          const dist = Math.max(8, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y));
           const stageRect = stageRef.current.getBoundingClientRect();
           const midX = (pts[0].x + pts[1].x) * 0.5 - stageRect.left;
           const midY = (pts[0].y + pts[1].y) * 0.5 - stageRect.top;
 
           const start = pinchStartRef.current;
-          const nextScale = clamp(start.viewScale * (dist / start.dist), MIN_SCALE, MAX_SCALE);
+          const minScale = Math.min(0.22, fitScaleRef.current * 0.65);
+          const nextScale = clamp(start.viewScale * (dist / start.dist), minScale, MAX_SCALE);
           const ratio = nextScale / start.viewScale;
           const nextX = midX - (start.midX - start.viewX) * ratio;
           const nextY = midY - (start.midY - start.viewY) * ratio;
 
           setView({ x: nextX, y: nextY, scale: nextScale });
           return;
+        }
+
+        // Cancel pending touch fill tap if finger dragged noticeably
+        if (pendingFillTapRef.current && pendingFillTapRef.current.pointerId === native.pointerId) {
+          const d = Math.hypot(
+            native.clientX - pendingFillTapRef.current.startX,
+            native.clientY - pendingFillTapRef.current.startY,
+          );
+          if (d > 14) {
+            pendingFillTapRef.current = null;
+          }
         }
       }
 
@@ -811,16 +893,37 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           pinchStartRef.current = null;
         }
 
-        if (touchPointersRef.current.size === 0 && !cancelled) {
-          const duration = performance.now() - gestureStartTimeRef.current;
-          if (duration < 280 && moveDist < 20) {
-            if (maxTouchCountRef.current === 2) {
-              onUndoGesture();
-            } else if (maxTouchCountRef.current === 3) {
-              onRedoGesture();
+        if (touchPointersRef.current.size === 0) {
+          if (!cancelled) {
+            const duration = performance.now() - gestureStartTimeRef.current;
+            if (duration < 280 && moveDist < 20) {
+              if (maxTouchCountRef.current === 2) {
+                onUndoGesture();
+              } else if (maxTouchCountRef.current === 3) {
+                onRedoGesture();
+              }
             }
           }
           maxTouchCountRef.current = 0;
+          wasMultiTouchRef.current = false;
+        }
+      }
+
+      // Commit deferred single-finger touch Fill tap (only if not cancelled by pinch-to-zoom)
+      if (pendingFillTapRef.current && pendingFillTapRef.current.pointerId === native.pointerId) {
+        const pending = pendingFillTapRef.current;
+        pendingFillTapRef.current = null;
+        if (!cancelled && !wasMultiTouchRef.current && engineRef.current) {
+          const op = createFillOp({
+            x: pending.nx,
+            y: pending.ny,
+            color,
+            opacity,
+          });
+          const applied = engineRef.current.applyOperation(op, true);
+          if (applied) {
+            onCommitOperation(op);
+          }
         }
       }
 
@@ -893,7 +996,6 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       <div
         ref={stageRef}
         className={stageClass}
-        onWheel={handleWheel}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={(e) => finishPointer(e, false)}
