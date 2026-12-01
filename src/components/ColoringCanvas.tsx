@@ -111,6 +111,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
     const fitScaleRef = useRef(1);
 
     const [spacePressed, setSpacePressed] = useState(false);
+    const [isPanning, setIsPanning] = useState(false);
     const [loupe, setLoupe] = useState<{ x: number; y: number; hex: string } | null>(null);
 
     // Replay state
@@ -711,7 +712,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         }
       }
 
-      if (native.button === 1 || spacePressed) {
+      if (native.button === 1 || native.button === 2 || spacePressed) {
         panDragRef.current = {
           pointerId: native.pointerId,
           startX: native.clientX,
@@ -719,7 +720,12 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           viewX: viewRef.current.x,
           viewY: viewRef.current.y,
         };
-        e.currentTarget.setPointerCapture(native.pointerId);
+        setIsPanning(true);
+        try {
+          e.currentTarget.setPointerCapture(native.pointerId);
+        } catch {
+          // Ignore capture errors on synthetic pointers
+        }
         return;
       }
 
@@ -992,6 +998,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
 
       if (panDragRef.current && panDragRef.current.pointerId === native.pointerId) {
         panDragRef.current = null;
+        setIsPanning(false);
       }
 
       if (eyedropperPointerRef.current === native.pointerId) {
@@ -1048,7 +1055,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
     const stageClass = [
       'canvas-stage',
       eyedropperActive ? 'mode-eyedropper' : '',
-      spacePressed ? 'mode-pan' : '',
+      spacePressed || isPanning ? 'mode-pan' : '',
     ]
       .filter(Boolean)
       .join(' ');
@@ -1059,6 +1066,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       <div
         ref={stageRef}
         className={stageClass}
+        onContextMenu={(e) => e.preventDefault()}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={(e) => finishPointer(e, false)}
