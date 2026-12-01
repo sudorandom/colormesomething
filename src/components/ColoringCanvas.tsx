@@ -537,8 +537,36 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       const stage = stageRef.current;
       if (!stage) return;
 
-      const preventDefault = (e: Event) => {
+      type SafariGestureEvent = Event & {
+        scale?: number;
+        clientX?: number;
+        clientY?: number;
+      };
+
+      let lastGestureScale = 1;
+
+      const onGestureStart = (e: Event) => {
         e.preventDefault();
+        lastGestureScale = (e as SafariGestureEvent).scale ?? 1;
+      };
+
+      const onGestureChange = (e: Event) => {
+        e.preventDefault();
+        // On iPad/iOS touchscreens, 2-finger pointermove already handles pinch-to-zoom.
+        // On macOS Safari, trackpad pinch fires gesturechange with no active touch pointers.
+        if (touchPointersRef.current.size > 0) return;
+        const ge = e as SafariGestureEvent;
+        const scale = ge.scale ?? 1;
+        if (lastGestureScale > 0 && scale > 0) {
+          const stepFactor = clamp(scale / lastGestureScale, 0.85, 1.18);
+          zoomByFactor(stepFactor, ge.clientX, ge.clientY);
+        }
+        lastGestureScale = scale;
+      };
+
+      const onGestureEnd = (e: Event) => {
+        e.preventDefault();
+        lastGestureScale = 1;
       };
 
       const onTouchMove = (e: TouchEvent) => {
@@ -548,25 +576,29 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
 
       const onNativeWheel = (e: WheelEvent) => {
         e.preventDefault();
-        // Trackpad pinch sets ctrlKey=true with smaller deltaY steps; mouse wheel has larger deltaY
-        const factor = e.ctrlKey
-          ? Math.exp(-e.deltaY * 0.01)
-          : e.deltaY < 0
-            ? 1.12
-            : 1 / 1.12;
+        // Normalize deltaY to pixels so high-frequency macOS/Windows trackpad ticks scale smoothly
+        // instead of jumping by a fixed percentage on every 1-2px event.
+        let dy = e.deltaY;
+        if (e.deltaMode === 1) dy *= 16;
+        else if (e.deltaMode === 2) dy *= 120;
+        if (dy === 0) return;
+
+        const clampedDy = clamp(dy, -120, 120);
+        const sensitivity = e.ctrlKey ? 0.0045 : 0.0012;
+        const factor = Math.exp(-clampedDy * sensitivity);
         zoomByFactor(factor, e.clientX, e.clientY);
       };
 
-      stage.addEventListener('gesturestart', preventDefault, { passive: false });
-      stage.addEventListener('gesturechange', preventDefault, { passive: false });
-      stage.addEventListener('gestureend', preventDefault, { passive: false });
+      stage.addEventListener('gesturestart', onGestureStart, { passive: false });
+      stage.addEventListener('gesturechange', onGestureChange, { passive: false });
+      stage.addEventListener('gestureend', onGestureEnd, { passive: false });
       stage.addEventListener('touchmove', onTouchMove, { passive: false });
       stage.addEventListener('wheel', onNativeWheel, { passive: false });
 
       return () => {
-        stage.removeEventListener('gesturestart', preventDefault);
-        stage.removeEventListener('gesturechange', preventDefault);
-        stage.removeEventListener('gestureend', preventDefault);
+        stage.removeEventListener('gesturestart', onGestureStart);
+        stage.removeEventListener('gesturechange', onGestureChange);
+        stage.removeEventListener('gestureend', onGestureEnd);
         stage.removeEventListener('touchmove', onTouchMove);
         stage.removeEventListener('wheel', onNativeWheel);
       };
