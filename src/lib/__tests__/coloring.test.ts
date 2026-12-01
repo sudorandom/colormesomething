@@ -4,6 +4,7 @@ import { SavedArtworkSchema, StrokeTool } from '../../gen/coloring/v1/artwork_pb
 import { hexToHsv, hexToRgb, hsvToHex, normalizeHex, rgbToHex } from '../color';
 import { computeDynamicFloodFill, computeFloodFillRegion } from '../floodFill';
 import {
+  computeThumbnailKey,
   countArtworkOps,
   createFillOp,
   createNewArtwork,
@@ -12,9 +13,12 @@ import {
   decodeArchiveOrArtworkJson,
   decodeArtwork,
   decodeArtworkJson,
+  decodeBackupBytes,
   encodeArchive,
+  encodeArchiveGzippedJson,
   encodeArtwork,
   encodeArtworkJson,
+  isGzipBytes,
 } from '../storage';
 import { createSeededRng } from '../strokeRenderer';
 import { getDefaultPaletteForSheet } from '../../types/sheets';
@@ -191,6 +195,58 @@ describe('Protobuf operation-log save model', () => {
     const importedList = decodeArchiveOrArtworkJson(json);
     expect(importedList).toHaveLength(1);
     expect(importedList[0].id).toBe(artwork.id);
+  });
+
+  it('round-trips gzipped ProtoJSON backups and auto-detects .json.gz, .json, and legacy .pb on import', async () => {
+    const a1 = createNewArtwork({ sheetId: 'squirrel', sheetTitle: 'Squirrel' });
+    const a2 = create(SavedArtworkSchema, {
+      ...createNewArtwork({ sheetId: 'pokemon-glaceon', sheetTitle: 'Glaceon', traceMode: true }),
+      operations: [createFillOp({ x: 0.5, y: 0.5, color: '#007A95', opacity: 1, dynamicBoundary: true })],
+      cursor: 1,
+    });
+
+    // Gzipped ProtoJSON backup
+    const gz = await encodeArchiveGzippedJson([a1, a2]);
+    expect(isGzipBytes(gz)).toBe(true);
+    const fromGz = await decodeBackupBytes(gz);
+    expect(fromGz.map((a) => a.sheetId)).toEqual(['squirrel', 'pokemon-glaceon']);
+    expect(fromGz[1].traceMode).toBe(true);
+
+    // Plain single-artwork ProtoJSON
+    const plainJsonBytes = new TextEncoder().encode(encodeArtworkJson(a2));
+    const fromJson = await decodeBackupBytes(plainJsonBytes);
+    expect(fromJson).toHaveLength(1);
+    expect(fromJson[0].id).toBe(a2.id);
+
+    // Legacy binary .pb archive still decodes cleanly
+    const legacyPb = encodeArchive([a1, a2]);
+    const fromPb = await decodeBackupBytes(legacyPb);
+    expect(fromPb.map((a) => a.id)).toEqual([a1.id, a2.id]);
+  });
+
+  it('invalidates thumbnail cache key when strokes/cursor/traceMode change but preserves it on palette edits', () => {
+    const base = createNewArtwork({ sheetId: 'squirrel', sheetTitle: 'Squirrel' });
+    const k0 = computeThumbnailKey(base);
+
+    const paletteChanged = create(SavedArtworkSchema, {
+      ...base,
+      paletteColors: ['#000000', '#FFFFFF'],
+    });
+    expect(computeThumbnailKey(paletteChanged)).toBe(k0);
+
+    const withFill = create(SavedArtworkSchema, {
+      ...base,
+      operations: [createFillOp({ x: 0.5, y: 0.5, color: '#FF0000', opacity: 1 })],
+      cursor: 1,
+    });
+    const k1 = computeThumbnailKey(withFill);
+    expect(k1).not.toBe(k0);
+
+    const toggledTrace = create(SavedArtworkSchema, {
+      ...withFill,
+      traceMode: true,
+    });
+    expect(computeThumbnailKey(toggledTrace)).not.toBe(k1);
   });
 });
 

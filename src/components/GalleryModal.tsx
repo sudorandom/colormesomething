@@ -21,7 +21,11 @@ import {
 import type { SavedArtwork } from '../gen/coloring/v1/artwork_pb';
 import { renderArtworkPreviewCanvas } from '../lib/artworkEngine';
 import { convertUploadedFileToSvg, prepareLineArt } from '../lib/lineArt';
-import { countArtworkOps } from '../lib/storage';
+import {
+  computeThumbnailKey,
+  countArtworkOps,
+  type SavedArtworkListItem,
+} from '../lib/storage';
 import {
   COLORING_SHEETS,
   getSheetById,
@@ -78,14 +82,9 @@ const CategoryIcon: React.FC<{ id: SheetCategory }> = ({ id }) => {
   }
 };
 
-interface SavedArtworkItem {
-  artwork: SavedArtwork;
-  byteSize: number;
-}
-
 interface GalleryModalProps {
   initialTab?: GalleryTab;
-  savedArtworks: SavedArtworkItem[];
+  savedArtworks: SavedArtworkListItem[];
   activeArtworkId: string;
   onSelectSheet: (sheet: ColoringSheet) => void;
   onSelectSaved: (artwork: SavedArtwork) => void;
@@ -93,6 +92,7 @@ interface GalleryModalProps {
   onUploadCustomSheet: (title: string, svg: string) => void;
   onExportArchive: () => void;
   onImportArchive: (file: File) => void;
+  onCacheThumbnail: (id: string, thumbnailKey: string, thumbnailDataUrl: string) => void;
   onClose: () => void;
 }
 
@@ -171,14 +171,44 @@ const SheetThumbImg: React.FC<{ src: string; alt: string }> = ({ src, alt }) => 
 };
 
 /**
- * Replays an artwork's stored Protobuf strokes & fills onto a live thumbnail canvas on demand.
- * No raster image is ever persisted in storage.
+ * Displays a persisted thumbnail immediately when cached in IndexedDB.
+ * On cache miss (legacy saves or freshly imported logs), lazily replays once when scrolled
+ * into view and saves the derived thumbnail back to IndexedDB so future opens are instant.
  */
-const LiveReplayThumb: React.FC<{ artwork: SavedArtwork }> = ({ artwork }) => {
-  const containerRef = useRef<HTMLDivElement>(null);
+const SavedArtworkThumb: React.FC<{
+  artwork: SavedArtwork;
+  thumbnailDataUrl?: string;
+  onCacheThumbnail: (id: string, thumbnailKey: string, dataUrl: string) => void;
+}> = ({ artwork, thumbnailDataUrl, onCacheThumbnail }) => {
+  const holderRef = useRef<HTMLDivElement>(null);
+  const [generatedUrl, setGeneratedUrl] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
+  const [visible, setVisible] = useState(() => typeof IntersectionObserver === 'undefined');
+
+  const resolvedUrl = thumbnailDataUrl ?? generatedUrl;
 
   useEffect(() => {
+    if (resolvedUrl || visible) return;
+    const el = holderRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') {
+      setVisible(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setVisible(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: '300px 0px' },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [resolvedUrl, visible]);
+
+  useEffect(() => {
+    if (resolvedUrl || !visible) return;
     let cancelled = false;
     const sheet = getSheetById(artwork.sheetId);
     const cacheKey = artwork.customSheetSvg
@@ -190,7 +220,7 @@ const LiveReplayThumb: React.FC<{ artwork: SavedArtwork }> = ({ artwork }) => {
       inlineSvg: artwork.customSheetSvg || undefined,
     })
       .then((lineArt) => {
-        if (cancelled || !containerRef.current) return;
+        if (cancelled) return;
         const thumbCanvas = renderArtworkPreviewCanvas(
           lineArt,
           artwork.operations,
@@ -198,7 +228,9 @@ const LiveReplayThumb: React.FC<{ artwork: SavedArtwork }> = ({ artwork }) => {
           320,
           artwork.traceMode,
         );
-        containerRef.current.replaceChildren(thumbCanvas);
+        const dataUrl = thumbCanvas.toDataURL('image/jpeg', 0.85);
+        setGeneratedUrl(dataUrl);
+        onCacheThumbnail(artwork.id, computeThumbnailKey(artwork), dataUrl);
       })
       .catch(() => {
         if (!cancelled) setFailed(true);
@@ -207,7 +239,7 @@ const LiveReplayThumb: React.FC<{ artwork: SavedArtwork }> = ({ artwork }) => {
     return () => {
       cancelled = true;
     };
-  }, [artwork]);
+  }, [artwork, resolvedUrl, visible, onCacheThumbnail]);
 
   if (failed) {
     return <span style={{ fontSize: '0.8rem', color: 'var(--ink-subtle)' }}>Preview unavailable</span>;
@@ -215,7 +247,7 @@ const LiveReplayThumb: React.FC<{ artwork: SavedArtwork }> = ({ artwork }) => {
 
   return (
     <div
-      ref={containerRef}
+      ref={holderRef}
       style={{
         width: '100%',
         height: '100%',
@@ -223,7 +255,9 @@ const LiveReplayThumb: React.FC<{ artwork: SavedArtwork }> = ({ artwork }) => {
         alignItems: 'center',
         justifyContent: 'center',
       }}
-    />
+    >
+      {resolvedUrl && <img src={resolvedUrl} alt={artwork.sheetTitle} decoding="async" />}
+    </div>
   );
 };
 
@@ -237,6 +271,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
   onUploadCustomSheet,
   onExportArchive,
   onImportArchive,
+  onCacheThumbnail,
   onClose,
 }) => {
   const [tab, setTab] = useState<GalleryTab>(initialTab);
@@ -461,7 +496,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                 <input
                   ref={archiveFileRef}
                   type="file"
-                  accept=".json,.pb,.bin,application/json,application/octet-stream"
+                  accept=".json,.gz,.json.gz,.pb,.bin,application/json,application/gzip,application/x-gzip,application/octet-stream"
                   style={{ display: 'none' }}
                   onChange={(e) => {
                     const f = e.target.files?.[0];
@@ -484,7 +519,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                   onClick={onExportArchive}
                 >
                   <Download size={16} />
-                  <span>Backup .pb</span>
+                  <span>Backup (.json.gz)</span>
                 </button>
               </div>
             </div>
@@ -508,7 +543,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                 </div>
               ) : (
                 <div className="sheets-grid">
-                  {savedArtworks.map(({ artwork, byteSize }) => {
+                  {savedArtworks.map(({ artwork, byteSize, thumbnailDataUrl }) => {
                     const { strokes, fills } = countArtworkOps(artwork);
                     const isCurrent = artwork.id === activeArtworkId;
                     return (
@@ -522,7 +557,11 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                           style={{ cursor: 'pointer' }}
                           onClick={() => onSelectSaved(artwork)}
                         >
-                          <LiveReplayThumb artwork={artwork} />
+                          <SavedArtworkThumb
+                            artwork={artwork}
+                            thumbnailDataUrl={thumbnailDataUrl}
+                            onCacheThumbnail={onCacheThumbnail}
+                          />
                           <span className="difficulty-tag">
                             {artwork.traceMode ? `Trace · ${formatBytes(byteSize)}` : formatBytes(byteSize)}
                           </span>

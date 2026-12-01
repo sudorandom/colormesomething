@@ -17,6 +17,7 @@ import {
 
 export interface ColoringCanvasHandle {
   exportPngDataUrl: (options?: { hideTraceGuide?: boolean }) => string | null;
+  captureThumbnailDataUrl: (expectedArtworkId: string, maxDim?: number) => string | null;
   startReplay: () => void;
   stopReplay: () => void;
   resetView: () => void;
@@ -420,13 +421,37 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           });
           return out.toDataURL('image/png');
         },
+        captureThumbnailDataUrl: (expectedArtworkId, maxDim = 320) => {
+          const engine = engineRef.current;
+          if (!engine || loading || replayProgress.active) return null;
+          if (artwork.id !== expectedArtworkId) return null;
+          const expectedCursor = Math.min(artwork.cursor, artwork.operations.length);
+          if (engine.renderedCount !== expectedCursor) return null;
+          return engine.captureThumbnailDataUrl({
+            maxDim,
+            traceMode: isTraceMode,
+            cursor: expectedCursor,
+          });
+        },
         startReplay,
         stopReplay,
         resetView: () => {
           if (lineArt) fitToStage(lineArt);
         },
       }),
-      [isTraceMode, effectiveGuideOpacity, startReplay, stopReplay, lineArt, fitToStage],
+      [
+        artwork.id,
+        artwork.cursor,
+        artwork.operations.length,
+        isTraceMode,
+        effectiveGuideOpacity,
+        loading,
+        replayProgress.active,
+        startReplay,
+        stopReplay,
+        lineArt,
+        fitToStage,
+      ],
     );
 
     // Spacebar pan on desktop

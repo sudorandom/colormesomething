@@ -21,6 +21,22 @@ interface StoredRecord {
   updatedAtMs: number;
   /** Binary protobuf bytes of coloring.v1.SavedArtwork (ordered strokes & fills only, no raster image) */
   payload: Uint8Array;
+  /** Derived local thumbnail cache (JPEG data URL) for instant My Book display; regenerable from payload */
+  thumbnailDataUrl?: string;
+  /** Fingerprint matching computeThumbnailKey(artwork) so stale thumbnails auto-invalidate */
+  thumbnailKey?: string;
+}
+
+export interface SavedArtworkListItem {
+  artwork: SavedArtwork;
+  byteSize: number;
+  thumbnailDataUrl?: string;
+}
+
+export function computeThumbnailKey(artwork: SavedArtwork): string {
+  const activeCount = Math.min(artwork.cursor, artwork.operations.length);
+  const lastOpId = activeCount > 0 ? artwork.operations[activeCount - 1]?.id ?? '' : '';
+  return `${artwork.sheetId}:${activeCount}:${lastOpId}:${artwork.traceMode ? 1 : 0}`;
 }
 
 function openDb(): Promise<IDBDatabase> {
@@ -145,6 +161,14 @@ export function decodeArchive(bytes: Uint8Array): SavedArtwork[] {
   return archive.artworks;
 }
 
+export function encodeArchiveJson(artworks: SavedArtwork[]): string {
+  const archive = create(ColoringBookArchiveSchema, {
+    schemaVersion: 1,
+    artworks,
+  });
+  return toJsonString(ColoringBookArchiveSchema, archive, { prettySpaces: 2 });
+}
+
 export function decodeArchiveOrArtworkJson(json: string): SavedArtwork[] {
   const parsed = JSON.parse(json) as Record<string, unknown>;
   if (Array.isArray(parsed.artworks)) {
@@ -154,25 +178,111 @@ export function decodeArchiveOrArtworkJson(json: string): SavedArtwork[] {
   return [decodeArtworkJson(json)];
 }
 
-export async function saveArtwork(artwork: SavedArtwork): Promise<number> {
+export function isGzipBytes(bytes: Uint8Array): boolean {
+  return bytes.length >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b;
+}
+
+export async function gzipText(text: string): Promise<Uint8Array> {
+  const input = new TextEncoder().encode(text);
+  const stream = new Blob([input]).stream().pipeThrough(new CompressionStream('gzip'));
+  const ab = await new Response(stream).arrayBuffer();
+  return new Uint8Array(ab);
+}
+
+export async function gunzipToText(bytes: Uint8Array): Promise<string> {
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  const stream = new Blob([copy]).stream().pipeThrough(new DecompressionStream('gzip'));
+  return new Response(stream).text();
+}
+
+export async function encodeArchiveGzippedJson(artworks: SavedArtwork[]): Promise<Uint8Array> {
+  return gzipText(encodeArchiveJson(artworks));
+}
+
+export async function decodeBackupBytes(bytes: Uint8Array): Promise<SavedArtwork[]> {
+  if (isGzipBytes(bytes)) {
+    const text = await gunzipToText(bytes);
+    return decodeArchiveOrArtworkJson(text);
+  }
+  const text = new TextDecoder().decode(bytes);
+  if (text.trimStart().startsWith('{')) {
+    return decodeArchiveOrArtworkJson(text);
+  }
+  return decodeArchive(bytes);
+}
+
+export async function saveArtwork(
+  artwork: SavedArtwork,
+  options?: { thumbnailDataUrl?: string },
+): Promise<number> {
   const db = await openDb();
   const payload = encodeArtwork(artwork);
-  const record: StoredRecord = {
-    id: artwork.id,
-    sheetId: artwork.sheetId,
-    updatedAtMs: Number(artwork.updatedAtMs),
-    payload,
-  };
+  const nextThumbKey = computeThumbnailKey(artwork);
 
   await new Promise<void>((resolve, reject) => {
     const tx = db.transaction(STORE_NAME, 'readwrite');
-    tx.objectStore(STORE_NAME).put(record);
+    const store = tx.objectStore(STORE_NAME);
+
+    const writeRecord = (existing?: StoredRecord) => {
+      let thumbnailDataUrl = options?.thumbnailDataUrl;
+      let thumbnailKey = thumbnailDataUrl ? nextThumbKey : undefined;
+
+      // Preserve an already-cached thumbnail if the visual state hasn't changed (e.g. palette edit)
+      if (!thumbnailDataUrl && existing?.thumbnailDataUrl && existing.thumbnailKey === nextThumbKey) {
+        thumbnailDataUrl = existing.thumbnailDataUrl;
+        thumbnailKey = existing.thumbnailKey;
+      }
+
+      const record: StoredRecord = {
+        id: artwork.id,
+        sheetId: artwork.sheetId,
+        updatedAtMs: Number(artwork.updatedAtMs),
+        payload,
+        ...(thumbnailDataUrl && thumbnailKey ? { thumbnailDataUrl, thumbnailKey } : {}),
+      };
+      store.put(record);
+    };
+
+    if (options?.thumbnailDataUrl) {
+      writeRecord();
+    } else {
+      const getReq = store.get(artwork.id);
+      getReq.onsuccess = () => writeRecord(getReq.result as StoredRecord | undefined);
+      getReq.onerror = () => writeRecord();
+    }
+
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error ?? new Error('Failed to save artwork'));
   });
 
   db.close();
   return payload.byteLength;
+}
+
+export async function saveArtworkThumbnail(
+  id: string,
+  thumbnailKey: string,
+  thumbnailDataUrl: string,
+): Promise<void> {
+  const db = await openDb();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(STORE_NAME, 'readwrite');
+    const store = tx.objectStore(STORE_NAME);
+    const getReq = store.get(id);
+    getReq.onsuccess = () => {
+      const existing = getReq.result as StoredRecord | undefined;
+      if (!existing) return;
+      store.put({
+        ...existing,
+        thumbnailDataUrl,
+        thumbnailKey,
+      });
+    };
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error ?? new Error('Failed to save artwork thumbnail'));
+  });
+  db.close();
 }
 
 export async function loadArtwork(id: string): Promise<SavedArtwork | null> {
@@ -190,7 +300,7 @@ export async function loadArtwork(id: string): Promise<SavedArtwork | null> {
   return decodeArtwork(bytes);
 }
 
-export async function listArtworks(): Promise<{ artwork: SavedArtwork; byteSize: number }[]> {
+export async function listArtworks(): Promise<SavedArtworkListItem[]> {
   const db = await openDb();
   const records = await new Promise<StoredRecord[]>((resolve, reject) => {
     const tx = db.transaction(STORE_NAME, 'readonly');
@@ -200,13 +310,19 @@ export async function listArtworks(): Promise<{ artwork: SavedArtwork; byteSize:
   });
   db.close();
 
-  const decoded: { artwork: SavedArtwork; byteSize: number }[] = [];
+  const decoded: SavedArtworkListItem[] = [];
   for (const rec of records) {
     try {
       const bytes = rec.payload instanceof Uint8Array ? rec.payload : new Uint8Array(rec.payload);
+      const artwork = decodeArtwork(bytes);
+      const expectedKey = computeThumbnailKey(artwork);
       decoded.push({
-        artwork: decodeArtwork(bytes),
+        artwork,
         byteSize: bytes.byteLength,
+        thumbnailDataUrl:
+          rec.thumbnailDataUrl && rec.thumbnailKey === expectedKey
+            ? rec.thumbnailDataUrl
+            : undefined,
       });
     } catch {
       // Skip corrupted entries gracefully

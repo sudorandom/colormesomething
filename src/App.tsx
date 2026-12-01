@@ -31,13 +31,15 @@ import { normalizeHex } from './lib/color';
 import {
   countArtworkOps,
   createNewArtwork,
-  decodeArchive,
-  decodeArchiveOrArtworkJson,
+  decodeBackupBytes,
   deleteArtwork,
-  encodeArchive,
+  encodeArchiveGzippedJson,
+  encodeArchiveJson,
   encodeArtworkJson,
   listArtworks,
   saveArtwork,
+  saveArtworkThumbnail,
+  type SavedArtworkListItem,
 } from './lib/storage';
 import {
   COLORING_SHEETS,
@@ -85,9 +87,7 @@ export function App() {
       paletteColors: DEFAULT_SHEET_PALETTE,
     }),
   );
-  const [savedArtworks, setSavedArtworks] = useState<{ artwork: SavedArtwork; byteSize: number }[]>(
-    [],
-  );
+  const [savedArtworks, setSavedArtworks] = useState<SavedArtworkListItem[]>([]);
 
   // Studio modes & Apple Notes per-tool memory
   // traceMode (Color vs Trace sheet view) is independent of activeDockTool so Fill works in both modes
@@ -174,31 +174,59 @@ export function App() {
     };
   }, [refreshSavedList]);
 
-  // Persist artwork to IndexedDB as binary Protobuf asynchronously off the draw path
+  // Persist artwork to IndexedDB as binary Protobuf + cached JPEG thumbnail off the draw path
   const saveTimerRef = useRef<number | null>(null);
-  const persistArtwork = useCallback((next: SavedArtwork, immediate = false) => {
-    const runSave = async () => {
-      try {
-        await saveArtwork(next);
-      } catch {
-        // Ignore private browsing quota errors gracefully
-      }
-    };
+  const pendingSaveRef = useRef<SavedArtwork | null>(null);
 
+  const flushPendingSave = useCallback(async () => {
     if (saveTimerRef.current !== null) {
       window.clearTimeout(saveTimerRef.current);
       saveTimerRef.current = null;
     }
-
-    if (immediate) {
-      void runSave();
-    } else {
-      saveTimerRef.current = window.setTimeout(() => {
-        saveTimerRef.current = null;
-        void runSave();
-      }, 280);
+    const pending = pendingSaveRef.current;
+    if (!pending) return;
+    pendingSaveRef.current = null;
+    try {
+      const thumbnailDataUrl =
+        canvasRef.current?.captureThumbnailDataUrl(pending.id, 320) ?? undefined;
+      await saveArtwork(pending, { thumbnailDataUrl });
+    } catch {
+      // Ignore private browsing quota errors gracefully
     }
   }, []);
+
+  const persistArtwork = useCallback(
+    (next: SavedArtwork, immediate = false) => {
+      pendingSaveRef.current = next;
+
+      if (saveTimerRef.current !== null) {
+        window.clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
+
+      if (immediate) {
+        void flushPendingSave();
+      } else {
+        saveTimerRef.current = window.setTimeout(() => {
+          saveTimerRef.current = null;
+          void flushPendingSave();
+        }, 280);
+      }
+    },
+    [flushPendingSave],
+  );
+
+  const handleCacheThumbnail = useCallback(
+    (id: string, thumbnailKey: string, thumbnailDataUrl: string) => {
+      setSavedArtworks((prev) =>
+        prev.map((item) => (item.artwork.id === id ? { ...item, thumbnailDataUrl } : item)),
+      );
+      void saveArtworkThumbnail(id, thumbnailKey, thumbnailDataUrl).catch(() => {
+        // Ignore quota errors gracefully
+      });
+    },
+    [],
+  );
 
   const freehandTool: StrokeTool =
     activeDockTool === 'fill' ? StrokeTool.MARKER : dockToolToStrokeTool(activeDockTool);
@@ -636,31 +664,37 @@ export function App() {
     showToast(`Exported ProtoJSON stroke log (${json.length} chars)`);
   }, [artwork, showToast]);
 
-  const handleExportArchive = useCallback(() => {
+  const handleExportArchive = useCallback(async () => {
     const all = savedArtworks.map((s) => s.artwork);
-    const bytes = encodeArchive(all);
-    downloadBlob(
-      new Blob([new Uint8Array(bytes)], { type: 'application/x-protobuf' }),
-      'squirrel-coloring-book.pb',
-    );
-    showToast(`Backed up ${all.length} page${all.length === 1 ? '' : 's'}`);
+    try {
+      const gzBytes = await encodeArchiveGzippedJson(all);
+      downloadBlob(
+        new Blob([new Uint8Array(gzBytes)], { type: 'application/gzip' }),
+        'squirrel-coloring-book.json.gz',
+      );
+      showToast(`Backed up ${all.length} page${all.length === 1 ? '' : 's'} (.json.gz)`);
+    } catch {
+      const json = encodeArchiveJson(all);
+      downloadBlob(
+        new Blob([json], { type: 'application/json;charset=utf-8' }),
+        'squirrel-coloring-book.json',
+      );
+      showToast(`Backed up ${all.length} page${all.length === 1 ? '' : 's'} (.json)`);
+    }
   }, [savedArtworks, showToast]);
 
   const handleImportArchive = useCallback(
     async (file: File) => {
       try {
-        const isJson =
-          file.name.toLowerCase().endsWith('.json') || file.type === 'application/json';
-        const imported = isJson
-          ? decodeArchiveOrArtworkJson(await file.text())
-          : decodeArchive(new Uint8Array(await file.arrayBuffer()));
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        const imported = await decodeBackupBytes(bytes);
         for (const item of imported) {
           await saveArtwork(item);
         }
         await refreshSavedList();
         showToast(`Imported ${imported.length} saved page${imported.length === 1 ? '' : 's'}`);
       } catch {
-        showToast('Could not read that stroke log or archive file');
+        showToast('Could not read that backup or stroke log file');
       }
     },
     [refreshSavedList, showToast],
@@ -699,7 +733,7 @@ export function App() {
             type="button"
             className="notes-back-btn"
             onClick={() => {
-              void refreshSavedList();
+              void flushPendingSave().then(() => refreshSavedList());
               setGalleryTab('sheets');
               setGalleryOpen(true);
             }}
@@ -976,7 +1010,7 @@ export function App() {
             role="menuitem"
             onClick={() => {
               setMenuOpen(false);
-              void refreshSavedList();
+              void flushPendingSave().then(() => refreshSavedList());
               setGalleryTab('saved');
               setGalleryOpen(true);
             }}
@@ -1076,6 +1110,7 @@ export function App() {
           onUploadCustomSheet={handleUploadCustomSheet}
           onExportArchive={handleExportArchive}
           onImportArchive={handleImportArchive}
+          onCacheThumbnail={handleCacheThumbnail}
           onClose={() => setGalleryOpen(false)}
         />
       )}

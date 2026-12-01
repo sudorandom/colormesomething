@@ -300,6 +300,51 @@ export class ArtworkEngine {
   }
 
   /**
+   * Captures a compact JPEG data URL thumbnail directly from the live GPU paint canvas.
+   */
+  captureThumbnailDataUrl(options?: {
+    maxDim?: number;
+    traceMode?: boolean;
+    cursor?: number;
+  }): string | null {
+    const { width, height, lineOverlayCanvas, traceGuideCanvas } = this.lineArt;
+    const maxDim = options?.maxDim ?? 320;
+    const traceMode = options?.traceMode ?? false;
+    const cursor = options?.cursor ?? this.renderedCount;
+
+    const scale = Math.min(1, maxDim / Math.max(width, height));
+    const tw = Math.max(1, Math.round(width * scale));
+    const th = Math.max(1, Math.round(height * scale));
+
+    const thumb = document.createElement('canvas');
+    thumb.width = tw;
+    thumb.height = th;
+    const ctx = thumb.getContext('2d');
+    if (!ctx) return null;
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, tw, th);
+    if (traceMode) {
+      if (cursor === 0) {
+        ctx.save();
+        ctx.globalAlpha = 0.25;
+        ctx.drawImage(traceGuideCanvas, 0, 0, tw, th);
+        ctx.restore();
+      }
+      ctx.drawImage(this.paintCanvas, 0, 0, tw, th);
+    } else {
+      ctx.drawImage(this.paintCanvas, 0, 0, tw, th);
+      ctx.drawImage(lineOverlayCanvas, 0, 0, tw, th);
+    }
+
+    try {
+      return thumb.toDataURL('image/jpeg', 0.85);
+    } catch {
+      return null;
+    }
+  }
+
+  /**
    * Samples the visible composited color at canonical pixel (x, y) for the Eyedropper tool.
    */
   sampleColorAt(x: number, y: number): string {
