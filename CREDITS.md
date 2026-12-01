@@ -4,7 +4,7 @@ Bundled coloring sheets are curated from open-licensed vector repositories and P
 
 | Sheet | Category | Author | License | Source |
 | --- | --- | --- | --- | --- |
-| Squirrel with Acorn | animals | Pastelki / tobob | [MIT](https://github.com/tobob/pastelki-assets/blob/main/LICENSE) | [Pastelki Assets (tobob/pastelki-assets)](https://github.com/tobob/pastelki-assets/blob/main/svg/zwierzeta/squirrel.svg) |
+| Squirrel with Acorn | animals | Squirrel Coloring | [CC0-1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [Squirrel Coloring Original](https://coloring.kmcd.dev/sheets/squirrel.svg) |
 | Eevee | pokemon | The Pokémon Company / PokéAPI Sprites | [Fan / Non-Commercial](https://github.com/PokeAPI/sprites) | [PokéAPI Sprites (PokeAPI/sprites)](https://github.com/PokeAPI/sprites/blob/master/sprites/pokemon/other/dream-world/133.svg) |
 | Pikachu | pokemon | The Pokémon Company / PokéAPI Sprites | [Fan / Non-Commercial](https://github.com/PokeAPI/sprites) | [PokéAPI Sprites (PokeAPI/sprites)](https://github.com/PokeAPI/sprites/blob/master/sprites/pokemon/other/dream-world/25.svg) |
 | Glaceon | pokemon | The Pokémon Company / PokéAPI Sprites | [Fan / Non-Commercial](https://github.com/PokeAPI/sprites) | [PokéAPI Sprites (PokeAPI/sprites)](https://github.com/PokeAPI/sprites/blob/master/sprites/pokemon/other/dream-world/471.svg) |

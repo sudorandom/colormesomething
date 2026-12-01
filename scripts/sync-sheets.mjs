@@ -30,9 +30,23 @@ const POKEAPI_DREAM_BASE =
 /** @typedef {'pokemon' | 'animals' | 'dinosaurs' | 'ocean' | 'space' | 'vehicles' | 'magic' | 'nature' | 'food'} Category */
 /** @typedef {'easy' | 'medium' | 'detailed'} Difficulty */
 
+const FLAGSHIP_SQUIRREL_SHEET = {
+  id: 'squirrel',
+  title: 'Squirrel with Acorn',
+  category: 'animals',
+  difficulty: 'easy',
+  svgUrl: '/sheets/squirrel.svg',
+  suggestedColors: ['#C46B34', '#E6A85C', '#7C4A2D', '#4F9D4A', '#E63946', '#F4C430'],
+  sourceName: 'Squirrel Coloring Original',
+  author: 'Squirrel Coloring',
+  license: 'CC0-1.0',
+  licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/',
+  sourceUrl: 'https://coloring.kmcd.dev/sheets/squirrel.svg',
+  adapted: false,
+};
+
 const CURATED_PASTELKI = [
-  // Animals (keep 'squirrel' first as the default landing page)
-  { id: 'squirrel', title: 'Squirrel with Acorn', file: 'svg/zwierzeta/squirrel.svg', category: 'animals', difficulty: 'easy' },
+  // Animals
   { id: 'hedgehog', title: 'Woodland Hedgehog', file: 'svg/zwierzeta/hedgehog.svg', category: 'animals', difficulty: 'easy' },
   { id: 'fox', title: 'Friendly Fox', file: 'svg/zwierzeta/fox.svg', category: 'animals', difficulty: 'easy' },
   { id: 'panda', title: 'Playful Panda', file: 'svg/zwierzeta/panda.svg', category: 'animals', difficulty: 'easy' },
@@ -674,13 +688,12 @@ async function main() {
     console.log('No src/data/card-sheets.json found yet; skipping vectorized card merge.');
   }
 
-  // Order: Squirrel first (default sheet), then Pokémon trio & collection, then Pokémon Cards, then Pastelki & pavelkukov
-  const [squirrelSheet, ...restPastelki] = pastelkiEntries;
+  // Order: Custom flagship Squirrel first (default sheet), then Pokémon collection, Pokémon Cards, Pastelki & pavelkukov
   const manifest = [
-    squirrelSheet,
+    FLAGSHIP_SQUIRREL_SHEET,
     ...pokemonEntries,
     ...cardEntries,
-    ...restPastelki,
+    ...pastelkiEntries,
     ...pavelEntries,
   ];
 

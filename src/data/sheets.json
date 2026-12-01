@@ -6,27 +6,19 @@
     "difficulty": "easy",
     "svgUrl": "/sheets/squirrel.svg",
     "suggestedColors": [
-      "#F28C38",
-      "#F9CBA5",
-      "#F4A3B4",
-      "#7B563B",
-      "#A98165",
+      "#C46B34",
+      "#E6A85C",
+      "#7C4A2D",
+      "#4F9D4A",
       "#E63946",
-      "#F77F00",
-      "#FFE14D",
-      "#2B9348",
-      "#38BDF8",
-      "#2563EB",
-      "#9333EA",
-      "#EC4899",
-      "#B4693E"
+      "#F4C430"
     ],
-    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
-    "author": "Pastelki / tobob",
-    "license": "MIT",
-    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
-    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/zwierzeta/squirrel.svg",
-    "adapted": true
+    "sourceName": "Squirrel Coloring Original",
+    "author": "Squirrel Coloring",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/squirrel.svg",
+    "adapted": false
   },
   {
     "id": "pokemon-eevee",
