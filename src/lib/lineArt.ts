@@ -12,11 +12,37 @@ export interface PreparedLineArt {
 }
 
 const CANONICAL_MAX_DIM = 1200;
+const MAX_CACHED_SHEETS = 8;
 const preparedCache = new Map<string, Promise<PreparedLineArt>>();
 const resolvedCache = new Map<string, PreparedLineArt>();
 
 export function getCachedLineArt(cacheKey: string): PreparedLineArt | undefined {
-  return resolvedCache.get(cacheKey);
+  const hit = resolvedCache.get(cacheKey);
+  if (hit) {
+    // Refresh LRU order
+    resolvedCache.delete(cacheKey);
+    resolvedCache.set(cacheKey, hit);
+  }
+  return hit;
+}
+
+function storeCachedLineArt(cacheKey: string, prepared: PreparedLineArt): void {
+  resolvedCache.delete(cacheKey);
+  resolvedCache.set(cacheKey, prepared);
+  // Keep GPU canvas memory bounded on iPadOS/iOS Safari
+  while (resolvedCache.size > MAX_CACHED_SHEETS) {
+    const oldestKey = resolvedCache.keys().next().value;
+    if (!oldestKey) break;
+    const evicted = resolvedCache.get(oldestKey);
+    resolvedCache.delete(oldestKey);
+    preparedCache.delete(oldestKey);
+    if (evicted) {
+      evicted.lineOverlayCanvas.width = 0;
+      evicted.lineOverlayCanvas.height = 0;
+      evicted.traceGuideCanvas.width = 0;
+      evicted.traceGuideCanvas.height = 0;
+    }
+  }
 }
 
 function parseSvgAspectRatio(svgMarkup: string): { w: number; h: number } {
@@ -191,7 +217,7 @@ export async function prepareLineArt(
       ctx.drawImage(img, pad, pad, width - pad * 2, height - pad * 2);
 
       const prepared = extractLineArtFromRaster(rasterCanvas, width, height);
-      resolvedCache.set(cacheKey, prepared);
+      storeCachedLineArt(cacheKey, prepared);
       return prepared;
     } finally {
       URL.revokeObjectURL(objectUrl);

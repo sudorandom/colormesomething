@@ -49,13 +49,33 @@ export class ArtworkEngine {
   clear(): void {
     this.paintCtx.clearRect(0, 0, this.lineArt.width, this.lineArt.height);
     this.scratchCtx.clearRect(0, 0, this.lineArt.width, this.lineArt.height);
-    this.checkpoints.clear();
+    this.releaseCheckpoints();
     this.renderedCount = 0;
   }
 
+  dispose(): void {
+    this.releaseCheckpoints();
+    if (this.eraserBaseCanvas) {
+      this.eraserBaseCanvas.width = 0;
+      this.eraserBaseCanvas.height = 0;
+      this.eraserBaseCanvas = null;
+      this.eraserBaseCtx = null;
+    }
+  }
+
+  private releaseCheckpoints(): void {
+    for (const cp of this.checkpoints.values()) {
+      cp.width = 0;
+      cp.height = 0;
+    }
+    this.checkpoints.clear();
+  }
+
   invalidateCheckpointsFrom(index: number): void {
-    for (const key of this.checkpoints.keys()) {
+    for (const [key, cp] of this.checkpoints.entries()) {
       if (key >= index) {
+        cp.width = 0;
+        cp.height = 0;
         this.checkpoints.delete(key);
       }
     }
@@ -229,7 +249,7 @@ export class ArtworkEngine {
     }
 
     if (forceFull) {
-      this.checkpoints.clear();
+      this.releaseCheckpoints();
       this.renderedCount = 0;
     }
 
@@ -364,10 +384,15 @@ export class ArtworkEngine {
 
   private maybeSaveCheckpoint(opCount: number): void {
     if (opCount > 0 && opCount % CHECKPOINT_INTERVAL === 0 && !this.checkpoints.has(opCount)) {
-      // Cap in-memory GPU checkpoint count to keep memory lean on iPads
-      if (this.checkpoints.size >= 10) {
+      // Cap in-memory GPU checkpoint count to stay well below Safari iPadOS canvas VRAM limits
+      if (this.checkpoints.size >= 5) {
         const oldestKey = this.checkpoints.keys().next().value;
         if (oldestKey !== undefined) {
+          const oldest = this.checkpoints.get(oldestKey);
+          if (oldest) {
+            oldest.width = 0;
+            oldest.height = 0;
+          }
           this.checkpoints.delete(oldestKey);
         }
       }

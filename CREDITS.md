@@ -4,7 +4,7 @@ Bundled coloring sheets are curated from open-licensed vector repositories and P
 
 | Sheet | Category | Author | License | Source |
 | --- | --- | --- | --- | --- |
-| iPad & Apple | food | Squirrel Coloring | [CC0-1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [Squirrel Coloring Original](https://coloring.kmcd.dev/sheets/ipad-apple.svg) |
+| iPad & Apple | food | coloring.kmcd.dev | [CC0-1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [coloring.kmcd.dev Original](https://coloring.kmcd.dev/sheets/ipad-apple.svg) |
 | Eevee | pokemon | The Pokémon Company / PokéAPI Sprites | [Fan / Non-Commercial](https://github.com/PokeAPI/sprites) | [PokéAPI Sprites (PokeAPI/sprites)](https://github.com/PokeAPI/sprites/blob/master/sprites/pokemon/other/dream-world/133.svg) |
 | Pikachu | pokemon | The Pokémon Company / PokéAPI Sprites | [Fan / Non-Commercial](https://github.com/PokeAPI/sprites) | [PokéAPI Sprites (PokeAPI/sprites)](https://github.com/PokeAPI/sprites/blob/master/sprites/pokemon/other/dream-world/25.svg) |
 | Glaceon | pokemon | The Pokémon Company / PokéAPI Sprites | [Fan / Non-Commercial](https://github.com/PokeAPI/sprites) | [PokéAPI Sprites (PokeAPI/sprites)](https://github.com/PokeAPI/sprites/blob/master/sprites/pokemon/other/dream-world/471.svg) |
@@ -158,12 +158,12 @@ Bundled coloring sheets are curated from open-licensed vector repositories and P
 | Emolga (Crown Zenith) | pokemon-cards | Saya Tsuruta / The Pokémon Company | [Fan / Non-Commercial](https://github.com/PokemonTCG/pokemon-tcg-data) | [Pokémon TCG Card (swsh12pt5-47)](https://images.pokemontcg.io/swsh12pt5/47_hires.png) |
 | Torchic (Furious Fists) | pokemon-cards | Sanosuke Sakuma / The Pokémon Company | [Fan / Non-Commercial](https://github.com/PokemonTCG/pokemon-tcg-data) | [Pokémon TCG Card (xy3-12)](https://images.pokemontcg.io/xy3/12_hires.png) |
 | Treecko (Plasma Freeze) | pokemon-cards | Naoki Saito / The Pokémon Company | [Fan / Non-Commercial](https://github.com/PokemonTCG/pokemon-tcg-data) | [Pokémon TCG Card (bw9-6)](https://images.pokemontcg.io/bw9/6_hires.png) |
-| Santa's Sleigh & Reindeer | christmas | Squirrel Coloring | [CC0-1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [Squirrel Coloring Original](https://coloring.kmcd.dev/sheets/christmas-sleigh.svg) |
-| Christmas Tree & Kitten | christmas | Squirrel Coloring | [CC0-1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [Squirrel Coloring Original](https://coloring.kmcd.dev/sheets/christmas-tree-kitten.svg) |
-| Gingerbread House | christmas | Squirrel Coloring | [CC0-1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [Squirrel Coloring Original](https://coloring.kmcd.dev/sheets/christmas-gingerbread-house.svg) |
-| Festive Christmas Wreath | christmas | Squirrel Coloring | [CC0-1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [Squirrel Coloring Original](https://coloring.kmcd.dev/sheets/christmas-wreath.svg) |
-| Squirrel with Acorn | animals | Squirrel Coloring | [CC0-1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [Squirrel Coloring Original](https://coloring.kmcd.dev/sheets/squirrel.svg) |
-| Sweet Watermelon | food | Squirrel Coloring | [CC0-1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [Squirrel Coloring Original](https://coloring.kmcd.dev/sheets/watermelon.svg) |
+| Santa's Sleigh & Reindeer | christmas | coloring.kmcd.dev | [CC0-1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [coloring.kmcd.dev Original](https://coloring.kmcd.dev/sheets/christmas-sleigh.svg) |
+| Christmas Tree & Kitten | christmas | coloring.kmcd.dev | [CC0-1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [coloring.kmcd.dev Original](https://coloring.kmcd.dev/sheets/christmas-tree-kitten.svg) |
+| Gingerbread House | christmas | coloring.kmcd.dev | [CC0-1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [coloring.kmcd.dev Original](https://coloring.kmcd.dev/sheets/christmas-gingerbread-house.svg) |
+| Festive Christmas Wreath | christmas | coloring.kmcd.dev | [CC0-1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [coloring.kmcd.dev Original](https://coloring.kmcd.dev/sheets/christmas-wreath.svg) |
+| Squirrel with Acorn | animals | coloring.kmcd.dev | [CC0-1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [coloring.kmcd.dev Original](https://coloring.kmcd.dev/sheets/squirrel.svg) |
+| Sweet Watermelon | food | coloring.kmcd.dev | [CC0-1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [coloring.kmcd.dev Original](https://coloring.kmcd.dev/sheets/watermelon.svg) |
 | Christmas Tree | christmas | Pastelki / tobob | [MIT](https://github.com/tobob/pastelki-assets/blob/main/LICENSE) | [Pastelki Assets (tobob/pastelki-assets)](https://github.com/tobob/pastelki-assets/blob/main/svg/swieta/choinka.svg) |
 | Christmas Reindeer | christmas | Pastelki / tobob | [MIT](https://github.com/tobob/pastelki-assets/blob/main/LICENSE) | [Pastelki Assets (tobob/pastelki-assets)](https://github.com/tobob/pastelki-assets/blob/main/svg/swieta/renifer.svg) |
 | Jolly Santa | christmas | Pastelki / tobob | [MIT](https://github.com/tobob/pastelki-assets/blob/main/LICENSE) | [Pastelki Assets (tobob/pastelki-assets)](https://github.com/tobob/pastelki-assets/blob/main/svg/swieta/mikolaj.svg) |

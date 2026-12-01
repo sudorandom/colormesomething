@@ -331,7 +331,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
         <header className="gallery-header">
           <div className="gallery-title-group">
             <h1 className="gallery-title">
-              {tab === 'credits' ? 'Sheet Credits & Licenses' : 'Squirrel Coloring'}
+              {tab === 'credits' ? 'Sheet Credits & Licenses' : 'Coloring'}
             </h1>
             {tab !== 'credits' && (
               <div className="gallery-tabs" role="tablist">

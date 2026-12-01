@@ -681,14 +681,14 @@ export function App() {
       const gzBytes = await encodeArchiveGzippedJson(all);
       downloadBlob(
         new Blob([new Uint8Array(gzBytes)], { type: 'application/gzip' }),
-        'squirrel-coloring-book.json.gz',
+        'coloring-book-backup.json.gz',
       );
       showToast(`Backed up ${all.length} page${all.length === 1 ? '' : 's'} (.json.gz)`);
     } catch {
       const json = encodeArchiveJson(all);
       downloadBlob(
         new Blob([json], { type: 'application/json;charset=utf-8' }),
-        'squirrel-coloring-book.json',
+        'coloring-book-backup.json',
       );
       showToast(`Backed up ${all.length} page${all.length === 1 ? '' : 's'} (.json)`);
     }

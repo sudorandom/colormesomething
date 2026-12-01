@@ -226,8 +226,15 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       const scratchEl = scratchCanvasRef.current;
       if (!paintEl || !scratchEl) return;
 
-      engineRef.current = new ArtworkEngine(lineArt, paintEl, scratchEl);
+      const engine = new ArtworkEngine(lineArt, paintEl, scratchEl);
+      engineRef.current = engine;
       setEngineVersion((v) => v + 1);
+      return () => {
+        engine.dispose();
+        if (engineRef.current === engine) {
+          engineRef.current = null;
+        }
+      };
     }, [lineArt, loading]);
 
     // Draw line overlay / trace guide canvas whenever artwork, sheet, or Color/Trace mode changes
@@ -721,10 +728,10 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
             cancelActiveStroke();
           }
 
-          if (touchPointersRef.current.size === 2) {
+          if (touchPointersRef.current.size === 2 && stageRef.current) {
             const pts = Array.from(touchPointersRef.current.values());
             const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
-            const stageRect = stageRef.current!.getBoundingClientRect();
+            const stageRect = stageRef.current.getBoundingClientRect();
             const midX = (pts[0].x + pts[1].x) * 0.5 - stageRect.left;
             const midY = (pts[0].y + pts[1].y) * 0.5 - stageRect.top;
             pinchStartRef.current = {
@@ -941,13 +948,14 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         }
       }
 
-      if (panDragRef.current && panDragRef.current.pointerId === native.pointerId) {
-        const dx = native.clientX - panDragRef.current.startX;
-        const dy = native.clientY - panDragRef.current.startY;
+      const activePan = panDragRef.current;
+      if (activePan && activePan.pointerId === native.pointerId) {
+        const nextX = activePan.viewX + (native.clientX - activePan.startX);
+        const nextY = activePan.viewY + (native.clientY - activePan.startY);
         setView((v) => ({
           ...v,
-          x: panDragRef.current!.viewX + dx,
-          y: panDragRef.current!.viewY + dy,
+          x: nextX,
+          y: nextY,
         }));
         return;
       }

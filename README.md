@@ -1,4 +1,4 @@
-# Squirrel Coloring
+# Coloring (`coloring.kmcd.dev`)
 
 A touch- and Apple Pencil-optimized coloring and learn-to-draw web application built with Vite, React, TypeScript, and Protocol Buffers.
 
