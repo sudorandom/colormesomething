@@ -149,17 +149,20 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
     const isTraceMode = mode === 'trace';
     const effectiveGuideOpacity = guideVisible ? guideOpacity : 0;
 
-    // Compute fit-to-stage view transform
+    // Compute fit-to-stage view transform with comfortable breathing room for floating iOS Notes chrome
     const fitToStage = useCallback((art: PreparedLineArt) => {
       const stage = stageRef.current;
       if (!stage) return;
       const rect = stage.getBoundingClientRect();
-      const pad = Math.min(rect.width, rect.height) < 520 ? 14 : 28;
-      const availW = Math.max(120, rect.width - pad * 2);
-      const availH = Math.max(120, rect.height - pad * 2);
+      const isCompact = rect.width <= 680;
+      const padX = isCompact ? 14 : 36;
+      const padTop = isCompact ? 68 : 74;
+      const padBottom = isCompact ? 136 : 108;
+      const availW = Math.max(120, rect.width - padX * 2);
+      const availH = Math.max(120, rect.height - padTop - padBottom);
       const scale = Math.min(availW / art.width, availH / art.height);
       const x = (rect.width - art.width * scale) * 0.5;
-      const y = (rect.height - art.height * scale) * 0.5;
+      const y = padTop + (availH - art.height * scale) * 0.5;
       setView({ x, y, scale });
     }, []);
 

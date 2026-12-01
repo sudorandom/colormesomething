@@ -2,22 +2,17 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { create } from '@bufbuild/protobuf';
 import {
   BookOpen,
-  Brush,
+  ChevronLeft,
   Download,
-  Eraser,
   Eye,
   EyeOff,
   FileCode2,
   MoreHorizontal,
-  PaintBucket,
-  Pencil,
-  PenLine,
   PenTool,
-  Pipette,
   Play,
-  Plus,
   Redo2,
   RotateCcw,
+  Share,
   Sparkles,
   Undo2,
 } from 'lucide-react';
@@ -34,7 +29,13 @@ import {
 } from './components/ColoringCanvas';
 import { ColorPickerPopover } from './components/ColorPickerPopover';
 import { GalleryModal } from './components/GalleryModal';
-import { isLightColor, normalizeHex } from './lib/color';
+import {
+  PencilKitDock,
+  strokeToolToDockId,
+  type DockToolId,
+} from './components/PencilKitDock';
+import { ToolOptionsPopover } from './components/ToolOptionsPopover';
+import { normalizeHex } from './lib/color';
 import {
   countArtworkOps,
   createNewArtwork,
@@ -54,7 +55,21 @@ import {
 
 const DEFAULT_SHEET = COLORING_SHEETS[0];
 const DEFAULT_SHEET_PALETTE = getDefaultPaletteForSheet(DEFAULT_SHEET.id);
-const TRACE_DEFAULT_COLOR = '#2B2D42';
+const TRACE_DEFAULT_COLOR = '#1C1C1E';
+
+const DEFAULT_TOOL_SIZES: Record<Exclude<DockToolId, 'fill'>, number> = {
+  pencil: 0.016,
+  marker: 0.032,
+  crayon: 0.04,
+  eraser: 0.044,
+};
+
+function dockToolToStrokeTool(tool: Exclude<DockToolId, 'fill'>): StrokeTool {
+  if (tool === 'pencil') return StrokeTool.PENCIL;
+  if (tool === 'crayon') return StrokeTool.CRAYON;
+  if (tool === 'eraser') return StrokeTool.ERASER;
+  return StrokeTool.MARKER;
+}
 
 function downloadBlob(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
@@ -80,37 +95,37 @@ export function App() {
   const [savedArtworks, setSavedArtworks] = useState<{ artwork: SavedArtwork; byteSize: number }[]>(
     [],
   );
-  const [saveBytes, setSaveBytes] = useState<number>(0);
 
-  // Studio tool states
+  // Studio modes & Apple Notes per-tool memory
   const [mode, setMode] = useState<ColoringMode>('fill');
   const [freehandTool, setFreehandTool] = useState<StrokeTool>(StrokeTool.MARKER);
+  const [toolSizes, setToolSizes] = useState<Record<Exclude<DockToolId, 'fill'>, number>>(
+    DEFAULT_TOOL_SIZES,
+  );
   const [color, setColor] = useState<string>(DEFAULT_SHEET_PALETTE[0]);
   const [selectedSwatchIndex, setSelectedSwatchIndex] = useState<number | null>(0);
   const [editingSwatchIndex, setEditingSwatchIndex] = useState<number | null>(null);
   const [opacity, setOpacity] = useState<number>(1);
-  const [brushSize, setBrushSize] = useState<number>(0.028); // normalized relative to canvas width
   const [guideOpacity, setGuideOpacity] = useState<number>(0.28);
   const [guideVisible, setGuideVisible] = useState<boolean>(true);
   const [recentColors, setRecentColors] = useState<string[]>([]);
 
-  // Remember coloring vs tracing defaults so switching modes feels effortless
+  // Remember coloring vs tracing defaults when toggling Color | Trace
   const savedColorModePrefs = useRef({
     color: DEFAULT_SHEET_PALETTE[0],
+    mode: 'fill' as 'fill' | 'freehand',
     tool: StrokeTool.MARKER as StrokeTool,
-    size: 0.028,
   });
   const savedTraceModePrefs = useRef({
     color: TRACE_DEFAULT_COLOR,
     tool: StrokeTool.PENCIL as StrokeTool,
-    size: 0.018,
   });
-  const longPressTimerRef = useRef<number | null>(null);
-  const longPressTriggeredRef = useRef(false);
 
-  // Interactive UI states
+  // Popovers & UI state
   const [eyedropperActive, setEyedropperActive] = useState(false);
   const [colorPickerOpen, setColorPickerOpen] = useState(false);
+  const [toolOptionsOpen, setToolOptionsOpen] = useState(false);
+  const [dockCollapsed, setDockCollapsed] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [galleryOpen, setGalleryOpen] = useState(false);
   const [galleryTab, setGalleryTab] = useState<'sheets' | 'saved' | 'credits'>('sheets');
@@ -124,10 +139,9 @@ export function App() {
     if (toastTimerRef.current !== null) {
       window.clearTimeout(toastTimerRef.current);
     }
-    toastTimerRef.current = window.setTimeout(() => setToast(null), 2400);
+    toastTimerRef.current = window.setTimeout(() => setToast(null), 2200);
   }, []);
 
-  // Load locally saved protobuf artworks from IndexedDB on startup
   const refreshSavedList = useCallback(async () => {
     try {
       const items = await listArtworks();
@@ -149,13 +163,11 @@ export function App() {
             ? latest.paletteColors
             : getDefaultPaletteForSheet(latest.sheetId);
         setArtwork(latest);
-        setSaveBytes(items[0].byteSize);
         if (latest.traceMode) {
           setMode('trace');
           setFreehandTool(StrokeTool.PENCIL);
           setColor(TRACE_DEFAULT_COLOR);
           setSelectedSwatchIndex(null);
-          setBrushSize(0.018);
         } else if (resolvedPalette.length > 0) {
           setColor(resolvedPalette[0]);
           setSelectedSwatchIndex(0);
@@ -167,13 +179,12 @@ export function App() {
     };
   }, [refreshSavedList]);
 
-  // Persist artwork to IndexedDB as binary Protobuf asynchronously without blocking drawing
+  // Persist artwork to IndexedDB as binary Protobuf asynchronously off the draw path
   const saveTimerRef = useRef<number | null>(null);
   const persistArtwork = useCallback((next: SavedArtwork, immediate = false) => {
     const runSave = async () => {
       try {
-        const bytes = await saveArtwork(next);
-        setSaveBytes(bytes);
+        await saveArtwork(next);
       } catch {
         // Ignore private browsing quota errors gracefully
       }
@@ -187,7 +198,6 @@ export function App() {
     if (immediate) {
       void runSave();
     } else {
-      // Gentle debounce so rapid Apple Pencil sketching batches IndexedDB writes off the draw path
       saveTimerRef.current = window.setTimeout(() => {
         saveTimerRef.current = null;
         void runSave();
@@ -195,33 +205,41 @@ export function App() {
     }
   }, []);
 
-  // Switch cleanly between Fill, Freehand, and Trace modes
-  const switchMode = useCallback(
-    (nextMode: ColoringMode) => {
-      setEyedropperActive(false);
+  const activeDockTool: DockToolId = mode === 'fill' ? 'fill' : strokeToolToDockId(freehandTool);
+  const activeBrushSize =
+    activeDockTool === 'fill' ? toolSizes.marker : toolSizes[activeDockTool];
 
-      if (mode !== 'trace' && nextMode === 'trace') {
-        savedColorModePrefs.current = { color, tool: freehandTool, size: brushSize };
+  const closeAllPopovers = useCallback(() => {
+    setColorPickerOpen(false);
+    setToolOptionsOpen(false);
+    setMenuOpen(false);
+  }, []);
+
+  // Toggle between Coloring (Fill/Draw under outlines) and Trace (Learn-to-Draw lightbox)
+  const switchTraceMode = useCallback(
+    (wantsTrace: boolean) => {
+      setEyedropperActive(false);
+      closeAllPopovers();
+
+      if (wantsTrace && mode !== 'trace') {
+        savedColorModePrefs.current = {
+          color,
+          mode: mode === 'fill' ? 'fill' : 'freehand',
+          tool: freehandTool,
+        };
         setColor(savedTraceModePrefs.current.color);
         setFreehandTool(savedTraceModePrefs.current.tool);
-        setBrushSize(savedTraceModePrefs.current.size);
+        setSelectedSwatchIndex(null);
         setGuideVisible(true);
-      } else if (mode === 'trace' && nextMode !== 'trace') {
-        savedTraceModePrefs.current = { color, tool: freehandTool, size: brushSize };
+        setMode('trace');
+      } else if (!wantsTrace && mode === 'trace') {
+        savedTraceModePrefs.current = { color, tool: freehandTool };
         setColor(savedColorModePrefs.current.color);
-        setFreehandTool(
-          savedColorModePrefs.current.tool === StrokeTool.PENCIL
-            ? StrokeTool.MARKER
-            : savedColorModePrefs.current.tool,
-        );
-        setBrushSize(savedColorModePrefs.current.size);
+        setFreehandTool(savedColorModePrefs.current.tool);
+        setMode(savedColorModePrefs.current.mode);
       }
 
-      setMode(nextMode);
-
-      // Update traceMode flag on current artwork so My Book remembers how to display it
       setArtwork((prev) => {
-        const wantsTrace = nextMode === 'trace';
         if (prev.traceMode === wantsTrace) return prev;
         const next = create(SavedArtworkSchema, {
           ...prev,
@@ -234,10 +252,49 @@ export function App() {
         return next;
       });
     },
-    [mode, color, freehandTool, brushSize, persistArtwork],
+    [mode, color, freehandTool, closeAllPopovers, persistArtwork],
   );
 
-  // Commit a new stroke or fill operation (truncating redo branch if cursor < length)
+  // Selecting an illustrated tool in the floating PencilKit dock
+  const handleSelectDockTool = useCallback(
+    (tool: DockToolId) => {
+      setEyedropperActive(false);
+      setToolOptionsOpen(false);
+      setColorPickerOpen(false);
+      setMenuOpen(false);
+
+      if (tool === 'fill') {
+        if (mode === 'trace') {
+          switchTraceMode(false);
+        }
+        setMode('fill');
+        return;
+      }
+
+      const strokeTool = dockToolToStrokeTool(tool);
+      setFreehandTool(strokeTool);
+      if (mode === 'fill') {
+        setMode('freehand');
+      }
+    },
+    [mode, switchTraceMode],
+  );
+
+  // Tapping the already-selected tool opens Apple Notes' thickness & opacity popover
+  const handleTapActiveTool = useCallback(() => {
+    setColorPickerOpen(false);
+    setMenuOpen(false);
+    setToolOptionsOpen((prev) => !prev);
+  }, []);
+
+  const handleChangeCurrentToolSize = useCallback(
+    (size: number) => {
+      if (activeDockTool === 'fill') return;
+      setToolSizes((prev) => ({ ...prev, [activeDockTool]: size }));
+    },
+    [activeDockTool],
+  );
+
   const handleCommitOperation = useCallback(
     (op: DrawingOperation) => {
       setArtwork((prev) => {
@@ -286,7 +343,7 @@ export function App() {
     });
   }, [persistArtwork]);
 
-  // Keyboard shortcuts (Cmd/Ctrl+Z, Cmd/Ctrl+Shift+Z, Cmd/Ctrl+Y, F, B, C, P, T, E, I, G)
+  // Keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
@@ -304,33 +361,16 @@ export function App() {
       }
       if (!mod && !e.altKey) {
         const k = e.key.toLowerCase();
-        if (k === 'f') {
-          switchMode('fill');
-        } else if (k === 't') {
-          switchMode('trace');
-        } else if (k === 'b') {
-          if (mode === 'fill') switchMode('freehand');
-          setFreehandTool(StrokeTool.MARKER);
-          setEyedropperActive(false);
-        } else if (k === 'c') {
-          if (mode === 'fill') switchMode('freehand');
-          setFreehandTool(StrokeTool.CRAYON);
-          setEyedropperActive(false);
-        } else if (k === 'p') {
-          if (mode === 'fill') switchMode('trace');
-          setFreehandTool(StrokeTool.PENCIL);
-          setEyedropperActive(false);
-        } else if (k === 'e') {
-          if (mode === 'fill') switchMode('freehand');
-          setFreehandTool(StrokeTool.ERASER);
-          setEyedropperActive(false);
-        } else if (k === 'g' && mode === 'trace') {
-          setGuideVisible((prev) => !prev);
-        } else if (k === 'i') {
-          setEyedropperActive((prev) => !prev);
-        } else if (k === 'escape') {
-          setColorPickerOpen(false);
-          setMenuOpen(false);
+        if (k === 'f') handleSelectDockTool('fill');
+        else if (k === 'p') handleSelectDockTool('pencil');
+        else if (k === 'b' || k === 'm') handleSelectDockTool('marker');
+        else if (k === 'c') handleSelectDockTool('crayon');
+        else if (k === 'e') handleSelectDockTool('eraser');
+        else if (k === 't') switchTraceMode(mode !== 'trace');
+        else if (k === 'g' && mode === 'trace') setGuideVisible((prev) => !prev);
+        else if (k === 'i') setEyedropperActive((prev) => !prev);
+        else if (k === 'escape') {
+          closeAllPopovers();
           setEyedropperActive(false);
           setGalleryOpen(false);
         }
@@ -338,7 +378,7 @@ export function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleUndo, handleRedo, mode, switchMode]);
+  }, [handleUndo, handleRedo, handleSelectDockTool, switchTraceMode, mode, closeAllPopovers]);
 
   const activePalette =
     artwork.paletteColors.length > 0
@@ -354,7 +394,7 @@ export function App() {
           paletteColors: normalized,
           updatedAtMs: BigInt(Date.now()),
         });
-        persistArtwork(next);
+        persistArtwork(next, true);
         return next;
       });
     },
@@ -372,6 +412,7 @@ export function App() {
         const matchIdx = activePalette.findIndex((c) => c.toUpperCase() === norm);
         setSelectedSwatchIndex(matchIdx >= 0 ? matchIdx : null);
       }
+      // Picking a color while Eraser is selected switches back to Pencil (Trace) or Marker (Color)
       setFreehandTool((prev) =>
         prev === StrokeTool.ERASER
           ? mode === 'trace'
@@ -395,7 +436,7 @@ export function App() {
         updatePagePalette(next);
         setColor(norm);
         setSelectedSwatchIndex(index);
-        showToast(`Updated quick color #${index + 1}`);
+        showToast(`Updated color #${index + 1}`);
       }
     },
     [activePalette, updatePagePalette, showToast],
@@ -408,14 +449,14 @@ export function App() {
       if (existingIdx >= 0) {
         setColor(norm);
         setSelectedSwatchIndex(existingIdx);
-        showToast('Color is already in quick colors');
+        showToast('Already in quick colors');
         return;
       }
       const next = [...activePalette, norm];
       updatePagePalette(next);
       setColor(norm);
       setSelectedSwatchIndex(next.length - 1);
-      showToast('Added to quick colors for this page');
+      showToast('Added to quick colors');
     },
     [activePalette, updatePagePalette, showToast],
   );
@@ -428,7 +469,7 @@ export function App() {
       const nextIdx = Math.min(index, next.length - 1);
       setSelectedSwatchIndex(nextIdx);
       setColor(next[nextIdx]);
-      showToast('Removed quick color');
+      showToast('Removed color');
     },
     [activePalette, updatePagePalette, showToast],
   );
@@ -440,7 +481,7 @@ export function App() {
       setColor(defaults[0]);
       setSelectedSwatchIndex(0);
     }
-    showToast(`Reset colors to ${artwork.sheetTitle} defaults`);
+    showToast(`Reset to ${artwork.sheetTitle} colors`);
   }, [artwork.sheetId, artwork.sheetTitle, mode, updatePagePalette, showToast]);
 
   const handleSelectSheet = useCallback(
@@ -454,16 +495,14 @@ export function App() {
         paletteColors: sheetPalette,
       });
       setArtwork(fresh);
-      setSaveBytes(0);
       if (mode !== 'trace' && sheetPalette.length > 0) {
         setColor(sheetPalette[0]);
         setSelectedSwatchIndex(0);
         savedColorModePrefs.current.color = sheetPalette[0];
       }
       setGalleryOpen(false);
-      showToast(mode === 'trace' ? `Tracing ${sheet.title}` : `Opened ${sheet.title}`);
     },
-    [mode, showToast],
+    [mode],
   );
 
   const handleUploadCustomSheet = useCallback(
@@ -478,7 +517,7 @@ export function App() {
         paletteColors: customPalette,
       });
       setArtwork(fresh);
-      persistArtwork(fresh);
+      persistArtwork(fresh, true);
       if (mode !== 'trace' && customPalette.length > 0) {
         setColor(customPalette[0]);
         setSelectedSwatchIndex(0);
@@ -502,7 +541,6 @@ export function App() {
         setFreehandTool(StrokeTool.PENCIL);
         setColor(TRACE_DEFAULT_COLOR);
         setSelectedSwatchIndex(null);
-        setBrushSize(0.018);
       } else if (!saved.traceMode) {
         if (mode === 'trace') setMode('fill');
         if (savedPalette.length > 0) {
@@ -511,9 +549,8 @@ export function App() {
         }
       }
       setGalleryOpen(false);
-      showToast(`Resumed ${saved.sheetTitle}`);
     },
-    [mode, showToast],
+    [mode],
   );
 
   const handleDeleteSaved = useCallback(
@@ -523,7 +560,6 @@ export function App() {
       if (id === artwork.id) {
         if (remaining.length > 0) {
           setArtwork(remaining[0].artwork);
-          setSaveBytes(remaining[0].byteSize);
         } else {
           setArtwork(
             createNewArtwork({
@@ -533,7 +569,6 @@ export function App() {
               paletteColors: DEFAULT_SHEET_PALETTE,
             }),
           );
-          setSaveBytes(0);
         }
       }
       showToast('Removed saved page');
@@ -544,14 +579,14 @@ export function App() {
   const handleClearPage = useCallback(() => {
     setMenuOpen(false);
     if (artwork.cursor === 0) return;
-    if (!window.confirm('Clear all marks from this page? You can still redo if needed.')) return;
+    if (!window.confirm('Clear all marks from this page? You can still undo if needed.')) return;
     const next = create(SavedArtworkSchema, {
       ...artwork,
       cursor: 0,
       updatedAtMs: BigInt(Date.now()),
     });
     setArtwork(next);
-    persistArtwork(next);
+    persistArtwork(next, true);
     showToast('Page cleared (tap Redo to restore)');
   }, [artwork, persistArtwork, showToast]);
 
@@ -567,7 +602,7 @@ export function App() {
       document.body.appendChild(a);
       a.click();
       a.remove();
-      showToast(hideTraceGuide ? 'Saved your drawing without guide' : 'Saved PNG image');
+      showToast(hideTraceGuide ? 'Saved your drawing' : 'Saved PNG image');
     },
     [artwork.sheetId, mode, showToast],
   );
@@ -579,7 +614,7 @@ export function App() {
       new Blob([new Uint8Array(bytes)], { type: 'application/x-protobuf' }),
       `${artwork.sheetId}-strokes.pb`,
     );
-    showToast(`Exported Protobuf log (${bytes.byteLength} bytes)`);
+    showToast(`Exported Protobuf log (${bytes.byteLength} B)`);
   }, [artwork, showToast]);
 
   const handleExportArchive = useCallback(() => {
@@ -614,8 +649,8 @@ export function App() {
       const next = !prev;
       showToast(
         next
-          ? 'Apple Pencil mode ON: finger pans, pencil draws'
-          : 'Touch & Pencil mode: draw with finger or pencil',
+          ? 'Apple Pencil only: finger pans, pencil draws'
+          : 'Touch & Pencil: draw with finger or pencil',
       );
       return next;
     });
@@ -624,145 +659,157 @@ export function App() {
   const currentSheet = getSheetById(artwork.sheetId);
   const { strokes, fills } = countArtworkOps(artwork);
   const totalSteps = strokes + fills;
-  const opacityPct = Math.round(opacity * 100);
   const guidePct = Math.round(guideOpacity * 100);
-  const brushPreviewPx = Math.round(5 + ((brushSize - 0.008) / (0.085 - 0.008)) * 17);
-  const isDrawingMode = mode === 'freehand' || mode === 'trace';
 
   return (
     <div
-      className="studio-shell"
+      className="notes-shell"
       onPointerDown={() => {
-        if (colorPickerOpen) setColorPickerOpen(false);
-        if (menuOpen) setMenuOpen(false);
+        if (colorPickerOpen || toolOptionsOpen || menuOpen) {
+          closeAllPopovers();
+        }
       }}
     >
-      {/* Top Studio Bar (adapts cleanly to Desktop, iPad, and Mobile) */}
-      <header className="top-bar">
-        <div className="top-bar-left">
+      {/* Minimal Single-Row iOS / iPadOS Notes Top Navigation */}
+      <header className="notes-nav">
+        <div className="notes-nav-left">
           <button
             type="button"
-            className="brand-pages-btn"
+            className="notes-back-btn"
             onClick={() => {
               void refreshSavedList();
               setGalleryTab('sheets');
               setGalleryOpen(true);
             }}
-            aria-label="Open coloring pages and saved book"
+            aria-label="Browse coloring pages"
           >
-            <BookOpen size={18} />
+            <ChevronLeft size={22} strokeWidth={2.4} />
             <span>Pages</span>
           </button>
 
-          <div className="sheet-meta">
-            <span className="sheet-title">{artwork.sheetTitle}</span>
-            <span className="sheet-status">
-              {totalSteps === 0
-                ? mode === 'trace'
-                  ? 'Trace guide ready'
-                  : 'Blank sheet'
-                : `${totalSteps} step${totalSteps === 1 ? '' : 's'} saved${
-                    saveBytes > 0 ? ` · ${(saveBytes / 1024).toFixed(1)} KB` : ''
-                  }`}
-            </span>
-          </div>
+          <span className="notes-doc-title" title={artwork.sheetTitle}>
+            {artwork.sheetTitle}
+          </span>
         </div>
 
-        {/* Primary 3-Way Mode Switcher: Fill | Freehand | Trace */}
-        <div className="mode-switch" role="group" aria-label="Studio mode">
+        {/* Quiet 2-way iOS Segmented Control: Color | Trace */}
+        <div className="notes-segmented" role="group" aria-label="Sheet mode">
           <button
             type="button"
-            className={`mode-btn ${mode === 'fill' ? 'active' : ''}`}
-            aria-pressed={mode === 'fill'}
-            onClick={() => switchMode('fill')}
+            className={`notes-seg-btn ${mode !== 'trace' ? 'active' : ''}`}
+            aria-pressed={mode !== 'trace'}
+            onClick={() => switchTraceMode(false)}
           >
-            <PaintBucket size={17} />
-            <span>Fill</span>
+            Color
           </button>
           <button
             type="button"
-            className={`mode-btn ${mode === 'freehand' ? 'active' : ''}`}
-            aria-pressed={mode === 'freehand'}
-            onClick={() => switchMode('freehand')}
-          >
-            <Brush size={17} />
-            <span>Freehand</span>
-          </button>
-          <button
-            type="button"
-            className={`mode-btn ${mode === 'trace' ? 'active' : ''}`}
+            className={`notes-seg-btn ${mode === 'trace' ? 'active' : ''}`}
             aria-pressed={mode === 'trace'}
-            onClick={() => switchMode('trace')}
+            onClick={() => switchTraceMode(true)}
           >
-            <PenLine size={17} />
-            <span>Trace</span>
+            Trace
           </button>
         </div>
 
-        {/* Right Actions: Undo, Redo, Pencil Guard, Replay, Menu */}
-        <div className="top-bar-right">
-          <button
-            type="button"
-            className="icon-btn"
-            disabled={!canUndo}
-            onClick={handleUndo}
-            aria-label="Undo"
-            title="Undo (Cmd+Z or 2-finger tap)"
-          >
-            <Undo2 size={19} />
-          </button>
-          <button
-            type="button"
-            className="icon-btn"
-            disabled={!canRedo}
-            onClick={handleRedo}
-            aria-label="Redo"
-            title="Redo (Cmd+Shift+Z or 3-finger tap)"
-          >
-            <Redo2 size={19} />
-          </button>
+        {/* Native iOS Notes Right Action Cluster */}
+        <div className="notes-nav-right">
+          <div className="notes-undo-pill">
+            <button
+              type="button"
+              className="notes-icon-btn"
+              disabled={!canUndo}
+              onClick={handleUndo}
+              aria-label="Undo"
+              title="Undo (Cmd+Z or 2-finger tap)"
+            >
+              <Undo2 size={18} strokeWidth={2.1} />
+            </button>
+            <span className="notes-pill-sep" aria-hidden="true" />
+            <button
+              type="button"
+              className="notes-icon-btn"
+              disabled={!canRedo}
+              onClick={handleRedo}
+              aria-label="Redo"
+              title="Redo (Cmd+Shift+Z or 3-finger tap)"
+            >
+              <Redo2 size={18} strokeWidth={2.1} />
+            </button>
+          </div>
 
           <button
             type="button"
-            className={`icon-btn hide-on-phone ${pencilOnly ? 'active' : ''}`}
+            className={`notes-circle-btn hide-on-phone ${pencilOnly ? 'active' : ''}`}
             aria-pressed={pencilOnly}
             onClick={togglePencilOnly}
-            title="Apple Pencil palm guard (finger pans, pencil draws)"
-            aria-label="Toggle Apple Pencil only drawing mode"
+            aria-label="Apple Pencil palm guard"
+            title="Apple Pencil only (finger pans, pencil draws)"
           >
-            <PenTool size={18} />
-            <span className="btn-label-desktop">Pencil</span>
+            <PenTool size={17} strokeWidth={2} />
           </button>
 
           <button
             type="button"
-            className={`icon-btn hide-on-phone ${isReplaying ? 'active' : ''}`}
-            disabled={totalSteps === 0}
-            onClick={() => {
-              if (isReplaying) canvasRef.current?.stopReplay();
-              else canvasRef.current?.startReplay();
-            }}
-            title="Watch strokes and fills replay in order"
-            aria-label="Replay coloring steps"
+            className="notes-circle-btn hide-on-phone"
+            onClick={() => handleDownloadPng(mode === 'trace')}
+            aria-label="Save image"
+            title={mode === 'trace' ? 'Save my drawing (.png)' : 'Save picture (.png)'}
           >
-            <Play size={17} />
-            <span className="btn-label-desktop">Replay</span>
+            <Share size={17} strokeWidth={2} />
           </button>
 
           <button
             type="button"
-            className="icon-btn"
+            className={`notes-circle-btn ${menuOpen ? 'active' : ''}`}
             onPointerDown={(e) => e.stopPropagation()}
-            onClick={() => setMenuOpen((prev) => !prev)}
+            onClick={() => {
+              setColorPickerOpen(false);
+              setToolOptionsOpen(false);
+              setMenuOpen((prev) => !prev);
+            }}
             aria-label="More options"
             aria-expanded={menuOpen}
           >
-            <MoreHorizontal size={20} />
+            <MoreHorizontal size={19} strokeWidth={2.2} />
           </button>
         </div>
       </header>
 
-      {/* Main Coloring & Tracing Canvas Stage */}
+      {/* Floating Trace Guide Pill (only shown in Trace mode) */}
+      {mode === 'trace' && (
+        <div
+          className="trace-float-pill"
+          onPointerDown={(e) => e.stopPropagation()}
+          role="region"
+          aria-label="Tracing guide controls"
+        >
+          <button
+            type="button"
+            className={`trace-eye-btn ${guideVisible ? 'active' : ''}`}
+            aria-pressed={guideVisible}
+            onClick={() => setGuideVisible((prev) => !prev)}
+            title="Show or hide tracing guide (G)"
+          >
+            {guideVisible ? <Eye size={15} /> : <EyeOff size={15} />}
+            <span>Guide</span>
+          </button>
+          <input
+            type="range"
+            className="ios-range trace-guide-slider"
+            min={0.08}
+            max={0.8}
+            step={0.04}
+            value={guideOpacity}
+            disabled={!guideVisible}
+            aria-label="Tracing guide opacity"
+            onChange={(e) => setGuideOpacity(parseFloat(e.target.value))}
+          />
+          <span className="trace-guide-pct">{guideVisible ? `${guidePct}%` : 'Off'}</span>
+        </div>
+      )}
+
+      {/* Full-Bleed Paper Canvas */}
       <ColoringCanvas
         ref={canvasRef}
         artwork={artwork}
@@ -771,7 +818,7 @@ export function App() {
         freehandTool={freehandTool}
         color={color}
         opacity={opacity}
-        brushSize={brushSize}
+        brushSize={activeBrushSize}
         guideOpacity={guideOpacity}
         guideVisible={guideVisible}
         eyedropperActive={eyedropperActive}
@@ -794,287 +841,71 @@ export function App() {
           }
         }}
         onPenDetected={() => {
-          showToast('Stylus detected: pressure and tilt active');
+          showToast('Apple Pencil active: pressure & tilt enabled');
         }}
         onReplayStateChange={setIsReplaying}
       />
 
-      {/* Bottom Tactile Art Dock */}
-      <footer className="bottom-dock">
-        <div className="dock-controls-row">
-          {isDrawingMode ? (
-            <>
-              <div className="subtool-group" role="group" aria-label="Drawing tool">
-                {mode === 'trace' && (
-                  <button
-                    type="button"
-                    className={`subtool-btn ${freehandTool === StrokeTool.PENCIL ? 'active' : ''}`}
-                    onClick={() => {
-                      setFreehandTool(StrokeTool.PENCIL);
-                      setEyedropperActive(false);
-                    }}
-                  >
-                    <PenLine size={16} />
-                    <span>Pencil</span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className={`subtool-btn ${freehandTool === StrokeTool.MARKER ? 'active' : ''}`}
-                  onClick={() => {
-                    setFreehandTool(StrokeTool.MARKER);
-                    setEyedropperActive(false);
-                  }}
-                >
-                  <Brush size={16} />
-                  <span>Marker</span>
-                </button>
-                <button
-                  type="button"
-                  className={`subtool-btn ${freehandTool === StrokeTool.CRAYON ? 'active' : ''}`}
-                  onClick={() => {
-                    setFreehandTool(StrokeTool.CRAYON);
-                    setEyedropperActive(false);
-                  }}
-                >
-                  <Pencil size={16} />
-                  <span>Crayon</span>
-                </button>
-                <button
-                  type="button"
-                  className={`subtool-btn ${freehandTool === StrokeTool.ERASER ? 'active' : ''}`}
-                  onClick={() => {
-                    setFreehandTool(StrokeTool.ERASER);
-                    setEyedropperActive(false);
-                  }}
-                >
-                  <Eraser size={16} />
-                  <span>Eraser</span>
-                </button>
-              </div>
+      {/* Floating Apple Notes / PencilKit Bottom Capsule */}
+      <PencilKitDock
+        activeTool={activeDockTool}
+        color={color}
+        opacity={opacity}
+        brushSize={activeBrushSize}
+        paletteColors={activePalette}
+        selectedSwatchIndex={selectedSwatchIndex}
+        eyedropperActive={eyedropperActive}
+        collapsed={dockCollapsed}
+        onSelectTool={handleSelectDockTool}
+        onTapActiveTool={handleTapActiveTool}
+        onSelectSwatch={(hex, idx) => selectColor(hex, false, idx)}
+        onEditSwatch={(hex, idx) => {
+          selectColor(hex, false, idx);
+          setEditingSwatchIndex(idx);
+          setToolOptionsOpen(false);
+          setMenuOpen(false);
+          setColorPickerOpen(true);
+        }}
+        onOpenColorMixer={() => {
+          setEditingSwatchIndex(selectedSwatchIndex);
+          setToolOptionsOpen(false);
+          setMenuOpen(false);
+          setColorPickerOpen((prev) => !prev);
+        }}
+        onAddQuickColor={() => {
+          setEditingSwatchIndex(null);
+          setToolOptionsOpen(false);
+          setMenuOpen(false);
+          setColorPickerOpen(true);
+        }}
+        onToggleEyedropper={() => {
+          closeAllPopovers();
+          setEyedropperActive((prev) => {
+            const next = !prev;
+            if (next) showToast('Tap anywhere on the page to pick a color');
+            return next;
+          });
+        }}
+        onToggleCollapsed={() => {
+          closeAllPopovers();
+          setDockCollapsed((prev) => !prev);
+        }}
+      />
 
-              <label className="slider-control" aria-label="Brush size">
-                <span className="slider-label">Size</span>
-                <span className="size-preview-dot-wrap" aria-hidden="true">
-                  <span
-                    className="size-preview-dot"
-                    style={{
-                      width: brushPreviewPx,
-                      height: brushPreviewPx,
-                      backgroundColor: freehandTool === StrokeTool.ERASER ? '#FFFFFF' : color,
-                      opacity: freehandTool === StrokeTool.ERASER ? 1 : opacity,
-                    }}
-                  />
-                </span>
-                <input
-                  type="range"
-                  className="range-input"
-                  min={0.008}
-                  max={0.085}
-                  step={0.002}
-                  value={brushSize}
-                  onChange={(e) => setBrushSize(parseFloat(e.target.value))}
-                />
-              </label>
+      {/* Apple Notes Tool Thickness & Opacity Popover */}
+      {toolOptionsOpen && (
+        <ToolOptionsPopover
+          tool={activeDockTool}
+          color={color}
+          brushSize={activeBrushSize}
+          opacity={opacity}
+          onChangeSize={handleChangeCurrentToolSize}
+          onChangeOpacity={setOpacity}
+          onClose={() => setToolOptionsOpen(false)}
+        />
+      )}
 
-              {/* Trace Guide Visibility & Opacity Control */}
-              {mode === 'trace' && (
-                <div className="slider-control trace-guide-control">
-                  <button
-                    type="button"
-                    className={`guide-eye-btn ${guideVisible ? 'active' : ''}`}
-                    onClick={() => {
-                      setGuideVisible((prev) => {
-                        const next = !prev;
-                        showToast(next ? 'Tracing guide shown' : 'Tracing guide hidden');
-                        return next;
-                      });
-                    }}
-                    aria-pressed={guideVisible}
-                    aria-label={guideVisible ? 'Hide tracing guide' : 'Show tracing guide'}
-                    title="Show or hide tracing guide (G)"
-                  >
-                    {guideVisible ? <Eye size={16} /> : <EyeOff size={16} />}
-                    <span>Guide</span>
-                  </button>
-                  <input
-                    type="range"
-                    className="range-input guide-range"
-                    aria-label="Tracing guide opacity"
-                    min={0.08}
-                    max={0.8}
-                    step={0.04}
-                    value={guideOpacity}
-                    disabled={!guideVisible}
-                    onChange={(e) => setGuideOpacity(parseFloat(e.target.value))}
-                  />
-                  <span className="slider-value">{guideVisible ? `${guidePct}%` : 'Off'}</span>
-                </div>
-              )}
-            </>
-          ) : (
-            <div className="fill-hint-pill">
-              <Sparkles size={16} />
-              <span>Tap any section to fill</span>
-            </div>
-          )}
-
-          {/* Transparency (Opacity) Control: works for Fill, Freehand, and Trace */}
-          <label className="slider-control" aria-label="Color opacity">
-            <span className="slider-label">Opacity</span>
-            <div className="opacity-slider-wrap">
-              <div
-                className="opacity-slider-fill"
-                style={{
-                  background: `linear-gradient(to right, transparent, ${color})`,
-                }}
-              />
-              <input
-                type="range"
-                className="range-input opacity-range"
-                min={0.1}
-                max={1}
-                step={0.05}
-                value={opacity}
-                onChange={(e) => setOpacity(parseFloat(e.target.value))}
-              />
-            </div>
-            <span className="slider-value">{opacityPct}%</span>
-          </label>
-
-          {/* Canvas Eyedropper */}
-          <button
-            type="button"
-            className={`icon-btn dock-icon-btn ${eyedropperActive ? 'active' : ''}`}
-            aria-pressed={eyedropperActive}
-            onClick={() => {
-              setEyedropperActive((prev) => {
-                const next = !prev;
-                if (next) showToast('Tap anywhere on the page to pick a color');
-                return next;
-              });
-            }}
-            title="Pick a color from the page (I)"
-            aria-label="Eyedropper color picker"
-          >
-            <Pipette size={18} />
-            <span className="btn-label-desktop">Pick</span>
-          </button>
-        </div>
-
-        {/* Crayon Box Palette Row (per-sheet matching defaults, editable & saved per page) */}
-        <div className="dock-palette-row">
-          <div
-            className="active-color-well-wrap"
-            onPointerDown={(e) => e.stopPropagation()}
-          >
-            <button
-              type="button"
-              className="active-color-well"
-              onClick={() => {
-                setEditingSwatchIndex(selectedSwatchIndex);
-                setColorPickerOpen((prev) => !prev);
-              }}
-              aria-label="Open custom color mixer"
-              title="Mix or edit quick colors"
-            >
-              <span
-                className="active-color-fill"
-                style={{ backgroundColor: color, opacity }}
-              />
-              <span className="active-color-wheel-badge" aria-hidden="true" />
-            </button>
-          </div>
-
-          <div
-            className="swatch-scroll"
-            role="radiogroup"
-            aria-label="Quick-select colors"
-            onPointerDown={(e) => e.stopPropagation()}
-          >
-            {activePalette.map((hex, index) => {
-              const selected =
-                (selectedSwatchIndex === index ||
-                  (selectedSwatchIndex === null && hex.toUpperCase() === color.toUpperCase())) &&
-                freehandTool !== StrokeTool.ERASER;
-              const light = isLightColor(hex);
-              return (
-                <button
-                  key={`${index}-${hex}`}
-                  type="button"
-                  role="radio"
-                  aria-checked={selected}
-                  aria-label={`Quick color ${index + 1} (${hex})`}
-                  title={`${hex} (hold or right-click to edit)`}
-                  className={`swatch-btn ${selected ? 'selected' : ''}`}
-                  style={{
-                    backgroundColor: hex,
-                    borderColor: light ? 'rgba(31, 42, 68, 0.28)' : undefined,
-                  }}
-                  onPointerDown={() => {
-                    longPressTriggeredRef.current = false;
-                    if (longPressTimerRef.current !== null) {
-                      window.clearTimeout(longPressTimerRef.current);
-                    }
-                    longPressTimerRef.current = window.setTimeout(() => {
-                      longPressTriggeredRef.current = true;
-                      selectColor(hex, false, index);
-                      setEditingSwatchIndex(index);
-                      setColorPickerOpen(true);
-                    }, 460);
-                  }}
-                  onPointerUp={() => {
-                    if (longPressTimerRef.current !== null) {
-                      window.clearTimeout(longPressTimerRef.current);
-                      longPressTimerRef.current = null;
-                    }
-                  }}
-                  onPointerLeave={() => {
-                    if (longPressTimerRef.current !== null) {
-                      window.clearTimeout(longPressTimerRef.current);
-                      longPressTimerRef.current = null;
-                    }
-                  }}
-                  onPointerCancel={() => {
-                    if (longPressTimerRef.current !== null) {
-                      window.clearTimeout(longPressTimerRef.current);
-                      longPressTimerRef.current = null;
-                    }
-                  }}
-                  onContextMenu={(e) => {
-                    e.preventDefault();
-                    selectColor(hex, false, index);
-                    setEditingSwatchIndex(index);
-                    setColorPickerOpen(true);
-                  }}
-                  onClick={() => {
-                    if (longPressTriggeredRef.current) {
-                      longPressTriggeredRef.current = false;
-                      return;
-                    }
-                    selectColor(hex, false, index);
-                  }}
-                />
-              );
-            })}
-
-            <button
-              type="button"
-              className="swatch-add-btn"
-              onClick={() => {
-                setEditingSwatchIndex(null);
-                setColorPickerOpen(true);
-              }}
-              aria-label="Add or customize quick-select colors"
-              title="Add a quick-select color"
-            >
-              <Plus size={18} />
-            </button>
-          </div>
-        </div>
-      </footer>
-
-      {/* Custom Color Picker Popover */}
+      {/* Apple Notes Colors Popover */}
       {colorPickerOpen && (
         <ColorPickerPopover
           color={color}
@@ -1087,14 +918,18 @@ export function App() {
           onAddSwatch={handleAddSwatch}
           onRemoveSwatch={handleRemoveSwatch}
           onResetPalette={handleResetPalette}
+          onStartEyedropper={() => {
+            setEyedropperActive(true);
+            showToast('Tap anywhere on the page to pick a color');
+          }}
           onClose={() => setColorPickerOpen(false)}
         />
       )}
 
-      {/* Overflow Menu Popover */}
+      {/* Native iOS Overflow Menu */}
       {menuOpen && (
         <div
-          className="popover-panel menu-popover"
+          className="ios-popover menu-popover"
           role="menu"
           onPointerDown={(e) => e.stopPropagation()}
         >
@@ -1113,22 +948,9 @@ export function App() {
             <span>My Saved Book ({savedArtworks.length})</span>
           </button>
 
-          {/* Phone-only shortcuts for Pencil Guard & Replay */}
           <button
             type="button"
-            className="menu-item show-on-phone"
-            role="menuitem"
-            onClick={() => {
-              setMenuOpen(false);
-              togglePencilOnly();
-            }}
-          >
-            <PenTool size={17} />
-            <span>{pencilOnly ? 'Apple Pencil Guard: ON' : 'Apple Pencil Guard: OFF'}</span>
-          </button>
-          <button
-            type="button"
-            className="menu-item show-on-phone"
+            className="menu-item"
             role="menuitem"
             disabled={totalSteps === 0}
             onClick={() => {
@@ -1138,8 +960,23 @@ export function App() {
             }}
           >
             <Play size={17} />
-            <span>{isReplaying ? 'Stop Replay' : 'Replay My Steps'}</span>
+            <span>{isReplaying ? 'Stop Replay' : `Replay Steps (${totalSteps})`}</span>
           </button>
+
+          <button
+            type="button"
+            className="menu-item"
+            role="menuitem"
+            onClick={() => {
+              setMenuOpen(false);
+              togglePencilOnly();
+            }}
+          >
+            <PenTool size={17} />
+            <span>{pencilOnly ? 'Apple Pencil Only: ON' : 'Apple Pencil Only: OFF'}</span>
+          </button>
+
+          <div className="menu-divider" />
 
           {mode === 'trace' ? (
             <>
@@ -1183,6 +1020,7 @@ export function App() {
             <FileCode2 size={17} />
             <span>Export Stroke Log (.pb)</span>
           </button>
+
           <button
             type="button"
             className="menu-item"
@@ -1196,7 +1034,9 @@ export function App() {
             <Sparkles size={17} />
             <span>Sheet Credits &amp; Licenses</span>
           </button>
+
           <div className="menu-divider" />
+
           <button
             type="button"
             className="menu-item danger"
@@ -1210,7 +1050,7 @@ export function App() {
         </div>
       )}
 
-      {/* Pages / Saved Book / Credits Modal */}
+      {/* Pages / My Book / Credits Sheet */}
       {galleryOpen && (
         <GalleryModal
           initialTab={galleryTab}

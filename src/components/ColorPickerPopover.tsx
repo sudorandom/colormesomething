@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Check, Plus, RotateCcw, Trash2, X } from 'lucide-react';
+import { Check, Pipette, Plus, RotateCcw, Trash2, X } from 'lucide-react';
 import { clamp, hexToHsv, hsvToHex, isValidHex, normalizeHex } from '../lib/color';
 
 interface ColorPickerPopoverProps {
@@ -13,6 +13,7 @@ interface ColorPickerPopoverProps {
   onAddSwatch: (hex: string) => void;
   onRemoveSwatch: (index: number) => void;
   onResetPalette: () => void;
+  onStartEyedropper: () => void;
   onClose: () => void;
 }
 
@@ -27,6 +28,7 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
   onAddSwatch,
   onRemoveSwatch,
   onResetPalette,
+  onStartEyedropper,
   onClose,
 }) => {
   const [hsv, setHsv] = useState(() => hexToHsv(color));
@@ -77,23 +79,34 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
 
   return (
     <div
-      className="popover-panel color-popover"
+      className="ios-popover color-popover"
       role="dialog"
-      aria-label="Custom color picker"
+      aria-label="Colors"
       onPointerDown={(e) => e.stopPropagation()}
     >
       <div className="popover-header">
+        <button
+          type="button"
+          className="ios-close-circle"
+          onClick={() => {
+            onClose();
+            onStartEyedropper();
+          }}
+          aria-label="Sample color from canvas"
+          title="Sample color from canvas"
+        >
+          <Pipette size={15} />
+        </button>
         <h2 className="popover-title">
-          {editingSwatchIndex !== null ? `Edit Quick Color #${editingSwatchIndex + 1}` : 'Mix Any Color'}
+          {editingSwatchIndex !== null ? `Edit Color #${editingSwatchIndex + 1}` : 'Colors'}
         </h2>
         <button
           type="button"
-          className="icon-btn"
-          style={{ minWidth: 34, height: 34, padding: 0 }}
+          className="ios-close-circle"
           onClick={onClose}
           aria-label="Close color picker"
         >
-          <X size={18} />
+          <X size={15} />
         </button>
       </div>
 
