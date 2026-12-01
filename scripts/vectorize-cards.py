@@ -96,7 +96,7 @@ def http_get_bytes(url: str) -> bytes:
     req = urllib.request.Request(
         url,
         headers={
-            "User-Agent": "SquirrelColoring/1.0 (+https://coloring.squirrels.dk)",
+            "User-Agent": "SquirrelColoring/1.0 (+https://coloring.kmcd.dev)",
             "Accept": "*/*",
         },
     )

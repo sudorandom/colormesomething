@@ -45,4 +45,4 @@ pnpm dev
 - **Build command**: `pnpm build`
 - **Build output directory**: `dist`
 - **Environment variable**: `NODE_VERSION=22`
-- **Custom domain**: `coloring.squirrels.dk`
+- **Custom domain**: `coloring.kmcd.dev`
