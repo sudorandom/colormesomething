@@ -44,6 +44,7 @@ export function createNewArtwork(params: {
   sheetTitle: string;
   customSheetSvg?: string;
   traceMode?: boolean;
+  paletteColors?: string[];
 }): SavedArtwork {
   const now = BigInt(Date.now());
   return create(SavedArtworkSchema, {
@@ -56,6 +57,7 @@ export function createNewArtwork(params: {
     createdAtMs: now,
     updatedAtMs: now,
     traceMode: params.traceMode ?? false,
+    paletteColors: params.paletteColors ? [...params.paletteColors] : [],
   });
 }
 

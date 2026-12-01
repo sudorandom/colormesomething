@@ -14,6 +14,7 @@ import {
   encodeArtwork,
 } from '../storage';
 import { createSeededRng } from '../strokeRenderer';
+import { getDefaultPaletteForSheet } from '../../types/sheets';
 
 describe('Protobuf operation-log save model', () => {
   it('round-trips ordered strokes, fills, opacity, pressure, tilt, and undo cursor', () => {
@@ -109,6 +110,21 @@ describe('Protobuf operation-log save model', () => {
     if (decoded.operations[0].action.case === 'stroke') {
       expect(decoded.operations[0].action.value.tool).toBe(StrokeTool.PENCIL);
     }
+  });
+
+  it('round-trips custom per-page quick-select palette colors in protobuf and provides sheet defaults', () => {
+    const glaceonDefaults = getDefaultPaletteForSheet('pokemon-glaceon');
+    expect(glaceonDefaults.length).toBeGreaterThanOrEqual(8);
+    expect(glaceonDefaults[0]).toBe('#007A95'); // Glaceon icy teal hero swatch
+
+    const customPalette = ['#00A0CF', '#D2ECFA', '#FF99C8', '#2B2D42'];
+    const base = createNewArtwork({
+      sheetId: 'pokemon-glaceon',
+      sheetTitle: 'Glaceon',
+      paletteColors: customPalette,
+    });
+    const decoded = decodeArtwork(encodeArtwork(base));
+    expect(decoded.paletteColors).toEqual(customPalette);
   });
 
   it('round-trips a multi-artwork ColoringBookArchive', () => {

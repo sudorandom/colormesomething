@@ -15,6 +15,7 @@ import {
   PenTool,
   Pipette,
   Play,
+  Plus,
   Redo2,
   RotateCcw,
   Sparkles,
@@ -44,9 +45,15 @@ import {
   listArtworks,
   saveArtwork,
 } from './lib/storage';
-import { COLORING_SHEETS, getSheetById, KID_PALETTE, type ColoringSheet } from './types/sheets';
+import {
+  COLORING_SHEETS,
+  getDefaultPaletteForSheet,
+  getSheetById,
+  type ColoringSheet,
+} from './types/sheets';
 
 const DEFAULT_SHEET = COLORING_SHEETS[0];
+const DEFAULT_SHEET_PALETTE = getDefaultPaletteForSheet(DEFAULT_SHEET.id);
 const TRACE_DEFAULT_COLOR = '#2B2D42';
 
 function downloadBlob(blob: Blob, filename: string) {
@@ -67,6 +74,7 @@ export function App() {
     createNewArtwork({
       sheetId: DEFAULT_SHEET.id,
       sheetTitle: DEFAULT_SHEET.title,
+      paletteColors: DEFAULT_SHEET_PALETTE,
     }),
   );
   const [savedArtworks, setSavedArtworks] = useState<{ artwork: SavedArtwork; byteSize: number }[]>(
@@ -77,7 +85,9 @@ export function App() {
   // Studio tool states
   const [mode, setMode] = useState<ColoringMode>('fill');
   const [freehandTool, setFreehandTool] = useState<StrokeTool>(StrokeTool.MARKER);
-  const [color, setColor] = useState<string>(KID_PALETTE[0].hex);
+  const [color, setColor] = useState<string>(DEFAULT_SHEET_PALETTE[0]);
+  const [selectedSwatchIndex, setSelectedSwatchIndex] = useState<number | null>(0);
+  const [editingSwatchIndex, setEditingSwatchIndex] = useState<number | null>(null);
   const [opacity, setOpacity] = useState<number>(1);
   const [brushSize, setBrushSize] = useState<number>(0.028); // normalized relative to canvas width
   const [guideOpacity, setGuideOpacity] = useState<number>(0.28);
@@ -86,7 +96,7 @@ export function App() {
 
   // Remember coloring vs tracing defaults so switching modes feels effortless
   const savedColorModePrefs = useRef({
-    color: KID_PALETTE[0].hex,
+    color: DEFAULT_SHEET_PALETTE[0],
     tool: StrokeTool.MARKER as StrokeTool,
     size: 0.028,
   });
@@ -95,6 +105,8 @@ export function App() {
     tool: StrokeTool.PENCIL as StrokeTool,
     size: 0.018,
   });
+  const longPressTimerRef = useRef<number | null>(null);
+  const longPressTriggeredRef = useRef(false);
 
   // Interactive UI states
   const [eyedropperActive, setEyedropperActive] = useState(false);
@@ -132,13 +144,21 @@ export function App() {
       if (!active) return;
       if (items.length > 0) {
         const latest = items[0].artwork;
+        const resolvedPalette =
+          latest.paletteColors.length > 0
+            ? latest.paletteColors
+            : getDefaultPaletteForSheet(latest.sheetId);
         setArtwork(latest);
         setSaveBytes(items[0].byteSize);
         if (latest.traceMode) {
           setMode('trace');
           setFreehandTool(StrokeTool.PENCIL);
           setColor(TRACE_DEFAULT_COLOR);
+          setSelectedSwatchIndex(null);
           setBrushSize(0.018);
+        } else if (resolvedPalette.length > 0) {
+          setColor(resolvedPalette[0]);
+          setSelectedSwatchIndex(0);
         }
       }
     });
@@ -306,11 +326,38 @@ export function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [handleUndo, handleRedo, mode, switchMode]);
 
+  const activePalette =
+    artwork.paletteColors.length > 0
+      ? artwork.paletteColors
+      : getDefaultPaletteForSheet(artwork.sheetId);
+
+  const updatePagePalette = useCallback(
+    (nextPalette: string[]) => {
+      const normalized = nextPalette.map((hex) => normalizeHex(hex));
+      setArtwork((prev) => {
+        const next = create(SavedArtworkSchema, {
+          ...prev,
+          paletteColors: normalized,
+          updatedAtMs: BigInt(Date.now()),
+        });
+        persistArtwork(next);
+        return next;
+      });
+    },
+    [persistArtwork],
+  );
+
   const selectColor = useCallback(
-    (hex: string, addToRecent = false) => {
+    (hex: string, addToRecent = false, swatchIndex?: number | null) => {
       const norm = normalizeHex(hex);
       setColor(norm);
       setEyedropperActive(false);
+      if (swatchIndex !== undefined) {
+        setSelectedSwatchIndex(swatchIndex);
+      } else {
+        const matchIdx = activePalette.findIndex((c) => c.toUpperCase() === norm);
+        setSelectedSwatchIndex(matchIdx >= 0 ? matchIdx : null);
+      }
       setFreehandTool((prev) =>
         prev === StrokeTool.ERASER
           ? mode === 'trace'
@@ -318,23 +365,87 @@ export function App() {
             : StrokeTool.MARKER
           : prev,
       );
-      if (addToRecent && !KID_PALETTE.some((s) => s.hex.toUpperCase() === norm)) {
+      if (addToRecent && !activePalette.some((c) => c.toUpperCase() === norm)) {
         setRecentColors((prev) => [norm, ...prev.filter((c) => c !== norm)].slice(0, 8));
       }
     },
-    [mode],
+    [activePalette, mode],
   );
+
+  const handleReplaceSwatch = useCallback(
+    (index: number, hex: string) => {
+      const norm = normalizeHex(hex);
+      const next = [...activePalette];
+      if (index >= 0 && index < next.length) {
+        next[index] = norm;
+        updatePagePalette(next);
+        setColor(norm);
+        setSelectedSwatchIndex(index);
+        showToast(`Updated quick color #${index + 1}`);
+      }
+    },
+    [activePalette, updatePagePalette, showToast],
+  );
+
+  const handleAddSwatch = useCallback(
+    (hex: string) => {
+      const norm = normalizeHex(hex);
+      const existingIdx = activePalette.findIndex((c) => c.toUpperCase() === norm);
+      if (existingIdx >= 0) {
+        setColor(norm);
+        setSelectedSwatchIndex(existingIdx);
+        showToast('Color is already in quick colors');
+        return;
+      }
+      const next = [...activePalette, norm];
+      updatePagePalette(next);
+      setColor(norm);
+      setSelectedSwatchIndex(next.length - 1);
+      showToast('Added to quick colors for this page');
+    },
+    [activePalette, updatePagePalette, showToast],
+  );
+
+  const handleRemoveSwatch = useCallback(
+    (index: number) => {
+      if (activePalette.length <= 3) return;
+      const next = activePalette.filter((_, i) => i !== index);
+      updatePagePalette(next);
+      const nextIdx = Math.min(index, next.length - 1);
+      setSelectedSwatchIndex(nextIdx);
+      setColor(next[nextIdx]);
+      showToast('Removed quick color');
+    },
+    [activePalette, updatePagePalette, showToast],
+  );
+
+  const handleResetPalette = useCallback(() => {
+    const defaults = getDefaultPaletteForSheet(artwork.sheetId);
+    updatePagePalette(defaults);
+    if (defaults.length > 0 && mode !== 'trace') {
+      setColor(defaults[0]);
+      setSelectedSwatchIndex(0);
+    }
+    showToast(`Reset colors to ${artwork.sheetTitle} defaults`);
+  }, [artwork.sheetId, artwork.sheetTitle, mode, updatePagePalette, showToast]);
 
   const handleSelectSheet = useCallback(
     (sheet: ColoringSheet) => {
       canvasRef.current?.stopReplay();
+      const sheetPalette = getDefaultPaletteForSheet(sheet.id);
       const fresh = createNewArtwork({
         sheetId: sheet.id,
         sheetTitle: sheet.title,
         traceMode: mode === 'trace',
+        paletteColors: sheetPalette,
       });
       setArtwork(fresh);
       setSaveBytes(0);
+      if (mode !== 'trace' && sheetPalette.length > 0) {
+        setColor(sheetPalette[0]);
+        setSelectedSwatchIndex(0);
+        savedColorModePrefs.current.color = sheetPalette[0];
+      }
       setGalleryOpen(false);
       showToast(mode === 'trace' ? `Tracing ${sheet.title}` : `Opened ${sheet.title}`);
     },
@@ -344,14 +455,20 @@ export function App() {
   const handleUploadCustomSheet = useCallback(
     (title: string, svg: string) => {
       canvasRef.current?.stopReplay();
+      const customPalette = getDefaultPaletteForSheet('custom');
       const fresh = createNewArtwork({
         sheetId: `custom-${Date.now()}`,
         sheetTitle: title,
         customSheetSvg: svg,
         traceMode: mode === 'trace',
+        paletteColors: customPalette,
       });
       setArtwork(fresh);
       persistArtwork(fresh);
+      if (mode !== 'trace' && customPalette.length > 0) {
+        setColor(customPalette[0]);
+        setSelectedSwatchIndex(0);
+      }
       setGalleryOpen(false);
       showToast(`Imported "${title}"`);
     },
@@ -362,13 +479,22 @@ export function App() {
     (saved: SavedArtwork) => {
       canvasRef.current?.stopReplay();
       setArtwork(saved);
+      const savedPalette =
+        saved.paletteColors.length > 0
+          ? saved.paletteColors
+          : getDefaultPaletteForSheet(saved.sheetId);
       if (saved.traceMode && mode !== 'trace') {
         setMode('trace');
         setFreehandTool(StrokeTool.PENCIL);
         setColor(TRACE_DEFAULT_COLOR);
+        setSelectedSwatchIndex(null);
         setBrushSize(0.018);
-      } else if (!saved.traceMode && mode === 'trace') {
-        setMode('fill');
+      } else if (!saved.traceMode) {
+        if (mode === 'trace') setMode('fill');
+        if (savedPalette.length > 0) {
+          setColor(savedPalette[0]);
+          setSelectedSwatchIndex(0);
+        }
       }
       setGalleryOpen(false);
       showToast(`Resumed ${saved.sheetTitle}`);
@@ -390,6 +516,7 @@ export function App() {
               sheetId: DEFAULT_SHEET.id,
               sheetTitle: DEFAULT_SHEET.title,
               traceMode: mode === 'trace',
+              paletteColors: DEFAULT_SHEET_PALETTE,
             }),
           );
           setSaveBytes(0);
@@ -820,7 +947,7 @@ export function App() {
           </button>
         </div>
 
-        {/* Crayon Box Palette Row */}
+        {/* Crayon Box Palette Row (per-sheet matching defaults, editable & saved per page) */}
         <div className="dock-palette-row">
           <div
             className="active-color-well-wrap"
@@ -829,9 +956,12 @@ export function App() {
             <button
               type="button"
               className="active-color-well"
-              onClick={() => setColorPickerOpen((prev) => !prev)}
+              onClick={() => {
+                setEditingSwatchIndex(selectedSwatchIndex);
+                setColorPickerOpen((prev) => !prev);
+              }}
               aria-label="Open custom color mixer"
-              title="Mix custom color"
+              title="Mix or edit quick colors"
             >
               <span
                 className="active-color-fill"
@@ -841,29 +971,90 @@ export function App() {
             </button>
           </div>
 
-          <div className="swatch-scroll" role="radiogroup" aria-label="Color palette">
-            {KID_PALETTE.map((swatch) => {
+          <div
+            className="swatch-scroll"
+            role="radiogroup"
+            aria-label="Quick-select colors"
+            onPointerDown={(e) => e.stopPropagation()}
+          >
+            {activePalette.map((hex, index) => {
               const selected =
-                swatch.hex.toUpperCase() === color.toUpperCase() &&
+                (selectedSwatchIndex === index ||
+                  (selectedSwatchIndex === null && hex.toUpperCase() === color.toUpperCase())) &&
                 freehandTool !== StrokeTool.ERASER;
-              const light = isLightColor(swatch.hex);
+              const light = isLightColor(hex);
               return (
                 <button
-                  key={swatch.hex}
+                  key={`${index}-${hex}`}
                   type="button"
                   role="radio"
                   aria-checked={selected}
-                  aria-label={swatch.name}
-                  title={swatch.name}
+                  aria-label={`Quick color ${index + 1} (${hex})`}
+                  title={`${hex} (hold or right-click to edit)`}
                   className={`swatch-btn ${selected ? 'selected' : ''}`}
                   style={{
-                    backgroundColor: swatch.hex,
+                    backgroundColor: hex,
                     borderColor: light ? 'rgba(31, 42, 68, 0.28)' : undefined,
                   }}
-                  onClick={() => selectColor(swatch.hex)}
+                  onPointerDown={() => {
+                    longPressTriggeredRef.current = false;
+                    if (longPressTimerRef.current !== null) {
+                      window.clearTimeout(longPressTimerRef.current);
+                    }
+                    longPressTimerRef.current = window.setTimeout(() => {
+                      longPressTriggeredRef.current = true;
+                      selectColor(hex, false, index);
+                      setEditingSwatchIndex(index);
+                      setColorPickerOpen(true);
+                    }, 460);
+                  }}
+                  onPointerUp={() => {
+                    if (longPressTimerRef.current !== null) {
+                      window.clearTimeout(longPressTimerRef.current);
+                      longPressTimerRef.current = null;
+                    }
+                  }}
+                  onPointerLeave={() => {
+                    if (longPressTimerRef.current !== null) {
+                      window.clearTimeout(longPressTimerRef.current);
+                      longPressTimerRef.current = null;
+                    }
+                  }}
+                  onPointerCancel={() => {
+                    if (longPressTimerRef.current !== null) {
+                      window.clearTimeout(longPressTimerRef.current);
+                      longPressTimerRef.current = null;
+                    }
+                  }}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    selectColor(hex, false, index);
+                    setEditingSwatchIndex(index);
+                    setColorPickerOpen(true);
+                  }}
+                  onClick={() => {
+                    if (longPressTriggeredRef.current) {
+                      longPressTriggeredRef.current = false;
+                      return;
+                    }
+                    selectColor(hex, false, index);
+                  }}
                 />
               );
             })}
+
+            <button
+              type="button"
+              className="swatch-add-btn"
+              onClick={() => {
+                setEditingSwatchIndex(null);
+                setColorPickerOpen(true);
+              }}
+              aria-label="Add or customize quick-select colors"
+              title="Add a quick-select color"
+            >
+              <Plus size={18} />
+            </button>
           </div>
         </div>
       </footer>
@@ -873,7 +1064,14 @@ export function App() {
         <ColorPickerPopover
           color={color}
           recentColors={recentColors}
-          onChange={(hex) => selectColor(hex, true)}
+          editingSwatchIndex={editingSwatchIndex}
+          canRemoveSwatch={activePalette.length > 3}
+          sheetTitle={artwork.sheetTitle}
+          onChange={(hex) => selectColor(hex, true, editingSwatchIndex)}
+          onReplaceSwatch={handleReplaceSwatch}
+          onAddSwatch={handleAddSwatch}
+          onRemoveSwatch={handleRemoveSwatch}
+          onResetPalette={handleResetPalette}
           onClose={() => setColorPickerOpen(false)}
         />
       )}

@@ -70,6 +70,8 @@ message SavedArtwork {
   // When true, this artwork was created in Trace (learn-to-draw) mode so the
   // sheet acts as an optional translucent guide beneath the user's strokes.
   bool trace_mode = 9;
+  // Ordered quick-select palette hex colors saved with this coloring page.
+  repeated string palette_colors = 10;
 }
 
 // Container message for exporting/importing a user's local coloring book archive.

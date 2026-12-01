@@ -193,6 +193,150 @@ const PASTELKI_INK_COLORS = new Set([
 
 const POKEMON_INK_COLORS = new Set(['#0d131a', '#000000', '#000', 'black']);
 
+// Curated matching hero palettes for native black-line pavelkukov sheets
+const PAVELKUKOV_PALETTES = {
+  alpaca: ['#F5E6D3', '#D4A373', '#A9714B', '#E88D9E', '#7BC950', '#6EC1E4'],
+  'cartoon-frog': ['#5BB347', '#A7E05F', '#F4E285', '#FF758F', '#38BDF8', '#7C5836'],
+  'forest-owl': ['#8D5B3E', '#C89666', '#F3D5B5', '#F7B538', '#4F772D', '#3B5998'],
+  'bear-flower': ['#9C6644', '#DDB892', '#FF6B9D', '#FFD166', '#52B788', '#74C0FC'],
+  'cute-cow': ['#FFFFFF', '#3D3D4E', '#F7A8B8', '#F4C467', '#66BB6A', '#64B5F6'],
+  'sleeping-cat': ['#F4A261', '#FFD8A8', '#E76F51', '#F497B6', '#8ECAE6', '#9B72CF'],
+  'horse-butterfly': ['#B5653B', '#E6B88A', '#5C3A21', '#FF70A6', '#FFD166', '#60D394'],
+  'bunny-eggs': ['#F8EDEB', '#F9B4C4', '#95D5B2', '#8ECAE6', '#FFD166', '#C77DFF'],
+  'friendly-octopus': ['#9B5DE5', '#F15BB5', '#00BBF9', '#00F5D4', '#FEE440', '#FF8FA3'],
+  'happy-jellyfish': ['#FF70A6', '#C77DFF', '#70D6FF', '#FFD670', '#72EFDD', '#4361EE'],
+  'unicorn-cloud': ['#FFFFFF', '#FF99C8', '#A9DEF9', '#E4C1F9', '#FCF6BD', '#D0F4DE'],
+  'friendly-dragon': ['#2B9348', '#80ED99', '#FCBF49', '#F77F00', '#E63946', '#7209B7'],
+  'magical-pony': ['#F497DA', '#A594F9', '#72EFDD', '#FFE169', '#FF758F', '#FFFFFF'],
+  'chibi-princess': ['#FF85A1', '#FFD166', '#C77DFF', '#74C0FC', '#FDE2C4', '#9C6644'],
+  'brave-knight': ['#94A3B8', '#CBD5E1', '#DC2626', '#F59E0B', '#2563EB', '#7C4A2D'],
+  'ladybug-leaf': ['#E63946', '#2B2D42', '#52B788', '#95D5B2', '#FFD166', '#38BDF8'],
+  'sunny-beach': ['#38BDF8', '#0284C7', '#FDE047', '#F5D08A', '#F97316', '#22C55E'],
+  'winter-snowman': ['#FFFFFF', '#BAE6FD', '#E63946', '#F97316', '#334155', '#15803D'],
+  'smiling-butterfly': ['#F72585', '#FFBE0B', '#3A86FF', '#8338EC', '#06D6A0', '#FB5607'],
+  'spring-flowers': ['#FF5D8F', '#FFD166', '#9B5DE5', '#38BDF8', '#4CAF50', '#FF8C42'],
+  'airplane-a': ['#EF4444', '#3B82F6', '#FACC15', '#94A3B8', '#38BDF8', '#FFFFFF'],
+  'cake-slice': ['#FDE68A', '#F472B6', '#E11D48', '#92400E', '#FFFBEB', '#38BDF8'],
+  'yummy-donut': ['#E6A96B', '#F472B6', '#7C3AED', '#38BDF8', '#FACC15', '#4ADE80'],
+  'gingerbread-man': ['#B4693E', '#FFFFFF', '#E63946', '#2B9348', '#FACC15', '#38BDF8'],
+};
+
+const BASE_CLASSIC_COLORS = [
+  '#E63946',
+  '#F77F00',
+  '#FFE14D',
+  '#2B9348',
+  '#38BDF8',
+  '#2563EB',
+  '#9333EA',
+  '#EC4899',
+  '#B4693E',
+  '#2B2D42',
+  '#FFFFFF',
+];
+
+function hexToRgbTuple(hex) {
+  const clean = hex.replace('#', '');
+  if (clean.length === 3) {
+    return [
+      parseInt(clean[0] + clean[0], 16),
+      parseInt(clean[1] + clean[1], 16),
+      parseInt(clean[2] + clean[2], 16),
+    ];
+  }
+  return [
+    parseInt(clean.slice(0, 2), 16),
+    parseInt(clean.slice(2, 4), 16),
+    parseInt(clean.slice(4, 6), 16),
+  ];
+}
+
+function normalizeSixHex(val) {
+  const low = val.trim().toLowerCase();
+  if (/^#[0-9a-f]{3}$/.test(low)) {
+    return `#${low[1]}${low[1]}${low[2]}${low[2]}${low[3]}${low[3]}`.toUpperCase();
+  }
+  if (/^#[0-9a-f]{6}$/.test(low)) {
+    return low.toUpperCase();
+  }
+  return null;
+}
+
+function colorDistance(hexA, hexB) {
+  const [r1, g1, b1] = hexToRgbTuple(hexA);
+  const [r2, g2, b2] = hexToRgbTuple(hexB);
+  // Weighted RGB distance approximates perceptual difference
+  const rMean = (r1 + r2) / 2;
+  const dr = r1 - r2;
+  const dg = g1 - g2;
+  const db = b1 - b2;
+  return Math.sqrt((2 + rMean / 256) * dr * dr + 4 * dg * dg + (2 + (255 - rMean) / 256) * db * db);
+}
+
+/**
+ * Extracts the distinct hero colors from a colored source SVG (such as Pokémon Dream World
+ * or Pastelki vectors), ranked by visual prominence and deduplicated perceptually.
+ */
+function extractSvgPalette(rawSvg, inkSet, maxHeroColors = 7) {
+  // Strip Pastelki shine highlights so lighting gleams don't dominate the palette
+  const cleaned = rawSvg.replace(/<[^>]*id="pk-shine[^"]*"[^>]*\/>/gi, '');
+  const weights = new Map();
+
+  // Scan fills and color strokes
+  const attrRegex = /\bfill="([^"]+)"/gi;
+  let match;
+  while ((match = attrRegex.exec(cleaned)) !== null) {
+    const norm = normalizeSixHex(match[1]);
+    if (!norm) continue;
+    const low = norm.toLowerCase();
+    if (inkSet.has(low) || low === '#ffffff') continue;
+
+    // Slightly prefer saturated/distinct tones while still preserving authentic dark coats (e.g. Umbreon)
+    const [r, g, b] = hexToRgbTuple(norm);
+    const max = Math.max(r, g, b);
+    const min = Math.min(r, g, b);
+    const satBoost = max > 0 ? 1 + ((max - min) / max) * 0.6 : 1;
+    weights.set(norm, (weights.get(norm) || 0) + satBoost);
+  }
+
+  const ranked = Array.from(weights.entries())
+    .sort((a, b) => b[1] - a[1])
+    .map(([hex]) => hex);
+
+  const hero = [];
+  for (const hex of ranked) {
+    if (hero.length >= maxHeroColors) break;
+    const tooClose = hero.some((existing) => colorDistance(existing, hex) < 72);
+    if (!tooClose) {
+      hero.push(hex);
+    }
+  }
+
+  return buildSheetPalette(hero);
+}
+
+/**
+ * Combines a sheet's matching hero colors at the front with classic rainbow essentials
+ * (deduplicated so the quick-select bar stays clean and vibrant).
+ */
+function buildSheetPalette(heroColors, targetSize = 14) {
+  const palette = [];
+  for (const raw of heroColors) {
+    const norm = normalizeSixHex(raw);
+    if (norm && !palette.includes(norm)) {
+      palette.push(norm);
+    }
+  }
+  for (const classic of BASE_CLASSIC_COLORS) {
+    if (palette.length >= targetSize) break;
+    const tooClose = palette.some((existing) => colorDistance(existing, classic) < 68);
+    if (!tooClose) {
+      palette.push(classic);
+    }
+  }
+  return palette;
+}
+
 function hexLuminance(hex) {
   const clean = hex.replace('#', '');
   if (clean.length !== 6) return 255;
@@ -362,6 +506,7 @@ async function main() {
   const pastelkiEntries = await mapConcurrent(CURATED_PASTELKI, 8, async (item) => {
     const rawUrl = `${PASTELKI_BASE}/${item.file}`;
     const rawSvg = await fetchText(rawUrl);
+    const suggestedColors = extractSvgPalette(rawSvg, PASTELKI_INK_COLORS, 6);
     const lineArtSvg = convertPastelkiToLineArt(rawSvg);
     await fs.writeFile(path.join(SHEETS_DIR, `${item.id}.svg`), lineArtSvg, 'utf8');
 
@@ -371,6 +516,7 @@ async function main() {
       category: item.category,
       difficulty: item.difficulty,
       svgUrl: `/sheets/${item.id}.svg`,
+      suggestedColors,
       sourceName: 'Pastelki Assets (tobob/pastelki-assets)',
       author: 'Pastelki / tobob',
       license: 'MIT',
@@ -384,6 +530,7 @@ async function main() {
   const pokemonEntries = await mapConcurrent(CURATED_POKEMON, 8, async (item) => {
     const rawUrl = `${POKEAPI_DREAM_BASE}/${item.pokedexId}.svg`;
     const rawSvg = await fetchText(rawUrl);
+    const suggestedColors = extractSvgPalette(rawSvg, POKEMON_INK_COLORS, 7);
     const lineArtSvg = convertPokemonDreamWorldToLineArt(rawSvg, {
       strokePathIndices: item.strokePathIndices || [],
       strokeWidth: item.strokeWidth ?? 1.4,
@@ -396,6 +543,7 @@ async function main() {
       category: 'pokemon',
       difficulty: item.difficulty,
       svgUrl: `/sheets/${item.id}.svg`,
+      suggestedColors,
       sourceName: 'PokéAPI Sprites (PokeAPI/sprites)',
       author: 'The Pokémon Company / PokéAPI Sprites',
       license: 'Fan / Non-Commercial',
@@ -414,6 +562,7 @@ async function main() {
 
     const meta = pavelCollection[item.file] || {};
     const author = meta.author || 'Pavel Kukov / Contributors';
+    const suggestedColors = buildSheetPalette(PAVELKUKOV_PALETTES[item.id] || []);
 
     return {
       id: item.id,
@@ -421,6 +570,7 @@ async function main() {
       category: item.category,
       difficulty: item.difficulty,
       svgUrl: `/sheets/${item.id}.svg`,
+      suggestedColors,
       sourceName: 'Vector Coloring Pages (pavelkukov/coloring-pages)',
       author,
       license:

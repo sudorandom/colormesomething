@@ -20,6 +20,7 @@ export interface ColoringSheet {
   category: Exclude<SheetCategory, 'all'>;
   difficulty: SheetDifficulty;
   svgUrl: string;
+  suggestedColors?: string[];
   sourceName: string;
   author: string;
   license: string;
@@ -73,4 +74,12 @@ export const KID_PALETTE: PaletteSwatch[] = [
 
 export function getSheetById(id: string): ColoringSheet | undefined {
   return COLORING_SHEETS.find((s) => s.id === id);
+}
+
+export function getDefaultPaletteForSheet(sheetId: string): string[] {
+  const sheet = getSheetById(sheetId);
+  if (sheet?.suggestedColors && sheet.suggestedColors.length > 0) {
+    return [...sheet.suggestedColors];
+  }
+  return KID_PALETTE.map((s) => s.hex);
 }

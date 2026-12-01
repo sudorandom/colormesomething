@@ -1,18 +1,32 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { X } from 'lucide-react';
+import { Check, Plus, RotateCcw, Trash2, X } from 'lucide-react';
 import { clamp, hexToHsv, hsvToHex, isValidHex, normalizeHex } from '../lib/color';
 
 interface ColorPickerPopoverProps {
   color: string;
   recentColors: string[];
+  editingSwatchIndex: number | null;
+  canRemoveSwatch: boolean;
+  sheetTitle: string;
   onChange: (hex: string) => void;
+  onReplaceSwatch: (index: number, hex: string) => void;
+  onAddSwatch: (hex: string) => void;
+  onRemoveSwatch: (index: number) => void;
+  onResetPalette: () => void;
   onClose: () => void;
 }
 
 export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
   color,
   recentColors,
+  editingSwatchIndex,
+  canRemoveSwatch,
+  sheetTitle,
   onChange,
+  onReplaceSwatch,
+  onAddSwatch,
+  onRemoveSwatch,
+  onResetPalette,
   onClose,
 }) => {
   const [hsv, setHsv] = useState(() => hexToHsv(color));
@@ -22,7 +36,7 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
   const draggingSv = useRef(false);
   const draggingHue = useRef(false);
 
-  // Sync external color updates (e.g. eyedropper)
+  // Sync external color updates (e.g. eyedropper or switching target swatch)
   useEffect(() => {
     const norm = normalizeHex(color);
     if (norm !== hsvToHex(hsv.h, hsv.s, hsv.v)) {
@@ -32,6 +46,11 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [color]);
 
+  const applyColor = (hex: string) => {
+    setHexDraft(hex);
+    onChange(hex);
+  };
+
   const updateSvFromPointer = (clientX: number, clientY: number) => {
     const el = svRef.current;
     if (!el) return;
@@ -40,9 +59,7 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
     const v = clamp((1 - (clientY - rect.top) / rect.height) * 100, 0, 100);
     const next = { h: hsv.h, s, v };
     setHsv(next);
-    const hex = hsvToHex(next.h, next.s, next.v);
-    setHexDraft(hex);
-    onChange(hex);
+    applyColor(hsvToHex(next.h, next.s, next.v));
   };
 
   const updateHueFromPointer = (clientX: number) => {
@@ -52,9 +69,7 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
     const h = clamp(((clientX - rect.left) / rect.width) * 360, 0, 359.9);
     const next = { h, s: hsv.s, v: hsv.v };
     setHsv(next);
-    const hex = hsvToHex(next.h, next.s, next.v);
-    setHexDraft(hex);
-    onChange(hex);
+    applyColor(hsvToHex(next.h, next.s, next.v));
   };
 
   const pureHueHex = hsvToHex(hsv.h, 100, 100);
@@ -68,7 +83,9 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
       onPointerDown={(e) => e.stopPropagation()}
     >
       <div className="popover-header">
-        <h2 className="popover-title">Mix Any Color</h2>
+        <h2 className="popover-title">
+          {editingSwatchIndex !== null ? `Edit Quick Color #${editingSwatchIndex + 1}` : 'Mix Any Color'}
+        </h2>
         <button
           type="button"
           className="icon-btn"
@@ -166,6 +183,66 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
         />
       </div>
 
+      {/* Quick-Select Palette Customization Actions */}
+      <div className="palette-edit-actions">
+        {editingSwatchIndex !== null && (
+          <button
+            type="button"
+            className="palette-action-btn primary"
+            onClick={() => {
+              onReplaceSwatch(editingSwatchIndex, currentHex);
+              onClose();
+            }}
+          >
+            <Check size={15} />
+            <span>Save to Slot</span>
+          </button>
+        )}
+
+        <button
+          type="button"
+          className={`palette-action-btn ${editingSwatchIndex === null ? 'primary' : ''}`}
+          onClick={() => {
+            onAddSwatch(currentHex);
+            onClose();
+          }}
+        >
+          <Plus size={15} />
+          <span>Add Quick Color</span>
+        </button>
+
+        {editingSwatchIndex !== null && canRemoveSwatch && (
+          <button
+            type="button"
+            className="palette-action-btn danger"
+            onClick={() => {
+              onRemoveSwatch(editingSwatchIndex);
+              onClose();
+            }}
+            aria-label="Remove this quick color"
+            title="Remove this quick color"
+          >
+            <Trash2 size={15} />
+          </button>
+        )}
+      </div>
+
+      <div className="palette-footer-row">
+        <span className="palette-tip">Tip: hold or right-click any swatch to edit</span>
+        <button
+          type="button"
+          className="palette-reset-btn"
+          onClick={() => {
+            onResetPalette();
+            onClose();
+          }}
+          title={`Reset quick colors to ${sheetTitle} defaults`}
+        >
+          <RotateCcw size={13} />
+          <span>Sheet Defaults</span>
+        </button>
+      </div>
+
       {recentColors.length > 0 && (
         <div className="recent-colors-row" aria-label="Recent custom colors">
           {recentColors.map((hex) => (
@@ -177,8 +254,7 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
               aria-label={`Select recent color ${hex}`}
               onClick={() => {
                 setHsv(hexToHsv(hex));
-                setHexDraft(hex);
-                onChange(hex);
+                applyColor(hex);
               }}
             />
           ))}
