@@ -30,22 +30,36 @@ const POKEAPI_DREAM_BASE =
 /** @typedef {'pokemon' | 'animals' | 'dinosaurs' | 'ocean' | 'space' | 'vehicles' | 'magic' | 'nature' | 'food'} Category */
 /** @typedef {'easy' | 'medium' | 'detailed'} Difficulty */
 
-const FLAGSHIP_SQUIRREL_SHEET = {
-  id: 'squirrel',
-  title: 'Squirrel with Acorn',
-  category: 'animals',
+const DEFAULT_LANDING_SHEET = {
+  id: 'ipad-apple',
+  title: 'iPad & Apple',
+  category: 'food',
   difficulty: 'easy',
-  svgUrl: '/sheets/squirrel.svg',
-  suggestedColors: ['#C46B34', '#E6A85C', '#7C4A2D', '#4F9D4A', '#E63946', '#F4C430'],
+  svgUrl: '/sheets/ipad-apple.svg',
+  suggestedColors: ['#E63946', '#2B9348', '#FFE14D', '#38BDF8', '#8B5E3C', '#475569'],
   sourceName: 'Squirrel Coloring Original',
   author: 'Squirrel Coloring',
   license: 'CC0-1.0',
   licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/',
-  sourceUrl: 'https://coloring.kmcd.dev/sheets/squirrel.svg',
+  sourceUrl: 'https://coloring.kmcd.dev/sheets/ipad-apple.svg',
   adapted: false,
 };
 
 const CUSTOM_ORIGINAL_SHEETS = [
+  {
+    id: 'squirrel',
+    title: 'Squirrel with Acorn',
+    category: 'animals',
+    difficulty: 'easy',
+    svgUrl: '/sheets/squirrel.svg',
+    suggestedColors: ['#C46B34', '#E6A85C', '#7C4A2D', '#4F9D4A', '#E63946', '#F4C430'],
+    sourceName: 'Squirrel Coloring Original',
+    author: 'Squirrel Coloring',
+    license: 'CC0-1.0',
+    licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/',
+    sourceUrl: 'https://coloring.kmcd.dev/sheets/squirrel.svg',
+    adapted: false,
+  },
   {
     id: 'watermelon',
     title: 'Sweet Watermelon',
@@ -704,9 +718,9 @@ async function main() {
     console.log('No src/data/card-sheets.json found yet; skipping vectorized card merge.');
   }
 
-  // Order: Custom flagship Squirrel first (default sheet), then Pokémon collection, Pokémon Cards, custom originals, Pastelki & pavelkukov
+  // Order: Custom default sheet first, then Pokémon collection, Pokémon Cards, custom originals, Pastelki & pavelkukov
   const manifest = [
-    FLAGSHIP_SQUIRREL_SHEET,
+    DEFAULT_LANDING_SHEET,
     ...pokemonEntries,
     ...cardEntries,
     ...CUSTOM_ORIGINAL_SHEETS,

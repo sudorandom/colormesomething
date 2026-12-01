@@ -490,7 +490,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
           <>
             <div className="gallery-filter-bar">
               <span style={{ fontSize: '0.86rem', fontWeight: 700, color: 'var(--ink-muted)' }}>
-                Saved locally as ordered Protobuf stroke &amp; fill logs (never flattened images).
+                Saved on this device. Back up or import your drawings anytime.
               </span>
               <div style={{ display: 'flex', gap: 8 }}>
                 <input
@@ -529,8 +529,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                 <div className="empty-state">
                   <h3>Your coloring book is empty</h3>
                   <p>
-                    Start coloring any page and every fill and brush stroke is saved automatically
-                    in order on this device.
+                    Start coloring any page and your progress saves automatically on this device.
                   </p>
                   <button
                     type="button"

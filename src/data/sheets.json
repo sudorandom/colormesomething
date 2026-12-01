@@ -1,5 +1,26 @@
 [
   {
+    "id": "ipad-apple",
+    "title": "iPad & Apple",
+    "category": "food",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/ipad-apple.svg",
+    "suggestedColors": [
+      "#E63946",
+      "#2B9348",
+      "#FFE14D",
+      "#38BDF8",
+      "#8B5E3C",
+      "#475569"
+    ],
+    "sourceName": "Squirrel Coloring Original",
+    "author": "Squirrel Coloring",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/ipad-apple.svg",
+    "adapted": false
+  },
+  {
     "id": "squirrel",
     "title": "Squirrel with Acorn",
     "category": "animals",
