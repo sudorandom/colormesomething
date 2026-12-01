@@ -510,6 +510,7 @@ export function App() {
   const handleSelectSheet = useCallback(
     (sheet: ColoringSheet) => {
       canvasRef.current?.stopReplay();
+      void flushPendingSave();
       const sheetPalette = getDefaultPaletteForSheet(sheet.id);
       const fresh = createNewArtwork({
         sheetId: sheet.id,
@@ -528,7 +529,7 @@ export function App() {
       }
       setGalleryOpen(false);
     },
-    [traceMode],
+    [traceMode, flushPendingSave],
   );
 
   const handleUploadCustomSheet = useCallback(

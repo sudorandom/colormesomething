@@ -13,6 +13,11 @@ export interface PreparedLineArt {
 
 const CANONICAL_MAX_DIM = 1200;
 const preparedCache = new Map<string, Promise<PreparedLineArt>>();
+const resolvedCache = new Map<string, PreparedLineArt>();
+
+export function getCachedLineArt(cacheKey: string): PreparedLineArt | undefined {
+  return resolvedCache.get(cacheKey);
+}
 
 function parseSvgAspectRatio(svgMarkup: string): { w: number; h: number } {
   const vbMatch = svgMarkup.match(/viewBox\s*=\s*["']([^"']+)["']/i);
@@ -185,7 +190,9 @@ export async function prepareLineArt(
       const pad = Math.round(Math.min(width, height) * 0.03);
       ctx.drawImage(img, pad, pad, width - pad * 2, height - pad * 2);
 
-      return extractLineArtFromRaster(rasterCanvas, width, height);
+      const prepared = extractLineArtFromRaster(rasterCanvas, width, height);
+      resolvedCache.set(cacheKey, prepared);
+      return prepared;
     } finally {
       URL.revokeObjectURL(objectUrl);
     }

@@ -7,7 +7,7 @@ import {
 } from '../gen/coloring/v1/artwork_pb';
 import { ArtworkEngine } from '../lib/artworkEngine';
 import { clamp } from '../lib/color';
-import { prepareLineArt, type PreparedLineArt } from '../lib/lineArt';
+import { getCachedLineArt, prepareLineArt, type PreparedLineArt } from '../lib/lineArt';
 import { createFillOp, createStrokeOp } from '../lib/storage';
 import {
   createSeededRng,
@@ -178,18 +178,27 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       setView({ x, y, scale });
     }, []);
 
-    // Load & rasterize line art when sheet changes
+    const sheetCacheKey = artwork.customSheetSvg
+      ? `custom:${artwork.id}:${artwork.customSheetSvg.length}`
+      : `sheet:${artwork.sheetId}`;
+
+    // Load & rasterize line art when the underlying sheet changes (avoid reloading on fresh copy of same sheet)
     useEffect(() => {
       let cancelled = false;
-      setLoading(true);
       setLoadError(null);
+
+      const cached = getCachedLineArt(sheetCacheKey);
+      if (cached) {
+        setLineArt(cached);
+        setLoading(false);
+        requestAnimationFrame(() => fitToStage(cached));
+        return;
+      }
+
+      setLoading(true);
       engineRef.current = null;
 
-      const cacheKey = artwork.customSheetSvg
-        ? `custom:${artwork.id}:${artwork.customSheetSvg.length}`
-        : `sheet:${artwork.sheetId}`;
-
-      prepareLineArt(cacheKey, {
+      prepareLineArt(sheetCacheKey, {
         svgUrl: artwork.customSheetSvg ? undefined : sheetSvgUrl,
         inlineSvg: artwork.customSheetSvg || undefined,
       })
@@ -208,7 +217,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       return () => {
         cancelled = true;
       };
-    }, [artwork.id, artwork.sheetId, artwork.customSheetSvg, sheetSvgUrl, fitToStage]);
+    }, [sheetCacheKey, artwork.customSheetSvg, sheetSvgUrl, fitToStage]);
 
     // Bind ArtworkEngine directly to the visible GPU-composited paint & scratch <canvas> elements
     useEffect(() => {
@@ -253,12 +262,20 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       const engine = engineRef.current;
       if (!engine || !lineArt || loading || replayProgress.active) return;
 
-      const artworkChanged = lastArtworkIdRef.current !== artwork.id || engine.renderedCount === 0;
+      const switchedArtwork = lastArtworkIdRef.current !== artwork.id;
+      const artworkChanged = switchedArtwork || engine.renderedCount === 0;
       const opsTruncatedOrReplaced =
         artworkChanged ||
         artwork.operations.length < lastOpsRef.current.length ||
         (artwork.cursor > 0 &&
           artwork.operations[artwork.cursor - 1]?.id !== lastOpsRef.current[artwork.cursor - 1]?.id);
+
+      if (switchedArtwork) {
+        activeStrokeRef.current = null;
+        pendingFillTapRef.current = null;
+        engine.scratchCtx.clearRect(0, 0, lineArt.width, lineArt.height);
+        requestAnimationFrame(() => fitToStage(lineArt));
+      }
 
       if (opsTruncatedOrReplaced) {
         engine.invalidateCheckpointsFrom(Math.max(0, artwork.cursor));
@@ -276,6 +293,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       loading,
       engineVersion,
       replayProgress.active,
+      fitToStage,
     ]);
 
     // Flush queued Apple Pencil / finger points to scratchCanvas (or directly via destination-out for Eraser)
