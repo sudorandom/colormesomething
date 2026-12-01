@@ -256,7 +256,14 @@ const PASTELKI_INK_COLORS = new Set([
   '#524859',
 ]);
 
-const POKEMON_INK_COLORS = new Set(['#0d131a', '#000000', '#000', 'black']);
+const POKEMON_INK_COLORS = new Set([
+  '#0d131a',
+  '#0f141b',
+  '#061922',
+  '#000000',
+  '#000',
+  'black',
+]);
 
 // Curated matching hero palettes for native black-line pavelkukov sheets
 const PAVELKUKOV_PALETTES = {
