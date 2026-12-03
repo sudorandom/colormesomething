@@ -14,6 +14,7 @@ import {
   renderLiveSegmentToScratch,
   type StrokePointLike,
 } from '../lib/strokeRenderer';
+import { isBlankSheetId } from '../types/sheets';
 
 export interface ColoringCanvasHandle {
   exportPngDataUrl: (options?: { hideTraceGuide?: boolean }) => string | null;
@@ -157,7 +158,8 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
     const eyedropperPointerRef = useRef<number | null>(null);
     const penSeenRef = useRef(false);
 
-    const isTraceMode = traceMode;
+    const isBlankPage = !artwork.customSheetSvg && isBlankSheetId(artwork.sheetId);
+    const isTraceMode = traceMode && !isBlankPage;
     const effectiveGuideOpacity = guideVisible ? guideOpacity : 0;
 
     // Compute fit-to-stage view transform with comfortable breathing room for floating iOS Notes chrome
@@ -201,6 +203,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       prepareLineArt(sheetCacheKey, {
         svgUrl: artwork.customSheetSvg ? undefined : sheetSvgUrl,
         inlineSvg: artwork.customSheetSvg || undefined,
+        blank: isBlankPage,
       })
         .then((prepared) => {
           if (cancelled) return;
@@ -217,7 +220,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       return () => {
         cancelled = true;
       };
-    }, [sheetCacheKey, artwork.customSheetSvg, sheetSvgUrl, fitToStage]);
+    }, [sheetCacheKey, artwork.customSheetSvg, sheetSvgUrl, isBlankPage, fitToStage]);
 
     // Bind ArtworkEngine directly to the visible GPU-composited paint & scratch <canvas> elements
     useEffect(() => {
@@ -797,11 +800,12 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       if (!coords.inside) return;
 
       // FILL TOOL:
-      // In Color mode, fills against the sheet's line-art mask; in Trace mode, dynamically discovers
-      // sections bounded by the user's own drawn strokes & fills.
+      // In Color mode on a coloring sheet, fills against the sheet's line-art mask;
+      // in Trace mode or on a Blank Page, dynamically discovers sections bounded by drawn strokes & fills.
       // For pen/mouse, fill immediately on down for instant response.
       // For touch, defer until pointerup so a 2-finger pinch-to-zoom never accidentally fills a section!
       if (isFillTool) {
+        const useDynamicFill = traceMode || isBlankPage;
         if (native.pointerType === 'touch') {
           pendingFillTapRef.current = {
             pointerId: native.pointerId,
@@ -809,7 +813,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
             startY: native.clientY,
             nx: clamp(coords.nx, 0, 1),
             ny: clamp(coords.ny, 0, 1),
-            dynamicBoundary: traceMode,
+            dynamicBoundary: useDynamicFill,
           };
           return;
         }
@@ -818,7 +822,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           y: clamp(coords.ny, 0, 1),
           color,
           opacity,
-          dynamicBoundary: traceMode,
+          dynamicBoundary: useDynamicFill,
         });
         const applied = engineRef.current.applyOperation(op, true);
         if (applied) {
@@ -1127,7 +1131,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         {loading && (
           <div className="stage-loading" role="status">
             <div className="spinner" />
-            <span>Preparing coloring sheet...</span>
+            <span>{isBlankPage ? 'Preparing blank page...' : 'Preparing coloring sheet...'}</span>
           </div>
         )}
 
@@ -1167,7 +1171,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
                 width={lineArt.width}
                 height={lineArt.height}
                 style={{ zIndex: 2 }}
-                aria-label={`Coloring canvas for ${artwork.sheetTitle}`}
+                aria-label={isBlankPage ? 'Blank drawing canvas' : `Coloring canvas for ${artwork.sheetTitle}`}
               />
 
               {/* Layer C: Active live stroke (GPU-composited at stroke opacity for locked 120fps Apple Pencil) */}

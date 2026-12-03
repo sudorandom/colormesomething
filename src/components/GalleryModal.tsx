@@ -4,6 +4,7 @@ import {
   BookOpen,
   Car,
   Download,
+  FilePlus2,
   Fish,
   FolderHeart,
   IceCreamCone,
@@ -30,6 +31,7 @@ import {
 import {
   COLORING_SHEETS,
   getSheetById,
+  isBlankSheetId,
   SHEET_CATEGORIES,
   type ColoringSheet,
   type SheetCategory,
@@ -90,6 +92,7 @@ interface GalleryModalProps {
   savedArtworks: SavedArtworkListItem[];
   activeArtworkId: string;
   onSelectSheet: (sheet: ColoringSheet) => void;
+  onStartBlankPage: () => void;
   onSelectSaved: (artwork: SavedArtwork) => void;
   onDeleteSaved: (id: string) => void;
   onUploadCustomSheet: (title: string, svg: string) => void;
@@ -214,6 +217,7 @@ const SavedArtworkThumb: React.FC<{
     if (resolvedUrl || !visible) return;
     let cancelled = false;
     const sheet = getSheetById(artwork.sheetId);
+    const isBlank = !artwork.customSheetSvg && isBlankSheetId(artwork.sheetId);
     const cacheKey = artwork.customSheetSvg
       ? `custom:${artwork.id}:${artwork.customSheetSvg.length}`
       : `sheet:${artwork.sheetId}`;
@@ -221,6 +225,7 @@ const SavedArtworkThumb: React.FC<{
     prepareLineArt(cacheKey, {
       svgUrl: artwork.customSheetSvg ? undefined : sheet?.svgUrl,
       inlineSvg: artwork.customSheetSvg || undefined,
+      blank: isBlank,
     })
       .then((lineArt) => {
         if (cancelled) return;
@@ -264,11 +269,24 @@ const SavedArtworkThumb: React.FC<{
   );
 };
 
+const BLANK_SEARCH_KEYWORDS = [
+  'blank',
+  'free draw',
+  'freedraw',
+  'sketch',
+  'canvas',
+  'empty',
+  'draw',
+  'white',
+  'paper',
+];
+
 export const GalleryModal: React.FC<GalleryModalProps> = ({
   initialTab = 'sheets',
   savedArtworks,
   activeArtworkId,
   onSelectSheet,
+  onStartBlankPage,
   onSelectSaved,
   onDeleteSaved,
   onUploadCustomSheet,
@@ -285,6 +303,14 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
   const archiveFileRef = useRef<HTMLInputElement>(null);
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
+  const showBlankCard = useMemo(() => {
+    if (category !== 'all') return false;
+    if (!normalizedQuery) return true;
+    return (
+      'blank page'.includes(normalizedQuery) ||
+      BLANK_SEARCH_KEYWORDS.some((kw) => kw.includes(normalizedQuery) || normalizedQuery.includes(kw))
+    );
+  }, [category, normalizedQuery]);
   const filteredSheets = useMemo(() => {
     const byCategory =
       category === 'all'
@@ -343,7 +369,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                   onClick={() => setTab('sheets')}
                 >
                   <BookOpen size={16} />
-                  <span>Pages ({COLORING_SHEETS.length})</span>
+                  <span>Pages ({COLORING_SHEETS.length + 1})</span>
                 </button>
                 <button
                   type="button"
@@ -394,7 +420,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                     className="gallery-search-input"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Search Eevee, dino, rocket..."
+                    placeholder="Search Eevee, dino, blank..."
                     aria-label="Search coloring pages"
                   />
                   {searchQuery && (
@@ -408,6 +434,15 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                     </button>
                   )}
                 </div>
+
+                <button
+                  type="button"
+                  className="icon-btn blank-page-btn"
+                  onClick={onStartBlankPage}
+                >
+                  <FilePlus2 size={16} />
+                  <span>Blank Page</span>
+                </button>
 
                 <input
                   ref={sheetFileRef}
@@ -429,7 +464,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
             </div>
 
             <div className="gallery-body">
-              {filteredSheets.length === 0 ? (
+              {filteredSheets.length === 0 && !showBlankCard ? (
                 <div className="empty-state">
                   <h3>No matching pages</h3>
                   <p>
@@ -460,6 +495,29 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                 </div>
               ) : (
                 <div className="sheets-grid">
+                  {showBlankCard && (
+                    <button
+                      type="button"
+                      className="sheet-card blank-sheet-card"
+                      onClick={onStartBlankPage}
+                    >
+                      <div className="sheet-card-thumb blank-sheet-thumb">
+                        <div className="blank-sheet-paper" aria-hidden="true">
+                          <span className="blank-sheet-corner" />
+                          <FilePlus2 size={28} strokeWidth={1.6} />
+                          <span className="blank-sheet-hint">Draw anything</span>
+                        </div>
+                        <span className="difficulty-tag blank-tag">Free Draw</span>
+                      </div>
+                      <div className="sheet-card-info">
+                        <span className="sheet-card-name">Blank Page</span>
+                        <span className="sheet-card-sub">
+                          <span>Free Draw</span>
+                          <span>Open Canvas</span>
+                        </span>
+                      </div>
+                    </button>
+                  )}
                   {filteredSheets.map((sheet) => (
                     <button
                       key={sheet.id}
@@ -534,20 +592,31 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                   <p>
                     Start coloring any page and your progress saves automatically on this device.
                   </p>
-                  <button
-                    type="button"
-                    className="brand-pages-btn"
-                    style={{ marginTop: 8 }}
-                    onClick={() => setTab('sheets')}
-                  >
-                    Browse Coloring Pages
-                  </button>
+                  <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
+                    <button
+                      type="button"
+                      className="brand-pages-btn"
+                      onClick={() => setTab('sheets')}
+                    >
+                      Browse Coloring Pages
+                    </button>
+                    <button
+                      type="button"
+                      className="icon-btn blank-page-btn"
+                      style={{ height: 40, padding: '0 16px' }}
+                      onClick={onStartBlankPage}
+                    >
+                      <FilePlus2 size={16} />
+                      <span>Start Blank Page</span>
+                    </button>
+                  </div>
                 </div>
               ) : (
                 <div className="sheets-grid">
                   {savedArtworks.map(({ artwork, byteSize, thumbnailDataUrl }) => {
                     const { strokes, fills } = countArtworkOps(artwork);
                     const isCurrent = artwork.id === activeArtworkId;
+                    const isBlank = !artwork.customSheetSvg && isBlankSheetId(artwork.sheetId);
                     return (
                       <div
                         key={artwork.id}
@@ -565,7 +634,11 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                             onCacheThumbnail={onCacheThumbnail}
                           />
                           <span className="difficulty-tag">
-                            {artwork.traceMode ? `Trace · ${formatBytes(byteSize)}` : formatBytes(byteSize)}
+                            {isBlank
+                              ? `Free Draw · ${formatBytes(byteSize)}`
+                              : artwork.traceMode
+                                ? `Trace · ${formatBytes(byteSize)}`
+                                : formatBytes(byteSize)}
                           </span>
                         </div>
                         <div className="sheet-card-info">
@@ -584,7 +657,13 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                             className="saved-open-btn"
                             onClick={() => onSelectSaved(artwork)}
                           >
-                            {isCurrent ? (artwork.traceMode ? 'Keep Tracing' : 'Keep Coloring') : 'Open'}
+                            {isCurrent
+                              ? isBlank
+                                ? 'Keep Drawing'
+                                : artwork.traceMode
+                                  ? 'Keep Tracing'
+                                  : 'Keep Coloring'
+                              : 'Open'}
                           </button>
                           <button
                             type="button"

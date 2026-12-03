@@ -22,7 +22,13 @@ import {
   isGzipBytes,
 } from '../storage';
 import { createSeededRng } from '../strokeRenderer';
-import { getDefaultPaletteForSheet } from '../../types/sheets';
+import {
+  BLANK_SHEET,
+  BLANK_SHEET_ID,
+  getDefaultPaletteForSheet,
+  getSheetById,
+  isBlankSheetId,
+} from '../../types/sheets';
 
 describe('Protobuf operation-log save model', () => {
   it('round-trips ordered strokes, fills, opacity, pressure, tilt, and undo cursor', () => {
@@ -255,6 +261,55 @@ describe('Protobuf operation-log save model', () => {
       traceMode: true,
     });
     expect(computeThumbnailKey(toggledTrace)).not.toBe(k1);
+  });
+
+  it('supports blank-page free-draw artworks with default palette and dynamic flood fill', () => {
+    expect(isBlankSheetId(BLANK_SHEET_ID)).toBe(true);
+    expect(isBlankSheetId('squirrel')).toBe(false);
+    expect(getSheetById(BLANK_SHEET_ID)).toEqual(BLANK_SHEET);
+
+    const palette = getDefaultPaletteForSheet(BLANK_SHEET_ID);
+    expect(palette).toHaveLength(6);
+    expect(palette[0]).toBe('#1C1C1E');
+
+    const base = createNewArtwork({
+      sheetId: BLANK_SHEET_ID,
+      sheetTitle: BLANK_SHEET.title,
+      traceMode: false,
+      paletteColors: palette,
+    });
+    const stroke = createStrokeOp({
+      tool: StrokeTool.PENCIL,
+      color: '#1C1C1E',
+      opacity: 1,
+      size: 0.016,
+      seed: 9,
+      points: [
+        { x: 0.2, y: 0.2, pressure: 0.65, tilt: 0 },
+        { x: 0.6, y: 0.6, pressure: 0.65, tilt: 0 },
+      ],
+    });
+    const fill = createFillOp({
+      x: 0.5,
+      y: 0.5,
+      color: '#38BDF8',
+      opacity: 1,
+      dynamicBoundary: true,
+    });
+    const saved = create(SavedArtworkSchema, {
+      ...base,
+      operations: [stroke, fill],
+      cursor: 2,
+    });
+
+    const decoded = decodeArtwork(encodeArtwork(saved));
+    expect(decoded.sheetId).toBe(BLANK_SHEET_ID);
+    expect(decoded.sheetTitle).toBe('Blank Page');
+    expect(decoded.traceMode).toBe(false);
+    expect(decoded.operations).toHaveLength(2);
+    if (decoded.operations[1].action.case === 'fill') {
+      expect(decoded.operations[1].action.value.dynamicBoundary).toBe(true);
+    }
   });
 });
 

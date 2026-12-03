@@ -87,7 +87,29 @@ export const FALLBACK_QUICK_COLORS: string[] = [
   '#2563EB',
 ];
 
+export const BLANK_SHEET_ID = 'blank-page';
+
+export const BLANK_SHEET: ColoringSheet = {
+  id: BLANK_SHEET_ID,
+  title: 'Blank Page',
+  category: 'nature',
+  difficulty: 'easy',
+  svgUrl: '',
+  suggestedColors: [...FALLBACK_QUICK_COLORS],
+  sourceName: 'Free Draw',
+  author: 'You',
+  license: 'Free Draw',
+  licenseUrl: '',
+  sourceUrl: '',
+  adapted: false,
+};
+
+export function isBlankSheetId(sheetId: string): boolean {
+  return sheetId === BLANK_SHEET_ID;
+}
+
 export function getSheetById(id: string): ColoringSheet | undefined {
+  if (id === BLANK_SHEET_ID) return BLANK_SHEET;
   return COLORING_SHEETS.find((s) => s.id === id);
 }
 

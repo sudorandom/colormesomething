@@ -7,6 +7,7 @@ import {
   Eye,
   EyeOff,
   FileCode2,
+  FilePlus2,
   MoreHorizontal,
   PenTool,
   Play,
@@ -43,9 +44,12 @@ import {
   type SavedArtworkListItem,
 } from './lib/storage';
 import {
+  BLANK_SHEET,
+  BLANK_SHEET_ID,
   COLORING_SHEETS,
   getDefaultPaletteForSheet,
   getSheetById,
+  isBlankSheetId,
   type ColoringSheet,
 } from './types/sheets';
 
@@ -157,7 +161,14 @@ export function App() {
             ? latest.paletteColors
             : getDefaultPaletteForSheet(latest.sheetId);
         setArtwork(latest);
-        if (latest.traceMode) {
+        if (!latest.customSheetSvg && isBlankSheetId(latest.sheetId)) {
+          setTraceMode(false);
+          setActiveDockTool('pencil');
+          if (resolvedPalette.length > 0) {
+            setColor(resolvedPalette[0]);
+            setSelectedSwatchIndex(0);
+          }
+        } else if (latest.traceMode) {
           setTraceMode(true);
           setGuideVisible(true);
           setActiveDockTool('pencil');
@@ -240,9 +251,12 @@ export function App() {
     setMenuOpen(false);
   }, []);
 
+  const isBlankPage = !artwork.customSheetSvg && isBlankSheetId(artwork.sheetId);
+
   // Toggle between Coloring (Fill/Draw under outlines) and Trace (Learn-to-Draw lightbox)
   const switchTraceMode = useCallback(
     (wantsTrace: boolean) => {
+      if (isBlankPage) return;
       setEyedropperActive(false);
       closeAllPopovers();
 
@@ -276,7 +290,7 @@ export function App() {
         return next;
       });
     },
-    [traceMode, color, activeDockTool, closeAllPopovers, persistArtwork],
+    [isBlankPage, traceMode, color, activeDockTool, closeAllPopovers, persistArtwork],
   );
 
   // Selecting an illustrated tool in the floating PencilKit dock (stays in Color or Trace mode)
@@ -374,8 +388,8 @@ export function App() {
         else if (k === 'b' || k === 'm') handleSelectDockTool('marker');
         else if (k === 'c') handleSelectDockTool('crayon');
         else if (k === 'e') handleSelectDockTool('eraser');
-        else if (k === 't') switchTraceMode(!traceMode);
-        else if (k === 'g' && traceMode) setGuideVisible((prev) => !prev);
+        else if (k === 't' && !isBlankPage) switchTraceMode(!traceMode);
+        else if (k === 'g' && traceMode && !isBlankPage) setGuideVisible((prev) => !prev);
         else if (k === 'i') setEyedropperActive((prev) => !prev);
         else if (k === 'escape') {
           closeAllPopovers();
@@ -386,7 +400,7 @@ export function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleUndo, handleRedo, handleSelectDockTool, switchTraceMode, traceMode, closeAllPopovers]);
+  }, [handleUndo, handleRedo, handleSelectDockTool, switchTraceMode, traceMode, isBlankPage, closeAllPopovers]);
 
   const activePalette =
     artwork.paletteColors.length > 0
@@ -507,8 +521,35 @@ export function App() {
     setColorPickerOpen(true);
   }, [activePalette, traceMode, updatePagePalette]);
 
+  const handleNewBlankPage = useCallback(() => {
+    canvasRef.current?.stopReplay();
+    void flushPendingSave();
+    const blankPalette = getDefaultPaletteForSheet(BLANK_SHEET_ID);
+    const fresh = createNewArtwork({
+      sheetId: BLANK_SHEET_ID,
+      sheetTitle: BLANK_SHEET.title,
+      traceMode: false,
+      paletteColors: blankPalette,
+    });
+    setArtwork(fresh);
+    setTraceMode(false);
+    setActiveDockTool((prev) => (prev === 'fill' || prev === 'eraser' ? 'pencil' : prev));
+    if (blankPalette.length > 0) {
+      setColor(blankPalette[0]);
+      setSelectedSwatchIndex(0);
+      savedColorModePrefs.current.color = blankPalette[0];
+    }
+    setEyedropperActive(false);
+    closeAllPopovers();
+    setGalleryOpen(false);
+  }, [flushPendingSave, closeAllPopovers]);
+
   const handleSelectSheet = useCallback(
     (sheet: ColoringSheet) => {
+      if (isBlankSheetId(sheet.id)) {
+        handleNewBlankPage();
+        return;
+      }
       canvasRef.current?.stopReplay();
       void flushPendingSave();
       const sheetPalette = getDefaultPaletteForSheet(sheet.id);
@@ -529,7 +570,7 @@ export function App() {
       }
       setGalleryOpen(false);
     },
-    [traceMode, flushPendingSave],
+    [traceMode, flushPendingSave, handleNewBlankPage],
   );
 
   const handleUploadCustomSheet = useCallback(
@@ -566,7 +607,15 @@ export function App() {
         saved.paletteColors.length > 0
           ? saved.paletteColors
           : getDefaultPaletteForSheet(saved.sheetId);
-      if (saved.traceMode) {
+      const savedIsBlank = !saved.customSheetSvg && isBlankSheetId(saved.sheetId);
+      if (savedIsBlank) {
+        setTraceMode(false);
+        setActiveDockTool((prev) => (prev === 'fill' || prev === 'eraser' ? 'pencil' : prev));
+        if (savedPalette.length > 0) {
+          setColor(savedPalette[0]);
+          setSelectedSwatchIndex(0);
+        }
+      } else if (saved.traceMode) {
         setGuideVisible(true);
         setGuideOpacity((prev) => (prev < 0.08 ? 0.28 : prev));
         if (!traceMode) {
@@ -596,8 +645,11 @@ export function App() {
       const remaining = await refreshSavedList();
       if (id === artwork.id) {
         if (remaining.length > 0) {
-          setArtwork(remaining[0].artwork);
-          if (remaining[0].artwork.traceMode) {
+          const fallback = remaining[0].artwork;
+          const fallbackIsBlank = !fallback.customSheetSvg && isBlankSheetId(fallback.sheetId);
+          setArtwork(fallback);
+          setTraceMode(fallbackIsBlank ? false : fallback.traceMode);
+          if (!fallbackIsBlank && fallback.traceMode) {
             setGuideVisible(true);
             setGuideOpacity((prev) => (prev < 0.08 ? 0.28 : prev));
           }
@@ -646,14 +698,20 @@ export function App() {
       if (!dataUrl) return;
       const a = document.createElement('a');
       a.href = dataUrl;
-      const suffix = traceMode ? (hideTraceGuide ? 'my-drawing' : 'traced') : 'colored';
+      const suffix = isBlankPage
+        ? 'drawing'
+        : traceMode
+          ? hideTraceGuide
+            ? 'my-drawing'
+            : 'traced'
+          : 'colored';
       a.download = `${artwork.sheetId}-${suffix}.png`;
       document.body.appendChild(a);
       a.click();
       a.remove();
-      showToast(hideTraceGuide ? 'Saved your drawing' : 'Saved PNG image');
+      showToast(isBlankPage || hideTraceGuide ? 'Saved your drawing' : 'Saved PNG image');
     },
-    [artwork.sheetId, traceMode, showToast],
+    [artwork.sheetId, isBlankPage, traceMode, showToast],
   );
 
   const handleBackupDrawing = useCallback(async () => {
@@ -759,25 +817,29 @@ export function App() {
           </span>
         </div>
 
-        {/* Quiet 2-way iOS Segmented Control: Color | Trace */}
-        <div className="notes-segmented" role="group" aria-label="Sheet mode">
-          <button
-            type="button"
-            className={`notes-seg-btn ${!traceMode ? 'active' : ''}`}
-            aria-pressed={!traceMode}
-            onClick={() => switchTraceMode(false)}
-          >
-            Color
-          </button>
-          <button
-            type="button"
-            className={`notes-seg-btn ${traceMode ? 'active' : ''}`}
-            aria-pressed={traceMode}
-            onClick={() => switchTraceMode(true)}
-          >
-            Trace
-          </button>
-        </div>
+        {/* Quiet 2-way iOS Segmented Control: Color | Trace (hidden on Blank Page) */}
+        {isBlankPage ? (
+          <div aria-hidden="true" />
+        ) : (
+          <div className="notes-segmented" role="group" aria-label="Sheet mode">
+            <button
+              type="button"
+              className={`notes-seg-btn ${!traceMode ? 'active' : ''}`}
+              aria-pressed={!traceMode}
+              onClick={() => switchTraceMode(false)}
+            >
+              Color
+            </button>
+            <button
+              type="button"
+              className={`notes-seg-btn ${traceMode ? 'active' : ''}`}
+              aria-pressed={traceMode}
+              onClick={() => switchTraceMode(true)}
+            >
+              Trace
+            </button>
+          </div>
+        )}
 
         {/* Native iOS Notes Right Action Cluster */}
         <div className="notes-nav-right">
@@ -821,7 +883,7 @@ export function App() {
             className="notes-circle-btn hide-on-phone"
             onClick={() => handleDownloadPng(traceMode)}
             aria-label="Save image"
-            title={traceMode ? 'Save my drawing (.png)' : 'Save picture (.png)'}
+            title={isBlankPage || traceMode ? 'Save my drawing (.png)' : 'Save picture (.png)'}
           >
             <Share size={17} strokeWidth={2} />
           </button>
@@ -843,8 +905,8 @@ export function App() {
         </div>
       </header>
 
-      {/* Floating Trace Guide Pill (only shown in Trace mode) */}
-      {traceMode && (
+      {/* Floating Trace Guide Pill (only shown in Trace mode on line-art sheets) */}
+      {traceMode && !isBlankPage && (
         <div
           className="trace-float-pill"
           onPointerDown={(e) => e.stopPropagation()}
@@ -1019,6 +1081,16 @@ export function App() {
             type="button"
             className="menu-item"
             role="menuitem"
+            onClick={handleNewBlankPage}
+          >
+            <FilePlus2 size={17} />
+            <span>New Blank Page</span>
+          </button>
+
+          <button
+            type="button"
+            className="menu-item"
+            role="menuitem"
             onClick={() => {
               setMenuOpen(false);
               void flushPendingSave().then(() => refreshSavedList());
@@ -1067,7 +1139,7 @@ export function App() {
             onClick={() => handleDownloadPng(traceMode)}
           >
             <Download size={17} />
-            <span>{traceMode ? 'Save My Drawing (.png)' : 'Save Picture (.png)'}</span>
+            <span>{isBlankPage || traceMode ? 'Save My Drawing (.png)' : 'Save Picture (.png)'}</span>
           </button>
 
           <button
@@ -1116,6 +1188,7 @@ export function App() {
           savedArtworks={savedArtworks}
           activeArtworkId={artwork.id}
           onSelectSheet={handleSelectSheet}
+          onStartBlankPage={handleNewBlankPage}
           onSelectSaved={handleSelectSaved}
           onDeleteSaved={handleDeleteSaved}
           onUploadCustomSheet={handleUploadCustomSheet}

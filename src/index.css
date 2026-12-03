@@ -1325,6 +1325,16 @@ button:disabled {
   background: rgba(0, 0, 0, 0.04);
 }
 
+.blank-page-btn {
+  background: var(--notes-gold-soft);
+  border-color: rgba(212, 144, 0, 0.28);
+  color: var(--notes-gold-text);
+}
+
+.blank-page-btn:hover:not(:disabled) {
+  background: rgba(212, 144, 0, 0.22);
+}
+
 .brand-pages-btn {
   display: inline-flex;
   align-items: center;
@@ -1503,6 +1513,54 @@ button:disabled {
   text-transform: capitalize;
   background: rgba(242, 242, 247, 0.92);
   color: var(--ink-muted);
+}
+
+.blank-sheet-thumb {
+  background: var(--desk-bg);
+  padding: 16px;
+}
+
+.blank-sheet-paper {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 10px;
+  background: #ffffff;
+  border: 1.5px dashed rgba(60, 60, 67, 0.22);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.06);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: var(--notes-gold-text);
+  transition: border-color 0.15s ease, transform 0.15s ease;
+}
+
+.blank-sheet-card:hover .blank-sheet-paper {
+  border-color: var(--notes-gold);
+  transform: scale(1.02);
+}
+
+.blank-sheet-corner {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 18px;
+  height: 18px;
+  background: linear-gradient(225deg, var(--desk-bg) 48%, rgba(60, 60, 67, 0.12) 50%, #f7f7f9 54%);
+  border-bottom-left-radius: 5px;
+}
+
+.blank-sheet-hint {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--ink-muted);
+}
+
+.difficulty-tag.blank-tag {
+  background: var(--notes-gold-soft);
+  color: var(--notes-gold-text);
 }
 
 .sheet-card-info {
@@ -1857,10 +1915,11 @@ button:disabled {
 
   .gallery-filter-actions {
     width: 100%;
+    flex-wrap: wrap;
   }
 
   .gallery-search-wrap {
-    flex: 1;
+    flex: 1 1 180px;
     width: auto;
   }
 

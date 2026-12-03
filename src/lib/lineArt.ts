@@ -157,15 +157,48 @@ function extractLineArtFromRaster(
 }
 
 /**
+ * Creates a clean blank canvas line-art surface (zero outlines, open boundary mask)
+ * for free-draw blank pages without requiring a network fetch.
+ */
+export function createBlankLineArt(
+  width = CANONICAL_MAX_DIM,
+  height = CANONICAL_MAX_DIM,
+): PreparedLineArt {
+  const lineOverlayCanvas = document.createElement('canvas');
+  lineOverlayCanvas.width = width;
+  lineOverlayCanvas.height = height;
+
+  const traceGuideCanvas = document.createElement('canvas');
+  traceGuideCanvas.width = width;
+  traceGuideCanvas.height = height;
+
+  return {
+    width,
+    height,
+    lineOverlayCanvas,
+    traceGuideCanvas,
+    boundaryMask: new Uint8Array(width * height),
+  };
+}
+
+/**
  * Loads and rasterizes an SVG coloring sheet (either from a URL or inline SVG markup)
- * at deterministic canonical dimensions.
+ * at deterministic canonical dimensions, or creates an instant blank page surface.
  */
 export async function prepareLineArt(
   cacheKey: string,
-  source: { svgUrl?: string; inlineSvg?: string },
+  source: { svgUrl?: string; inlineSvg?: string; blank?: boolean },
 ): Promise<PreparedLineArt> {
   const existing = preparedCache.get(cacheKey);
   if (existing) return existing;
+
+  if (source.blank) {
+    const prepared = createBlankLineArt();
+    storeCachedLineArt(cacheKey, prepared);
+    const resolved = Promise.resolve(prepared);
+    preparedCache.set(cacheKey, resolved);
+    return resolved;
+  }
 
   const promise = (async () => {
     let svgText = source.inlineSvg;
