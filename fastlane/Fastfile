@@ -37,6 +37,7 @@ end
 def stage_mac_metadata
   stage_dir = File.join(ROOT_DIR, ".cache", "fastlane-mac-metadata")
   FileUtils.rm_rf(stage_dir)
+  FileUtils.mkdir_p(File.dirname(stage_dir))
   FileUtils.cp_r(File.join(ROOT_DIR, "fastlane", "metadata", "ios"), stage_dir)
   # Avoid patching App Review Detail without personal contact fields (phone/name)
   FileUtils.rm_rf(File.join(stage_dir, "review_information"))
