@@ -406,6 +406,104 @@ export function extractPaletteFromSvg(svgText: string, maxColors = 6): string[] 
   return pickDistinctPalette(Array.from(counts.values()), maxColors);
 }
 
+function rgbHueDegrees(r: number, g: number, b: number): number {
+  const rn = r / 255;
+  const gn = g / 255;
+  const bn = b / 255;
+  const max = Math.max(rn, gn, bn);
+  const min = Math.min(rn, gn, bn);
+  const d = max - min;
+  if (d === 0) return 0;
+  let h = 0;
+  if (max === rn) h = (((gn - bn) / d) % 6) * 60;
+  else if (max === gn) h = ((bn - rn) / d + 2) * 60;
+  else h = ((rn - gn) / d + 4) * 60;
+  return h < 0 ? h + 360 : h;
+}
+
+function hueDistanceDegrees(h1: number, h2: number): number {
+  const d = Math.abs(h1 - h2);
+  return Math.min(d, 360 - d);
+}
+
+function estimateSvgShapeArea(tag: string, attrs: string): number {
+  const t = tag.toLowerCase();
+  if (t === 'circle') {
+    const r = parseFloat(attrs.match(/\br\s*=\s*["']([0-9.]+)["']/i)?.[1] || '0');
+    return Number.isFinite(r) ? Math.PI * r * r : 0;
+  }
+  if (t === 'ellipse') {
+    const rx = parseFloat(attrs.match(/\brx\s*=\s*["']([0-9.]+)["']/i)?.[1] || '0');
+    const ry = parseFloat(attrs.match(/\bry\s*=\s*["']([0-9.]+)["']/i)?.[1] || '0');
+    return Number.isFinite(rx) && Number.isFinite(ry) ? Math.PI * rx * ry : 0;
+  }
+  if (t === 'rect') {
+    const w = parseFloat(attrs.match(/\bwidth\s*=\s*["']([0-9.]+)["']/i)?.[1] || '0');
+    const h = parseFloat(attrs.match(/\bheight\s*=\s*["']([0-9.]+)["']/i)?.[1] || '0');
+    return Number.isFinite(w) && Number.isFinite(h) ? w * h : 0;
+  }
+  const d = attrs.match(/\b(?:d|points)\s*=\s*["']([^"']+)["']/i)?.[1];
+  if (!d) return 100;
+
+  // Handle simple relative h/v/l commands as well as absolute M/L/Q/C coordinates
+  const tokens = d.match(/[a-zA-Z]|-?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/g);
+  if (!tokens || tokens.length < 3) return 100;
+  let cmd = '';
+  let cx = 0;
+  let cy = 0;
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  const record = (x: number, y: number) => {
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
+  };
+  let i = 0;
+  while (i < tokens.length) {
+    if (/^[a-zA-Z]$/.test(tokens[i])) {
+      cmd = tokens[i++];
+      continue;
+    }
+    const n1 = parseFloat(tokens[i]);
+    if (cmd === 'h') {
+      cx += n1;
+      record(cx, cy);
+      i += 1;
+    } else if (cmd === 'H') {
+      cx = n1;
+      record(cx, cy);
+      i += 1;
+    } else if (cmd === 'v') {
+      cy += n1;
+      record(cx, cy);
+      i += 1;
+    } else if (cmd === 'V') {
+      cy = n1;
+      record(cx, cy);
+      i += 1;
+    } else if (i + 1 < tokens.length && !/^[a-zA-Z]$/.test(tokens[i + 1])) {
+      const n2 = parseFloat(tokens[i + 1]);
+      if (cmd >= 'a' && cmd <= 'z') {
+        cx += n1;
+        cy += n2;
+      } else {
+        cx = n1;
+        cy = n2;
+      }
+      record(cx, cy);
+      i += 2;
+    } else {
+      i += 1;
+    }
+  }
+  if (!Number.isFinite(minX) || !Number.isFinite(minY)) return 100;
+  return Math.max(1, (maxX - minX) * (maxY - minY));
+}
+
 /**
  * Detects colored vector illustrations (such as PokéAPI Dream World or Pastelki SVGs)
  * and converts them into crisp black-and-white coloring sheets while preserving linework
@@ -472,17 +570,105 @@ export function convertColoredSvgToLineArt(svgText: string): {
     }
   }
 
+  const maxDim = Math.max(1, Math.max(rawW, rawH));
   const hasExistingOutlines = darkInkCount > 0 || darkStrokeCount > 0;
-  const fallbackStrokeWidth = Math.max(1, Math.min(4, Math.max(rawW, rawH) / 140)).toFixed(2);
+  const isFilledInkIllustration = darkInkCount > 0 && darkStrokeCount === 0;
+  const fallbackStrokeWidth = Math.max(1, Math.min(4, maxDim / 140)).toFixed(2);
+  const accentStrokeWidth = Math.max(0.85, Math.min(2.2, maxDim / 155)).toFixed(2);
 
-  const normalizeFillColor = (raw: string): string => {
+  // For filled-ink cel-shaded illustrations (like PokéAPI Dream World SVGs), unstroked accent
+  // markings (e.g. Pikachu's red cheeks, Eevee's cream tail tip, Charmander's belly/flame)
+  // sit directly on top of the body without dark ink outlines. Detect cel-shading shadow tones
+  // vs distinct base colors so markings get crisp outlines while shading crescents disappear cleanly.
+  const celShadowHexes = new Set<string>();
+  let dominantBaseHex: string | null = null;
+
+  if (isFilledInkIllustration) {
+    const colorArea = new Map<string, { rgb: [number, number, number]; area: number }>();
+    let hasWhiteFill = false;
+    const shapeScan = /<(path|ellipse|circle|rect|polygon|polyline)\b([^>]*?)>/gi;
+    while ((m = shapeScan.exec(out)) !== null) {
+      const tag = m[1];
+      const attrs = m[2];
+      const fillVal =
+        attrs.match(/\bfill\s*=\s*["']([^"']+)["']/i)?.[1] ||
+        attrs.match(/\bfill\s*:\s*([^;"'\s}]+)/i)?.[1];
+      if (!fillVal) continue;
+      const rgb = parseColorStringToRgb(fillVal);
+      if (!rgb) continue;
+      const lum = rgbLuminance(rgb[0], rgb[1], rgb[2]);
+      if (lum > 245) {
+        hasWhiteFill = true;
+        continue;
+      }
+      if (isDarkInkRgb(rgb[0], rgb[1], rgb[2])) continue;
+      const hex = rgbToHex(rgb[0], rgb[1], rgb[2]);
+      const area = estimateSvgShapeArea(tag, attrs);
+      const prev = colorArea.get(hex);
+      if (prev) {
+        prev.area += area;
+      } else {
+        colorArea.set(hex, { rgb, area });
+      }
+    }
+
+    const paletteEntries = Array.from(colorArea.entries()).map(([hex, info]) => ({
+      hex,
+      area: info.area,
+      lum: rgbLuminance(info.rgb[0], info.rgb[1], info.rgb[2]),
+      sat: rgbSaturation(info.rgb[0], info.rgb[1], info.rgb[2]),
+      hue: rgbHueDegrees(info.rgb[0], info.rgb[1], info.rgb[2]),
+    }));
+
+    for (const c of paletteEntries) {
+      // Neutral light gray shading over white areas (e.g. claws, fangs, sclera)
+      if (hasWhiteFill && c.sat < 0.12 && c.lum > 155 && c.lum < 242) {
+        celShadowHexes.add(c.hex);
+        continue;
+      }
+      for (const b of paletteEntries) {
+        if (b.hex === c.hex || b.lum <= c.lum) continue;
+        const ratio = c.lum / b.lum;
+        if (
+          hueDistanceDegrees(c.hue, b.hue) <= 16 &&
+          Math.abs(c.sat - b.sat) <= 0.25 &&
+          ratio >= 0.52 &&
+          ratio <= 0.96
+        ) {
+          celShadowHexes.add(c.hex);
+          break;
+        }
+      }
+    }
+
+    const baseColors = paletteEntries
+      .filter((c) => !celShadowHexes.has(c.hex))
+      .sort((a, b) => b.area - a.area);
+    if (baseColors.length >= 2) {
+      dominantBaseHex = baseColors[0].hex;
+    }
+  }
+
+  const normalizeFillColor = (raw: string): { next: string; accentOutline: boolean } => {
     const low = raw.trim().toLowerCase();
-    if (low === 'none' || low === 'transparent') return low;
-    if (low.startsWith('url(')) return '#FFFFFF';
+    if (low === 'none' || low === 'transparent') return { next: low, accentOutline: false };
+    if (low.startsWith('url(')) return { next: '#FFFFFF', accentOutline: false };
     const rgb = parseColorStringToRgb(low);
-    if (!rgb) return '#FFFFFF';
-    if (isDarkInkRgb(rgb[0], rgb[1], rgb[2])) return '#18181B';
-    return '#FFFFFF';
+    if (!rgb) return { next: '#FFFFFF', accentOutline: false };
+    if (isDarkInkRgb(rgb[0], rgb[1], rgb[2])) return { next: '#18181B', accentOutline: false };
+    const lum = rgbLuminance(rgb[0], rgb[1], rgb[2]);
+    if (lum > 245) return { next: '#FFFFFF', accentOutline: false };
+
+    if (isFilledInkIllustration) {
+      const hex = rgbToHex(rgb[0], rgb[1], rgb[2]);
+      if (celShadowHexes.has(hex)) {
+        return { next: 'none', accentOutline: false };
+      }
+      if (dominantBaseHex && hex !== dominantBaseHex) {
+        return { next: '#FFFFFF', accentOutline: true };
+      }
+    }
+    return { next: '#FFFFFF', accentOutline: false };
   };
 
   const normalizeStrokeColor = (raw: string): string => {
@@ -504,12 +690,18 @@ export function convertColoredSvgToLineArt(svgText: string): {
     (_full, tag: string, attrs: string, selfClose: string) => {
       let updated = attrs;
       let hadColoredFill = false;
+      let needsAccentOutline = false;
 
       updated = updated.replace(/\bfill\s*=\s*["']([^"']+)["']/gi, (_m, val: string) => {
-        const next = normalizeFillColor(val);
-        if (next === '#FFFFFF' && val.trim().toLowerCase() !== '#ffffff' && val.trim().toLowerCase() !== '#fff') {
+        const { next, accentOutline } = normalizeFillColor(val);
+        if (
+          next === '#FFFFFF' &&
+          val.trim().toLowerCase() !== '#ffffff' &&
+          val.trim().toLowerCase() !== '#fff'
+        ) {
           hadColoredFill = true;
         }
+        if (accentOutline) needsAccentOutline = true;
         return `fill="${next}"`;
       });
 
@@ -520,8 +712,9 @@ export function convertColoredSvgToLineArt(svgText: string): {
       updated = updated.replace(/\bstyle\s*=\s*["']([^"']+)["']/gi, (_m, styleText: string) => {
         const nextStyle = styleText
           .replace(/(\bfill\s*:\s*)([^;]+)/gi, (_sm, prefix: string, val: string) => {
-            const next = normalizeFillColor(val);
+            const { next, accentOutline } = normalizeFillColor(val);
             if (next === '#FFFFFF') hadColoredFill = true;
+            if (accentOutline) needsAccentOutline = true;
             return `${prefix}${next}`;
           })
           .replace(/(\bstroke\s*:\s*)([^;]+)/gi, (_sm, prefix: string, val: string) => {
@@ -530,9 +723,16 @@ export function convertColoredSvgToLineArt(svgText: string): {
         return `style="${nextStyle}"`;
       });
 
-      // Pure flat-color SVG with no outlines at all: outline each converted colored shape
-      if (!hasExistingOutlines && hadColoredFill && tag.toLowerCase() !== 'g' && !/\bstroke\s*=/i.test(updated)) {
-        updated += ` stroke="#18181B" stroke-width="${fallbackStrokeWidth}" stroke-linejoin="round" stroke-linecap="round"`;
+      const isShape = tag.toLowerCase() !== 'g';
+      const hasStrokeAttr = /\bstroke\s*=/i.test(updated);
+      if (isShape && !hasStrokeAttr) {
+        if (!hasExistingOutlines && hadColoredFill) {
+          // Pure flat-color SVG with no outlines at all: outline each converted colored shape
+          updated += ` stroke="#18181B" stroke-width="${fallbackStrokeWidth}" stroke-linejoin="round" stroke-linecap="round"`;
+        } else if (needsAccentOutline) {
+          // Unstroked accent marking in a filled-ink SVG (e.g. Pikachu's red cheeks)
+          updated += ` stroke="#18181B" stroke-width="${accentStrokeWidth}" stroke-linejoin="round" stroke-linecap="round"`;
+        }
       }
 
       return `<${tag}${updated}${selfClose}>`;
@@ -540,7 +740,6 @@ export function convertColoredSvgToLineArt(svgText: string): {
   );
 
   // Slim overly heavy icon-style outlines (e.g. Pastelki SVGs authored with stroke-width="4" on a 100-120px viewBox)
-  const maxDim = Math.max(1, Math.max(rawW, rawH));
   const sampledStrokeWidths: number[] = [];
   const swScan = /\bstroke-width\s*=\s*["']([0-9.]+)["']/gi;
   while ((m = swScan.exec(out)) !== null) {

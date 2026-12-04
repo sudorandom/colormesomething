@@ -1,7 +1,7 @@
 {
   "name": "color-me-something",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "No ads, no upsells, no accounts. Fill, draw, trace, and replay every stroke across 1,000+ pages.",
   "author": "Color Me Something <hello@colormesomething.com>",
   "main": "electron/main.cjs",

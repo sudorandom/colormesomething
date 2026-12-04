@@ -775,24 +775,31 @@ describe('Color and deterministic RNG helpers', () => {
 
   it('converts colored SVGs into B&W line art with extracted palettes while leaving B&W SVGs untouched', () => {
     const coloredSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
-      <path d="M10 10h80v80H10z" fill="#FAD61D" />
-      <path d="M12 12h20v20H12z" fill="#542400" />
-      <circle cx="30" cy="55" r="8" fill="#E63946" />
+      <path d="M10 10h80v80H10z" fill="#FFE100" />
+      <path d="M60 10h30v80H60z" fill="#F9BE00" />
+      <path d="M12 12h20v20H12z" fill="#763A00" />
+      <path d="M12 12h10v10H12z" fill="#542400" />
+      <circle cx="30" cy="55" r="8" fill="#E50012" />
       <path d="M10 10h80v80H10z" fill="#0d131a" />
     </svg>`;
     const palette = extractPaletteFromSvg(coloredSvg, 6);
-    expect(palette).toContain('#FAD61D');
-    expect(palette).toContain('#E63946');
+    expect(palette).toContain('#FFE100');
+    expect(palette).toContain('#E50012');
 
     const converted = convertColoredSvgToLineArt(coloredSvg);
     expect(converted.converted).toBe(true);
     expect(converted.svg).toContain('fill="#FFFFFF"');
     expect(converted.svg).toContain('fill="#18181B"');
-    // Dream World dark ink (#0d131a) stays solid fill without adding doubled outlines;
-    // saturated brown shadow (#542400) turns white rather than solid black
-    expect(converted.svg).not.toContain('stroke="#18181B"');
+    // Dominant yellow body stays unstroked so dark ink (#0d131a) does not double up;
+    // cel-shading shadows (#F9BE00, #542400) become fill="none";
+    // distinct accent markings (red cheek #E50012, brown tail stripe #763A00) keep crisp outlines
+    expect(converted.svg).toContain('<path d="M10 10h80v80H10z" fill="#FFFFFF" />');
+    expect(converted.svg).toContain('<path d="M60 10h30v80H60z" fill="none" />');
+    expect(converted.svg).toContain('<path d="M12 12h10v10H12z" fill="none" />');
+    expect(converted.svg).toMatch(/<circle cx="30" cy="55" r="8" fill="#FFFFFF"\s+stroke="#18181B"/);
+    expect(converted.svg).toMatch(/<path d="M12 12h20v20H12z" fill="#FFFFFF"\s+stroke="#18181B"/);
     expect(converted.svg).not.toContain('#542400');
-    expect(converted.svg).not.toContain('#FAD61D');
+    expect(converted.svg).not.toContain('#FFE100');
     expect(converted.suggestedColors.length).toBeGreaterThanOrEqual(2);
 
     const flatNoOutlineSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
