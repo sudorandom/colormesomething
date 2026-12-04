@@ -34,6 +34,18 @@ def stage_ios_screenshots
   File.dirname(stage_dir)
 end
 
+def stage_mac_screenshots
+  stage_dir = File.join(ROOT_DIR, ".cache", "fastlane-mac-screenshots", "en-US")
+  FileUtils.rm_rf(stage_dir)
+  FileUtils.mkdir_p(stage_dir)
+
+  Dir.glob(File.join(ROOT_DIR, "store-assets", "desktop", "*.png")).sort.each_with_index do |src, idx|
+    FileUtils.cp(src, File.join(stage_dir, format("%02d_APP_DESKTOP.png", idx + 1)))
+  end
+
+  File.dirname(stage_dir)
+end
+
 def stage_android_images
   images_dir = File.join(ROOT_DIR, "fastlane", "metadata", "android", "en-US", "images")
   phone_dir = File.join(images_dir, "phoneScreenshots")
@@ -133,7 +145,7 @@ platform :ios do
       screenshots_path: screenshots_root,
       overwrite_screenshots: true,
       skip_binary_upload: true,
-      skip_app_version_update: false,
+      skip_app_version_update: true,
       submit_for_review: false,
       force: true,
       precheck_include_in_app_purchases: false
@@ -144,6 +156,28 @@ platform :ios do
   lane :release do
     beta
     metadata
+  end
+end
+
+platform :mac do
+  desc "Upload macOS App Store listing metadata and desktop screenshots"
+  lane :metadata do
+    api_key = load_asc_api_key
+    screenshots_root = stage_mac_screenshots
+
+    deliver(
+      api_key: api_key,
+      platform: "osx",
+      app_identifier: "com.colormesomething.app",
+      metadata_path: File.join(ROOT_DIR, "fastlane", "metadata", "ios"),
+      screenshots_path: screenshots_root,
+      overwrite_screenshots: true,
+      skip_binary_upload: true,
+      skip_app_version_update: true,
+      submit_for_review: false,
+      force: true,
+      precheck_include_in_app_purchases: false
+    )
   end
 end
 

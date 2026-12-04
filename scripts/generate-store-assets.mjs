@@ -1376,6 +1376,153 @@ function buildSquareSocialHtml({ width, height, iconDataUri, colorImgUri, traceI
 </html>`;
 }
 
+function buildAppStoreHeaderHtml({ width, height, colorImgUri, sunflowerImgUri, traceImgUri, replayImgUri }) {
+  return `<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    width: ${width}px;
+    height: ${height}px;
+    overflow: hidden;
+    background:
+      radial-gradient(circle at 18% 22%, rgba(254, 215, 170, 0.72) 0%, transparent 44%),
+      radial-gradient(circle at 82% 24%, rgba(186, 230, 253, 0.72) 0%, transparent 46%),
+      radial-gradient(circle at 52% 88%, rgba(233, 213, 255, 0.55) 0%, transparent 48%),
+      #F6F4EE;
+    position: relative;
+  }
+  .card {
+    position: absolute;
+    background: #FFFFFF;
+    border-radius: 52px;
+    overflow: hidden;
+    box-shadow:
+      0 64px 150px rgba(24, 24, 27, 0.22),
+      0 18px 46px rgba(24, 24, 27, 0.11),
+      0 0 0 2px rgba(24, 24, 27, 0.08);
+    border: 14px solid #FFFFFF;
+  }
+  .card img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .left-back {
+    width: 1180px;
+    height: 760px;
+    left: 140px;
+    top: 230px;
+    transform: rotate(-6.5deg);
+    z-index: 1;
+  }
+  .right-back {
+    width: 1180px;
+    height: 760px;
+    right: 140px;
+    top: 230px;
+    transform: rotate(6.2deg);
+    z-index: 1;
+  }
+  .left-mid {
+    width: 1220px;
+    height: 780px;
+    left: 620px;
+    top: 340px;
+    transform: rotate(-3.2deg);
+    z-index: 2;
+  }
+  .hero {
+    width: 1520px;
+    height: 970px;
+    left: 50%;
+    top: 150px;
+    transform: translateX(-50%) rotate(1.2deg);
+    z-index: 4;
+  }
+</style>
+</head>
+<body>
+  <div class="card left-back"><img src="${traceImgUri}" alt="" /></div>
+  <div class="card right-back"><img src="${sunflowerImgUri}" alt="" /></div>
+  <div class="card left-mid"><img src="${replayImgUri}" alt="" /></div>
+  <div class="card hero"><img src="${colorImgUri}" alt="" /></div>
+</body>
+</html>`;
+}
+
+function buildAppStoreSearchHtml({ width, height, colorImgUri, sunflowerImgUri, traceImgUri }) {
+  return `<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    width: ${width}px;
+    height: ${height}px;
+    overflow: hidden;
+    background:
+      radial-gradient(circle at 16% 18%, rgba(254, 215, 170, 0.72) 0%, transparent 48%),
+      radial-gradient(circle at 86% 82%, rgba(186, 230, 253, 0.72) 0%, transparent 50%),
+      radial-gradient(circle at 80% 16%, rgba(233, 213, 255, 0.52) 0%, transparent 44%),
+      #F6F4EE;
+    position: relative;
+  }
+  .card {
+    position: absolute;
+    background: #FFFFFF;
+    border-radius: 68px;
+    overflow: hidden;
+    box-shadow:
+      0 78px 180px rgba(24, 24, 27, 0.24),
+      0 22px 54px rgba(24, 24, 27, 0.12),
+      0 0 0 2px rgba(24, 24, 27, 0.08);
+    border: 18px solid #FFFFFF;
+  }
+  .card img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .back-top {
+    width: 1860px;
+    height: 1200px;
+    right: 170px;
+    top: 160px;
+    transform: rotate(5.2deg);
+    z-index: 1;
+  }
+  .back-bottom {
+    width: 1840px;
+    height: 1180px;
+    right: 210px;
+    bottom: 140px;
+    transform: rotate(-4.5deg);
+    z-index: 2;
+  }
+  .hero {
+    width: 2480px;
+    height: 1580px;
+    left: 220px;
+    top: 50%;
+    transform: translateY(-50%) rotate(-1.8deg);
+    z-index: 4;
+  }
+</style>
+</head>
+<body>
+  <div class="card back-top"><img src="${traceImgUri}" alt="" /></div>
+  <div class="card back-bottom"><img src="${sunflowerImgUri}" alt="" /></div>
+  <div class="card hero"><img src="${colorImgUri}" alt="" /></div>
+</body>
+</html>`;
+}
+
 async function main() {
   if (!fs.existsSync(DIST_DIR)) {
     throw new Error(
@@ -1424,6 +1571,7 @@ async function main() {
     console.log('2/2 Composing social OG image and store screenshots...');
     const iconDataUri = readDataUri(path.join(PUBLIC_DIR, 'icon-512.png'));
     const desktopColorUri = readDataUri(path.join(CAPTURE_DIR, 'desktop-1-color.png'));
+    const desktopReplayUri = readDataUri(path.join(CAPTURE_DIR, 'desktop-2-replay.png'));
     const desktopSunflowerUri = readDataUri(path.join(CAPTURE_DIR, 'desktop-4-sunflower.png'));
     const desktopTraceUri = readDataUri(path.join(CAPTURE_DIR, 'desktop-3-trace.png'));
 
@@ -1496,6 +1644,39 @@ async function main() {
       path.join(STORE_DIR, 'android-feature-graphic.png'),
     );
     console.log('  Wrote store-assets/android-feature-graphic.png (1024x500)');
+
+    // App Store Connect Product Page Header (3840x1646, 21:9 opaque PNG)
+    await renderHtmlToPng(
+      cdp,
+      buildAppStoreHeaderHtml({
+        width: 3840,
+        height: 1646,
+        colorImgUri: desktopColorUri,
+        sunflowerImgUri: desktopSunflowerUri,
+        traceImgUri: desktopTraceUri,
+        replayImgUri: desktopReplayUri,
+      }),
+      3840,
+      1646,
+      path.join(STORE_DIR, 'ios-header.png'),
+    );
+    console.log('  Wrote store-assets/ios-header.png (3840x1646)');
+
+    // App Store Connect Search Results Card (3840x2560, 3:2 opaque PNG)
+    await renderHtmlToPng(
+      cdp,
+      buildAppStoreSearchHtml({
+        width: 3840,
+        height: 2560,
+        colorImgUri: desktopColorUri,
+        sunflowerImgUri: desktopSunflowerUri,
+        traceImgUri: desktopTraceUri,
+      }),
+      3840,
+      2560,
+      path.join(STORE_DIR, 'ios-search-results.png'),
+    );
+    console.log('  Wrote store-assets/ios-search-results.png (3840x2560)');
 
     for (const slide of SLIDES) {
       const phoneImgUri = readDataUri(path.join(CAPTURE_DIR, `phone-${slide.captureSuffix}.png`));

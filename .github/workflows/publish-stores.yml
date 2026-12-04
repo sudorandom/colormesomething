@@ -8,7 +8,11 @@ on:
         type: boolean
         default: false
       ios_metadata_only:
-        description: Sync App Store Connect metadata and screenshots only
+        description: Sync App Store Connect iOS metadata and screenshots only
+        type: boolean
+        default: false
+      mac_metadata_only:
+        description: Sync App Store Connect macOS metadata and desktop screenshots
         type: boolean
         default: false
       android_internal:
@@ -26,7 +30,7 @@ permissions:
 jobs:
   ios:
     name: iOS App Store
-    if: inputs.ios_release || inputs.ios_metadata_only
+    if: inputs.ios_release || inputs.ios_metadata_only || inputs.mac_metadata_only
     runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
@@ -69,8 +73,11 @@ jobs:
         run: |
           if [ "${{ inputs.ios_release }}" = "true" ]; then
             fastlane ios release
-          else
+          elif [ "${{ inputs.ios_metadata_only }}" = "true" ]; then
             fastlane ios metadata
+          fi
+          if [ "${{ inputs.mac_metadata_only }}" = "true" ]; then
+            fastlane mac metadata
           fi
 
   android:
