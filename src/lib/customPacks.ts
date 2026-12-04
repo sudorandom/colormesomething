@@ -337,7 +337,7 @@ export async function fetchRemoteCategoryPack(
     const json = (await res.json()) as unknown;
     const { label, sheets } = parseManifestJson(json, id, parsed.baseRawUrl);
     if (sheets.length === 0) {
-      throw new Error('No coloring sheets found in that manifest');
+      throw new Error('No images found at that link');
     }
     return {
       id,
@@ -368,7 +368,7 @@ export async function fetchRemoteCategoryPack(
 
   const entries = (await res.json()) as GitHubContentItem[] | GitHubContentItem;
   if (!Array.isArray(entries)) {
-    throw new Error('Expected a GitHub folder containing SVG files or a pack.json manifest');
+    throw new Error('Could not find a folder of images at that link');
   }
 
   // Prefer a pack.json / sheets.json manifest if present in the folder
@@ -481,7 +481,7 @@ export async function fetchRemoteCategoryPack(
     }
   }
 
-  throw new Error('No .svg, .png, .jpg, or .webp images found in that GitHub repository or folder');
+  throw new Error('No images found at that link');
 }
 
 /**
