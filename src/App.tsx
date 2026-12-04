@@ -143,28 +143,100 @@ function downloadBlob(blob: Blob, filename: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export function App() {
-  const canvasRef = useRef<ColoringCanvasHandle>(null);
+interface InitialStartupState {
+  artwork: SavedArtwork;
+  traceMode: boolean;
+  dockTool: DockToolId;
+  color: string;
+  selectedSwatchIndex: number | null;
+  ready: boolean;
+}
 
-  const [artwork, setArtwork] = useState<SavedArtwork>(() =>
-    createNewArtwork({
+function resolveInitialStartupState(): InitialStartupState {
+  const buildLocalSheetState = (sheet: ColoringSheet, wantsTrace: boolean): InitialStartupState => {
+    const sheetPalette =
+      sheet.suggestedColors && sheet.suggestedColors.length > 0
+        ? sheet.suggestedColors.slice(0, 6)
+        : getDefaultPaletteForSheet(sheet.id);
+    const isBlank = isBlankSheetId(sheet.id);
+    const effectiveTrace = isBlank ? false : wantsTrace;
+    return {
+      artwork: createNewArtwork({
+        sheetId: sheet.id,
+        sheetTitle: sheet.title,
+        traceMode: effectiveTrace,
+        paletteColors: sheetPalette,
+      }),
+      traceMode: effectiveTrace,
+      dockTool: isBlank || effectiveTrace ? 'pencil' : 'fill',
+      color: effectiveTrace ? TRACE_DEFAULT_COLOR : (sheetPalette[0] ?? DEFAULT_SHEET_PALETTE[0]),
+      selectedSwatchIndex: effectiveTrace ? null : 0,
+      ready: true,
+    };
+  };
+
+  if (typeof window !== 'undefined') {
+    const route = parseAppRoute(window.location.pathname, window.location.search);
+    if (route.view === 'sheet') {
+      if (isBlankSheetId(route.sheetId)) {
+        return buildLocalSheetState(BLANK_SHEET, false);
+      }
+      const builtIn = getSheetById(route.sheetId);
+      if (builtIn && !/^https?:\/\//i.test(builtIn.svgUrl)) {
+        return buildLocalSheetState(builtIn, Boolean(route.traceMode));
+      }
+    } else if (route.view === 'home') {
+      const lastOpened = readLastOpened();
+      if (lastOpened?.kind === 'sheet') {
+        if (isBlankSheetId(lastOpened.sheetId)) {
+          return buildLocalSheetState(BLANK_SHEET, false);
+        }
+        const builtIn = getSheetById(lastOpened.sheetId);
+        if (builtIn && !/^https?:\/\//i.test(builtIn.svgUrl)) {
+          return buildLocalSheetState(builtIn, Boolean(lastOpened.traceMode));
+        }
+      }
+    }
+  }
+
+  return {
+    artwork: createNewArtwork({
       sheetId: DEFAULT_SHEET.id,
       sheetTitle: DEFAULT_SHEET.title,
       paletteColors: DEFAULT_SHEET_PALETTE,
     }),
-  );
+    traceMode: false,
+    dockTool: 'fill',
+    color: DEFAULT_SHEET_PALETTE[0],
+    selectedSwatchIndex: 0,
+    ready: false,
+  };
+}
+
+export function App() {
+  const canvasRef = useRef<ColoringCanvasHandle>(null);
+  const initialStartupRef = useRef<InitialStartupState | null>(null);
+  if (!initialStartupRef.current) {
+    initialStartupRef.current = resolveInitialStartupState();
+  }
+  const initialStartup = initialStartupRef.current;
+
+  const [startupReady, setStartupReady] = useState<boolean>(initialStartup.ready);
+  const [artwork, setArtwork] = useState<SavedArtwork>(initialStartup.artwork);
   const [savedArtworks, setSavedArtworks] = useState<SavedArtworkListItem[]>([]);
   const [customCategories, setCustomCategories] = useState<CustomCategory[]>([]);
 
   // Studio modes & Apple Notes per-tool memory
   // traceMode (Color vs Trace sheet view) is independent of activeDockTool so Fill works in both modes
-  const [traceMode, setTraceMode] = useState<boolean>(false);
-  const [activeDockTool, setActiveDockTool] = useState<DockToolId>('fill');
+  const [traceMode, setTraceMode] = useState<boolean>(initialStartup.traceMode);
+  const [activeDockTool, setActiveDockTool] = useState<DockToolId>(initialStartup.dockTool);
   const [toolSizes, setToolSizes] = useState<Record<Exclude<DockToolId, 'fill'>, number>>(
     DEFAULT_TOOL_SIZES,
   );
-  const [color, setColor] = useState<string>(DEFAULT_SHEET_PALETTE[0]);
-  const [selectedSwatchIndex, setSelectedSwatchIndex] = useState<number | null>(0);
+  const [color, setColor] = useState<string>(initialStartup.color);
+  const [selectedSwatchIndex, setSelectedSwatchIndex] = useState<number | null>(
+    initialStartup.selectedSwatchIndex,
+  );
   const [editingSwatchIndex, setEditingSwatchIndex] = useState<number | null>(null);
   const [opacity, setOpacity] = useState<number>(1);
   const [guideOpacity, setGuideOpacity] = useState<number>(0.28);
@@ -443,12 +515,12 @@ export function App() {
   );
 
   const openSheetByIdNoHistory = useCallback(
-    (
+    async (
       sheetId: string,
       wantsTrace: boolean,
       cats: CustomCategory[],
       isStillActive: () => boolean,
-    ): boolean => {
+    ): Promise<boolean> => {
       if (isBlankSheetId(sheetId)) {
         const blankPalette = getDefaultPaletteForSheet(BLANK_SHEET_ID);
         setArtwork(
@@ -472,14 +544,16 @@ export function App() {
       const builtIn = getSheetById(sheetId);
       if (builtIn) {
         if (/^https?:\/\//i.test(builtIn.svgUrl)) {
-          fetchRemoteSheetAsLineArt(builtIn.svgUrl, builtIn.cropPreset)
-            .then(({ svg, suggestedColors }) => {
-              if (!isStillActive()) return;
-              applyRestoredFreshSheet(builtIn, wantsTrace, svg, suggestedColors);
-            })
-            .catch(() => {
-              if (isStillActive()) applyRestoredFreshSheet(builtIn, wantsTrace);
-            });
+          try {
+            const { svg, suggestedColors } = await fetchRemoteSheetAsLineArt(
+              builtIn.svgUrl,
+              builtIn.cropPreset,
+            );
+            if (!isStillActive()) return true;
+            applyRestoredFreshSheet(builtIn, wantsTrace, svg, suggestedColors);
+          } catch {
+            if (isStillActive()) applyRestoredFreshSheet(builtIn, wantsTrace);
+          }
         } else {
           applyRestoredFreshSheet(builtIn, wantsTrace);
         }
@@ -495,14 +569,16 @@ export function App() {
             return true;
           }
           if (/^https?:\/\//i.test(asColoringSheet.svgUrl)) {
-            fetchRemoteSheetAsLineArt(asColoringSheet.svgUrl, asColoringSheet.cropPreset)
-              .then(({ svg, suggestedColors }) => {
-                if (!isStillActive()) return;
-                applyRestoredFreshSheet(asColoringSheet, wantsTrace, svg, suggestedColors);
-              })
-              .catch(() => {
-                // Keep existing canvas state on remote fetch error
-              });
+            try {
+              const { svg, suggestedColors } = await fetchRemoteSheetAsLineArt(
+                asColoringSheet.svgUrl,
+                asColoringSheet.cropPreset,
+              );
+              if (!isStillActive()) return true;
+              applyRestoredFreshSheet(asColoringSheet, wantsTrace, svg, suggestedColors);
+            } catch {
+              // Keep existing canvas state on remote fetch error
+            }
             return true;
           }
         }
@@ -516,10 +592,11 @@ export function App() {
   useEffect(() => {
     let active = true;
 
-    Promise.all([
-      refreshSavedList(),
-      listCustomCategories().catch(() => [] as CustomCategory[]),
-    ]).then(([items, cats]) => {
+    const hydrateStartup = async () => {
+      const [items, cats] = await Promise.all([
+        refreshSavedList(),
+        listCustomCategories().catch(() => [] as CustomCategory[]),
+      ]);
       if (!active) return;
       setCustomCategories(cats);
       void backfillSavedArtworks(items, cats, () => active);
@@ -535,8 +612,22 @@ export function App() {
           return;
         }
       } else if (initialRoute.view === 'sheet') {
+        const alreadyLoadedSync =
+          initialStartup.ready &&
+          artworkRef.current.sheetId === initialRoute.sheetId &&
+          artworkRef.current.operations.length === 0 &&
+          artworkRef.current.traceMode === (isBlankSheetId(initialRoute.sheetId) ? false : Boolean(initialRoute.traceMode));
+        if (alreadyLoadedSync) {
+          writeLastOpened({
+            kind: 'sheet',
+            sheetId: initialRoute.sheetId,
+            traceMode: isBlankSheetId(initialRoute.sheetId) ? false : Boolean(initialRoute.traceMode),
+          });
+          pushAppRoute(initialRoute, 'replace');
+          return;
+        }
         if (
-          openSheetByIdNoHistory(
+          await openSheetByIdNoHistory(
             initialRoute.sheetId,
             Boolean(initialRoute.traceMode),
             cats,
@@ -570,8 +661,21 @@ export function App() {
           return;
         }
       } else if (lastOpened?.kind === 'sheet') {
+        const alreadyLoadedSync =
+          initialStartup.ready &&
+          artworkRef.current.sheetId === lastOpened.sheetId &&
+          artworkRef.current.operations.length === 0 &&
+          artworkRef.current.traceMode === (isBlankSheetId(lastOpened.sheetId) ? false : Boolean(lastOpened.traceMode));
+        if (alreadyLoadedSync) {
+          restoreRouteIfNotOverlay({
+            view: 'sheet',
+            sheetId: lastOpened.sheetId,
+            traceMode: lastOpened.traceMode,
+          });
+          return;
+        }
         if (
-          openSheetByIdNoHistory(
+          await openSheetByIdNoHistory(
             lastOpened.sheetId,
             Boolean(lastOpened.traceMode),
             cats,
@@ -593,12 +697,22 @@ export function App() {
       } else {
         restoreRouteIfNotOverlay({ view: 'sheet', sheetId: DEFAULT_SHEET.id, traceMode: false });
       }
+    };
+
+    void hydrateStartup().finally(() => {
+      if (active) setStartupReady(true);
     });
 
     return () => {
       active = false;
     };
-  }, [refreshSavedList, applyRestoredSavedArtwork, openSheetByIdNoHistory, backfillSavedArtworks]);
+  }, [
+    refreshSavedList,
+    applyRestoredSavedArtwork,
+    openSheetByIdNoHistory,
+    backfillSavedArtworks,
+    initialStartup.ready,
+  ]);
 
   // Persist artwork to IndexedDB as binary Protobuf + cached JPEG thumbnail off the draw path
   const saveTimerRef = useRef<number | null>(null);
@@ -930,7 +1044,7 @@ export function App() {
         ) {
           return;
         }
-        openSheetByIdNoHistory(
+        void openSheetByIdNoHistory(
           route.sheetId,
           Boolean(route.traceMode),
           customCategoriesRef.current,
@@ -1917,8 +2031,8 @@ export function App() {
             <span>Pages</span>
           </button>
 
-          <span className="notes-doc-title" title={artwork.sheetTitle}>
-            {artwork.sheetTitle}
+          <span className="notes-doc-title" title={startupReady ? artwork.sheetTitle : ''}>
+            {startupReady ? artwork.sheetTitle : ''}
           </span>
         </div>
 
@@ -2056,56 +2170,60 @@ export function App() {
       )}
 
       {/* Full-Bleed Paper Canvas */}
-      <ColoringCanvas
-        ref={canvasRef}
-        artwork={artwork}
-        sheetSvgUrl={currentSheet?.svgUrl}
-        sheetCropPreset={currentSheet?.cropPreset}
-        traceMode={traceMode}
-        isFillTool={activeDockTool === 'fill'}
-        freehandTool={freehandTool}
-        color={color}
-        opacity={opacity}
-        brushSize={activeBrushSize}
-        guideOpacity={guideOpacity}
-        guideVisible={guideVisible}
-        eyedropperActive={eyedropperActive}
-        pencilOnly={pencilOnly}
-        suspended={galleryOpen || creditsOpen}
-        onCommitOperation={handleCommitOperation}
-        onPickColor={(hex) => {
-          if (editingSwatchIndex !== null) {
-            handleReplaceSwatch(editingSwatchIndex, hex);
-            setEditingSwatchIndex(null);
-          } else {
-            selectColor(hex, true);
-            showToast(`Picked ${hex}`);
-          }
-        }}
-        onUndoGesture={() => {
-          if (canUndo) {
-            handleUndo();
-            showToast('Undo');
-          }
-        }}
-        onRedoGesture={() => {
-          if (canRedo) {
-            handleRedo();
-            showToast('Redo');
-          }
-        }}
-        onPenDetected={() => {
-          showToast('Apple Pencil active: pressure & tilt enabled');
-        }}
-        onReplayStateChange={(active) => {
-          setIsReplaying(active);
-          if (active) {
-            closeAllPopovers();
-            setEyedropperActive(false);
-          }
-        }}
-        onRestoreCursor={handleRestoreCursor}
-      />
+      {startupReady ? (
+        <ColoringCanvas
+          ref={canvasRef}
+          artwork={artwork}
+          sheetSvgUrl={currentSheet?.svgUrl}
+          sheetCropPreset={currentSheet?.cropPreset}
+          traceMode={traceMode}
+          isFillTool={activeDockTool === 'fill'}
+          freehandTool={freehandTool}
+          color={color}
+          opacity={opacity}
+          brushSize={activeBrushSize}
+          guideOpacity={guideOpacity}
+          guideVisible={guideVisible}
+          eyedropperActive={eyedropperActive}
+          pencilOnly={pencilOnly}
+          suspended={galleryOpen || creditsOpen}
+          onCommitOperation={handleCommitOperation}
+          onPickColor={(hex) => {
+            if (editingSwatchIndex !== null) {
+              handleReplaceSwatch(editingSwatchIndex, hex);
+              setEditingSwatchIndex(null);
+            } else {
+              selectColor(hex, true);
+              showToast(`Picked ${hex}`);
+            }
+          }}
+          onUndoGesture={() => {
+            if (canUndo) {
+              handleUndo();
+              showToast('Undo');
+            }
+          }}
+          onRedoGesture={() => {
+            if (canRedo) {
+              handleRedo();
+              showToast('Redo');
+            }
+          }}
+          onPenDetected={() => {
+            showToast('Apple Pencil active: pressure & tilt enabled');
+          }}
+          onReplayStateChange={(active) => {
+            setIsReplaying(active);
+            if (active) {
+              closeAllPopovers();
+              setEyedropperActive(false);
+            }
+          }}
+          onRestoreCursor={handleRestoreCursor}
+        />
+      ) : (
+        <div className="canvas-stage" aria-busy="true" />
+      )}
 
       {/* Floating Apple Notes / PencilKit Bottom Capsule (hidden during Replay playback) */}
       {!isReplaying && (

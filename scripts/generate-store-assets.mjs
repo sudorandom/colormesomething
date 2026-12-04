@@ -669,9 +669,9 @@ const SLIDES = [
   {
     slug: '01-color',
     captureSuffix: '1-color',
-    eyebrow: 'NO ADS  ·  NO UPSELLS  ·  NO ACCOUNTS',
-    headline: 'Peaceful coloring,\nzero distractions.',
-    subtitle: 'Tap to fill stained-glass shapes or color freely with Pencil, Ink Pen, Marker, and waxy Crayon.',
+    eyebrow: 'FREE  ·  NO ADS  ·  NO ACCOUNTS',
+    headline: 'Just open and\nstart coloring.',
+    subtitle: 'Tap to fill, or sketch with pencil, ink, marker, and crayon.',
     bg: 'radial-gradient(circle at 18% 15%, #FFF2D6 0%, #F6F3EC 48%, #EEF4FA 100%)',
     accent: '#D97706',
     pillBg: 'rgba(217, 119, 6, 0.11)',
@@ -679,9 +679,9 @@ const SLIDES = [
   {
     slug: '02-replay',
     captureSuffix: '2-replay',
-    eyebrow: 'VISUAL FILMSTRIP TIMELINE',
-    headline: 'Replay every stroke.\nRestore any step.',
-    subtitle: 'Every tap and stroke is saved as compact vector history. Scrub back anytime or branch a fresh copy.',
+    eyebrow: 'STEP-BY-STEP REPLAY',
+    headline: 'Watch it\ncome together.',
+    subtitle: 'Scrub back to any stroke, undo mistakes, or pick up from an earlier point.',
     bg: 'radial-gradient(circle at 82% 16%, #E5F0FF 0%, #F5F3EE 46%, #F8F0FA 100%)',
     accent: '#2563EB',
     pillBg: 'rgba(37, 99, 235, 0.11)',
@@ -689,9 +689,9 @@ const SLIDES = [
   {
     slug: '03-trace',
     captureSuffix: '3-trace',
-    eyebrow: 'LEARN-TO-DRAW LIGHTBOX',
-    headline: 'Turn any page into\na tracing guide.',
-    subtitle: 'Switch to Trace mode for an adjustable non-photo blue guide with Apple Pencil pressure and tilt.',
+    eyebrow: 'TRACE MODE',
+    headline: 'Learn to draw\nany page.',
+    subtitle: 'Fade any outline into a soft blue guide and trace over it at your own pace.',
     bg: 'radial-gradient(circle at 20% 82%, #DBEAFE 0%, #F5F5F2 50%, #F0FDF4 100%)',
     accent: '#1D4ED8',
     pillBg: 'rgba(29, 78, 216, 0.11)',
@@ -699,9 +699,9 @@ const SLIDES = [
   {
     slug: '04-pages',
     captureSuffix: '5-pages',
-    eyebrow: '1,000+ CURATED PAGES',
-    headline: 'Explore collections\nor import your own.',
-    subtitle: 'Browse Holidays, Nature, Space, Mythical, Vehicles, and Blank Page, or bring in any photo or SVG.',
+    eyebrow: '1,000+ PAGES BUILT IN',
+    headline: 'Pick a page, or\nuse your own.',
+    subtitle: 'Animals, dinosaurs, holidays, vehicles, blank paper, or any photo from your device.',
     bg: 'radial-gradient(circle at 80% 82%, #DCFCE7 0%, #F6F4EE 48%, #FEF3C7 100%)',
     accent: '#15803D',
     pillBg: 'rgba(21, 128, 61, 0.11)',
@@ -709,9 +709,9 @@ const SLIDES = [
   {
     slug: '05-portable',
     captureSuffix: '4-sunflower',
-    eyebrow: 'EDITABLE PNGS  ·  1-CLICK PRINT',
-    headline: 'Every saved PNG\nstays fully editable.',
-    subtitle: 'Exported pictures carry your full strokes and base outlines inside the file. Print or back up to ZIP anytime.',
+    eyebrow: 'PRINT  ·  EXPORT  ·  OFFLINE',
+    headline: 'Save as a PNG.\nReopen it later.',
+    subtitle: 'Exported PNGs store your strokes inside the image, so you can keep editing anytime.',
     bg: 'radial-gradient(circle at 18% 20%, #FEF3C7 0%, #F6F3EC 48%, #E0F2FE 100%)',
     accent: '#B45309',
     pillBg: 'rgba(180, 83, 9, 0.11)',
@@ -784,6 +784,7 @@ function buildPortraitStoreHtml({ width, height, slide, imgDataUri, iconDataUri,
     font-weight: 500;
     color: #4B4B55;
     text-align: center;
+    text-wrap: balance;
     max-width: ${Math.round(width * 0.84)}px;
     margin-bottom: ${Math.round(height * 0.026)}px;
   }
@@ -933,8 +934,9 @@ function buildLandscapeStoreHtml({ width, height, slide, imgDataUri, iconDataUri
     line-height: 1.42;
     font-weight: 500;
     color: #4B4B55;
-    max-width: ${Math.round(width * 0.36)}px;
+    max-width: ${Math.round(width * 0.38)}px;
     text-align: right;
+    text-wrap: balance;
     padding-bottom: ${Math.round(height * 0.005)}px;
   }
   .stage {
@@ -1194,21 +1196,21 @@ function buildSocialOgHtml({ width, height, iconDataUri, colorImgUri, sunflowerI
   <div class="left">
     <div class="pill">
       <img src="${iconDataUri}" alt="" />
-      <span>${isFeatureGraphic ? 'Zero ads · Zero upsells' : 'colormesomething.com'}</span>
+      <span>${isFeatureGraphic ? 'Free · No ads · Works offline' : 'colormesomething.com'}</span>
     </div>
     <h1>Color Me<br/>Something</h1>
     <p class="tagline">
       ${
         isFeatureGraphic
-          ? 'Fill, draw, trace, and replay every stroke across 1,000+ pages.'
-          : 'No ads, no upsells, no accounts. Fill, draw, trace, and replay every stroke.'
+          ? 'Color, trace, and replay across 1,000+ pages. Free and offline.'
+          : 'A calm coloring and drawing book with 1,000+ pages. No ads, no subscriptions, no accounts.'
       }
     </p>
     <div class="chips">
       <span class="chip"><span class="dot" style="background:#F97316"></span>1,000+ Pages</span>
-      <span class="chip"><span class="dot" style="background:#2563EB"></span>Trace Lightbox</span>
-      <span class="chip"><span class="dot" style="background:#16A34A"></span>Replay Timeline</span>
-      <span class="chip"><span class="dot" style="background:#9333EA"></span>Editable PNGs</span>
+      <span class="chip"><span class="dot" style="background:#2563EB"></span>Trace Mode</span>
+      <span class="chip"><span class="dot" style="background:#16A34A"></span>Stroke Replay</span>
+      <span class="chip"><span class="dot" style="background:#9333EA"></span>Works Offline</span>
     </div>
   </div>
   <div class="showcase">
@@ -1361,12 +1363,12 @@ function buildSquareSocialHtml({ width, height, iconDataUri, colorImgUri, traceI
     <span>colormesomething.com</span>
   </div>
   <h1>Color Me Something</h1>
-  <p class="tagline">No ads, no upsells, no accounts. Fill, draw, trace, and replay every stroke.</p>
+  <p class="tagline">A calm coloring and drawing book with 1,000+ pages. No ads, no subscriptions, no accounts.</p>
   <div class="chips">
     <span class="chip"><span class="dot" style="background:#F97316"></span>1,000+ Pages</span>
-    <span class="chip"><span class="dot" style="background:#2563EB"></span>Trace Lightbox</span>
-    <span class="chip"><span class="dot" style="background:#16A34A"></span>Replay Timeline</span>
-    <span class="chip"><span class="dot" style="background:#9333EA"></span>Editable PNGs</span>
+    <span class="chip"><span class="dot" style="background:#2563EB"></span>Trace Mode</span>
+    <span class="chip"><span class="dot" style="background:#16A34A"></span>Stroke Replay</span>
+    <span class="chip"><span class="dot" style="background:#9333EA"></span>Works Offline</span>
   </div>
   <div class="stage">
     <div class="card card-back"><img src="${traceImgUri}" alt="" /></div>
