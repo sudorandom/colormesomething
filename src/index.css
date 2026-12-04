@@ -2058,6 +2058,14 @@ button:disabled {
   max-width: 72ch;
 }
 
+.credits-view,
+.credits-view .gallery-body,
+.credits-view .credits-intro,
+.credits-view .credit-row {
+  user-select: text;
+  -webkit-user-select: text;
+}
+
 .credit-row {
   display: flex;
   align-items: center;
@@ -2070,6 +2078,18 @@ button:disabled {
   flex-wrap: wrap;
   content-visibility: auto;
   contain-intrinsic-size: auto 52px;
+}
+
+.credit-link {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: rgba(60, 60, 67, 0.35);
+  text-underline-offset: 2px;
+}
+
+.credit-link:hover {
+  color: var(--ink);
+  text-decoration-color: var(--ink);
 }
 
 .credit-main {

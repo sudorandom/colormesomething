@@ -99,7 +99,7 @@ export const CreditsView: React.FC<CreditsViewProps> = ({ onClose }) => {
   );
 
   return (
-    <div className="gallery-view" role="region" aria-label="Sheet Credits and Licenses">
+    <div className="gallery-view credits-view" role="region" aria-label="Sheet Credits and Licenses">
       <header className="gallery-header">
         <div className="gallery-header-inner">
           <h1 className="gallery-title">Credits &amp; Licenses</h1>
@@ -132,7 +132,33 @@ export const CreditsView: React.FC<CreditsViewProps> = ({ onClose }) => {
                 <div className="credit-main">
                   <span className="credit-title">{sheet.title}</span>
                   <span className="credit-meta">
-                    {sheet.author} · {sheet.sourceName} · {sheet.license}
+                    <span>{sheet.author}</span>
+                    <span> · </span>
+                    {sheet.sourceUrl ? (
+                      <a
+                        href={sheet.sourceUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="credit-link"
+                      >
+                        {sheet.sourceName}
+                      </a>
+                    ) : (
+                      <span>{sheet.sourceName}</span>
+                    )}
+                    <span> · </span>
+                    {sheet.licenseUrl ? (
+                      <a
+                        href={sheet.licenseUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="credit-link"
+                      >
+                        {sheet.license}
+                      </a>
+                    ) : (
+                      <span>{sheet.license}</span>
+                    )}
                   </span>
                 </div>
               </div>
