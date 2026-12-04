@@ -8,6 +8,7 @@ import {
   LOAD_REVEAL_MAX_MS,
 } from '../artworkEngine';
 import { hexToHsv, hexToRgb, hsvToHex, normalizeHex, rgbToHex } from '../color';
+import { formatAppRouteUrl, parseAppRoute } from '../appRoutes';
 import {
   canvasToStagePoint,
   computePinchRotateView,
@@ -635,6 +636,34 @@ describe('Color and deterministic RNG helpers', () => {
     const eraser = getStrokePreviewDiameterPx(0.04, 1000, StrokeTool.ERASER);
     expect(pencil).toBeLessThan(marker);
     expect(marker).toBeLessThan(eraser);
+  });
+
+  it('parses and formats browser history routes for pages, sheets, and saved drawings', () => {
+    expect(formatAppRouteUrl({ view: 'pages', tab: 'sheets' })).toBe('/pages');
+    expect(formatAppRouteUrl({ view: 'pages', tab: 'saved' })).toBe('/pages?tab=saved');
+    expect(formatAppRouteUrl({ view: 'sheet', sheetId: 'christmas-hot-cocoa' })).toBe(
+      '/sheet/christmas-hot-cocoa',
+    );
+    expect(
+      formatAppRouteUrl({ view: 'sheet', sheetId: 'christmas-hot-cocoa', traceMode: true }),
+    ).toBe('/sheet/christmas-hot-cocoa?mode=trace');
+    expect(formatAppRouteUrl({ view: 'drawing', artworkId: 'art-123' })).toBe('/drawing/art-123');
+
+    expect(parseAppRoute('/pages')).toEqual({ view: 'pages', tab: 'sheets' });
+    expect(parseAppRoute('/pages', '?tab=saved')).toEqual({ view: 'pages', tab: 'saved' });
+    expect(parseAppRoute('/pages', '?tab=credits')).toEqual({ view: 'pages', tab: 'credits' });
+    expect(parseAppRoute('/sheet/christmas-hot-cocoa')).toEqual({
+      view: 'sheet',
+      sheetId: 'christmas-hot-cocoa',
+      traceMode: false,
+    });
+    expect(parseAppRoute('/sheet/christmas-hot-cocoa', '?mode=trace')).toEqual({
+      view: 'sheet',
+      sheetId: 'christmas-hot-cocoa',
+      traceMode: true,
+    });
+    expect(parseAppRoute('/drawing/art-123')).toEqual({ view: 'drawing', artworkId: 'art-123' });
+    expect(parseAppRoute('/')).toEqual({ view: 'home' });
   });
 
   it('computes evenly spaced replay filmstrip sample steps from 0 to total', () => {

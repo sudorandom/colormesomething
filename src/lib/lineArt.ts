@@ -511,6 +511,53 @@ export function convertColoredSvgToLineArt(svgText: string): {
     },
   );
 
+  // Slim overly heavy icon-style outlines (e.g. Pastelki SVGs authored with stroke-width="4" on a 100-120px viewBox)
+  const maxDim = Math.max(1, Math.max(rawW, rawH));
+  const sampledStrokeWidths: number[] = [];
+  const swScan = /\bstroke-width\s*=\s*["']([0-9.]+)["']/gi;
+  while ((m = swScan.exec(out)) !== null) {
+    const val = parseFloat(m[1]);
+    if (Number.isFinite(val) && val > 0 && val / maxDim <= 0.06) {
+      sampledStrokeWidths.push(val);
+    }
+  }
+  if (sampledStrokeWidths.length > 0) {
+    sampledStrokeWidths.sort((a, b) => a - b);
+    const medianRatio = sampledStrokeWidths[Math.floor(sampledStrokeWidths.length / 2)] / maxDim;
+    if (medianRatio >= 0.022) {
+      const targetWall = Math.max(1.0, +(maxDim * 0.013).toFixed(2));
+      const scaleFactor = 0.42;
+      // Preserve paired hollow-tube strokes (outer dark stroke + inner white stroke) with crisp walls
+      out = out.replace(
+        /(<(?:path|line|polyline)\b[^>]*\b(?:d|points)=["']([^"']+)["'][^>]*\bstroke-width=["'])([0-9.]+)(["'][^>]*\/>)(\s*<(?:path|line|polyline)\b[^>]*\b(?:d|points)=["']\2["'][^>]*\bstroke=["']#FFFFFF["'][^>]*\bstroke-width=["'])([0-9.]+)(["'][^>]*\/>)/gi,
+        (_full, pre1: string, _geom: string, w1Str: string, post1: string, pre2: string, w2Str: string, post2: string) => {
+          const w1 = parseFloat(w1Str);
+          const w2 = parseFloat(w2Str);
+          if (w1 > w2 && w1 / maxDim >= 0.05) {
+            const targetOuter = Math.max(targetWall * 3, +(w1 - targetWall * 1.4).toFixed(2));
+            const targetInner = Math.max(targetWall, +(targetOuter - targetWall * 2).toFixed(2));
+            return `${pre1}__KEEP_${targetOuter}__${post1}${pre2}__KEEP_${targetInner}__${post2}`;
+          }
+          return _full;
+        },
+      );
+      const minSw = Math.max(0.9, +(maxDim * 0.0085).toFixed(2));
+      const maxSw = Math.max(1.8, +(maxDim * 0.019).toFixed(2));
+      out = out.replace(/\bstroke-width\s*=\s*["']([^"']+)["']/gi, (_full, rawVal: string) => {
+        if (rawVal.startsWith('__KEEP_')) {
+          return `stroke-width="${rawVal.slice(7, -2)}"`;
+        }
+        const n = parseFloat(rawVal);
+        if (!Number.isFinite(n) || n <= 0) return _full;
+        if (n / maxDim > 0.055) {
+          return `stroke-width="${Math.max(maxSw, +(n * 0.45).toFixed(2))}"`;
+        }
+        const scaled = Math.max(minSw, Math.min(maxSw, +(n * scaleFactor).toFixed(2)));
+        return `stroke-width="${scaled}"`;
+      });
+    }
+  }
+
   return { svg: out, suggestedColors, converted: true };
 }
 

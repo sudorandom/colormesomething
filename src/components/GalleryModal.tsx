@@ -482,6 +482,14 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
     [customSheets],
   );
 
+  const thirdPartyCreditSheets = useMemo(
+    () =>
+      COLORING_SHEETS.filter(
+        (sheet) => sheet.license !== 'CC0-1.0' && !sheet.sourceName.includes('Original'),
+      ),
+    [],
+  );
+
   const activeCustomCategory = useMemo(
     () => customCategories.find((c) => c.id === category) ?? null,
     [customCategories, category],
@@ -1093,7 +1101,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                 : ''}
             </p>
             <div className="credits-list">
-              {COLORING_SHEETS.map((sheet) => (
+              {thirdPartyCreditSheets.map((sheet) => (
                 <div key={sheet.id} className="credit-row">
                   <div className="credit-main">
                     <span className="credit-title">{sheet.title}</span>

@@ -1,0 +1,76 @@
+import type { GalleryTab } from '../components/GalleryModal';
+
+export type AppRoute =
+  | { view: 'home' }
+  | { view: 'pages'; tab: GalleryTab }
+  | { view: 'sheet'; sheetId: string; traceMode?: boolean }
+  | { view: 'drawing'; artworkId: string };
+
+export function formatAppRouteUrl(route: AppRoute): string {
+  if (route.view === 'pages') {
+    return route.tab === 'sheets' ? '/pages' : `/pages?tab=${encodeURIComponent(route.tab)}`;
+  }
+  if (route.view === 'drawing') {
+    return `/drawing/${encodeURIComponent(route.artworkId)}`;
+  }
+  if (route.view === 'sheet') {
+    const base = `/sheet/${encodeURIComponent(route.sheetId)}`;
+    return route.traceMode ? `${base}?mode=trace` : base;
+  }
+  return '/';
+}
+
+export function parseAppRoute(pathname: string, search = ''): AppRoute {
+  const cleanPath = pathname.replace(/\/+$/, '') || '/';
+  const params = new URLSearchParams(search);
+
+  if (cleanPath === '/pages') {
+    const rawTab = params.get('tab');
+    const tab: GalleryTab =
+      rawTab === 'saved' || rawTab === 'credits' ? rawTab : 'sheets';
+    return { view: 'pages', tab };
+  }
+
+  const drawingMatch = cleanPath.match(/^\/drawing\/(.+)$/);
+  if (drawingMatch) {
+    try {
+      const artworkId = decodeURIComponent(drawingMatch[1]);
+      if (artworkId) return { view: 'drawing', artworkId };
+    } catch {
+      // Ignore malformed URI encoding
+    }
+  }
+
+  const sheetMatch = cleanPath.match(/^\/sheet\/(.+)$/);
+  if (sheetMatch) {
+    try {
+      const sheetId = decodeURIComponent(sheetMatch[1]);
+      if (sheetId) {
+        return {
+          view: 'sheet',
+          sheetId,
+          traceMode: params.get('mode') === 'trace',
+        };
+      }
+    } catch {
+      // Ignore malformed URI encoding
+    }
+  }
+
+  return { view: 'home' };
+}
+
+export function pushAppRoute(route: AppRoute, mode: 'push' | 'replace' = 'push'): void {
+  if (typeof window === 'undefined' || !window.history) return;
+  try {
+    const url = formatAppRouteUrl(route);
+    const current = `${window.location.pathname}${window.location.search}`;
+    if (mode === 'replace' || current === url) {
+      window.history.replaceState(route, '', url);
+    } else {
+      window.history.pushState(route, '', url);
+    }
+  } catch {
+    // Ignore SecurityError in restricted/non-HTTP origins
+  }
+}

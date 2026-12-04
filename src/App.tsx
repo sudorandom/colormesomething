@@ -26,9 +26,10 @@ import {
 } from './gen/coloring/v1/artwork_pb';
 import { ColoringCanvas, type ColoringCanvasHandle } from './components/ColoringCanvas';
 import { ColorPickerPopover } from './components/ColorPickerPopover';
-import { GalleryModal, type GalleryViewState } from './components/GalleryModal';
+import { GalleryModal, type GalleryTab, type GalleryViewState } from './components/GalleryModal';
 import { PencilKitDock, type DockToolId } from './components/PencilKitDock';
 import { ToolOptionsPopover } from './components/ToolOptionsPopover';
+import { parseAppRoute, pushAppRoute, type AppRoute } from './lib/appRoutes';
 import { renderArtworkPreviewCanvas } from './lib/artworkEngine';
 import { normalizeHex } from './lib/color';
 import { convertUploadedFileToSvg, fetchRemoteSheetAsLineArt, prepareLineArt } from './lib/lineArt';
@@ -176,14 +177,24 @@ export function App() {
   const [toolOptionsOpen, setToolOptionsOpen] = useState(false);
   const [dockCollapsed, setDockCollapsed] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [galleryOpen, setGalleryOpen] = useState(false);
+  const [galleryOpen, setGalleryOpen] = useState(
+    () =>
+      typeof window !== 'undefined' &&
+      parseAppRoute(window.location.pathname, window.location.search).view === 'pages',
+  );
+  const galleryOpenRef = useRef(galleryOpen);
+  galleryOpenRef.current = galleryOpen;
+  const galleryPushedFromCanvasRef = useRef(false);
+  const artworkRef = useRef(artwork);
+  artworkRef.current = artwork;
+  const customCategoriesRef = useRef(customCategories);
+  customCategoriesRef.current = customCategories;
   const [galleryView, setGalleryView] = useState<GalleryViewState>(() => {
     try {
       const raw = localStorage.getItem('squirrel-coloring-gallery-view-v1');
       if (raw) {
         const parsed = JSON.parse(raw) as Partial<GalleryViewState>;
-        const tab =
-          parsed.tab === 'saved' || parsed.tab === 'credits' ? parsed.tab : 'sheets';
+        const tab = parsed.tab === 'saved' ? 'saved' : 'sheets';
         return {
           tab,
           category: typeof parsed.category === 'string' && parsed.category ? parsed.category : 'all',
@@ -201,9 +212,15 @@ export function App() {
     setGalleryView((prev) => {
       const next = { ...prev, ...patch };
       try {
-        localStorage.setItem('squirrel-coloring-gallery-view-v1', JSON.stringify(next));
+        // Never persist the temporary 'credits' view as the default gallery tab
+        const persisted =
+          next.tab === 'credits' ? { ...next, tab: prev.tab === 'saved' ? 'saved' : 'sheets' } : next;
+        localStorage.setItem('squirrel-coloring-gallery-view-v1', JSON.stringify(persisted));
       } catch {
         // Ignore storage quota errors
+      }
+      if (patch.tab && galleryOpenRef.current) {
+        pushAppRoute({ view: 'pages', tab: next.tab }, 'replace');
       }
       return next;
     });
@@ -231,40 +248,39 @@ export function App() {
     }
   }, []);
 
-  useEffect(() => {
-    let active = true;
-
-    const restoreSavedArtwork = (target: SavedArtwork) => {
-      const latest = stampArtworkRead(target);
-      void touchArtworkRead(latest).catch(() => {
-        // Ignore private browsing quota errors gracefully
-      });
-      const resolvedPalette =
-        latest.paletteColors.length > 0
-          ? latest.paletteColors
-          : getDefaultPaletteForSheet(latest.sheetId);
-      setArtwork(latest);
-      if (!latest.customSheetSvg && isBlankSheetId(latest.sheetId)) {
-        setTraceMode(false);
-        setActiveDockTool('pencil');
-        if (resolvedPalette.length > 0) {
-          setColor(resolvedPalette[0]);
-          setSelectedSwatchIndex(0);
-        }
-      } else if (latest.traceMode) {
-        setTraceMode(true);
-        setGuideVisible(true);
-        setActiveDockTool('pencil');
-        setColor(TRACE_DEFAULT_COLOR);
-        setSelectedSwatchIndex(null);
-      } else if (resolvedPalette.length > 0) {
-        setTraceMode(false);
+  const applyRestoredSavedArtwork = useCallback((target: SavedArtwork) => {
+    const latest = stampArtworkRead(target);
+    void touchArtworkRead(latest).catch(() => {
+      // Ignore private browsing quota errors gracefully
+    });
+    const resolvedPalette =
+      latest.paletteColors.length > 0
+        ? latest.paletteColors
+        : getDefaultPaletteForSheet(latest.sheetId);
+    setArtwork(latest);
+    writeLastOpened({ kind: 'saved', artworkId: latest.id });
+    if (!latest.customSheetSvg && isBlankSheetId(latest.sheetId)) {
+      setTraceMode(false);
+      setActiveDockTool('pencil');
+      if (resolvedPalette.length > 0) {
         setColor(resolvedPalette[0]);
         setSelectedSwatchIndex(0);
       }
-    };
+    } else if (latest.traceMode) {
+      setTraceMode(true);
+      setGuideVisible(true);
+      setActiveDockTool('pencil');
+      setColor(TRACE_DEFAULT_COLOR);
+      setSelectedSwatchIndex(null);
+    } else if (resolvedPalette.length > 0) {
+      setTraceMode(false);
+      setColor(resolvedPalette[0]);
+      setSelectedSwatchIndex(0);
+    }
+  }, []);
 
-    const restoreFreshSheet = (
+  const applyRestoredFreshSheet = useCallback(
+    (
       sheet: ColoringSheet,
       wantsTrace: boolean,
       inlineSvg?: string,
@@ -284,6 +300,7 @@ export function App() {
         paletteColors: sheetPalette,
       });
       setArtwork(fresh);
+      writeLastOpened({ kind: 'sheet', sheetId: sheet.id, traceMode: wantsTrace });
       if (wantsTrace) {
         setTraceMode(true);
         setGuideVisible(true);
@@ -297,7 +314,83 @@ export function App() {
           setSelectedSwatchIndex(0);
         }
       }
-    };
+    },
+    [],
+  );
+
+  const openSheetByIdNoHistory = useCallback(
+    (
+      sheetId: string,
+      wantsTrace: boolean,
+      cats: CustomCategory[],
+      isStillActive: () => boolean,
+    ): boolean => {
+      if (isBlankSheetId(sheetId)) {
+        const blankPalette = getDefaultPaletteForSheet(BLANK_SHEET_ID);
+        setArtwork(
+          createNewArtwork({
+            sheetId: BLANK_SHEET_ID,
+            sheetTitle: BLANK_SHEET.title,
+            traceMode: false,
+            paletteColors: blankPalette,
+          }),
+        );
+        writeLastOpened({ kind: 'sheet', sheetId: BLANK_SHEET_ID, traceMode: false });
+        setTraceMode(false);
+        setActiveDockTool('pencil');
+        if (blankPalette.length > 0) {
+          setColor(blankPalette[0]);
+          setSelectedSwatchIndex(0);
+        }
+        return true;
+      }
+
+      const builtIn = getSheetById(sheetId);
+      if (builtIn) {
+        if (/^https?:\/\//i.test(builtIn.svgUrl)) {
+          fetchRemoteSheetAsLineArt(builtIn.svgUrl, builtIn.cropPreset)
+            .then(({ svg, suggestedColors }) => {
+              if (!isStillActive()) return;
+              applyRestoredFreshSheet(builtIn, wantsTrace, svg, suggestedColors);
+            })
+            .catch(() => {
+              if (isStillActive()) applyRestoredFreshSheet(builtIn, wantsTrace);
+            });
+        } else {
+          applyRestoredFreshSheet(builtIn, wantsTrace);
+        }
+        return true;
+      }
+
+      for (const cat of cats) {
+        const customSheet = cat.sheets.find((s) => s.id === sheetId);
+        if (customSheet) {
+          const asColoringSheet = customSheetToColoringSheet(cat, customSheet);
+          if (asColoringSheet.inlineSvg) {
+            applyRestoredFreshSheet(asColoringSheet, wantsTrace, asColoringSheet.inlineSvg);
+            return true;
+          }
+          if (/^https?:\/\//i.test(asColoringSheet.svgUrl)) {
+            fetchRemoteSheetAsLineArt(asColoringSheet.svgUrl, asColoringSheet.cropPreset)
+              .then(({ svg, suggestedColors }) => {
+                if (!isStillActive()) return;
+                applyRestoredFreshSheet(asColoringSheet, wantsTrace, svg, suggestedColors);
+              })
+              .catch(() => {
+                // Keep existing canvas state on remote fetch error
+              });
+            return true;
+          }
+        }
+      }
+
+      return false;
+    },
+    [applyRestoredFreshSheet],
+  );
+
+  useEffect(() => {
+    let active = true;
 
     Promise.all([
       refreshSavedList(),
@@ -306,82 +399,78 @@ export function App() {
       if (!active) return;
       setCustomCategories(cats);
 
+      const initialRoute = parseAppRoute(window.location.pathname, window.location.search);
+
+      // Direct deep links take priority over lastOpened
+      if (initialRoute.view === 'drawing') {
+        const match = items.find((item) => item.artwork.id === initialRoute.artworkId);
+        if (match) {
+          applyRestoredSavedArtwork(match.artwork);
+          pushAppRoute({ view: 'drawing', artworkId: match.artwork.id }, 'replace');
+          return;
+        }
+      } else if (initialRoute.view === 'sheet') {
+        if (
+          openSheetByIdNoHistory(
+            initialRoute.sheetId,
+            Boolean(initialRoute.traceMode),
+            cats,
+            () => active,
+          )
+        ) {
+          pushAppRoute(initialRoute, 'replace');
+          return;
+        }
+      } else if (initialRoute.view === 'pages') {
+        galleryPushedFromCanvasRef.current = false;
+        setGalleryView((prev) => ({ ...prev, tab: initialRoute.tab }));
+        setGalleryOpen(true);
+      }
+
+      const restoreRouteIfNotPages = (route: AppRoute) => {
+        if (initialRoute.view !== 'pages') {
+          pushAppRoute(route, 'replace');
+        }
+      };
+
       const lastOpened = readLastOpened();
       if (lastOpened?.kind === 'saved') {
         const match = items.find((item) => item.artwork.id === lastOpened.artworkId);
         if (match) {
-          restoreSavedArtwork(match.artwork);
+          applyRestoredSavedArtwork(match.artwork);
+          restoreRouteIfNotPages({ view: 'drawing', artworkId: match.artwork.id });
           return;
         }
       } else if (lastOpened?.kind === 'sheet') {
-        if (isBlankSheetId(lastOpened.sheetId)) {
-          const blankPalette = getDefaultPaletteForSheet(BLANK_SHEET_ID);
-          setArtwork(
-            createNewArtwork({
-              sheetId: BLANK_SHEET_ID,
-              sheetTitle: BLANK_SHEET.title,
-              traceMode: false,
-              paletteColors: blankPalette,
-            }),
-          );
-          setTraceMode(false);
-          setActiveDockTool('pencil');
-          if (blankPalette.length > 0) {
-            setColor(blankPalette[0]);
-            setSelectedSwatchIndex(0);
-          }
+        if (
+          openSheetByIdNoHistory(
+            lastOpened.sheetId,
+            Boolean(lastOpened.traceMode),
+            cats,
+            () => active,
+          )
+        ) {
+          restoreRouteIfNotPages({
+            view: 'sheet',
+            sheetId: lastOpened.sheetId,
+            traceMode: lastOpened.traceMode,
+          });
           return;
-        }
-
-        const builtIn = getSheetById(lastOpened.sheetId);
-        if (builtIn) {
-          restoreFreshSheet(builtIn, Boolean(lastOpened.traceMode));
-          return;
-        }
-
-        for (const cat of cats) {
-          const customSheet = cat.sheets.find((s) => s.id === lastOpened.sheetId);
-          if (customSheet) {
-            const asColoringSheet = customSheetToColoringSheet(cat, customSheet);
-            if (asColoringSheet.inlineSvg) {
-              restoreFreshSheet(
-                asColoringSheet,
-                Boolean(lastOpened.traceMode),
-                asColoringSheet.inlineSvg,
-              );
-              return;
-            }
-            if (/^https?:\/\//i.test(asColoringSheet.svgUrl)) {
-              fetchRemoteSheetAsLineArt(asColoringSheet.svgUrl, asColoringSheet.cropPreset)
-                .then(({ svg, suggestedColors }) => {
-                  if (!active) return;
-                  restoreFreshSheet(
-                    asColoringSheet,
-                    Boolean(lastOpened.traceMode),
-                    svg,
-                    suggestedColors,
-                  );
-                })
-                .catch(() => {
-                  if (active && items.length > 0) {
-                    restoreSavedArtwork(items[0].artwork);
-                  }
-                });
-              return;
-            }
-          }
         }
       }
 
       if (items.length > 0) {
-        restoreSavedArtwork(items[0].artwork);
+        applyRestoredSavedArtwork(items[0].artwork);
+        restoreRouteIfNotPages({ view: 'drawing', artworkId: items[0].artwork.id });
+      } else {
+        restoreRouteIfNotPages({ view: 'sheet', sheetId: DEFAULT_SHEET.id, traceMode: false });
       }
     });
 
     return () => {
       active = false;
     };
-  }, [refreshSavedList]);
+  }, [refreshSavedList, applyRestoredSavedArtwork, openSheetByIdNoHistory]);
 
   // Persist artwork to IndexedDB as binary Protobuf + cached JPEG thumbnail off the draw path
   const saveTimerRef = useRef<number | null>(null);
@@ -408,6 +497,9 @@ export function App() {
     (next: SavedArtwork, immediate = false) => {
       pendingSaveRef.current = next;
       writeLastOpened({ kind: 'saved', artworkId: next.id });
+      if (!galleryOpenRef.current) {
+        pushAppRoute({ view: 'drawing', artworkId: next.id }, 'replace');
+      }
 
       if (saveTimerRef.current !== null) {
         window.clearTimeout(saveTimerRef.current);
@@ -574,6 +666,110 @@ export function App() {
     });
   }, [persistArtwork]);
 
+  const openGallery = useCallback(
+    (tabOverride?: GalleryTab) => {
+      void flushPendingSave().then(() => refreshSavedList());
+      const fallbackTab: GalleryTab = galleryView.tab === 'saved' ? 'saved' : 'sheets';
+      const targetTab = tabOverride ?? fallbackTab;
+      if (targetTab !== galleryView.tab) {
+        updateGalleryView({ tab: targetTab });
+      }
+      if (!galleryOpenRef.current) {
+        galleryPushedFromCanvasRef.current = true;
+        pushAppRoute({ view: 'pages', tab: targetTab }, 'push');
+      } else {
+        pushAppRoute({ view: 'pages', tab: targetTab }, 'replace');
+      }
+      setGalleryOpen(true);
+    },
+    [flushPendingSave, refreshSavedList, galleryView.tab, updateGalleryView],
+  );
+
+  const closeGallery = useCallback(() => {
+    if (!galleryOpenRef.current) return;
+    if (
+      galleryPushedFromCanvasRef.current &&
+      parseAppRoute(window.location.pathname, window.location.search).view === 'pages'
+    ) {
+      galleryPushedFromCanvasRef.current = false;
+      window.history.back();
+      return;
+    }
+    galleryPushedFromCanvasRef.current = false;
+    setGalleryOpen(false);
+    const curr = artworkRef.current;
+    const isSaved = curr.operations.length > 0 || Boolean(curr.customSheetSvg);
+    pushAppRoute(
+      isSaved
+        ? { view: 'drawing', artworkId: curr.id }
+        : { view: 'sheet', sheetId: curr.sheetId, traceMode: curr.traceMode },
+      'push',
+    );
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    const onPopState = () => {
+      canvasRef.current?.stopReplay();
+      closeAllPopovers();
+      setEyedropperActive(false);
+      void flushPendingSave();
+
+      const route = parseAppRoute(window.location.pathname, window.location.search);
+      if (route.view === 'pages') {
+        galleryPushedFromCanvasRef.current = false;
+        setGalleryView((prev) => ({ ...prev, tab: route.tab }));
+        setGalleryOpen(true);
+        void refreshSavedList();
+        return;
+      }
+
+      galleryPushedFromCanvasRef.current = false;
+      setGalleryOpen(false);
+
+      if (route.view === 'drawing') {
+        if (artworkRef.current.id === route.artworkId) return;
+        void listArtworks().then((items) => {
+          if (!active) return;
+          setSavedArtworks(items);
+          const match = items.find((item) => item.artwork.id === route.artworkId);
+          if (match) {
+            applyRestoredSavedArtwork(match.artwork);
+          }
+        });
+        return;
+      }
+
+      if (route.view === 'sheet') {
+        if (
+          artworkRef.current.sheetId === route.sheetId &&
+          artworkRef.current.operations.length === 0 &&
+          artworkRef.current.traceMode === Boolean(route.traceMode)
+        ) {
+          return;
+        }
+        openSheetByIdNoHistory(
+          route.sheetId,
+          Boolean(route.traceMode),
+          customCategoriesRef.current,
+          () => active,
+        );
+      }
+    };
+
+    window.addEventListener('popstate', onPopState);
+    return () => {
+      active = false;
+      window.removeEventListener('popstate', onPopState);
+    };
+  }, [
+    closeAllPopovers,
+    flushPendingSave,
+    refreshSavedList,
+    applyRestoredSavedArtwork,
+    openSheetByIdNoHistory,
+  ]);
+
   const handleRestoreCursor = useCallback(
     (targetCursor: number) => {
       void flushPendingSave();
@@ -593,6 +789,8 @@ export function App() {
           updatedAtMs: BigInt(Date.now()),
         }),
       );
+      galleryPushedFromCanvasRef.current = false;
+      pushAppRoute({ view: 'drawing', artworkId: branched.id }, 'push');
       setArtwork(branched);
       persistArtwork(branched, true);
       void refreshSavedList();
@@ -685,7 +883,9 @@ export function App() {
         if (k === 'escape') {
           closeAllPopovers();
           setEyedropperActive(false);
-          setGalleryOpen(false);
+          if (galleryOpenRef.current) {
+            closeGallery();
+          }
           if (isReplaying) {
             canvasRef.current?.stopReplay();
           }
@@ -721,6 +921,7 @@ export function App() {
     traceMode,
     isBlankPage,
     closeAllPopovers,
+    closeGallery,
     galleryOpen,
     isReplaying,
     activePalette,
@@ -823,8 +1024,10 @@ export function App() {
     }
     setEyedropperActive(false);
     closeAllPopovers();
+    galleryPushedFromCanvasRef.current = false;
     setGalleryOpen(false);
     writeLastOpened({ kind: 'sheet', sheetId: BLANK_SHEET_ID, traceMode: false });
+    pushAppRoute({ view: 'sheet', sheetId: BLANK_SHEET_ID, traceMode: false }, 'push');
   }, [flushPendingSave, closeAllPopovers]);
 
   const handleSaveCustomCategory = useCallback(
@@ -872,6 +1075,8 @@ export function App() {
         });
         setArtwork(fresh);
         writeLastOpened({ kind: 'sheet', sheetId: sheet.id, traceMode });
+        galleryPushedFromCanvasRef.current = false;
+        pushAppRoute({ view: 'sheet', sheetId: sheet.id, traceMode }, 'push');
         if (traceMode) {
           setGuideVisible(true);
           setGuideOpacity((prev) => (prev < 0.08 ? 0.28 : prev));
@@ -917,6 +1122,8 @@ export function App() {
           paletteColors: customPalette,
         }),
       );
+      galleryPushedFromCanvasRef.current = false;
+      pushAppRoute({ view: 'drawing', artworkId: fresh.id }, 'push');
       setArtwork(fresh);
       persistArtwork(fresh, true);
       if (traceMode) {
@@ -939,6 +1146,8 @@ export function App() {
       void touchArtworkRead(opened).catch(() => {
         // Ignore private browsing quota errors gracefully
       });
+      galleryPushedFromCanvasRef.current = false;
+      pushAppRoute({ view: 'drawing', artworkId: opened.id }, 'push');
       setArtwork(opened);
       writeLastOpened({ kind: 'saved', artworkId: opened.id });
       const savedPalette =
@@ -995,6 +1204,9 @@ export function App() {
           const fallbackIsBlank = !fallback.customSheetSvg && isBlankSheetId(fallback.sheetId);
           setArtwork(fallback);
           writeLastOpened({ kind: 'saved', artworkId: fallback.id });
+          if (!galleryOpenRef.current) {
+            pushAppRoute({ view: 'drawing', artworkId: fallback.id }, 'replace');
+          }
           setTraceMode(fallbackIsBlank ? false : fallback.traceMode);
           if (!fallbackIsBlank && fallback.traceMode) {
             setGuideVisible(true);
@@ -1010,6 +1222,9 @@ export function App() {
             }),
           );
           writeLastOpened({ kind: 'sheet', sheetId: DEFAULT_SHEET.id, traceMode });
+          if (!galleryOpenRef.current) {
+            pushAppRoute({ view: 'sheet', sheetId: DEFAULT_SHEET.id, traceMode }, 'replace');
+          }
           if (traceMode) {
             setGuideVisible(true);
             setGuideOpacity((prev) => (prev < 0.08 ? 0.28 : prev));
@@ -1425,10 +1640,7 @@ export function App() {
           <button
             type="button"
             className="notes-pages-btn"
-            onClick={() => {
-              void flushPendingSave().then(() => refreshSavedList());
-              setGalleryOpen(true);
-            }}
+            onClick={() => openGallery('sheets')}
             aria-label="Browse coloring pages"
             aria-haspopup="dialog"
             aria-expanded={galleryOpen}
@@ -1739,9 +1951,7 @@ export function App() {
             role="menuitem"
             onClick={() => {
               setMenuOpen(false);
-              void flushPendingSave().then(() => refreshSavedList());
-              updateGalleryView({ tab: 'saved' });
-              setGalleryOpen(true);
+              openGallery('saved');
             }}
           >
             <BookOpen size={17} />
@@ -1817,8 +2027,7 @@ export function App() {
             role="menuitem"
             onClick={() => {
               setMenuOpen(false);
-              updateGalleryView({ tab: 'credits' });
-              setGalleryOpen(true);
+              openGallery('credits');
             }}
           >
             <Sparkles size={17} />
@@ -1858,7 +2067,7 @@ export function App() {
           onExportArchive={handleExportArchive}
           onImportArchive={handleImportArchive}
           onCacheThumbnail={handleCacheThumbnail}
-          onClose={() => setGalleryOpen(false)}
+          onClose={closeGallery}
         />
       )}
 
