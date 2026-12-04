@@ -119,9 +119,18 @@ export const CreditsView: React.FC<CreditsViewProps> = ({ onClose }) => {
       <div ref={bodyRef} className="gallery-body" tabIndex={-1}>
         <div className="gallery-inner">
           <p className="credits-intro">
-            Original sheets in Color Me Something are released under CC0-1.0. Third-party
-            collections include Pastelki Assets (MIT; the Pastelki name and logo belong to
-            pastelki.club) and Open Coloring Archive (CC-BY-SA-4.0 / Public Domain).
+            Color Me Something is made by{' '}
+            <a
+              href="https://kmcd.dev"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="credit-link"
+            >
+              kmcd.dev
+            </a>
+            . Original sheets are released under CC0-1.0. Third-party collections include Pastelki
+            Assets (MIT; the Pastelki name and logo belong to pastelki.club) and Open Coloring
+            Archive (CC-BY-SA-4.0 / Public Domain).
             {INCLUDE_POKEMON
               ? ' PokéAPI Dream World artwork is loaded for personal, non-commercial coloring.'
               : ''}

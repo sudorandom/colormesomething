@@ -22,7 +22,7 @@ build-web:
 # Build store-safe app bundle (zero analytics, excludes third-party catalogs, dist-app/)
 build-app-web:
     pnpm exec tsc -b
-    VITE_MOBILE_BUILD=true VITE_OUT_DIR=dist-app pnpm exec vite build
+    pnpm exec vite build --mode mobile
 
 # Generate desktop and mobile app icons and splash screens from public/favicon.svg
 icons:

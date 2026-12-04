@@ -1,6 +1,6 @@
 # Coloring Sheet Credits & Licenses
 
-Bundled coloring sheets are curated from open-licensed vector repositories and PokéAPI Dream World vectors with child-friendly themes.
+Color Me Something is made by [kmcd.dev](https://kmcd.dev). Bundled coloring sheets include original CC0-1.0 artwork and curated open-licensed vector repositories.
 
 | Sheet | Category | Author | License | Source |
 | --- | --- | --- | --- | --- |

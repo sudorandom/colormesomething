@@ -9,7 +9,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
-    "build:mobile": "tsc -b && VITE_MOBILE_BUILD=true VITE_OUT_DIR=dist-app vite build",
+    "build:mobile": "tsc -b && vite build --mode mobile",
     "fetch-catalogs": "node scripts/fetch-catalogs.mjs --refresh",
     "generate:icons": "node scripts/generate-app-icons.mjs",
     "generate:screenshots": "pnpm run build:mobile && node scripts/generate-store-assets.mjs",

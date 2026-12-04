@@ -65,11 +65,13 @@ function stripAnalyticsPlugin(strip: boolean): Plugin {
   };
 }
 
-export default defineConfig(() => {
+export default defineConfig(({ mode }) => {
   const isStoreBuild =
-    process.env.VITE_MOBILE_BUILD === 'true' || process.env.VITE_EXCLUDE_POKEMON === 'true';
+    mode === 'mobile' ||
+    process.env.VITE_MOBILE_BUILD === 'true' ||
+    process.env.VITE_EXCLUDE_POKEMON === 'true';
   const includePokemon = !isStoreBuild;
-  const outDir = process.env.VITE_OUT_DIR || 'dist';
+  const outDir = process.env.VITE_OUT_DIR || (mode === 'mobile' ? 'dist-app' : 'dist');
 
   return {
     plugins: [react(), externalCatalogsPlugin(includePokemon), stripAnalyticsPlugin(isStoreBuild)],
