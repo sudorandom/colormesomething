@@ -7,9 +7,25 @@ on:
       - 'v*'
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
+  test-and-web:
+    name: Tests, Typecheck & Web Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test
+      - run: pnpm build
+
   build-mac:
     name: Mac App (macOS arm64 + x64)
     runs-on: macos-latest
@@ -17,7 +33,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
         with:
-          version: 10
+          version: 11
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -39,7 +55,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
         with:
-          version: 10
+          version: 11
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -61,7 +77,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
         with:
-          version: 10
+          version: 11
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -83,7 +99,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
         with:
-          version: 10
+          version: 11
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -101,10 +117,14 @@ jobs:
             -derivedDataPath release/ios-sim \
             CODE_SIGNING_ALLOWED=NO \
             build
+          mkdir -p release/ios-out
+          ditto -c -k --sequesterRsrc --keepParent \
+            release/ios-sim/Build/Products/Release-iphonesimulator/App.app \
+            release/ios-out/Color-Me-Something-iOS-Simulator.zip
       - uses: actions/upload-artifact@v4
         with:
           name: color-me-something-ios-simulator
-          path: release/ios-sim/Build/Products/Release-iphonesimulator/App.app
+          path: release/ios-out/Color-Me-Something-iOS-Simulator.zip
 
   build-android:
     name: Android App (APK + AAB)
@@ -117,7 +137,7 @@ jobs:
           java-version: 21
       - uses: pnpm/action-setup@v4
         with:
-          version: 10
+          version: 11
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -129,10 +149,37 @@ jobs:
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew assembleRelease bundleRelease
+          ./gradlew assembleDebug assembleRelease bundleRelease
       - uses: actions/upload-artifact@v4
         with:
           name: color-me-something-android
           path: |
+            android/app/build/outputs/apk/debug/*.apk
             android/app/build/outputs/apk/release/*.apk
             android/app/build/outputs/bundle/release/*.aab
+
+  publish-release:
+    name: Publish GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [test-and-web, build-mac, build-windows, build-linux, build-ios, build-android]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          mkdir -p release-files
+          find artifacts -type f -exec cp {} release-files/ \;
+          ls -lh release-files/
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-files/* --clobber
+          else
+            gh release create "$TAG" release-files/* \
+              --title "Color Me Something $TAG" \
+              --generate-notes
+          fi
