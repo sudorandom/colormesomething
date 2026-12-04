@@ -815,6 +815,27 @@ describe('Color and deterministic RNG helpers', () => {
     const untouched = convertColoredSvgToLineArt(bwSvg);
     expect(untouched.converted).toBe(false);
     expect(untouched.svg).toContain('fill="none"');
+
+    // Rattata-style layering: pale cream (#FFFBDA, lum > 245 with sat > 0.06) underneath purple
+    // snout (#914897) + cel-shadow (#DCD9BD) + white eye glint (#FFFFFF) over red iris (#BA0031)
+    const rattataStyleSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+      <path d="M10 10h40v40H10z" fill="#914897" />
+      <path d="M20 40h60v40H20z" fill="#FFFBDA" />
+      <path d="M25 60h20v10H25z" fill="#DCD9BD" />
+      <path d="M20 20h50v30H20z" fill="#914897" />
+      <circle cx="50" cy="35" r="10" fill="#BA0031" />
+      <circle cx="52" cy="33" r="3" fill="#FFFFFF" />
+      <path d="M10 10h80v80H10z" fill="#0d131a" />
+    </svg>`;
+    const rattataConv = convertColoredSvgToLineArt(rattataStyleSvg);
+    expect(rattataConv.converted).toBe(true);
+    // Cream cel-shadow (#DCD9BD) disappears cleanly
+    expect(rattataConv.svg).toContain('<path d="M25 60h20v10H25z" fill="none" />');
+    // Second purple shape over cream gets a same-color mask so snout line draws without same-color seams
+    expect(rattataConv.svg).toContain('<defs><mask id="cm-m-1"');
+    expect(rattataConv.svg).toContain('mask="url(#cm-m-1)"');
+    // White eye glint over red iris keeps a crisp outline
+    expect(rattataConv.svg).toMatch(/<circle cx="52" cy="33" r="3" fill="#FFFFFF"\s+stroke="#18181B"/);
   });
 
   it('organizes all bundled sheets into consolidated categories with at least 20 pages each', () => {

@@ -575,11 +575,24 @@ export function convertColoredSvgToLineArt(svgText: string): {
   const isFilledInkIllustration = darkInkCount > 0 && darkStrokeCount === 0;
   const fallbackStrokeWidth = Math.max(1, Math.min(4, maxDim / 140)).toFixed(2);
   const accentStrokeWidth = Math.max(0.85, Math.min(2.2, maxDim / 155)).toFixed(2);
+  const canUseSameColorMasks = isFilledInkIllustration && !/<g\b[^>]*\btransform\s*=/i.test(out);
 
-  // For filled-ink cel-shaded illustrations (like PokéAPI Dream World SVGs), unstroked accent
-  // markings (e.g. Pikachu's red cheeks, Eevee's cream tail tip, Charmander's belly/flame)
-  // sit directly on top of the body without dark ink outlines. Detect cel-shading shadow tones
-  // vs distinct base colors so markings get crisp outlines while shading crescents disappear cleanly.
+  const vbMatch = out.match(/viewBox\s*=\s*["']([^"']+)["']/i);
+  const vbParts = vbMatch ? vbMatch[1].trim().split(/[\s,]+/).map(Number) : [];
+  const vbX = vbParts.length === 4 && Number.isFinite(vbParts[0]) ? vbParts[0] : 0;
+  const vbY = vbParts.length === 4 && Number.isFinite(vbParts[1]) ? vbParts[1] : 0;
+  const vbW = vbParts.length === 4 && Number.isFinite(vbParts[2]) && vbParts[2] > 0 ? vbParts[2] : rawW;
+  const vbH = vbParts.length === 4 && Number.isFinite(vbParts[3]) && vbParts[3] > 0 ? vbParts[3] : rawH;
+  const maskX = vbX - maxDim;
+  const maskY = vbY - maxDim;
+  const maskW = vbW + maxDim * 2;
+  const maskH = vbH + maxDim * 2;
+
+  // For filled-ink cel-shaded illustrations (like PokéAPI Dream World SVGs), unstroked color
+  // regions (e.g. Pikachu's red cheeks, Rattata's purple snout over cream cheeks, white eye
+  // glints, Eevee's cream tail tip) meet without dark ink outlines. Detect cel-shading shadow
+  // tones so shading crescents disappear while true color-to-color boundaries get crisp outlines,
+  // using SVG masks to hide internal seams between overlapping shapes of the same base color.
   const celShadowHexes = new Set<string>();
   let dominantBaseHex: string | null = null;
 
@@ -597,7 +610,8 @@ export function convertColoredSvgToLineArt(svgText: string): {
       const rgb = parseColorStringToRgb(fillVal);
       if (!rgb) continue;
       const lum = rgbLuminance(rgb[0], rgb[1], rgb[2]);
-      if (lum > 245) {
+      const sat = rgbSaturation(rgb[0], rgb[1], rgb[2]);
+      if (lum > 245 && sat < 0.06) {
         hasWhiteFill = true;
         continue;
       }
@@ -649,26 +663,38 @@ export function convertColoredSvgToLineArt(svgText: string): {
     }
   }
 
-  const normalizeFillColor = (raw: string): { next: string; accentOutline: boolean } => {
+  const normalizeFillColor = (
+    raw: string,
+  ): { next: string; accentOutline: boolean; colorKey: string | null } => {
     const low = raw.trim().toLowerCase();
-    if (low === 'none' || low === 'transparent') return { next: low, accentOutline: false };
-    if (low.startsWith('url(')) return { next: '#FFFFFF', accentOutline: false };
+    if (low === 'none' || low === 'transparent') {
+      return { next: low, accentOutline: false, colorKey: null };
+    }
+    if (low.startsWith('url(')) {
+      return { next: '#FFFFFF', accentOutline: false, colorKey: null };
+    }
     const rgb = parseColorStringToRgb(low);
-    if (!rgb) return { next: '#FFFFFF', accentOutline: false };
-    if (isDarkInkRgb(rgb[0], rgb[1], rgb[2])) return { next: '#18181B', accentOutline: false };
+    if (!rgb) return { next: '#FFFFFF', accentOutline: false, colorKey: null };
+    if (isDarkInkRgb(rgb[0], rgb[1], rgb[2])) {
+      return { next: '#18181B', accentOutline: false, colorKey: '__INK__' };
+    }
     const lum = rgbLuminance(rgb[0], rgb[1], rgb[2]);
-    if (lum > 245) return { next: '#FFFFFF', accentOutline: false };
+    const sat = rgbSaturation(rgb[0], rgb[1], rgb[2]);
+    if (lum > 245 && sat < 0.06) {
+      return { next: '#FFFFFF', accentOutline: false, colorKey: '#FFFFFF' };
+    }
 
     if (isFilledInkIllustration) {
       const hex = rgbToHex(rgb[0], rgb[1], rgb[2]);
       if (celShadowHexes.has(hex)) {
-        return { next: 'none', accentOutline: false };
+        return { next: 'none', accentOutline: false, colorKey: null };
       }
       if (dominantBaseHex && hex !== dominantBaseHex) {
-        return { next: '#FFFFFF', accentOutline: true };
+        return { next: '#FFFFFF', accentOutline: true, colorKey: hex };
       }
+      return { next: '#FFFFFF', accentOutline: false, colorKey: hex };
     }
-    return { next: '#FFFFFF', accentOutline: false };
+    return { next: '#FFFFFF', accentOutline: false, colorKey: null };
   };
 
   const normalizeStrokeColor = (raw: string): string => {
@@ -684,6 +710,10 @@ export function convertColoredSvgToLineArt(svgText: string): {
   // Strip decorative highlight/blush elements when present (e.g. Pastelki)
   out = out.replace(/<(path|ellipse|circle|rect)[^>]*id="pk-(?:shine|shade)[^"]*"[^>]*\/>/gi, '');
 
+  const paintedHistory: Array<{ tag: string; geom: string; colorKey: string }> = [];
+  const maskDefs: string[] = [];
+  let maskCounter = 0;
+
   // Rewrite fill/stroke attributes and inline style declarations across vector elements
   out = out.replace(
     /<(g|path|ellipse|circle|rect|polygon|polyline)\b([^>]*?)(\/?)>/gi,
@@ -691,9 +721,10 @@ export function convertColoredSvgToLineArt(svgText: string): {
       let updated = attrs;
       let hadColoredFill = false;
       let needsAccentOutline = false;
+      let resolvedColorKey: string | null = null;
 
       updated = updated.replace(/\bfill\s*=\s*["']([^"']+)["']/gi, (_m, val: string) => {
-        const { next, accentOutline } = normalizeFillColor(val);
+        const { next, accentOutline, colorKey } = normalizeFillColor(val);
         if (
           next === '#FFFFFF' &&
           val.trim().toLowerCase() !== '#ffffff' &&
@@ -702,6 +733,7 @@ export function convertColoredSvgToLineArt(svgText: string): {
           hadColoredFill = true;
         }
         if (accentOutline) needsAccentOutline = true;
+        if (colorKey) resolvedColorKey = colorKey;
         return `fill="${next}"`;
       });
 
@@ -712,9 +744,10 @@ export function convertColoredSvgToLineArt(svgText: string): {
       updated = updated.replace(/\bstyle\s*=\s*["']([^"']+)["']/gi, (_m, styleText: string) => {
         const nextStyle = styleText
           .replace(/(\bfill\s*:\s*)([^;]+)/gi, (_sm, prefix: string, val: string) => {
-            const { next, accentOutline } = normalizeFillColor(val);
+            const { next, accentOutline, colorKey } = normalizeFillColor(val);
             if (next === '#FFFFFF') hadColoredFill = true;
             if (accentOutline) needsAccentOutline = true;
+            if (colorKey) resolvedColorKey = colorKey;
             return `${prefix}${next}`;
           })
           .replace(/(\bstroke\s*:\s*)([^;]+)/gi, (_sm, prefix: string, val: string) => {
@@ -723,14 +756,59 @@ export function convertColoredSvgToLineArt(svgText: string): {
         return `style="${nextStyle}"`;
       });
 
-      const isShape = tag.toLowerCase() !== 'g';
+      const lowerTag = tag.toLowerCase();
+      const isShape = lowerTag !== 'g';
       const hasStrokeAttr = /\bstroke\s*=/i.test(updated);
       if (isShape && !hasStrokeAttr) {
         if (!hasExistingOutlines && hadColoredFill) {
           // Pure flat-color SVG with no outlines at all: outline each converted colored shape
           updated += ` stroke="#18181B" stroke-width="${fallbackStrokeWidth}" stroke-linejoin="round" stroke-linecap="round"`;
+        } else if (canUseSameColorMasks && resolvedColorKey) {
+          const geomOnly = updated
+            .replace(/\s*\bfill\s*=\s*["'][^"']*["']/gi, '')
+            .replace(/\s*\bstyle\s*=\s*["'][^"']*["']/gi, '')
+            .replace(/\s*\bid\s*=\s*["'][^"']*["']/gi, '')
+            .trim();
+          const isFullCanvasWhiteBg =
+            resolvedColorKey === '#FFFFFF' &&
+            lowerTag === 'rect' &&
+            estimateSvgShapeArea(lowerTag, attrs) >= vbW * vbH * 0.75;
+
+          if (resolvedColorKey === '__INK__' || isFullCanvasWhiteBg) {
+            paintedHistory.push({ tag: lowerTag, geom: geomOnly, colorKey: resolvedColorKey });
+          } else {
+            const hasEarlierDiffColor = paintedHistory.some(
+              (h) => h.colorKey !== resolvedColorKey && h.colorKey !== '__INK__',
+            );
+            const firstSameIdx = paintedHistory.findIndex((h) => h.colorKey === resolvedColorKey);
+            let resultTag: string;
+
+            if (!hasEarlierDiffColor) {
+              resultTag = `<${tag}${updated}${selfClose}>`;
+            } else if (firstSameIdx === -1) {
+              resultTag = `<${tag}${updated} stroke="#18181B" stroke-width="${accentStrokeWidth}" stroke-linejoin="round" stroke-linecap="round"${selfClose}>`;
+            } else {
+              const maskId = `cm-m-${++maskCounter}`;
+              const maskShapes = paintedHistory
+                .slice(firstSameIdx)
+                .map((h) =>
+                  h.colorKey === resolvedColorKey
+                    ? `<${h.tag} ${h.geom} fill="#000000" stroke="#000000" stroke-width="${accentStrokeWidth}"/>`
+                    : `<${h.tag} ${h.geom} fill="#FFFFFF"/>`,
+                )
+                .join('');
+              maskDefs.push(
+                `<mask id="${maskId}" maskUnits="userSpaceOnUse" x="${maskX}" y="${maskY}" width="${maskW}" height="${maskH}"><rect x="${maskX}" y="${maskY}" width="${maskW}" height="${maskH}" fill="#FFFFFF"/>${maskShapes}</mask>`,
+              );
+              const strokeAttrs = `${geomOnly ? ` ${geomOnly}` : ''} fill="none" stroke="#18181B" stroke-width="${accentStrokeWidth}" stroke-linejoin="round" stroke-linecap="round" mask="url(#${maskId})"`;
+              resultTag = `<${tag}${updated}/><${tag}${strokeAttrs}${selfClose}>`;
+            }
+
+            paintedHistory.push({ tag: lowerTag, geom: geomOnly, colorKey: resolvedColorKey });
+            return resultTag;
+          }
         } else if (needsAccentOutline) {
-          // Unstroked accent marking in a filled-ink SVG (e.g. Pikachu's red cheeks)
+          // Unstroked accent marking in a filled-ink SVG with group transforms
           updated += ` stroke="#18181B" stroke-width="${accentStrokeWidth}" stroke-linejoin="round" stroke-linecap="round"`;
         }
       }
@@ -738,6 +816,10 @@ export function convertColoredSvgToLineArt(svgText: string): {
       return `<${tag}${updated}${selfClose}>`;
     },
   );
+
+  if (maskDefs.length > 0) {
+    out = out.replace(/<svg\b([^>]*)>/i, `<svg$1><defs>${maskDefs.join('')}</defs>`);
+  }
 
   // Slim overly heavy icon-style outlines (e.g. Pastelki SVGs authored with stroke-width="4" on a 100-120px viewBox)
   const sampledStrokeWidths: number[] = [];
