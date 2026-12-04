@@ -1,27 +1,37 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Bone,
   BookOpen,
   Car,
   Download,
   FilePlus2,
-  Fish,
   FolderHeart,
+  FolderPlus,
   IceCreamCone,
-  Layers,
   LayoutGrid,
-  PawPrint,
+  Link2,
+  PartyPopper,
+  Plus,
+  RefreshCw,
   Rocket,
   Search,
+  Shapes,
   Trash2,
-  TreePine,
   Trees,
   Upload,
+  Users,
   WandSparkles,
   X,
 } from 'lucide-react';
 import type { SavedArtwork } from '../gen/coloring/v1/artwork_pb';
 import { renderArtworkPreviewCanvas } from '../lib/artworkEngine';
+import {
+  buildSheetsFromFiles,
+  customSheetToColoringSheet,
+  fetchRemoteCategoryPack,
+  SAMPLE_GITHUB_PACK_PRESETS,
+  slugifyCategoryId,
+  type CustomCategory,
+} from '../lib/customPacks';
 import { convertUploadedFileToSvg, prepareLineArt } from '../lib/lineArt';
 import {
   computeThumbnailKey,
@@ -37,7 +47,14 @@ import {
   type SheetCategory,
 } from '../types/sheets';
 
-type GalleryTab = 'sheets' | 'saved' | 'credits';
+export type GalleryTab = 'sheets' | 'saved' | 'credits';
+
+export interface GalleryViewState {
+  tab: GalleryTab;
+  category: SheetCategory;
+  searchQuery: string;
+  scrollTop: number;
+}
 
 const PokeballIcon: React.FC<{ size?: number }> = ({ size = 14 }) => (
   <svg
@@ -58,44 +75,53 @@ const PokeballIcon: React.FC<{ size?: number }> = ({ size = 14 }) => (
   </svg>
 );
 
-const CategoryIcon: React.FC<{ id: SheetCategory }> = ({ id }) => {
+const CategoryIcon: React.FC<{ id: SheetCategory; isRemoteCustom?: boolean }> = ({
+  id,
+  isRemoteCustom,
+}) => {
   switch (id) {
     case 'all':
       return <LayoutGrid size={14} aria-hidden="true" />;
-    case 'christmas':
-      return <TreePine size={14} aria-hidden="true" />;
-    case 'pokemon':
-      return <PokeballIcon size={14} />;
-    case 'pokemon-cards':
-      return <Layers size={14} aria-hidden="true" />;
-    case 'animals':
-      return <PawPrint size={14} aria-hidden="true" />;
-    case 'dinosaurs':
-      return <Bone size={14} aria-hidden="true" />;
-    case 'ocean':
-      return <Fish size={14} aria-hidden="true" />;
-    case 'space':
-      return <Rocket size={14} aria-hidden="true" />;
-    case 'vehicles':
-      return <Car size={14} aria-hidden="true" />;
-    case 'magic':
-      return <WandSparkles size={14} aria-hidden="true" />;
+    case 'holidays':
+      return <PartyPopper size={14} aria-hidden="true" />;
     case 'nature':
       return <Trees size={14} aria-hidden="true" />;
     case 'food':
       return <IceCreamCone size={14} aria-hidden="true" />;
+    case 'space':
+      return <Rocket size={14} aria-hidden="true" />;
+    case 'people':
+      return <Users size={14} aria-hidden="true" />;
+    case 'mythical':
+      return <WandSparkles size={14} aria-hidden="true" />;
+    case 'vehicles':
+      return <Car size={14} aria-hidden="true" />;
+    case 'pokemon':
+      return <PokeballIcon size={14} />;
+    case 'shapes':
+      return <Shapes size={14} aria-hidden="true" />;
+    default:
+      return isRemoteCustom ? (
+        <Link2 size={14} aria-hidden="true" />
+      ) : (
+        <FolderPlus size={14} aria-hidden="true" />
+      );
   }
 };
 
 interface GalleryModalProps {
-  initialTab?: GalleryTab;
+  viewState: GalleryViewState;
+  onChangeViewState: (patch: Partial<GalleryViewState>) => void;
   savedArtworks: SavedArtworkListItem[];
+  customCategories: CustomCategory[];
   activeArtworkId: string;
   onSelectSheet: (sheet: ColoringSheet) => void;
   onStartBlankPage: () => void;
   onSelectSaved: (artwork: SavedArtwork) => void;
   onDeleteSaved: (id: string) => void;
   onUploadCustomSheet: (title: string, svg: string) => void;
+  onSaveCustomCategory: (category: CustomCategory) => Promise<void>;
+  onDeleteCustomCategory: (id: string) => Promise<void>;
   onExportArchive: () => void;
   onImportArchive: (file: File) => void;
   onCacheThumbnail: (id: string, thumbnailKey: string, thumbnailDataUrl: string) => void;
@@ -116,42 +142,100 @@ function formatRelativeDate(ms: bigint): string {
   return new Date(Number(ms)).toLocaleDateString();
 }
 
+/** Tracks thumbnail URLs already decoded during this session so revisits are instant */
+const loadedThumbSrcs = new Set<string>();
+
+type VisibilitySubscriber = (visible: boolean) => void;
+
 /**
- * Reliable lazy SVG thumbnail loader for iPadOS/iOS Safari.
- * Native <img loading="lazy"> often stalls inside fixed overflow-y modals on WebKit;
- * IntersectionObserver with generous rootMargin triggers reliably on every scroll.
+ * Shared scroll-container IntersectionObserver so hundreds of cards never spawn
+ * hundreds of separate observers. Loads thumbnails inside the visible scroll
+ * viewport plus ~1.5-2 rows below (`380px` bottom margin).
  */
-const SheetThumbImg: React.FC<{ src: string; alt: string }> = ({ src, alt }) => {
-  const holderRef = useRef<HTMLDivElement>(null);
-  const [shouldLoad, setShouldLoad] = useState(
-    () => typeof IntersectionObserver === 'undefined',
-  );
-  const [loaded, setLoaded] = useState(false);
+function useViewportLoader(scrollRoot: HTMLElement | null) {
+  const callbacksRef = useRef(new Map<Element, VisibilitySubscriber>());
+  const observerRef = useRef<IntersectionObserver | null>(null);
 
   useEffect(() => {
-    setLoaded(false);
-    if (shouldLoad) return;
-    const el = holderRef.current;
-    if (!el || typeof IntersectionObserver === 'undefined') {
+    if (typeof IntersectionObserver === 'undefined') return;
+    const obs = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) {
+            const cb = callbacksRef.current.get(entry.target);
+            if (cb) {
+              cb(true);
+              obs.unobserve(entry.target);
+              callbacksRef.current.delete(entry.target);
+            }
+          }
+        }
+      },
+      {
+        root: scrollRoot,
+        rootMargin: '140px 0px 380px 0px',
+        threshold: 0.01,
+      },
+    );
+    observerRef.current = obs;
+    for (const el of callbacksRef.current.keys()) {
+      obs.observe(el);
+    }
+    return () => {
+      obs.disconnect();
+      observerRef.current = null;
+    };
+  }, [scrollRoot]);
+
+  const observe = useCallback((el: Element, cb: VisibilitySubscriber) => {
+    if (typeof IntersectionObserver === 'undefined') {
+      cb(true);
+      return () => {};
+    }
+    callbacksRef.current.set(el, cb);
+    observerRef.current?.observe(el);
+    return () => {
+      callbacksRef.current.delete(el);
+      observerRef.current?.unobserve(el);
+    };
+  }, []);
+
+  return observe;
+}
+
+/**
+ * Smart lazy thumbnail loader bound to the modal's scroll container.
+ * Loads only visible thumbnails plus 1-2 rows ahead, keeping large galleries fast.
+ */
+const SheetThumbImg: React.FC<{
+  src: string;
+  alt: string;
+  observeVisibility: (el: Element, cb: VisibilitySubscriber) => () => void;
+}> = ({ src, alt, observeVisibility }) => {
+  const holderRef = useRef<HTMLDivElement>(null);
+  const alreadyCached = loadedThumbSrcs.has(src) || src.startsWith('data:');
+  const [shouldLoad, setShouldLoad] = useState(
+    () => alreadyCached || typeof IntersectionObserver === 'undefined',
+  );
+  const [loaded, setLoaded] = useState(() => alreadyCached);
+
+  useEffect(() => {
+    const cached = loadedThumbSrcs.has(src) || src.startsWith('data:');
+    setLoaded(cached);
+    if (cached) {
       setShouldLoad(true);
       return;
     }
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          setShouldLoad(true);
-          observer.disconnect();
-        }
-      },
-      { rootMargin: '500px 0px' },
-    );
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [src, shouldLoad]);
+    setShouldLoad(false);
+    const el = holderRef.current;
+    if (!el) return;
+    return observeVisibility(el, () => setShouldLoad(true));
+  }, [src, observeVisibility]);
 
   return (
     <div
       ref={holderRef}
+      className={!loaded ? 'thumb-placeholder' : undefined}
       style={{
         width: '100%',
         height: '100%',
@@ -165,7 +249,10 @@ const SheetThumbImg: React.FC<{ src: string; alt: string }> = ({ src, alt }) => 
           src={src}
           alt={alt}
           decoding="async"
-          onLoad={() => setLoaded(true)}
+          onLoad={() => {
+            loadedThumbSrcs.add(src);
+            setLoaded(true);
+          }}
           style={{
             opacity: loaded ? 1 : 0,
             transition: 'opacity 0.16s ease',
@@ -179,13 +266,14 @@ const SheetThumbImg: React.FC<{ src: string; alt: string }> = ({ src, alt }) => 
 /**
  * Displays a persisted thumbnail immediately when cached in IndexedDB.
  * On cache miss (legacy saves or freshly imported logs), lazily replays once when scrolled
- * into view and saves the derived thumbnail back to IndexedDB so future opens are instant.
+ * within 1-2 rows of the visible modal viewport and caches it back to IndexedDB.
  */
 const SavedArtworkThumb: React.FC<{
   artwork: SavedArtwork;
   thumbnailDataUrl?: string;
+  observeVisibility: (el: Element, cb: VisibilitySubscriber) => () => void;
   onCacheThumbnail: (id: string, thumbnailKey: string, dataUrl: string) => void;
-}> = ({ artwork, thumbnailDataUrl, onCacheThumbnail }) => {
+}> = ({ artwork, thumbnailDataUrl, observeVisibility, onCacheThumbnail }) => {
   const holderRef = useRef<HTMLDivElement>(null);
   const [generatedUrl, setGeneratedUrl] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
@@ -196,22 +284,9 @@ const SavedArtworkThumb: React.FC<{
   useEffect(() => {
     if (resolvedUrl || visible) return;
     const el = holderRef.current;
-    if (!el || typeof IntersectionObserver === 'undefined') {
-      setVisible(true);
-      return;
-    }
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          setVisible(true);
-          observer.disconnect();
-        }
-      },
-      { rootMargin: '300px 0px' },
-    );
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [resolvedUrl, visible]);
+    if (!el) return;
+    return observeVisibility(el, () => setVisible(true));
+  }, [resolvedUrl, visible, observeVisibility]);
 
   useEffect(() => {
     if (resolvedUrl || !visible) return;
@@ -282,25 +357,110 @@ const BLANK_SEARCH_KEYWORDS = [
 ];
 
 export const GalleryModal: React.FC<GalleryModalProps> = ({
-  initialTab = 'sheets',
+  viewState,
+  onChangeViewState,
   savedArtworks,
+  customCategories,
   activeArtworkId,
   onSelectSheet,
   onStartBlankPage,
   onSelectSaved,
   onDeleteSaved,
   onUploadCustomSheet,
+  onSaveCustomCategory,
+  onDeleteCustomCategory,
   onExportArchive,
   onImportArchive,
   onCacheThumbnail,
   onClose,
 }) => {
-  const [tab, setTab] = useState<GalleryTab>(initialTab);
-  const [category, setCategory] = useState<SheetCategory>('all');
-  const [searchQuery, setSearchQuery] = useState('');
+  const { tab, category, searchQuery } = viewState;
+  const setTab = useCallback(
+    (nextTab: GalleryTab) => onChangeViewState({ tab: nextTab }),
+    [onChangeViewState],
+  );
+  const setCategory = useCallback(
+    (nextCategory: SheetCategory) => onChangeViewState({ category: nextCategory, scrollTop: 0 }),
+    [onChangeViewState],
+  );
+  const setSearchQuery = useCallback(
+    (nextQuery: string) => onChangeViewState({ searchQuery: nextQuery, scrollTop: 0 }),
+    [onChangeViewState],
+  );
+
   const [uploading, setUploading] = useState(false);
+  const [sheetsBodyEl, setSheetsBodyEl] = useState<HTMLDivElement | null>(null);
+  const [savedBodyEl, setSavedBodyEl] = useState<HTMLDivElement | null>(null);
+  const restoredScrollRef = useRef(false);
+  const initialScrollTopRef = useRef(viewState.scrollTop);
+
+  const attachSheetsBody = useCallback((el: HTMLDivElement | null) => {
+    if (el && !restoredScrollRef.current && initialScrollTopRef.current > 0) {
+      el.scrollTop = initialScrollTopRef.current;
+      restoredScrollRef.current = true;
+    }
+    setSheetsBodyEl(el);
+  }, []);
+
+  const observeSheetVisibility = useViewportLoader(sheetsBodyEl);
+  const observeSavedVisibility = useViewportLoader(savedBodyEl);
+
+  // Fall back to 'all' if a previously remembered custom category was deleted
+  useEffect(() => {
+    const builtIn = SHEET_CATEGORIES.some((c) => c.id === category);
+    if (!builtIn && !customCategories.some((c) => c.id === category)) {
+      onChangeViewState({ category: 'all', scrollTop: 0 });
+    }
+  }, [category, customCategories, onChangeViewState]);
+
+  // Reset scroll to top when switching categories or search query inside the open modal
+  const prevFilterKeyRef = useRef(`${category}::${searchQuery}`);
+  useEffect(() => {
+    const key = `${category}::${searchQuery}`;
+    if (prevFilterKeyRef.current !== key) {
+      prevFilterKeyRef.current = key;
+      if (sheetsBodyEl) sheetsBodyEl.scrollTop = 0;
+    }
+  }, [category, searchQuery, sheetsBodyEl]);
+
+  // Custom category creator state
+  const [creatorOpen, setCreatorOpen] = useState(false);
+  const [creatorMode, setCreatorMode] = useState<'url' | 'local'>('url');
+  const [packName, setPackName] = useState('');
+  const [packUrl, setPackUrl] = useState('');
+  const [packBusy, setPackBusy] = useState(false);
+  const [packError, setPackError] = useState<string | null>(null);
+  const [refreshingPack, setRefreshingPack] = useState(false);
+
   const sheetFileRef = useRef<HTMLInputElement>(null);
   const archiveFileRef = useRef<HTMLInputElement>(null);
+  const localCatFilesRef = useRef<HTMLInputElement>(null);
+  const appendCatFilesRef = useRef<HTMLInputElement>(null);
+
+  const customSheets = useMemo(
+    () =>
+      customCategories.flatMap((cat) =>
+        cat.sheets.map((s) => customSheetToColoringSheet(cat, s)),
+      ),
+    [customCategories],
+  );
+
+  const allSheets = useMemo(
+    () => [...COLORING_SHEETS, ...customSheets],
+    [customSheets],
+  );
+
+  const activeCustomCategory = useMemo(
+    () => customCategories.find((c) => c.id === category) ?? null,
+    [customCategories, category],
+  );
+
+  const categoryLabelMap = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const c of SHEET_CATEGORIES) map.set(c.id, c.label);
+    for (const c of customCategories) map.set(c.id, c.label);
+    return map;
+  }, [customCategories]);
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
   const showBlankCard = useMemo(() => {
@@ -311,15 +471,15 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
       BLANK_SEARCH_KEYWORDS.some((kw) => kw.includes(normalizedQuery) || normalizedQuery.includes(kw))
     );
   }, [category, normalizedQuery]);
+
   const filteredSheets = useMemo(() => {
     const byCategory =
       category === 'all'
-        ? COLORING_SHEETS
-        : COLORING_SHEETS.filter((s) => s.category === category);
+        ? allSheets
+        : allSheets.filter((s) => s.category === category);
     if (!normalizedQuery) return byCategory;
     return byCategory.filter((s) => {
-      const catLabel =
-        SHEET_CATEGORIES.find((c) => c.id === s.category)?.label.toLowerCase() ?? s.category;
+      const catLabel = (categoryLabelMap.get(s.category) ?? s.category).toLowerCase();
       return (
         s.title.toLowerCase().includes(normalizedQuery) ||
         s.category.toLowerCase().includes(normalizedQuery) ||
@@ -327,7 +487,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
         s.author.toLowerCase().includes(normalizedQuery)
       );
     });
-  }, [category, normalizedQuery]);
+  }, [allSheets, category, categoryLabelMap, normalizedQuery]);
 
   const handleSheetUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -342,6 +502,97 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
       alert('Could not read that image file. Try a black-and-white SVG, PNG, or JPG coloring page.');
     } finally {
       setUploading(false);
+    }
+  };
+
+  const handleCreateFromUrl = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!packUrl.trim()) {
+      setPackError('Paste a GitHub repo/folder URL or pack.json manifest URL');
+      return;
+    }
+    setPackBusy(true);
+    setPackError(null);
+    try {
+      const created = await fetchRemoteCategoryPack(packUrl, packName);
+      await onSaveCustomCategory(created);
+      setCategory(created.id);
+      setCreatorOpen(false);
+      setPackName('');
+      setPackUrl('');
+    } catch (err) {
+      setPackError(err instanceof Error ? err.message : 'Could not load that URL');
+    } finally {
+      setPackBusy(false);
+    }
+  };
+
+  const handleCreateFromLocalFiles = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    e.target.value = '';
+    if (!files || files.length === 0) return;
+    const label = packName.trim() || 'My Category';
+    const id = slugifyCategoryId(label);
+    setPackBusy(true);
+    setPackError(null);
+    try {
+      const sheets = await buildSheetsFromFiles(id, files);
+      const now = Date.now();
+      const created: CustomCategory = {
+        id,
+        label,
+        createdAtMs: now,
+        updatedAtMs: now,
+        sheets,
+      };
+      await onSaveCustomCategory(created);
+      setCategory(created.id);
+      setCreatorOpen(false);
+      setPackName('');
+    } catch {
+      setPackError('Could not read one or more of those image files.');
+    } finally {
+      setPackBusy(false);
+    }
+  };
+
+  const handleAppendLocalFiles = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    e.target.value = '';
+    if (!files || files.length === 0 || !activeCustomCategory) return;
+    setPackBusy(true);
+    try {
+      const added = await buildSheetsFromFiles(activeCustomCategory.id, files);
+      const updated: CustomCategory = {
+        ...activeCustomCategory,
+        updatedAtMs: Date.now(),
+        sheets: [...activeCustomCategory.sheets, ...added],
+      };
+      await onSaveCustomCategory(updated);
+    } catch {
+      alert('Could not read one or more of those image files.');
+    } finally {
+      setPackBusy(false);
+    }
+  };
+
+  const handleRefreshRemoteCategory = async () => {
+    if (!activeCustomCategory?.sourceUrl) return;
+    setRefreshingPack(true);
+    try {
+      const refreshed = await fetchRemoteCategoryPack(
+        activeCustomCategory.sourceUrl,
+        activeCustomCategory.label,
+        activeCustomCategory.id,
+      );
+      await onSaveCustomCategory({
+        ...refreshed,
+        createdAtMs: activeCustomCategory.createdAtMs,
+      });
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'Could not refresh pack');
+    } finally {
+      setRefreshingPack(false);
     }
   };
 
@@ -369,7 +620,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                   onClick={() => setTab('sheets')}
                 >
                   <BookOpen size={16} />
-                  <span>Pages ({COLORING_SHEETS.length + 1})</span>
+                  <span>Pages ({allSheets.length + 1})</span>
                 </button>
                 <button
                   type="button"
@@ -398,7 +649,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
         {tab === 'sheets' && (
           <>
             <div className="gallery-filter-bar">
-              <div className="category-pills" role="group" aria-label="Filter by theme">
+              <div className="category-pills" role="group" aria-label="Filter by category">
                 {SHEET_CATEGORIES.map((cat) => (
                   <button
                     key={cat.id}
@@ -410,6 +661,30 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                     <span>{cat.label}</span>
                   </button>
                 ))}
+
+                {customCategories.map((cat) => (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    className={`category-pill ${category === cat.id ? 'active' : ''}`}
+                    onClick={() => setCategory(cat.id)}
+                  >
+                    <CategoryIcon id={cat.id} isRemoteCustom={Boolean(cat.sourceUrl)} />
+                    <span>{cat.label}</span>
+                  </button>
+                ))}
+
+                <button
+                  type="button"
+                  className={`category-pill category-pill-add ${creatorOpen ? 'active' : ''}`}
+                  onClick={() => {
+                    setCreatorOpen((prev) => !prev);
+                    setPackError(null);
+                  }}
+                >
+                  <Plus size={14} aria-hidden="true" />
+                  <span>New Category</span>
+                </button>
               </div>
 
               <div className="gallery-filter-actions">
@@ -420,7 +695,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                     className="gallery-search-input"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Search Eevee, dino, blank..."
+                    placeholder="Search dragon, ramen, space..."
                     aria-label="Search coloring pages"
                   />
                   {searchQuery && (
@@ -463,7 +738,206 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
               </div>
             </div>
 
-            <div className="gallery-body">
+            {creatorOpen && (
+              <div className="custom-pack-panel" role="region" aria-label="Create custom category">
+                <div className="custom-pack-header">
+                  <div className="custom-pack-mode-tabs" role="tablist">
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={creatorMode === 'url'}
+                      className={`custom-pack-mode-btn ${creatorMode === 'url' ? 'active' : ''}`}
+                      onClick={() => {
+                        setCreatorMode('url');
+                        setPackError(null);
+                      }}
+                    >
+                      <Link2 size={14} />
+                      <span>From GitHub / URL</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={creatorMode === 'local'}
+                      className={`custom-pack-mode-btn ${creatorMode === 'local' ? 'active' : ''}`}
+                      onClick={() => {
+                        setCreatorMode('local');
+                        setPackError(null);
+                      }}
+                    >
+                      <FolderPlus size={14} />
+                      <span>From Device Files</span>
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    className="ios-close-circle"
+                    onClick={() => setCreatorOpen(false)}
+                    aria-label="Close new category form"
+                  >
+                    <X size={14} />
+                  </button>
+                </div>
+
+                {creatorMode === 'url' ? (
+                  <form className="custom-pack-form" onSubmit={handleCreateFromUrl}>
+                    <div className="custom-pack-fields">
+                      <input
+                        type="text"
+                        className="custom-pack-input custom-pack-name"
+                        value={packName}
+                        onChange={(e) => setPackName(e.target.value)}
+                        placeholder="Category name (optional)"
+                        aria-label="Category name"
+                      />
+                      <input
+                        type="url"
+                        className="custom-pack-input custom-pack-url"
+                        value={packUrl}
+                        onChange={(e) => setPackUrl(e.target.value)}
+                        placeholder="GitHub folder (SVG/PNG/JPG) or pack.json URL"
+                        aria-label="GitHub repository or manifest URL"
+                        required
+                      />
+                      <button
+                        type="submit"
+                        className="custom-pack-submit"
+                        disabled={packBusy}
+                      >
+                        {packBusy ? 'Loading...' : 'Add Category'}
+                      </button>
+                    </div>
+
+                    <div className="custom-pack-presets">
+                      <span className="custom-pack-hint">Quick fill:</span>
+                      {SAMPLE_GITHUB_PACK_PRESETS.map((preset) => (
+                        <button
+                          key={preset.url}
+                          type="button"
+                          className="custom-pack-preset-chip"
+                          onClick={() => {
+                            setPackName(preset.categoryName);
+                            setPackUrl(preset.url);
+                            setPackError(null);
+                          }}
+                        >
+                          <Link2 size={12} />
+                          <span>{preset.label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </form>
+                ) : (
+                  <div className="custom-pack-form">
+                    <div className="custom-pack-fields">
+                      <input
+                        type="text"
+                        className="custom-pack-input custom-pack-name"
+                        value={packName}
+                        onChange={(e) => setPackName(e.target.value)}
+                        placeholder="Category name (e.g. Family Drawings)"
+                        aria-label="Category name"
+                      />
+                      <input
+                        ref={localCatFilesRef}
+                        type="file"
+                        multiple
+                        accept=".svg,image/svg+xml,image/png,image/jpeg,image/webp"
+                        style={{ display: 'none' }}
+                        onChange={handleCreateFromLocalFiles}
+                      />
+                      <button
+                        type="button"
+                        className="custom-pack-submit"
+                        disabled={packBusy}
+                        onClick={() => localCatFilesRef.current?.click()}
+                      >
+                        <Upload size={14} />
+                        <span>{packBusy ? 'Adding...' : 'Choose SVG / Image Files'}</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {packError && (
+                  <p className="custom-pack-error" role="alert">
+                    {packError}
+                  </p>
+                )}
+              </div>
+            )}
+
+            {activeCustomCategory && (
+              <div className="custom-pack-toolbar">
+                <div className="custom-pack-toolbar-meta">
+                  <strong>{activeCustomCategory.label}</strong>
+                  <span>
+                    {activeCustomCategory.sheets.length} page
+                    {activeCustomCategory.sheets.length === 1 ? '' : 's'}
+                    {activeCustomCategory.sourceUrl ? ` · ${activeCustomCategory.sourceUrl}` : ' · Saved on this device'}
+                  </span>
+                </div>
+                <div className="custom-pack-toolbar-actions">
+                  {activeCustomCategory.sourceUrl ? (
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      disabled={refreshingPack}
+                      onClick={handleRefreshRemoteCategory}
+                    >
+                      <RefreshCw size={14} />
+                      <span>{refreshingPack ? 'Refreshing...' : 'Refresh'}</span>
+                    </button>
+                  ) : (
+                    <>
+                      <input
+                        ref={appendCatFilesRef}
+                        type="file"
+                        multiple
+                        accept=".svg,image/svg+xml,image/png,image/jpeg,image/webp"
+                        style={{ display: 'none' }}
+                        onChange={handleAppendLocalFiles}
+                      />
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        disabled={packBusy}
+                        onClick={() => appendCatFilesRef.current?.click()}
+                      >
+                        <Plus size={14} />
+                        <span>Add Pages</span>
+                      </button>
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    className="icon-btn custom-pack-delete-btn"
+                    onClick={async () => {
+                      if (
+                        !window.confirm(
+                          `Remove category "${activeCustomCategory.label}"? Any saved drawings in My Book will still be kept.`,
+                        )
+                      ) {
+                        return;
+                      }
+                      await onDeleteCustomCategory(activeCustomCategory.id);
+                      setCategory('all');
+                    }}
+                  >
+                    <Trash2 size={14} />
+                    <span>Remove</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <div
+              ref={attachSheetsBody}
+              className="gallery-body"
+              onScroll={(e) => {
+                onChangeViewState({ scrollTop: e.currentTarget.scrollTop });
+              }}
+            >
               {filteredSheets.length === 0 && !showBlankCard ? (
                 <div className="empty-state">
                   <h3>No matching pages</h3>
@@ -526,16 +1000,17 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                       onClick={() => onSelectSheet(sheet)}
                     >
                       <div className="sheet-card-thumb">
-                        <SheetThumbImg src={sheet.svgUrl} alt={sheet.title} />
+                        <SheetThumbImg
+                          src={sheet.svgUrl}
+                          alt={sheet.title}
+                          observeVisibility={observeSheetVisibility}
+                        />
                         <span className="difficulty-tag">{sheet.difficulty}</span>
                       </div>
                       <div className="sheet-card-info">
                         <span className="sheet-card-name">{sheet.title}</span>
                         <span className="sheet-card-sub">
-                          <span>
-                            {SHEET_CATEGORIES.find((c) => c.id === sheet.category)?.label ??
-                              sheet.category}
-                          </span>
+                          <span>{categoryLabelMap.get(sheet.category) ?? sheet.category}</span>
                           <span>{sheet.license.split(' ')[0]}</span>
                         </span>
                       </div>
@@ -549,7 +1024,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
 
         {tab === 'saved' && (
           <>
-            <div className="gallery-filter-bar">
+            <div className="gallery-filter-bar gallery-saved-bar">
               <span style={{ fontSize: '0.86rem', fontWeight: 700, color: 'var(--ink-muted)' }}>
                 Saved on this device. Back up or import your drawings anytime.
               </span>
@@ -585,7 +1060,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
               </div>
             </div>
 
-            <div className="gallery-body">
+            <div ref={setSavedBodyEl} className="gallery-body">
               {savedArtworks.length === 0 ? (
                 <div className="empty-state">
                   <h3>Your coloring book is empty</h3>
@@ -631,6 +1106,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                           <SavedArtworkThumb
                             artwork={artwork}
                             thumbnailDataUrl={thumbnailDataUrl}
+                            observeVisibility={observeSavedVisibility}
                             onCacheThumbnail={onCacheThumbnail}
                           />
                           <span className="difficulty-tag">
@@ -686,10 +1162,9 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
         {tab === 'credits' && (
           <div className="gallery-body">
             <p className="credits-intro">
-              Bundled coloring sheets come from open-licensed repositories and PokéAPI Dream World
-              vectors. Pastelki sheets (MIT) are converted to black-line drawings; Vector Coloring
-              Pages sheets are shared under CC-BY-SA-4.0 (with individual drawings in the Public
-              Domain); Pokémon sheets from PokéAPI Sprites are converted for personal,
+              Original sheets are released under CC0-1.0. Open-licensed bundled sheets include
+              Pastelki Assets (MIT) converted to black-line drawings and Vector Coloring Pages
+              (CC-BY-SA-4.0 / Public Domain). Pokémon sheets are included for personal,
               non-commercial coloring.
             </p>
             <div className="credits-list">
@@ -700,24 +1175,6 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                     <span className="credit-meta">
                       {sheet.author} · {sheet.sourceName} · {sheet.license}
                     </span>
-                  </div>
-                  <div className="credit-links">
-                    <a
-                      className="credit-link"
-                      href={sheet.sourceUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      Source SVG
-                    </a>
-                    <a
-                      className="credit-link"
-                      href={sheet.licenseUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      License
-                    </a>
                   </div>
                 </div>
               ))}

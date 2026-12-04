@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file coloring/v1/artwork.proto.
  */
 export const file_coloring_v1_artwork: GenFile = /*@__PURE__*/
-  fileDesc("Chljb2xvcmluZy92MS9hcnR3b3JrLnByb3RvEgtjb2xvcmluZy52MSJDCgtTdHJva2VQb2ludBIJCgF4GAEgASgCEgkKAXkYAiABKAISEAoIcHJlc3N1cmUYAyABKAISDAoEdGlsdBgEIAEoAiKeAQoPU3Ryb2tlT3BlcmF0aW9uEiUKBHRvb2wYASABKA4yFy5jb2xvcmluZy52MS5TdHJva2VUb29sEg0KBWNvbG9yGAIgASgJEg8KB29wYWNpdHkYAyABKAISDAoEc2l6ZRgEIAEoAhIMCgRzZWVkGAUgASgNEigKBnBvaW50cxgGIAMoCzIYLmNvbG9yaW5nLnYxLlN0cm9rZVBvaW50Il8KDUZpbGxPcGVyYXRpb24SCQoBeBgBIAEoAhIJCgF5GAIgASgCEg0KBWNvbG9yGAMgASgJEg8KB29wYWNpdHkYBCABKAISGAoQZHluYW1pY19ib3VuZGFyeRgFIAEoCCKaAQoQRHJhd2luZ09wZXJhdGlvbhIKCgJpZBgBIAEoCRIUCgx0aW1lc3RhbXBfbXMYAiABKAMSLgoGc3Ryb2tlGAMgASgLMhwuY29sb3JpbmcudjEuU3Ryb2tlT3BlcmF0aW9uSAASKgoEZmlsbBgEIAEoCzIaLmNvbG9yaW5nLnYxLkZpbGxPcGVyYXRpb25IAEIICgZhY3Rpb24i+AEKDFNhdmVkQXJ0d29yaxIKCgJpZBgBIAEoCRIQCghzaGVldF9pZBgCIAEoCRITCgtzaGVldF90aXRsZRgDIAEoCRIYChBjdXN0b21fc2hlZXRfc3ZnGAQgASgJEjEKCm9wZXJhdGlvbnMYBSADKAsyHS5jb2xvcmluZy52MS5EcmF3aW5nT3BlcmF0aW9uEg4KBmN1cnNvchgGIAEoDRIVCg1jcmVhdGVkX2F0X21zGAcgASgDEhUKDXVwZGF0ZWRfYXRfbXMYCCABKAMSEgoKdHJhY2VfbW9kZRgJIAEoCBIWCg5wYWxldHRlX2NvbG9ycxgKIAMoCSJaChNDb2xvcmluZ0Jvb2tBcmNoaXZlEhYKDnNjaGVtYV92ZXJzaW9uGAEgASgNEisKCGFydHdvcmtzGAIgAygLMhkuY29sb3JpbmcudjEuU2F2ZWRBcnR3b3JrKokBCgpTdHJva2VUb29sEhsKF1NUUk9LRV9UT09MX1VOU1BFQ0lGSUVEEAASFgoSU1RST0tFX1RPT0xfTUFSS0VSEAESFgoSU1RST0tFX1RPT0xfQ1JBWU9OEAISFgoSU1RST0tFX1RPT0xfRVJBU0VSEAMSFgoSU1RST0tFX1RPT0xfUEVOQ0lMEARiBnByb3RvMw");
+  fileDesc("Chljb2xvcmluZy92MS9hcnR3b3JrLnByb3RvEgtjb2xvcmluZy52MSJSCgtTdHJva2VQb2ludBIJCgF4GAEgASgCEgkKAXkYAiABKAISEAoIcHJlc3N1cmUYAyABKAISDAoEdGlsdBgEIAEoAhINCgVkdF9tcxgFIAEoAiKeAQoPU3Ryb2tlT3BlcmF0aW9uEiUKBHRvb2wYASABKA4yFy5jb2xvcmluZy52MS5TdHJva2VUb29sEg0KBWNvbG9yGAIgASgJEg8KB29wYWNpdHkYAyABKAISDAoEc2l6ZRgEIAEoAhIMCgRzZWVkGAUgASgNEigKBnBvaW50cxgGIAMoCzIYLmNvbG9yaW5nLnYxLlN0cm9rZVBvaW50Il8KDUZpbGxPcGVyYXRpb24SCQoBeBgBIAEoAhIJCgF5GAIgASgCEg0KBWNvbG9yGAMgASgJEg8KB29wYWNpdHkYBCABKAISGAoQZHluYW1pY19ib3VuZGFyeRgFIAEoCCKaAQoQRHJhd2luZ09wZXJhdGlvbhIKCgJpZBgBIAEoCRIUCgx0aW1lc3RhbXBfbXMYAiABKAMSLgoGc3Ryb2tlGAMgASgLMhwuY29sb3JpbmcudjEuU3Ryb2tlT3BlcmF0aW9uSAASKgoEZmlsbBgEIAEoCzIaLmNvbG9yaW5nLnYxLkZpbGxPcGVyYXRpb25IAEIICgZhY3Rpb24izAEKDFNhdmVNZXRhZGF0YRIaChJjcmVhdGVkX2J5X3ZlcnNpb24YASABKAkSHwoXbGFzdF93cml0dGVuX2J5X3ZlcnNpb24YAiABKAkSHAoUbGFzdF9yZWFkX2J5X3ZlcnNpb24YAyABKAkSFwoPbGFzdF9yZWFkX2F0X21zGAQgASgDEhIKCnNhdmVfY291bnQYBSABKA0SHQoVbGFzdF93cml0dGVuX3BsYXRmb3JtGAYgASgJEhUKDXNlZW5fdmVyc2lvbnMYByADKAkipQIKDFNhdmVkQXJ0d29yaxIKCgJpZBgBIAEoCRIQCghzaGVldF9pZBgCIAEoCRITCgtzaGVldF90aXRsZRgDIAEoCRIYChBjdXN0b21fc2hlZXRfc3ZnGAQgASgJEjEKCm9wZXJhdGlvbnMYBSADKAsyHS5jb2xvcmluZy52MS5EcmF3aW5nT3BlcmF0aW9uEg4KBmN1cnNvchgGIAEoDRIVCg1jcmVhdGVkX2F0X21zGAcgASgDEhUKDXVwZGF0ZWRfYXRfbXMYCCABKAMSEgoKdHJhY2VfbW9kZRgJIAEoCBIWCg5wYWxldHRlX2NvbG9ycxgKIAMoCRIrCghtZXRhZGF0YRgLIAEoCzIZLmNvbG9yaW5nLnYxLlNhdmVNZXRhZGF0YSKPAQoTQ29sb3JpbmdCb29rQXJjaGl2ZRIWCg5zY2hlbWFfdmVyc2lvbhgBIAEoDRIrCghhcnR3b3JrcxgCIAMoCzIZLmNvbG9yaW5nLnYxLlNhdmVkQXJ0d29yaxIbChNleHBvcnRlZF9ieV92ZXJzaW9uGAMgASgJEhYKDmV4cG9ydGVkX2F0X21zGAQgASgDKp4BCgpTdHJva2VUb29sEhsKF1NUUk9LRV9UT09MX1VOU1BFQ0lGSUVEEAASFgoSU1RST0tFX1RPT0xfTUFSS0VSEAESFgoSU1RST0tFX1RPT0xfQ1JBWU9OEAISFgoSU1RST0tFX1RPT0xfRVJBU0VSEAMSFgoSU1RST0tFX1RPT0xfUEVOQ0lMEAQSEwoPU1RST0tFX1RPT0xfUEVOEAViBnByb3RvMw");
 
 /**
  * Normalized point along a freehand stroke.
@@ -42,6 +42,13 @@ export type StrokePoint = Message<"coloring.v1.StrokePoint"> & {
    * @generated from field: float tilt = 4;
    */
   tilt: number;
+
+  /**
+   * Elapsed milliseconds since the previous point (0 on first point or legacy strokes).
+   *
+   * @generated from field: float dt_ms = 5;
+   */
+  dtMs: number;
 };
 
 /**
@@ -187,6 +194,69 @@ export const DrawingOperationSchema: GenMessage<DrawingOperation> = /*@__PURE__*
   messageDesc(file_coloring_v1_artwork, 3);
 
 /**
+ * Debugging and provenance metadata recorded alongside a saved artwork.
+ *
+ * @generated from message coloring.v1.SaveMetadata
+ */
+export type SaveMetadata = Message<"coloring.v1.SaveMetadata"> & {
+  /**
+   * App version (git tag or short commit hash) that first created this artwork.
+   *
+   * @generated from field: string created_by_version = 1;
+   */
+  createdByVersion: string;
+
+  /**
+   * App version that last wrote/saved this artwork.
+   *
+   * @generated from field: string last_written_by_version = 2;
+   */
+  lastWrittenByVersion: string;
+
+  /**
+   * App version that last opened/read this artwork.
+   *
+   * @generated from field: string last_read_by_version = 3;
+   */
+  lastReadByVersion: string;
+
+  /**
+   * Epoch milliseconds when this artwork was last opened/read.
+   *
+   * @generated from field: int64 last_read_at_ms = 4;
+   */
+  lastReadAtMs: bigint;
+
+  /**
+   * Number of times this artwork has been saved.
+   *
+   * @generated from field: uint32 save_count = 5;
+   */
+  saveCount: number;
+
+  /**
+   * Compact browser/platform summary recorded on last write.
+   *
+   * @generated from field: string last_written_platform = 6;
+   */
+  lastWrittenPlatform: string;
+
+  /**
+   * Distinct app versions that have read or written this artwork (most recent capped).
+   *
+   * @generated from field: repeated string seen_versions = 7;
+   */
+  seenVersions: string[];
+};
+
+/**
+ * Describes the message coloring.v1.SaveMetadata.
+ * Use `create(SaveMetadataSchema)` to create a new message.
+ */
+export const SaveMetadataSchema: GenMessage<SaveMetadata> = /*@__PURE__*/
+  messageDesc(file_coloring_v1_artwork, 4);
+
+/**
  * Persisted coloring artwork. Stores only the ordered sequence of strokes and fills,
  * never a flattened raster image.
  *
@@ -253,6 +323,13 @@ export type SavedArtwork = Message<"coloring.v1.SavedArtwork"> & {
    * @generated from field: repeated string palette_colors = 10;
    */
   paletteColors: string[];
+
+  /**
+   * Debugging metadata (app versions that created, read, and wrote this save).
+   *
+   * @generated from field: coloring.v1.SaveMetadata metadata = 11;
+   */
+  metadata?: SaveMetadata | undefined;
 };
 
 /**
@@ -260,7 +337,7 @@ export type SavedArtwork = Message<"coloring.v1.SavedArtwork"> & {
  * Use `create(SavedArtworkSchema)` to create a new message.
  */
 export const SavedArtworkSchema: GenMessage<SavedArtwork> = /*@__PURE__*/
-  messageDesc(file_coloring_v1_artwork, 4);
+  messageDesc(file_coloring_v1_artwork, 5);
 
 /**
  * Container message for exporting/importing a user's local coloring book archive.
@@ -277,6 +354,20 @@ export type ColoringBookArchive = Message<"coloring.v1.ColoringBookArchive"> & {
    * @generated from field: repeated coloring.v1.SavedArtwork artworks = 2;
    */
   artworks: SavedArtwork[];
+
+  /**
+   * App version (git tag or short commit hash) that exported this archive.
+   *
+   * @generated from field: string exported_by_version = 3;
+   */
+  exportedByVersion: string;
+
+  /**
+   * Epoch milliseconds when this archive was exported.
+   *
+   * @generated from field: int64 exported_at_ms = 4;
+   */
+  exportedAtMs: bigint;
 };
 
 /**
@@ -284,7 +375,7 @@ export type ColoringBookArchive = Message<"coloring.v1.ColoringBookArchive"> & {
  * Use `create(ColoringBookArchiveSchema)` to create a new message.
  */
 export const ColoringBookArchiveSchema: GenMessage<ColoringBookArchive> = /*@__PURE__*/
-  messageDesc(file_coloring_v1_artwork, 5);
+  messageDesc(file_coloring_v1_artwork, 6);
 
 /**
  * @generated from enum coloring.v1.StrokeTool
@@ -314,6 +405,11 @@ export enum StrokeTool {
    * @generated from enum value: STROKE_TOOL_PENCIL = 4;
    */
   PENCIL = 4,
+
+  /**
+   * @generated from enum value: STROKE_TOOL_PEN = 5;
+   */
+  PEN = 5,
 }
 
 /**

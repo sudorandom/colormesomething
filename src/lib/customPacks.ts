@@ -1,0 +1,538 @@
+import { convertUploadedFileToLineArt } from './lineArt';
+import { FALLBACK_QUICK_COLORS, type ColoringSheet, type SheetDifficulty } from '../types/sheets';
+
+export interface CustomCategorySheet {
+  id: string;
+  title: string;
+  difficulty: SheetDifficulty;
+  /** Remote URL (for GitHub/manifest packs) or empty for local uploads */
+  svgUrl: string;
+  /** Cached or locally uploaded inline SVG markup */
+  inlineSvg?: string;
+  suggestedColors?: string[];
+}
+
+export interface CustomCategory {
+  id: string;
+  label: string;
+  sourceUrl?: string;
+  createdAtMs: number;
+  updatedAtMs: number;
+  sheets: CustomCategorySheet[];
+}
+
+export interface ParsedGitHubUrl {
+  kind: 'contents' | 'raw';
+  apiUrl?: string;
+  rawUrl?: string;
+  defaultLabel: string;
+  baseRawUrl?: string;
+  owner?: string;
+  repo?: string;
+  ref?: string;
+  folderPath?: string;
+}
+
+const PACKS_DB_NAME = 'squirrel-coloring-packs-db';
+const PACKS_DB_VERSION = 1;
+const PACKS_STORE_NAME = 'categories';
+
+/**
+ * Clean, open-licensed sample GitHub pack URLs users can try with one tap
+ * or replace with any GitHub repo / folder / pack.json URL of their own.
+ */
+export const SAMPLE_GITHUB_PACK_PRESETS: { label: string; categoryName: string; url: string }[] = [
+  {
+    label: 'PokeAPI Dream World',
+    categoryName: 'Dream World',
+    url: 'https://github.com/PokeAPI/sprites/tree/master/sprites/pokemon/other/dream-world',
+  },
+  {
+    label: 'Pastelki Assets',
+    categoryName: 'Pastelki',
+    url: 'https://github.com/tobob/pastelki-assets',
+  },
+  {
+    label: 'Open Coloring Archive',
+    categoryName: 'Open Archive',
+    url: 'https://github.com/pavelkukov/coloring-pages/tree/master/images',
+  },
+  {
+    label: 'Pokémon TCG 151 Cards',
+    categoryName: 'TCG 151 Cards',
+    url: 'https://github.com/PokemonTCG/pokemon-tcg-data/blob/master/cards/en/sv3pt5.json',
+  },
+];
+
+function openPacksDb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(PACKS_DB_NAME, PACKS_DB_VERSION);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(PACKS_STORE_NAME)) {
+        db.createObjectStore(PACKS_STORE_NAME, { keyPath: 'id' });
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error ?? new Error('Failed to open custom categories DB'));
+  });
+}
+
+export async function listCustomCategories(): Promise<CustomCategory[]> {
+  if (typeof indexedDB === 'undefined') return [];
+  const db = await openPacksDb();
+  const records = await new Promise<CustomCategory[]>((resolve, reject) => {
+    const tx = db.transaction(PACKS_STORE_NAME, 'readonly');
+    const req = tx.objectStore(PACKS_STORE_NAME).getAll();
+    req.onsuccess = () => resolve((req.result as CustomCategory[]) ?? []);
+    req.onerror = () => reject(req.error ?? new Error('Failed to list custom categories'));
+  });
+  db.close();
+  records.sort((a, b) => a.createdAtMs - b.createdAtMs);
+  return records;
+}
+
+export async function saveCustomCategory(category: CustomCategory): Promise<void> {
+  const db = await openPacksDb();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(PACKS_STORE_NAME, 'readwrite');
+    tx.objectStore(PACKS_STORE_NAME).put(category);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error ?? new Error('Failed to save custom category'));
+  });
+  db.close();
+}
+
+export async function deleteCustomCategory(id: string): Promise<void> {
+  const db = await openPacksDb();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(PACKS_STORE_NAME, 'readwrite');
+    tx.objectStore(PACKS_STORE_NAME).delete(id);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error ?? new Error('Failed to delete custom category'));
+  });
+  db.close();
+}
+
+export function slugifyCategoryId(name: string): string {
+  const slug = name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 32);
+  return `custom-${slug || 'pack'}-${Date.now().toString(36)}`;
+}
+
+export function humanizeFilename(filename: string): string {
+  const base = filename
+    .split('/')
+    .pop()
+    ?.replace(/\.[^.]+$/, '')
+    .replace(/[_-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!base) return 'Untitled Page';
+  return base.replace(/\b[a-z]/g, (ch) => ch.toUpperCase());
+}
+
+/**
+ * Parses a user-supplied GitHub repository/folder URL, GitHub blob JSON URL,
+ * or arbitrary direct pack manifest URL into fetchable endpoints.
+ */
+export function parsePackSourceUrl(rawInput: string): ParsedGitHubUrl {
+  const trimmed = rawInput.trim();
+  let url: URL;
+  try {
+    url = new URL(trimmed);
+  } catch {
+    throw new Error('Please enter a valid https:// URL');
+  }
+
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') {
+    throw new Error('Only http:// and https:// URLs are supported');
+  }
+
+  const host = url.hostname.toLowerCase();
+  const parts = url.pathname.split('/').filter(Boolean);
+
+  if (host === 'github.com' && parts.length >= 2) {
+    const owner = parts[0];
+    const repo = parts[1].replace(/\.git$/i, '');
+
+    // Direct blob link to a JSON manifest -> convert to raw.githubusercontent.com
+    if (parts[2] === 'blob' && parts.length >= 5) {
+      const ref = parts[3];
+      const filePath = parts.slice(4).join('/');
+      const rawUrl = `https://raw.githubusercontent.com/${owner}/${repo}/${ref}/${filePath}`;
+      const dirParts = parts.slice(4, -1);
+      const baseRawUrl = `https://raw.githubusercontent.com/${owner}/${repo}/${ref}/${
+        dirParts.length > 0 ? `${dirParts.join('/')}/` : ''
+      }`;
+      return {
+        kind: 'raw',
+        rawUrl,
+        baseRawUrl,
+        defaultLabel: humanizeFilename(repo),
+      };
+    }
+
+    // Folder tree URL: https://github.com/owner/repo/tree/branch/sub/dir
+    if (parts[2] === 'tree' && parts.length >= 4) {
+      const ref = parts[3];
+      const folderPath = parts.slice(4).join('/');
+      const apiPath = folderPath ? `/${folderPath}` : '';
+      const labelSource = parts.length > 4 ? parts[parts.length - 1] : repo;
+      return {
+        kind: 'contents',
+        apiUrl: `https://api.github.com/repos/${owner}/${repo}/contents${apiPath}?ref=${encodeURIComponent(ref)}`,
+        baseRawUrl: `https://raw.githubusercontent.com/${owner}/${repo}/${ref}/${
+          folderPath ? `${folderPath}/` : ''
+        }`,
+        defaultLabel: humanizeFilename(labelSource),
+        owner,
+        repo,
+        ref,
+        folderPath,
+      };
+    }
+
+    // Bare repo URL: https://github.com/owner/repo
+    return {
+      kind: 'contents',
+      apiUrl: `https://api.github.com/repos/${owner}/${repo}/contents`,
+      defaultLabel: humanizeFilename(repo),
+      owner,
+      repo,
+      folderPath: '',
+    };
+  }
+
+  // Any direct JSON manifest URL (raw.githubusercontent.com, GitHub Pages, custom host)
+  const dirUrl = new URL('.', url).toString();
+  const lastSeg = parts[parts.length - 1] || host;
+  const labelFromPath =
+    lastSeg.endsWith('.json') && parts.length >= 2 ? parts[parts.length - 2] : lastSeg;
+  return {
+    kind: 'raw',
+    rawUrl: url.toString(),
+    baseRawUrl: dirUrl,
+    defaultLabel: humanizeFilename(labelFromPath),
+  };
+}
+
+interface RawManifestItem {
+  id?: string;
+  title?: string;
+  name?: string;
+  number?: string;
+  supertype?: string;
+  svgUrl?: string;
+  url?: string;
+  file?: string;
+  images?: {
+    small?: string;
+    large?: string;
+  };
+  difficulty?: string;
+  suggestedColors?: string[];
+  palette?: string[];
+}
+
+function resolveSheetUrl(raw: string, baseRawUrl?: string): string {
+  const trimmed = raw.trim();
+  if (/^https?:\/\//i.test(trimmed) || trimmed.startsWith('data:')) {
+    return trimmed;
+  }
+  if (!baseRawUrl) return trimmed;
+  // Strip leading slash when resolving relative to a GitHub raw base
+  const rel = trimmed.startsWith('/') ? trimmed.slice(1) : trimmed;
+  return new URL(rel, baseRawUrl).toString();
+}
+
+function parseManifestJson(
+  payload: unknown,
+  categoryId: string,
+  baseRawUrl?: string,
+): { label?: string; sheets: CustomCategorySheet[] } {
+  let label: string | undefined;
+  let list: RawManifestItem[] = [];
+
+  if (Array.isArray(payload)) {
+    list = payload as RawManifestItem[];
+  } else if (payload && typeof payload === 'object') {
+    const obj = payload as Record<string, unknown>;
+    if (typeof obj.category === 'string') label = obj.category.trim();
+    else if (typeof obj.title === 'string') label = obj.title.trim();
+    else if (typeof obj.name === 'string') label = obj.name.trim();
+
+    if (Array.isArray(obj.sheets)) {
+      list = obj.sheets as RawManifestItem[];
+    } else if (Array.isArray(obj.pages)) {
+      list = obj.pages as RawManifestItem[];
+    }
+  }
+
+  const sheets: CustomCategorySheet[] = [];
+  const seenNames = new Map<string, number>();
+  for (let i = 0; i < list.length; i++) {
+    const item = list[i];
+    // Support both standard pack manifests and PokemonTCG/pokemon-tcg-data card JSON arrays
+    if (item.supertype && item.supertype !== 'Pokémon' && item.images) {
+      continue;
+    }
+    const rawUrl = item.svgUrl || item.url || item.file || item.images?.large || item.images?.small;
+    if (!rawUrl || typeof rawUrl !== 'string') continue;
+    const resolvedUrl = resolveSheetUrl(rawUrl, baseRawUrl);
+    const baseTitle =
+      typeof item.title === 'string' && item.title.trim().length > 0
+        ? item.title.trim()
+        : typeof item.name === 'string' && item.name.trim().length > 0
+          ? item.name.trim()
+          : humanizeFilename(rawUrl);
+    const count = (seenNames.get(baseTitle) ?? 0) + 1;
+    seenNames.set(baseTitle, count);
+    const title = count > 1 && item.number ? `${baseTitle} #${item.number}` : baseTitle;
+    const diff: SheetDifficulty =
+      item.difficulty === 'easy' || item.difficulty === 'detailed' ? item.difficulty : 'medium';
+    const colors = Array.isArray(item.suggestedColors)
+      ? item.suggestedColors
+      : Array.isArray(item.palette)
+        ? item.palette
+        : undefined;
+    sheets.push({
+      id: `${categoryId}:${item.id || `item-${i}`}`,
+      title,
+      difficulty: diff,
+      svgUrl: resolvedUrl,
+      suggestedColors: colors && colors.length > 0 ? colors.slice(0, 6) : [...FALLBACK_QUICK_COLORS],
+    });
+  }
+
+  return { label, sheets };
+}
+
+interface GitHubContentItem {
+  name: string;
+  type: 'file' | 'dir' | string;
+  download_url: string | null;
+}
+
+/**
+ * Fetches a remote sheet pack from a GitHub repo/folder URL or JSON manifest URL.
+ */
+export async function fetchRemoteCategoryPack(
+  sourceUrl: string,
+  customLabel?: string,
+  existingId?: string,
+): Promise<CustomCategory> {
+  const parsed = parsePackSourceUrl(sourceUrl);
+  const id = existingId || slugifyCategoryId(customLabel || parsed.defaultLabel);
+  const now = Date.now();
+
+  if (parsed.kind === 'raw' && parsed.rawUrl) {
+    const res = await fetch(parsed.rawUrl);
+    if (!res.ok) {
+      throw new Error(`Could not load pack manifest (${res.status})`);
+    }
+    const json = (await res.json()) as unknown;
+    const { label, sheets } = parseManifestJson(json, id, parsed.baseRawUrl);
+    if (sheets.length === 0) {
+      throw new Error('No coloring sheets found in that manifest');
+    }
+    return {
+      id,
+      label: customLabel?.trim() || label || parsed.defaultLabel,
+      sourceUrl: sourceUrl.trim(),
+      createdAtMs: now,
+      updatedAtMs: now,
+      sheets,
+    };
+  }
+
+  if (!parsed.apiUrl) {
+    throw new Error('Unsupported pack URL');
+  }
+
+  const res = await fetch(parsed.apiUrl, {
+    headers: { Accept: 'application/vnd.github+json' },
+  });
+  if (!res.ok) {
+    if (res.status === 404) {
+      throw new Error('GitHub repository or folder not found (must be public)');
+    }
+    if (res.status === 403) {
+      throw new Error('GitHub API rate limit reached; try a direct raw pack.json URL instead');
+    }
+    throw new Error(`GitHub request failed (${res.status})`);
+  }
+
+  const entries = (await res.json()) as GitHubContentItem[] | GitHubContentItem;
+  if (!Array.isArray(entries)) {
+    throw new Error('Expected a GitHub folder containing SVG files or a pack.json manifest');
+  }
+
+  // Prefer a pack.json / sheets.json manifest if present in the folder
+  const manifestFile = entries.find(
+    (entry) =>
+      entry.type === 'file' &&
+      entry.download_url &&
+      /^(?:pack|sheets)\.json$/i.test(entry.name),
+  );
+  if (manifestFile?.download_url) {
+    const manifestRes = await fetch(manifestFile.download_url);
+    if (manifestRes.ok) {
+      const json = (await manifestRes.json()) as unknown;
+      const base = new URL('.', manifestFile.download_url).toString();
+      const { label, sheets } = parseManifestJson(json, id, base);
+      if (sheets.length > 0) {
+        return {
+          id,
+          label: customLabel?.trim() || label || parsed.defaultLabel,
+          sourceUrl: sourceUrl.trim(),
+          createdAtMs: now,
+          updatedAtMs: now,
+          sheets,
+        };
+      }
+    }
+  }
+
+  // Otherwise collect all supported image files (.svg, .png, .jpg, .jpeg, .webp) from the folder directly
+  const IMAGE_EXT_RE = /\.(svg|png|jpe?g|webp)$/i;
+  const imageFiles = entries
+    .filter(
+      (entry) =>
+        entry.type === 'file' &&
+        typeof entry.download_url === 'string' &&
+        IMAGE_EXT_RE.test(entry.name),
+    )
+    .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
+
+  if (imageFiles.length > 0) {
+    const sheets: CustomCategorySheet[] = imageFiles.map((file, idx) => ({
+      id: `${id}:${file.name.replace(IMAGE_EXT_RE, '') || idx}`,
+      title: humanizeFilename(file.name),
+      difficulty: 'medium',
+      svgUrl: file.download_url!,
+      suggestedColors: [...FALLBACK_QUICK_COLORS],
+    }));
+
+    return {
+      id,
+      label: customLabel?.trim() || parsed.defaultLabel,
+      sourceUrl: sourceUrl.trim(),
+      createdAtMs: now,
+      updatedAtMs: now,
+      sheets,
+    };
+  }
+
+  // Fallback for nested repositories/folders (such as tobob/pastelki-assets): recurse via Git Trees API
+  const hasSubdirs = entries.some((entry) => entry.type === 'dir');
+  if (hasSubdirs && parsed.owner && parsed.repo) {
+    let ref = parsed.ref;
+    if (!ref) {
+      const repoRes = await fetch(`https://api.github.com/repos/${parsed.owner}/${parsed.repo}`, {
+        headers: { Accept: 'application/vnd.github+json' },
+      });
+      if (repoRes.ok) {
+        const repoMeta = (await repoRes.json()) as { default_branch?: string };
+        ref = repoMeta.default_branch || 'main';
+      } else {
+        ref = 'main';
+      }
+    }
+    const treeRes = await fetch(
+      `https://api.github.com/repos/${parsed.owner}/${parsed.repo}/git/trees/${encodeURIComponent(ref)}?recursive=1`,
+      { headers: { Accept: 'application/vnd.github+json' } },
+    );
+    if (treeRes.ok) {
+      const treeData = (await treeRes.json()) as { tree?: { path: string; type: string }[] };
+      const prefix = parsed.folderPath ? `${parsed.folderPath.replace(/\/+$/, '')}/` : '';
+      const nestedImages = (treeData.tree || [])
+        .filter(
+          (node) =>
+            node.type === 'blob' &&
+            node.path.startsWith(prefix) &&
+            IMAGE_EXT_RE.test(node.path),
+        )
+        .sort((a, b) => a.path.localeCompare(b.path, undefined, { numeric: true, sensitivity: 'base' }));
+
+      if (nestedImages.length > 0) {
+        const sheets: CustomCategorySheet[] = nestedImages.map((node, idx) => {
+          const encodedPath = node.path.split('/').map(encodeURIComponent).join('/');
+          return {
+            id: `${id}:${node.path.replace(IMAGE_EXT_RE, '').replace(/\//g, '-') || idx}`,
+            title: humanizeFilename(node.path),
+            difficulty: 'medium',
+            svgUrl: `https://raw.githubusercontent.com/${parsed.owner}/${parsed.repo}/${encodeURIComponent(ref)}/${encodedPath}`,
+            suggestedColors: [...FALLBACK_QUICK_COLORS],
+          };
+        });
+        return {
+          id,
+          label: customLabel?.trim() || parsed.defaultLabel,
+          sourceUrl: sourceUrl.trim(),
+          createdAtMs: now,
+          updatedAtMs: now,
+          sheets,
+        };
+      }
+    }
+  }
+
+  throw new Error('No .svg, .png, .jpg, or .webp images found in that GitHub repository or folder');
+}
+
+/**
+ * Converts uploaded local files into CustomCategorySheet entries stored offline.
+ */
+export async function buildSheetsFromFiles(
+  categoryId: string,
+  files: FileList | File[],
+): Promise<CustomCategorySheet[]> {
+  const arr = Array.from(files);
+  const out: CustomCategorySheet[] = [];
+  for (let i = 0; i < arr.length; i++) {
+    const file = arr[i];
+    const { svg, suggestedColors } = await convertUploadedFileToLineArt(file);
+    const title = humanizeFilename(file.name);
+    out.push({
+      id: `${categoryId}:local-${Date.now().toString(36)}-${i}`,
+      title,
+      difficulty: 'medium',
+      svgUrl: '',
+      inlineSvg: svg,
+      suggestedColors: suggestedColors.length >= 2 ? suggestedColors : [...FALLBACK_QUICK_COLORS],
+    });
+  }
+  return out;
+}
+
+/**
+ * Converts a CustomCategorySheet into the standard ColoringSheet shape used by the gallery.
+ */
+export function customSheetToColoringSheet(
+  category: CustomCategory,
+  sheet: CustomCategorySheet,
+): ColoringSheet {
+  const previewSrc =
+    sheet.inlineSvg && !sheet.svgUrl
+      ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(sheet.inlineSvg)}`
+      : sheet.svgUrl;
+  return {
+    id: sheet.id,
+    title: sheet.title,
+    category: category.id,
+    difficulty: sheet.difficulty,
+    svgUrl: previewSrc,
+    inlineSvg: sheet.inlineSvg,
+    suggestedColors: sheet.suggestedColors ?? [...FALLBACK_QUICK_COLORS],
+    sourceName: category.label,
+    author: 'Custom Category',
+    license: 'Custom',
+    licenseUrl: '',
+    sourceUrl: category.sourceUrl ?? '',
+    adapted: false,
+  };
+}

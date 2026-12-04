@@ -25,6 +25,7 @@ const OPACITY_PRESETS = [0.25, 0.5, 0.75, 1];
 const TOOL_TITLES: Record<DockToolId, string> = {
   fill: 'Fill Opacity',
   pencil: 'Pencil',
+  pen: 'Ink Pen',
   marker: 'Marker',
   crayon: 'Crayon',
   eraser: 'Eraser',

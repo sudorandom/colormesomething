@@ -1,9 +1,9 @@
-import React, { useRef } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronDown, PenTool, Plus } from 'lucide-react';
 import { StrokeTool } from '../gen/coloring/v1/artwork_pb';
 import { isLightColor } from '../lib/color';
 
-export type DockToolId = 'fill' | 'pencil' | 'marker' | 'crayon' | 'eraser';
+export type DockToolId = 'fill' | 'pencil' | 'pen' | 'marker' | 'crayon' | 'eraser';
 
 interface PencilKitDockProps {
   activeTool: DockToolId;
@@ -28,7 +28,7 @@ interface PencilKitDockProps {
  * Each coloring tool reflects the user's live color and opacity on its tip and barrel band.
  */
 const FillBucketToolSvg: React.FC<{ color: string; opacity: number }> = ({ color, opacity }) => (
-  <svg viewBox="0 0 44 68" className="pk-tool-svg" aria-hidden="true">
+  <svg viewBox="0 0 44 88" className="pk-tool-svg" aria-hidden="true">
     {/* Clean tilted paint bucket + falling paint drop */}
     <g transform="translate(0, 10)">
       {/* Falling paint drop */}
@@ -75,7 +75,7 @@ const FillBucketToolSvg: React.FC<{ color: string; opacity: number }> = ({ color
 );
 
 const PencilToolSvg: React.FC<{ color: string; opacity: number }> = ({ color, opacity }) => (
-  <svg viewBox="0 0 40 68" className="pk-tool-svg" aria-hidden="true">
+  <svg viewBox="0 0 40 88" className="pk-tool-svg" aria-hidden="true">
     {/* Graphite/colored tip */}
     <path d="M20 4 L15.8 14 L24.2 14 Z" fill={color} fillOpacity={Math.max(0.35, opacity)} />
     {/* Wood cone */}
@@ -94,9 +94,9 @@ const PencilToolSvg: React.FC<{ color: string; opacity: number }> = ({ color, op
       strokeWidth="1.6"
       strokeLinejoin="round"
     />
-    {/* Wooden hexagonal barrel */}
+    {/* Wooden hexagonal barrel extending past bottom clip edge */}
     <path
-      d="M12 24 L12 68 L28 68 L28 24 Z"
+      d="M12 24 L12 92 L28 92 L28 24 Z"
       fill="#F5F5F7"
       stroke="#1C1C1E"
       strokeWidth="1.6"
@@ -104,13 +104,67 @@ const PencilToolSvg: React.FC<{ color: string; opacity: number }> = ({ color, op
     {/* Colored collar band */}
     <rect x="12.8" y="29" width="14.4" height="8" fill={color} fillOpacity={Math.max(0.3, opacity)} />
     {/* Facet lines */}
-    <line x1="17.2" y1="24" x2="17.2" y2="68" stroke="rgba(28,28,30,0.16)" strokeWidth="1.1" />
-    <line x1="22.8" y1="24" x2="22.8" y2="68" stroke="rgba(28,28,30,0.16)" strokeWidth="1.1" />
+    <line x1="17.2" y1="24" x2="17.2" y2="92" stroke="rgba(28,28,30,0.16)" strokeWidth="1.1" />
+    <line x1="22.8" y1="24" x2="22.8" y2="92" stroke="rgba(28,28,30,0.16)" strokeWidth="1.1" />
+  </svg>
+);
+
+const PenToolSvg: React.FC<{ color: string; opacity: number }> = ({ color, opacity }) => (
+  <svg viewBox="0 0 40 88" className="pk-tool-svg" aria-hidden="true">
+    {/* Metallic fountain-pen nib */}
+    <path
+      d="M20 3.5 L26.2 15.5 L23.2 23 L16.8 23 L13.8 15.5 Z"
+      fill="#E9E9EE"
+      stroke="#1C1C1E"
+      strokeWidth="1.55"
+      strokeLinejoin="round"
+    />
+    {/* Ink-dipped tip */}
+    <path
+      d="M20 3.5 L23 9.8 L17 9.8 Z"
+      fill={color}
+      fillOpacity={Math.max(0.45, opacity)}
+    />
+    {/* Nib slit and breather hole */}
+    <line x1="20" y1="4.5" x2="20" y2="14.5" stroke="#1C1C1E" strokeWidth="1.2" strokeLinecap="round" />
+    <circle cx="20" cy="15.2" r="1.55" fill="#1C1C1E" />
+    {/* Tapered dark grip section */}
+    <path
+      d="M15.2 23 L24.8 23 L27.6 31.5 L12.4 31.5 Z"
+      fill="#2C2C2E"
+      stroke="#1C1C1E"
+      strokeWidth="1.55"
+      strokeLinejoin="round"
+    />
+    {/* Glossy ink pen barrel extending past bottom clip edge */}
+    <rect
+      x="11.8"
+      y="31.5"
+      width="16.4"
+      height="60"
+      rx="1.5"
+      fill="#F5F5F7"
+      stroke="#1C1C1E"
+      strokeWidth="1.6"
+    />
+    {/* Metallic collar ring */}
+    <rect x="12.5" y="32.2" width="15" height="2.6" fill="#C7C7CC" />
+    {/* Live ink color band */}
+    <rect
+      x="12.6"
+      y="36.5"
+      width="14.8"
+      height="13"
+      fill={color}
+      fillOpacity={Math.max(0.32, opacity)}
+    />
+    {/* Specular barrel highlight */}
+    <rect x="14.6" y="34" width="2.4" height="54" rx="1.2" fill="rgba(255,255,255,0.45)" />
   </svg>
 );
 
 const MarkerToolSvg: React.FC<{ color: string; opacity: number }> = ({ color, opacity }) => (
-  <svg viewBox="0 0 40 68" className="pk-tool-svg" aria-hidden="true">
+  <svg viewBox="0 0 40 88" className="pk-tool-svg" aria-hidden="true">
     {/* Chisel felt nib */}
     <path
       d="M15 11 L24 5.5 L25.5 16 L14.5 16 Z"
@@ -128,12 +182,12 @@ const MarkerToolSvg: React.FC<{ color: string; opacity: number }> = ({ color, op
       strokeWidth="1.6"
       strokeLinejoin="round"
     />
-    {/* Wide marker barrel */}
+    {/* Wide marker barrel extending past bottom clip edge */}
     <rect
       x="10"
       y="27"
       width="20"
-      height="42"
+      height="65"
       rx="2"
       fill="#FFFFFF"
       stroke="#1C1C1E"
@@ -149,12 +203,12 @@ const MarkerToolSvg: React.FC<{ color: string; opacity: number }> = ({ color, op
       fillOpacity={Math.max(0.25, opacity)}
     />
     {/* Soft specular highlight */}
-    <rect x="13.5" y="29" width="3" height="36" rx="1.5" fill="rgba(255,255,255,0.45)" />
+    <rect x="13.5" y="29" width="3" height="58" rx="1.5" fill="rgba(255,255,255,0.45)" />
   </svg>
 );
 
 const CrayonToolSvg: React.FC<{ color: string; opacity: number }> = ({ color, opacity }) => (
-  <svg viewBox="0 0 40 68" className="pk-tool-svg" aria-hidden="true">
+  <svg viewBox="0 0 40 88" className="pk-tool-svg" aria-hidden="true">
     {/* Tapered wax tip */}
     <path
       d="M16.5 7 L23.5 7 L27 23 L13 23 Z"
@@ -164,12 +218,12 @@ const CrayonToolSvg: React.FC<{ color: string; opacity: number }> = ({ color, op
       strokeWidth="1.6"
       strokeLinejoin="round"
     />
-    {/* Paper wrapper body */}
+    {/* Paper wrapper body extending past bottom clip edge */}
     <rect
       x="11.5"
       y="23"
       width="17"
-      height="46"
+      height="69"
       rx="1.5"
       fill={color}
       fillOpacity={Math.max(0.22, opacity * 0.85)}
@@ -186,11 +240,19 @@ const CrayonToolSvg: React.FC<{ color: string; opacity: number }> = ({ color, op
       strokeOpacity="0.65"
     />
     <ellipse cx="20" cy="48" rx="4.5" ry="6.5" fill="#1C1C1E" fillOpacity="0.22" />
+    <path
+      d="M12.3 61 Q16 58.5 20 61 T27.7 61"
+      fill="none"
+      stroke="#1C1C1E"
+      strokeWidth="1.8"
+      strokeOpacity="0.58"
+    />
+    <rect x="12.3" y="65" width="15.4" height="3.2" fill="#1C1C1E" fillOpacity="0.65" />
   </svg>
 );
 
 const EraserToolSvg: React.FC = () => (
-  <svg viewBox="0 0 40 68" className="pk-tool-svg" aria-hidden="true">
+  <svg viewBox="0 0 40 88" className="pk-tool-svg" aria-hidden="true">
     {/* Soft pink rubber tip */}
     <path
       d="M11 16 C11 10.5 14.5 8 20 8 C25.5 8 29 10.5 29 16 L29 29 L11 29 Z"
@@ -199,12 +261,12 @@ const EraserToolSvg: React.FC = () => (
       strokeWidth="1.6"
       strokeLinejoin="round"
     />
-    {/* Crisp paper sleeve */}
+    {/* Crisp paper sleeve extending past bottom clip edge */}
     <rect
       x="11"
       y="29"
       width="18"
-      height="40"
+      height="63"
       fill="#F4F4F7"
       stroke="#1C1C1E"
       strokeWidth="1.6"
@@ -218,6 +280,7 @@ const EraserToolSvg: React.FC = () => (
 const TOOLS: { id: DockToolId; label: string }[] = [
   { id: 'fill', label: 'Fill' },
   { id: 'pencil', label: 'Pencil' },
+  { id: 'pen', label: 'Ink Pen' },
   { id: 'marker', label: 'Marker' },
   { id: 'crayon', label: 'Crayon' },
   { id: 'eraser', label: 'Eraser' },
@@ -225,6 +288,7 @@ const TOOLS: { id: DockToolId; label: string }[] = [
 
 export function strokeToolToDockId(tool: StrokeTool): DockToolId {
   if (tool === StrokeTool.PENCIL) return 'pencil';
+  if (tool === StrokeTool.PEN) return 'pen';
   if (tool === StrokeTool.CRAYON) return 'crayon';
   if (tool === StrokeTool.ERASER) return 'eraser';
   return 'marker';
@@ -249,16 +313,125 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
 }) => {
   const longPressTimerRef = useRef<number | null>(null);
   const longPressTriggeredRef = useRef(false);
+  const lastSwatchTapRef = useRef<{ index: number; time: number } | null>(null);
+
+  // Draggable position for the collapsed floating tool bubble
+  const [minimizedPos, setMinimizedPos] = useState<{ x: number; y: number } | null>(null);
+  const [isDraggingMinimized, setIsDraggingMinimized] = useState(false);
+  const minimizedWrapRef = useRef<HTMLDivElement>(null);
+  const dragStateRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    originX: number;
+    originY: number;
+    moved: boolean;
+  } | null>(null);
+  const suppressMinimizedClickRef = useRef(false);
+
+  const clampMinimizedPos = useCallback((x: number, y: number) => {
+    const margin = 12;
+    const size = 52;
+    const maxX = Math.max(margin, window.innerWidth - size - margin);
+    const maxY = Math.max(margin, window.innerHeight - size - margin);
+    return {
+      x: Math.min(Math.max(x, margin), maxX),
+      y: Math.min(Math.max(y, margin), maxY),
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!minimizedPos) return;
+    const onResize = () => {
+      setMinimizedPos((prev) => (prev ? clampMinimizedPos(prev.x, prev.y) : null));
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, [minimizedPos, clampMinimizedPos]);
 
   if (collapsed) {
     return (
-      <div className="pk-dock-minimized-wrap" onPointerDown={(e) => e.stopPropagation()}>
+      <div
+        ref={minimizedWrapRef}
+        className="pk-dock-minimized-wrap"
+        style={
+          minimizedPos
+            ? { left: minimizedPos.x, top: minimizedPos.y, right: 'auto', bottom: 'auto' }
+            : undefined
+        }
+        onPointerDown={(e) => e.stopPropagation()}
+      >
         <button
           type="button"
-          className="pk-minimized-btn"
-          onClick={onToggleCollapsed}
-          aria-label="Show drawing tools"
-          title="Show tool palette"
+          className={`pk-minimized-btn ${isDraggingMinimized ? 'dragging' : ''}`}
+          onPointerDown={(e) => {
+            e.stopPropagation();
+            if (e.pointerType === 'mouse' && e.button !== 0) return;
+            const rect =
+              minimizedWrapRef.current?.getBoundingClientRect() ??
+              e.currentTarget.getBoundingClientRect();
+            dragStateRef.current = {
+              pointerId: e.pointerId,
+              startX: e.clientX,
+              startY: e.clientY,
+              originX: rect.left,
+              originY: rect.top,
+              moved: false,
+            };
+            suppressMinimizedClickRef.current = false;
+            try {
+              e.currentTarget.setPointerCapture(e.pointerId);
+            } catch {
+              // Ignore synthetic pointer capture errors
+            }
+          }}
+          onPointerMove={(e) => {
+            const drag = dragStateRef.current;
+            if (!drag || drag.pointerId !== e.pointerId) return;
+            const dx = e.clientX - drag.startX;
+            const dy = e.clientY - drag.startY;
+            if (!drag.moved && Math.hypot(dx, dy) > 6) {
+              drag.moved = true;
+              setIsDraggingMinimized(true);
+            }
+            if (drag.moved) {
+              setMinimizedPos(clampMinimizedPos(drag.originX + dx, drag.originY + dy));
+            }
+          }}
+          onPointerUp={(e) => {
+            const drag = dragStateRef.current;
+            if (!drag || drag.pointerId !== e.pointerId) return;
+            if (drag.moved) {
+              suppressMinimizedClickRef.current = true;
+            }
+            dragStateRef.current = null;
+            setIsDraggingMinimized(false);
+            try {
+              if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                e.currentTarget.releasePointerCapture(e.pointerId);
+              }
+            } catch {
+              // Ignore synthetic pointer capture errors
+            }
+          }}
+          onPointerCancel={(e) => {
+            const drag = dragStateRef.current;
+            if (!drag || drag.pointerId !== e.pointerId) return;
+            if (drag.moved) {
+              suppressMinimizedClickRef.current = true;
+            }
+            dragStateRef.current = null;
+            setIsDraggingMinimized(false);
+          }}
+          onClick={() => {
+            if (suppressMinimizedClickRef.current) {
+              suppressMinimizedClickRef.current = false;
+              return;
+            }
+            onToggleCollapsed();
+          }}
+          aria-label="Show drawing tools (drag to move)"
+          title="Tap to show tools, drag to move"
         >
           <span
             className="pk-minimized-dot"
@@ -303,6 +476,7 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
                 <span className="pk-tool-visual">
                   {tool.id === 'fill' && <FillBucketToolSvg color={color} opacity={opacity} />}
                   {tool.id === 'pencil' && <PencilToolSvg color={color} opacity={opacity} />}
+                  {tool.id === 'pen' && <PenToolSvg color={color} opacity={opacity} />}
                   {tool.id === 'marker' && <MarkerToolSvg color={color} opacity={opacity} />}
                   {tool.id === 'crayon' && <CrayonToolSvg color={color} opacity={opacity} />}
                   {tool.id === 'eraser' && <EraserToolSvg />}
@@ -342,7 +516,7 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
                   role="radio"
                   aria-checked={selected}
                   aria-label={`Color ${index + 1} (${hex})`}
-                  title={`${hex} (hold to change this color)`}
+                  title={`${hex} (double-click or hold to change)`}
                   className={`pk-color-dot ${selected ? 'selected' : ''}`}
                   style={{
                     backgroundColor: hex,
@@ -380,11 +554,32 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
                     e.preventDefault();
                     onEditSwatch(hex, index);
                   }}
+                  onDoubleClick={(e) => {
+                    e.preventDefault();
+                    lastSwatchTapRef.current = null;
+                    if (longPressTimerRef.current !== null) {
+                      window.clearTimeout(longPressTimerRef.current);
+                      longPressTimerRef.current = null;
+                    }
+                    onEditSwatch(hex, index);
+                  }}
                   onClick={() => {
                     if (longPressTriggeredRef.current) {
                       longPressTriggeredRef.current = false;
                       return;
                     }
+                    const now = performance.now();
+                    const last = lastSwatchTapRef.current;
+                    if (last && last.index === index && now - last.time < 360) {
+                      lastSwatchTapRef.current = null;
+                      if (longPressTimerRef.current !== null) {
+                        window.clearTimeout(longPressTimerRef.current);
+                        longPressTimerRef.current = null;
+                      }
+                      onEditSwatch(hex, index);
+                      return;
+                    }
+                    lastSwatchTapRef.current = { index, time: now };
                     onSelectSwatch(hex, index);
                   }}
                 />

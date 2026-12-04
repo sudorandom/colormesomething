@@ -6,6 +6,37 @@ export interface StrokePointLike {
   y: number;
   pressure: number;
   tilt: number;
+  dtMs?: number;
+}
+
+export const INK_DEFAULT_SPEED = 0.35; // normalized canvas-widths per second (1.0x baseline)
+const INK_SPEED_SMOOTHING = 0.28;
+
+/**
+ * Smooth capillary ink-flow multiplier based on drawing speed (canvas-widths / sec).
+ * Slower movement pools wider ink (~1.68x); brisk/fast motion pulls thinner (~0.32x).
+ */
+export function computeInkSpeedScale(speedWidthsPerSec: number): number {
+  const s = Number.isFinite(speedWidthsPerSec) ? Math.max(0, speedWidthsPerSec) : INK_DEFAULT_SPEED;
+  return 0.32 + 1.36 / (1 + s / INK_DEFAULT_SPEED);
+}
+
+/**
+ * Advances the smoothed ink speed (EMA) deterministically from consecutive stroke points.
+ * Returns the previous speed unchanged if timing metadata is absent (first point or legacy stroke).
+ */
+export function advanceInkSpeed(
+  prevSpeed: number,
+  prev: StrokePointLike,
+  curr: StrokePointLike,
+): number {
+  const dtMs = curr.dtMs ?? 0;
+  if (!Number.isFinite(dtMs) || dtMs <= 0) {
+    return prevSpeed;
+  }
+  const distNorm = Math.hypot(curr.x - prev.x, curr.y - prev.y);
+  const instSpeed = Math.min(8, distNorm / (Math.max(1, dtMs) / 1000));
+  return prevSpeed * (1 - INK_SPEED_SMOOTHING) + instSpeed * INK_SPEED_SMOOTHING;
 }
 
 /**
@@ -27,6 +58,7 @@ function getEffectiveRadius(
   pressure: number,
   tilt: number,
   tool: StrokeTool,
+  inkSpeed: number = INK_DEFAULT_SPEED,
 ): number {
   const p = Number.isFinite(pressure) ? Math.max(0.08, Math.min(1, pressure)) : 0.65;
   const t = Number.isFinite(tilt) ? Math.max(0, Math.min(1, tilt)) : 0;
@@ -41,6 +73,13 @@ function getEffectiveRadius(
     // Crisp, fine sketching pencil for Trace mode: narrow responsive tip, slightly wider when tilted
     const scale = 0.22 + p * 0.48 + t * 0.35;
     return Math.max(1.1, (baseDiameterPx * scale) / 2);
+  }
+
+  if (tool === StrokeTool.PEN) {
+    // Expressive ink pen: slower movement pools thicker ink, faster sweeps taper crisp & fine
+    const speedScale = computeInkSpeedScale(inkSpeed);
+    const scale = (0.28 + p * 0.85 + t * 0.25) * speedScale;
+    return Math.max(0.9, (baseDiameterPx * scale) / 2);
   }
 
   if (tool === StrokeTool.ERASER) {
@@ -91,6 +130,113 @@ function makeCrayonStyles(r: number, g: number, b: number): [string, string, str
     `rgba(${r},${g},${b},0.62)`,
     `rgba(${r},${g},${b},0.92)`,
   ];
+}
+
+// Angled calligraphic fountain-pen nib geometry (~-36 deg slant, ~3:1 thick/thin contrast)
+const INK_NIB_ANGLE = -0.63;
+const INK_NIB_COS = Math.cos(INK_NIB_ANGLE);
+const INK_NIB_SIN = Math.sin(INK_NIB_ANGLE);
+const INK_NIB_ASPECT = 0.34;
+
+/**
+ * Computes the exact tangent support offset on an oriented calligraphic nib ellipse
+ * perpendicular to stroke motion (dx, dy), producing crisp thick downstrokes and fine hairlines.
+ */
+export function computeInkNibOffset(
+  dx: number,
+  dy: number,
+  majorRadius: number,
+  minorRadius: number = Math.max(0.75, majorRadius * INK_NIB_ASPECT),
+): { x: number; y: number } {
+  const dist = Math.hypot(dx, dy);
+  if (dist < 1e-6) {
+    return { x: majorRadius * INK_NIB_COS, y: majorRadius * INK_NIB_SIN };
+  }
+  // Unit normal to stroke direction
+  const nx = -dy / dist;
+  const ny = dx / dist;
+
+  // Transform normal into nib-local coordinates (rotate by -INK_NIB_ANGLE)
+  const lnx = nx * INK_NIB_COS + ny * INK_NIB_SIN;
+  const lny = -nx * INK_NIB_SIN + ny * INK_NIB_COS;
+
+  const denom = Math.hypot(majorRadius * lnx, minorRadius * lny);
+  if (denom < 1e-6) {
+    return { x: 0, y: 0 };
+  }
+
+  const ltx = (majorRadius * majorRadius * lnx) / denom;
+  const lty = (minorRadius * minorRadius * lny) / denom;
+
+  // Rotate tangent offset back into canvas coordinates (rotate by +INK_NIB_ANGLE)
+  return {
+    x: ltx * INK_NIB_COS - lty * INK_NIB_SIN,
+    y: ltx * INK_NIB_SIN + lty * INK_NIB_COS,
+  };
+}
+
+function drawInkDab(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  radius: number,
+  color: string,
+) {
+  const a = Math.max(0.9, radius);
+  const b = Math.max(0.55, a * INK_NIB_ASPECT);
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.ellipse(x, y, a, b, INK_NIB_ANGLE, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+/**
+ * Sweeps an angled calligraphic ink nib cleanly between two points with exact tangent edges
+ * and elliptical end caps for fluid thick-and-thin fountain-pen shapes at 120fps.
+ */
+function drawInkSegment(
+  ctx: CanvasRenderingContext2D,
+  x0: number,
+  y0: number,
+  r0: number,
+  x1: number,
+  y1: number,
+  r1: number,
+  color: string,
+) {
+  const dx = x1 - x0;
+  const dy = y1 - y0;
+  const dist = Math.hypot(dx, dy);
+
+  if (dist < 0.35) {
+    drawInkDab(ctx, x0, y0, Math.max(r0, r1), color);
+    return;
+  }
+
+  const a0 = Math.max(0.9, r0);
+  const b0 = Math.max(0.55, a0 * INK_NIB_ASPECT);
+  const a1 = Math.max(0.9, r1);
+  const b1 = Math.max(0.55, a1 * INK_NIB_ASPECT);
+
+  const o0 = computeInkNibOffset(dx, dy, a0, b0);
+  const o1 = computeInkNibOffset(dx, dy, a1, b1);
+
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(x0 + o0.x, y0 + o0.y);
+  ctx.lineTo(x1 + o1.x, y1 + o1.y);
+  ctx.lineTo(x1 - o1.x, y1 - o1.y);
+  ctx.lineTo(x0 - o0.x, y0 - o0.y);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.beginPath();
+  ctx.ellipse(x0, y0, a0, b0, INK_NIB_ANGLE, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.beginPath();
+  ctx.ellipse(x1, y1, a1, b1, INK_NIB_ANGLE, 0, Math.PI * 2);
+  ctx.fill();
 }
 
 /**
@@ -206,14 +352,25 @@ export function renderStrokeToScratch(
 
   const ptX = (p: StrokePoint) => p.x * width;
   const ptY = (p: StrokePoint) => p.y * height;
-  const ptR = (p: StrokePoint) => getEffectiveRadius(baseDiameterPx, p.pressure, p.tilt, tool);
+
+  // Precompute per-point radii sequentially so velocity-sensitive Ink Pen matches live drawing exactly
+  const radii = new Float32Array(points.length);
+  let inkSpeed = INK_DEFAULT_SPEED;
+  for (let i = 0; i < points.length; i++) {
+    if (tool === StrokeTool.PEN && i > 0) {
+      inkSpeed = advanceInkSpeed(inkSpeed, points[i - 1], points[i]);
+    }
+    radii[i] = getEffectiveRadius(baseDiameterPx, points[i].pressure, points[i].tilt, tool, inkSpeed);
+  }
 
   if (points.length === 1) {
     const x = ptX(points[0]);
     const y = ptY(points[0]);
-    const r = ptR(points[0]);
+    const r = radii[0];
     if (tool === StrokeTool.CRAYON) {
       drawCrayonDab(scratchCtx, x, y, r, crayonStyles, rng);
+    } else if (tool === StrokeTool.PEN) {
+      drawInkDab(scratchCtx, x, y, r, drawColor);
     } else {
       scratchCtx.fillStyle = drawColor;
       scratchCtx.beginPath();
@@ -225,21 +382,24 @@ export function renderStrokeToScratch(
 
   let prevX = ptX(points[0]);
   let prevY = ptY(points[0]);
-  let prevR = ptR(points[0]);
+  let prevR = radii[0];
 
   for (let i = 1; i < points.length; i++) {
     const currX = ptX(points[i]);
     const currY = ptY(points[i]);
-    const currR = ptR(points[i]);
+    const currR = radii[i];
 
     const next = points[i + 1];
     if (next) {
       const midX = (currX + ptX(next)) * 0.5;
       const midY = (currY + ptY(next)) * 0.5;
-      const midR = (currR + ptR(next)) * 0.5;
+      const midR = (currR + radii[i + 1]) * 0.5;
 
       const chord = Math.hypot(midX - prevX, midY - prevY);
-      const subSteps = Math.max(1, Math.min(5, Math.ceil(chord / Math.max(8, currR * 0.85))));
+      const maxSubSteps = tool === StrokeTool.PEN ? 8 : 5;
+      const stepDivisor =
+        tool === StrokeTool.PEN ? Math.max(5, currR * 0.6) : Math.max(8, currR * 0.85);
+      const subSteps = Math.max(1, Math.min(maxSubSteps, Math.ceil(chord / stepDivisor)));
 
       let sx = prevX;
       let sy = prevY;
@@ -254,6 +414,8 @@ export function renderStrokeToScratch(
 
         if (tool === StrokeTool.CRAYON) {
           drawCrayonSegment(scratchCtx, sx, sy, sr, nx, ny, nr, crayonStyles, rng);
+        } else if (tool === StrokeTool.PEN) {
+          drawInkSegment(scratchCtx, sx, sy, sr, nx, ny, nr, drawColor);
         } else {
           drawSmoothSegment(scratchCtx, sx, sy, sr, nx, ny, nr, drawColor);
         }
@@ -269,6 +431,8 @@ export function renderStrokeToScratch(
     } else {
       if (tool === StrokeTool.CRAYON) {
         drawCrayonSegment(scratchCtx, prevX, prevY, prevR, currX, currY, currR, crayonStyles, rng);
+      } else if (tool === StrokeTool.PEN) {
+        drawInkSegment(scratchCtx, prevX, prevY, prevR, currX, currY, currR, drawColor);
       } else {
         drawSmoothSegment(scratchCtx, prevX, prevY, prevR, currX, currY, currR, drawColor);
       }
@@ -293,6 +457,8 @@ export function renderLiveSegmentToScratch(
   width: number,
   height: number,
   rng: () => number,
+  prevInkSpeed: number = INK_DEFAULT_SPEED,
+  currInkSpeed: number = prevInkSpeed,
 ): void {
   const baseDiameterPx = Math.max(2, size * width);
   // Live eraser draws crisp white onto the scratch layer (above paintCanvas) for zero-copy preview;
@@ -300,14 +466,16 @@ export function renderLiveSegmentToScratch(
   const drawColor = tool === StrokeTool.ERASER ? '#FFFFFF' : color;
   const x0 = prev.x * width;
   const y0 = prev.y * height;
-  const r0 = getEffectiveRadius(baseDiameterPx, prev.pressure, prev.tilt, tool);
+  const r0 = getEffectiveRadius(baseDiameterPx, prev.pressure, prev.tilt, tool, prevInkSpeed);
   const x1 = curr.x * width;
   const y1 = curr.y * height;
-  const r1 = getEffectiveRadius(baseDiameterPx, curr.pressure, curr.tilt, tool);
+  const r1 = getEffectiveRadius(baseDiameterPx, curr.pressure, curr.tilt, tool, currInkSpeed);
 
   if (tool === StrokeTool.CRAYON) {
     const rgb = hexToRgb(drawColor);
     drawCrayonSegment(scratchCtx, x0, y0, r0, x1, y1, r1, makeCrayonStyles(rgb.r, rgb.g, rgb.b), rng);
+  } else if (tool === StrokeTool.PEN) {
+    drawInkSegment(scratchCtx, x0, y0, r0, x1, y1, r1, drawColor);
   } else {
     drawSmoothSegment(scratchCtx, x0, y0, r0, x1, y1, r1, drawColor);
   }

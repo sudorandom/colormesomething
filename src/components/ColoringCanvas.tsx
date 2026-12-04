@@ -5,12 +5,18 @@ import {
   type DrawingOperation,
   type SavedArtwork,
 } from '../gen/coloring/v1/artwork_pb';
-import { ArtworkEngine } from '../lib/artworkEngine';
+import {
+  ArtworkEngine,
+  computeLoadRevealDurationMs,
+  computeLoadRevealStepCount,
+} from '../lib/artworkEngine';
 import { clamp } from '../lib/color';
 import { getCachedLineArt, prepareLineArt, type PreparedLineArt } from '../lib/lineArt';
 import { createFillOp, createStrokeOp } from '../lib/storage';
 import {
+  advanceInkSpeed,
   createSeededRng,
+  INK_DEFAULT_SPEED,
   renderLiveSegmentToScratch,
   type StrokePointLike,
 } from '../lib/strokeRenderer';
@@ -55,6 +61,9 @@ interface ActiveStrokeState {
   seed: number;
   rng: () => number;
   startedAt: number;
+  lastPointTime: number;
+  lastBatchTime: number;
+  inkSpeed: number;
   points: StrokePointLike[];
   lastDrawnIndex: number;
 }
@@ -100,10 +109,19 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
     const lineCanvasRef = useRef<HTMLCanvasElement>(null);
 
     const engineRef = useRef<ArtworkEngine | null>(null);
-    const [lineArt, setLineArt] = useState<PreparedLineArt | null>(null);
+    const [loadedLineArt, setLoadedLineArt] = useState<{
+      key: string;
+      art: PreparedLineArt;
+    } | null>(null);
     const [engineVersion, setEngineVersion] = useState(0);
     const [loading, setLoading] = useState(true);
     const [loadError, setLoadError] = useState<string | null>(null);
+
+    const sheetCacheKey = artwork.customSheetSvg
+      ? `custom:${artwork.id}:${artwork.customSheetSvg.length}`
+      : `sheet:${artwork.sheetId}`;
+    const lineArt =
+      loadedLineArt && loadedLineArt.key === sheetCacheKey ? loadedLineArt.art : null;
 
     // Viewport pan/zoom transform (CSS pixels inside stageRef)
     const [view, setView] = useState({ x: 0, y: 0, scale: 1 });
@@ -124,6 +142,38 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
     }>({ active: false, step: 0, total: 0, speed: 1 });
     const replayTimerRef = useRef<number | null>(null);
     const replaySpeedRef = useRef<1 | 2 | 4>(1);
+
+    // Quick progressive reveal animation when opening a coloring sheet with existing edits
+    const loadRevealRef = useRef<{
+      rafId: number | null;
+      engine: ArtworkEngine;
+      artworkId: string;
+      operations: readonly DrawingOperation[];
+      target: number;
+    } | null>(null);
+
+    const cancelLoadReveal = useCallback(() => {
+      const reveal = loadRevealRef.current;
+      if (reveal) {
+        if (reveal.rafId !== null) {
+          cancelAnimationFrame(reveal.rafId);
+        }
+        loadRevealRef.current = null;
+      }
+    }, []);
+
+    const flushLoadReveal = useCallback(() => {
+      const reveal = loadRevealRef.current;
+      if (!reveal) return;
+      if (reveal.rafId !== null) {
+        cancelAnimationFrame(reveal.rafId);
+      }
+      loadRevealRef.current = null;
+      const engine = engineRef.current;
+      if (engine) {
+        engine.renderUpTo(reveal.operations, reveal.target, false);
+      }
+    }, []);
 
     // Active pointer, rAF stroke batching, & multi-touch gesture refs
     const activeStrokeRef = useRef<ActiveStrokeState | null>(null);
@@ -180,10 +230,6 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       setView({ x, y, scale });
     }, []);
 
-    const sheetCacheKey = artwork.customSheetSvg
-      ? `custom:${artwork.id}:${artwork.customSheetSvg.length}`
-      : `sheet:${artwork.sheetId}`;
-
     // Load & rasterize line art when the underlying sheet changes (avoid reloading on fresh copy of same sheet)
     useEffect(() => {
       let cancelled = false;
@@ -191,7 +237,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
 
       const cached = getCachedLineArt(sheetCacheKey);
       if (cached) {
-        setLineArt(cached);
+        setLoadedLineArt({ key: sheetCacheKey, art: cached });
         setLoading(false);
         requestAnimationFrame(() => fitToStage(cached));
         return;
@@ -207,7 +253,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       })
         .then((prepared) => {
           if (cancelled) return;
-          setLineArt(prepared);
+          setLoadedLineArt({ key: sheetCacheKey, art: prepared });
           setLoading(false);
           requestAnimationFrame(() => fitToStage(prepared));
         })
@@ -233,12 +279,14 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       engineRef.current = engine;
       setEngineVersion((v) => v + 1);
       return () => {
+        cancelLoadReveal();
+        lastArtworkIdRef.current = '';
         engine.dispose();
         if (engineRef.current === engine) {
           engineRef.current = null;
         }
       };
-    }, [lineArt, loading]);
+    }, [lineArt, loading, cancelLoadReveal]);
 
     // Draw line overlay / trace guide canvas whenever artwork, sheet, or Color/Trace mode changes
     useEffect(() => {
@@ -272,6 +320,21 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       const engine = engineRef.current;
       if (!engine || !lineArt || loading || replayProgress.active) return;
 
+      const target = Math.max(0, Math.min(artwork.cursor, artwork.operations.length));
+
+      // Keep an active load reveal running if nothing about this artwork or engine changed
+      // (for example, when engineVersion increments on the render right after mounting the engine)
+      const activeReveal = loadRevealRef.current;
+      if (
+        activeReveal &&
+        activeReveal.engine === engine &&
+        activeReveal.artworkId === artwork.id &&
+        activeReveal.operations === artwork.operations &&
+        activeReveal.target === target
+      ) {
+        return;
+      }
+
       const switchedArtwork = lastArtworkIdRef.current !== artwork.id;
       const artworkChanged = switchedArtwork || engine.renderedCount === 0;
       const opsTruncatedOrReplaced =
@@ -279,6 +342,8 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         artwork.operations.length < lastOpsRef.current.length ||
         (artwork.cursor > 0 &&
           artwork.operations[artwork.cursor - 1]?.id !== lastOpsRef.current[artwork.cursor - 1]?.id);
+
+      cancelLoadReveal();
 
       if (switchedArtwork) {
         activeStrokeRef.current = null;
@@ -291,10 +356,58 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         engine.invalidateCheckpointsFrom(Math.max(0, artwork.cursor));
       }
 
-      engine.renderUpTo(artwork.operations, artwork.cursor, artworkChanged);
+      const prefersReducedMotion =
+        typeof window !== 'undefined' &&
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
       lastArtworkIdRef.current = artwork.id;
       lastOpsRef.current = artwork.operations;
+
+      if (switchedArtwork && target > 0 && !prefersReducedMotion) {
+        // Step through every edit over a 750ms span so the drawing visibly builds up on load
+        engine.clear();
+        const ops = artwork.operations;
+        const durationMs = computeLoadRevealDurationMs(target);
+        const revealState = {
+          rafId: null as number | null,
+          engine,
+          artworkId: artwork.id,
+          operations: ops,
+          target,
+        };
+        loadRevealRef.current = revealState;
+
+        let startTime: number | null = null;
+        const step = (now: number) => {
+          if (loadRevealRef.current !== revealState || engineRef.current !== engine) return;
+          if (startTime === null) {
+            startTime = now;
+            revealState.rafId = requestAnimationFrame(step);
+            return;
+          }
+          const elapsed = now - startTime;
+          const desiredCount = computeLoadRevealStepCount(elapsed, durationMs, target);
+
+          if (desiredCount > engine.renderedCount) {
+            engine.renderUpTo(ops, desiredCount, false);
+          }
+
+          if (elapsed >= durationMs || engine.renderedCount >= target) {
+            if (engine.renderedCount < target) {
+              engine.renderUpTo(ops, target, false);
+            }
+            loadRevealRef.current = null;
+            return;
+          }
+          revealState.rafId = requestAnimationFrame(step);
+        };
+
+        revealState.rafId = requestAnimationFrame(step);
+        return;
+      }
+
+      engine.renderUpTo(artwork.operations, artwork.cursor, artworkChanged);
     }, [
       artwork.id,
       artwork.operations,
@@ -304,6 +417,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       engineVersion,
       replayProgress.active,
       fitToStage,
+      cancelLoadReveal,
     ]);
 
     // Flush queued Apple Pencil / finger points to scratchCanvas (or directly via destination-out for Eraser)
@@ -346,6 +460,12 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       while (active.lastDrawnIndex < pts.length - 1) {
         const prev = pts[active.lastDrawnIndex];
         const curr = pts[active.lastDrawnIndex + 1];
+        const prevSpeed = active.inkSpeed;
+        const nextSpeed =
+          active.tool === StrokeTool.PEN
+            ? advanceInkSpeed(prevSpeed, prev, curr)
+            : prevSpeed;
+        active.inkSpeed = nextSpeed;
         renderLiveSegmentToScratch(
           engine.scratchCtx,
           prev,
@@ -356,6 +476,8 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           width,
           height,
           active.rng,
+          prevSpeed,
+          nextSpeed,
         );
         active.lastDrawnIndex += 1;
         drew = true;
@@ -384,6 +506,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
 
     // Start step-by-step replay of stored strokes & fills in exact order
     const startReplay = useCallback(() => {
+      cancelLoadReveal();
       const engine = engineRef.current;
       const total = Math.min(artwork.cursor, artwork.operations.length);
       if (!engine || total === 0) return;
@@ -419,10 +542,11 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       };
 
       replayTimerRef.current = window.setTimeout(runNext, 250);
-    }, [artwork.operations, artwork.cursor, onReplayStateChange]);
+    }, [artwork.operations, artwork.cursor, onReplayStateChange, cancelLoadReveal]);
 
     useEffect(() => {
       return () => {
+        cancelLoadReveal();
         if (replayTimerRef.current !== null) {
           window.clearTimeout(replayTimerRef.current);
         }
@@ -430,13 +554,14 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           cancelAnimationFrame(strokeRafRef.current);
         }
       };
-    }, []);
+    }, [cancelLoadReveal]);
 
     // Expose imperative handle for export & replay
     useImperativeHandle(
       ref,
       () => ({
         exportPngDataUrl: (options) => {
+          flushLoadReveal();
           const engine = engineRef.current;
           if (!engine) return null;
           const out = document.createElement('canvas');
@@ -480,6 +605,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         stopReplay,
         lineArt,
         fitToStage,
+        flushLoadReveal,
       ],
     );
 
@@ -790,6 +916,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
 
       if (eyedropperActive) {
         if (!coords.inside) return;
+        flushLoadReveal();
         eyedropperPointerRef.current = native.pointerId;
         e.currentTarget.setPointerCapture(native.pointerId);
         const sampled = engineRef.current.sampleColorAt(coords.px, coords.py);
@@ -798,6 +925,9 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       }
 
       if (!coords.inside) return;
+
+      // Finish any in-progress sheet load reveal synchronously before applying new edits
+      flushLoadReveal();
 
       // FILL TOOL:
       // In Color mode on a coloring sheet, fills against the sheet's line-art mask;
@@ -836,11 +966,13 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       const { pressure, tilt } = extractPressureAndTilt(native);
       const seed = (Math.floor(Math.random() * 0xffffffff) >>> 0) || 1;
       const rng = createSeededRng(seed);
+      const firstTime = native.timeStamp > 0 ? native.timeStamp : performance.now();
       const firstPt: StrokePointLike = {
         x: clamp(coords.nx, 0, 1),
         y: clamp(coords.ny, 0, 1),
         pressure,
         tilt,
+        dtMs: 0,
       };
 
       const scratchEl = scratchCanvasRef.current;
@@ -909,6 +1041,9 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         seed,
         rng,
         startedAt: performance.now(),
+        lastPointTime: firstTime,
+        lastBatchTime: firstTime,
+        inkSpeed: INK_DEFAULT_SPEED,
         points: [firstPt],
         lastDrawnIndex: 0,
       };
@@ -982,9 +1117,16 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           ? native.getCoalescedEvents()
           : [native];
       const list = events.length > 0 ? events : [native];
+      const batchNow = native.timeStamp > 0 ? native.timeStamp : performance.now();
+      const prevBatchTime = active.lastBatchTime;
+      const batchSpanMs = clamp(batchNow - prevBatchTime, 1, 250);
+      active.lastBatchTime = batchNow;
+      const hasDistinctTimestamps =
+        list.length > 1 && list[list.length - 1].timeStamp > list[0].timeStamp;
 
       let added = false;
-      for (const ev of list) {
+      for (let idx = 0; idx < list.length; idx++) {
+        const ev = list[idx];
         const coords = clientToCanvas(ev.clientX, ev.clientY);
         if (!coords) continue;
 
@@ -995,8 +1137,17 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         const distPx = Math.hypot((nx - prev.x) * lineArt.width, (ny - prev.y) * lineArt.height);
         if (distPx < 1.8) continue;
 
+        const evTime =
+          list.length === 1
+            ? batchNow
+            : hasDistinctTimestamps
+              ? ev.timeStamp
+              : prevBatchTime + (batchSpanMs * (idx + 1)) / list.length;
+        const dtMs = clamp(evTime - active.lastPointTime, 1, 250);
+        active.lastPointTime = evTime;
+
         const { pressure, tilt } = extractPressureAndTilt(ev);
-        active.points.push({ x: nx, y: ny, pressure, tilt });
+        active.points.push({ x: nx, y: ny, pressure, tilt, dtMs });
         added = true;
       }
 

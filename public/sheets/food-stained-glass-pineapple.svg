@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="800" viewBox="0 0 800 800">
+  <rect x="0" y="0" width="800" height="800" fill="#FFFFFF"/>
+  <g fill="#FFFFFF" stroke="#18181B" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="44" y="44" width="712" height="712" rx="28" stroke-width="8"/>
+    <rect x="68" y="68" width="664" height="664" rx="18" stroke-width="5"/>
+    <clipPath id="pineClip"><rect x="70" y="70" width="660" height="660" rx="16"/></clipPath>
+    <g clip-path="url(#pineClip)">
+      <line x1="400" y1="440" x2="880.0" y2="440.0" stroke-width="3.8"/>
+      <line x1="400" y1="440" x2="843.5" y2="623.7" stroke-width="3.8"/>
+      <line x1="400" y1="440" x2="739.4" y2="779.4" stroke-width="3.8"/>
+      <line x1="400" y1="440" x2="583.7" y2="883.5" stroke-width="3.8"/>
+      <line x1="400" y1="440" x2="400.0" y2="920.0" stroke-width="3.8"/>
+      <line x1="400" y1="440" x2="216.3" y2="883.5" stroke-width="3.8"/>
+      <line x1="400" y1="440" x2="60.6" y2="779.4" stroke-width="3.8"/>
+      <line x1="400" y1="440" x2="-43.5" y2="623.7" stroke-width="3.8"/>
+      <line x1="400" y1="440" x2="-80.0" y2="440.0" stroke-width="3.8"/>
+      <line x1="400" y1="440" x2="-43.5" y2="256.3" stroke-width="3.8"/>
+      <line x1="400" y1="440" x2="60.6" y2="100.6" stroke-width="3.8"/>
+      <line x1="400" y1="440" x2="216.3" y2="-3.5" stroke-width="3.8"/>
+      <line x1="400" y1="440" x2="400.0" y2="-40.0" stroke-width="3.8"/>
+      <line x1="400" y1="440" x2="583.7" y2="-3.5" stroke-width="3.8"/>
+      <line x1="400" y1="440" x2="739.4" y2="100.6" stroke-width="3.8"/>
+      <line x1="400" y1="440" x2="843.5" y2="256.3" stroke-width="3.8"/>
+      <circle cx="400" cy="440" r="292" fill="none" stroke-width="4"/>
+      <path d="M 400.0 326.0 Q 432.0 209.0 400.0 92.0 Q 368.0 209.0 400.0 326.0 Z" stroke-width="5.5"/>
+      <line x1="400.0" y1="326.0" x2="400.0" y2="92.0" stroke-width="3.8"/>
+      <path d="M 384.6 326.0 Q 381.7 215.0 318.0 124.0 Q 320.9 235.0 384.6 326.0 Z" stroke-width="5.5"/>
+      <line x1="384.6" y1="326.0" x2="318.0" y2="124.0" stroke-width="3.8"/>
+      <path d="M 415.4 326.0 Q 479.1 235.0 482.0 124.0 Q 418.3 215.0 415.4 326.0 Z" stroke-width="5.5"/>
+      <line x1="415.4" y1="326.0" x2="482.0" y2="124.0" stroke-width="3.8"/>
+      <path d="M 367.8 326.0 Q 329.9 234.8 244.0 186.0 Q 281.9 277.2 367.8 326.0 Z" stroke-width="5.5"/>
+      <line x1="367.8" y1="326.0" x2="244.0" y2="186.0" stroke-width="3.8"/>
+      <path d="M 432.2 326.0 Q 518.1 277.2 556.0 186.0 Q 470.1 234.8 432.2 326.0 Z" stroke-width="5.5"/>
+      <line x1="432.2" y1="326.0" x2="556.0" y2="186.0" stroke-width="3.8"/>
+      <path d="M 352.4 326.0 Q 291.3 266.4 206.0 266.0 Q 267.1 325.6 352.4 326.0 Z" stroke-width="5.5"/>
+      <line x1="352.4" y1="326.0" x2="206.0" y2="266.0" stroke-width="3.8"/>
+      <path d="M 447.6 326.0 Q 532.9 325.6 594.0 266.0 Q 508.7 266.4 447.6 326.0 Z" stroke-width="5.5"/>
+      <line x1="447.6" y1="326.0" x2="594.0" y2="266.0" stroke-width="3.8"/>
+      <ellipse cx="400" cy="500" rx="172" ry="198" stroke-width="7"/>
+      <clipPath id="pineBody"><ellipse cx="400" cy="500" rx="168" ry="194"/></clipPath>
+      <g clip-path="url(#pineBody)" fill="none">
+        <line x1="-160" y1="290" x2="240" y2="710" stroke-width="4.8"/>
+        <line x1="240" y1="290" x2="-160" y2="710" stroke-width="4.8"/>
+        <line x1="-104" y1="290" x2="296" y2="710" stroke-width="4.8"/>
+        <line x1="296" y1="290" x2="-104" y2="710" stroke-width="4.8"/>
+        <line x1="-48" y1="290" x2="352" y2="710" stroke-width="4.8"/>
+        <line x1="352" y1="290" x2="-48" y2="710" stroke-width="4.8"/>
+        <line x1="8" y1="290" x2="408" y2="710" stroke-width="4.8"/>
+        <line x1="408" y1="290" x2="8" y2="710" stroke-width="4.8"/>
+        <line x1="64" y1="290" x2="464" y2="710" stroke-width="4.8"/>
+        <line x1="464" y1="290" x2="64" y2="710" stroke-width="4.8"/>
+        <line x1="120" y1="290" x2="520" y2="710" stroke-width="4.8"/>
+        <line x1="520" y1="290" x2="120" y2="710" stroke-width="4.8"/>
+        <line x1="176" y1="290" x2="576" y2="710" stroke-width="4.8"/>
+        <line x1="576" y1="290" x2="176" y2="710" stroke-width="4.8"/>
+        <line x1="232" y1="290" x2="632" y2="710" stroke-width="4.8"/>
+        <line x1="632" y1="290" x2="232" y2="710" stroke-width="4.8"/>
+        <line x1="288" y1="290" x2="688" y2="710" stroke-width="4.8"/>
+        <line x1="688" y1="290" x2="288" y2="710" stroke-width="4.8"/>
+        <line x1="344" y1="290" x2="744" y2="710" stroke-width="4.8"/>
+        <line x1="744" y1="290" x2="344" y2="710" stroke-width="4.8"/>
+        <line x1="400" y1="290" x2="800" y2="710" stroke-width="4.8"/>
+        <line x1="800" y1="290" x2="400" y2="710" stroke-width="4.8"/>
+        <line x1="456" y1="290" x2="856" y2="710" stroke-width="4.8"/>
+        <line x1="856" y1="290" x2="456" y2="710" stroke-width="4.8"/>
+        <line x1="512" y1="290" x2="912" y2="710" stroke-width="4.8"/>
+        <line x1="912" y1="290" x2="512" y2="710" stroke-width="4.8"/>
+      </g>
+      <ellipse cx="400" cy="500" rx="172" ry="198" fill="none" stroke-width="7"/>
+    </g>
+    <rect x="68" y="68" width="664" height="664" rx="18" fill="none" stroke-width="6"/>
+  </g>
+</svg>

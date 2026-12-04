@@ -5,6 +5,42 @@ import { renderStrokeToScratch } from './strokeRenderer';
 
 const CHECKPOINT_INTERVAL = 12;
 
+export const LOAD_REVEAL_MAX_MS = 750;
+
+/**
+ * Computes the total animation duration (in ms) for revealing a saved artwork's edits
+ * when opening a coloring sheet, spreading edits cleanly across a 750ms span.
+ */
+export function computeLoadRevealDurationMs(opCount: number): number {
+  if (opCount <= 0) return 0;
+  if (opCount === 1) return 220;
+  if (opCount === 2) return 480;
+  return LOAD_REVEAL_MAX_MS;
+}
+
+/**
+ * Computes how many operations [0..totalOps] should be visible at `elapsedMs`
+ * within a `durationMs` load-reveal span. Holds the clean blank sheet briefly,
+ * then spaces all edits evenly through the end of the span.
+ */
+export function computeLoadRevealStepCount(
+  elapsedMs: number,
+  durationMs: number,
+  totalOps: number,
+): number {
+  if (totalOps <= 0) return 0;
+  if (durationMs <= 0 || elapsedMs >= durationMs) return totalOps;
+  if (elapsedMs <= 0) return 0;
+  if (totalOps === 1) return 0;
+
+  const leadInMs = Math.min(120, durationMs / totalOps);
+  if (elapsedMs < leadInMs) return 0;
+
+  const span = Math.max(1, durationMs - leadInMs);
+  const progress = Math.min(1, (elapsedMs - leadInMs) / span);
+  return Math.min(totalOps, 1 + Math.floor(progress * (totalOps - 1)));
+}
+
 /**
  * Deterministic event-sourced canvas renderer.
  * Replays ordered protobuf DrawingOperations (fills and strokes) onto a GPU-accelerated paint canvas.

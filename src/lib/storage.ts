@@ -4,16 +4,124 @@ import {
   DrawingOperationSchema,
   FillOperationSchema,
   SavedArtworkSchema,
+  SaveMetadataSchema,
   StrokeOperationSchema,
   StrokePointSchema,
   StrokeTool,
   type DrawingOperation,
   type SavedArtwork,
+  type SaveMetadata,
 } from '../gen/coloring/v1/artwork_pb';
+import { getAppVersion } from './appVersion';
 
 const DB_NAME = 'squirrel-coloring-db';
 const DB_VERSION = 1;
 const STORE_NAME = 'artworks';
+const MAX_SEEN_VERSIONS = 16;
+
+function mergeSeenVersions(existing: readonly string[] | undefined, version: string): string[] {
+  const list = existing ? existing.filter((v) => v.length > 0 && v !== version) : [];
+  if (version.length > 0) {
+    list.push(version);
+  }
+  return list.slice(-MAX_SEEN_VERSIONS);
+}
+
+export function detectPlatformSummary(): string {
+  if (typeof navigator === 'undefined') return 'non-browser';
+  const ua = navigator.userAgent || '';
+  const isTouchMac = navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1;
+  let os = 'Unknown';
+  if (/iPad/i.test(ua) || isTouchMac) os = 'iPadOS';
+  else if (/iPhone|iPod/i.test(ua)) os = 'iOS';
+  else if (/Android/i.test(ua)) os = 'Android';
+  else if (/Mac OS X|Macintosh/i.test(ua)) os = 'macOS';
+  else if (/Windows/i.test(ua)) os = 'Windows';
+  else if (/Linux/i.test(ua)) os = 'Linux';
+
+  let browser = 'Browser';
+  if (/CriOS|Chrome/i.test(ua) && !/Edg/i.test(ua)) browser = 'Chrome';
+  else if (/FxiOS|Firefox/i.test(ua)) browser = 'Firefox';
+  else if (/Edg/i.test(ua)) browser = 'Edge';
+  else if (/Safari/i.test(ua)) browser = 'Safari';
+
+  if (typeof window !== 'undefined' && window.innerWidth > 0) {
+    const dpr = window.devicePixelRatio
+      ? ` @${Math.round(window.devicePixelRatio * 10) / 10}x`
+      : '';
+    return `${os} / ${browser} (${window.innerWidth}x${window.innerHeight}${dpr})`;
+  }
+  return `${os} / ${browser}`;
+}
+
+function buildMetadata(
+  prev: SaveMetadata | undefined,
+  overrides: Partial<{
+    createdByVersion: string;
+    lastWrittenByVersion: string;
+    lastReadByVersion: string;
+    lastReadAtMs: bigint;
+    saveCount: number;
+    lastWrittenPlatform: string;
+    seenVersions: string[];
+  }>,
+): SaveMetadata {
+  return create(SaveMetadataSchema, {
+    createdByVersion: overrides.createdByVersion ?? prev?.createdByVersion ?? '',
+    lastWrittenByVersion: overrides.lastWrittenByVersion ?? prev?.lastWrittenByVersion ?? '',
+    lastReadByVersion: overrides.lastReadByVersion ?? prev?.lastReadByVersion ?? '',
+    lastReadAtMs: overrides.lastReadAtMs ?? prev?.lastReadAtMs ?? 0n,
+    saveCount: overrides.saveCount ?? prev?.saveCount ?? 0,
+    lastWrittenPlatform: overrides.lastWrittenPlatform ?? prev?.lastWrittenPlatform ?? '',
+    seenVersions: overrides.seenVersions ?? (prev?.seenVersions ? [...prev.seenVersions] : []),
+  });
+}
+
+/**
+ * Stamps read-access debugging metadata onto an artwork without altering edit timestamps
+ * or write provenance.
+ */
+export function stampArtworkRead(
+  artwork: SavedArtwork,
+  options?: { version?: string; nowMs?: number },
+): SavedArtwork {
+  const version = options?.version ?? getAppVersion();
+  const nowMs = BigInt(options?.nowMs ?? Date.now());
+  const prev = artwork.metadata;
+  return create(SavedArtworkSchema, {
+    ...artwork,
+    metadata: buildMetadata(prev, {
+      lastReadByVersion: version,
+      lastReadAtMs: nowMs,
+      seenVersions: mergeSeenVersions(prev?.seenVersions, version),
+    }),
+  });
+}
+
+/**
+ * Stamps write-access debugging metadata onto an artwork (last writer version, platform,
+ * incremented save count, and seen version history).
+ */
+export function stampArtworkWrite(
+  artwork: SavedArtwork,
+  options?: { version?: string; platform?: string; incrementSaveCount?: boolean },
+): SavedArtwork {
+  const version = options?.version ?? getAppVersion();
+  const platform = options?.platform ?? detectPlatformSummary();
+  const prev = artwork.metadata;
+  const shouldIncrement = options?.incrementSaveCount ?? true;
+  return create(SavedArtworkSchema, {
+    ...artwork,
+    metadata: buildMetadata(prev, {
+      createdByVersion: prev?.createdByVersion || version,
+      lastWrittenByVersion: version,
+      lastReadByVersion: prev?.lastReadByVersion || version,
+      saveCount: (prev?.saveCount ?? 0) + (shouldIncrement ? 1 : 0),
+      lastWrittenPlatform: platform,
+      seenVersions: mergeSeenVersions(prev?.seenVersions, version),
+    }),
+  });
+}
 
 interface StoredRecord {
   id: string;
@@ -63,6 +171,7 @@ export function createNewArtwork(params: {
   paletteColors?: string[];
 }): SavedArtwork {
   const now = BigInt(Date.now());
+  const version = getAppVersion();
   return create(SavedArtworkSchema, {
     id: generateId(),
     sheetId: params.sheetId,
@@ -74,6 +183,15 @@ export function createNewArtwork(params: {
     updatedAtMs: now,
     traceMode: params.traceMode ?? false,
     paletteColors: params.paletteColors ? [...params.paletteColors] : [],
+    metadata: create(SaveMetadataSchema, {
+      createdByVersion: version,
+      lastWrittenByVersion: version,
+      lastReadByVersion: version,
+      lastReadAtMs: now,
+      saveCount: 0,
+      lastWrittenPlatform: detectPlatformSummary(),
+      seenVersions: [version],
+    }),
   });
 }
 
@@ -106,7 +224,7 @@ export function createStrokeOp(params: {
   opacity: number;
   size: number;
   seed: number;
-  points: { x: number; y: number; pressure: number; tilt: number }[];
+  points: { x: number; y: number; pressure: number; tilt: number; dtMs?: number }[];
 }): DrawingOperation {
   return create(DrawingOperationSchema, {
     id: generateId(),
@@ -125,6 +243,7 @@ export function createStrokeOp(params: {
             y: pt.y,
             pressure: pt.pressure,
             tilt: pt.tilt,
+            dtMs: pt.dtMs ?? 0,
           }),
         ),
       }),
@@ -152,6 +271,8 @@ export function encodeArchive(artworks: SavedArtwork[]): Uint8Array {
   const archive = create(ColoringBookArchiveSchema, {
     schemaVersion: 1,
     artworks,
+    exportedByVersion: getAppVersion(),
+    exportedAtMs: BigInt(Date.now()),
   });
   return toBinary(ColoringBookArchiveSchema, archive);
 }
@@ -165,6 +286,8 @@ export function encodeArchiveJson(artworks: SavedArtwork[]): string {
   const archive = create(ColoringBookArchiveSchema, {
     schemaVersion: 1,
     artworks,
+    exportedByVersion: getAppVersion(),
+    exportedAtMs: BigInt(Date.now()),
   });
   return toJsonString(ColoringBookArchiveSchema, archive, { prettySpaces: 2 });
 }
@@ -218,11 +341,12 @@ export async function decodeBackupBytes(bytes: Uint8Array): Promise<SavedArtwork
 
 export async function saveArtwork(
   artwork: SavedArtwork,
-  options?: { thumbnailDataUrl?: string },
+  options?: { thumbnailDataUrl?: string; skipWriteStamp?: boolean },
 ): Promise<number> {
   const db = await openDb();
-  const payload = encodeArtwork(artwork);
-  const nextThumbKey = computeThumbnailKey(artwork);
+  const stamped = options?.skipWriteStamp ? artwork : stampArtworkWrite(artwork);
+  const payload = encodeArtwork(stamped);
+  const nextThumbKey = computeThumbnailKey(stamped);
 
   await new Promise<void>((resolve, reject) => {
     const tx = db.transaction(STORE_NAME, 'readwrite');
@@ -239,9 +363,9 @@ export async function saveArtwork(
       }
 
       const record: StoredRecord = {
-        id: artwork.id,
-        sheetId: artwork.sheetId,
-        updatedAtMs: Number(artwork.updatedAtMs),
+        id: stamped.id,
+        sheetId: stamped.sheetId,
+        updatedAtMs: Number(stamped.updatedAtMs),
         payload,
         ...(thumbnailDataUrl && thumbnailKey ? { thumbnailDataUrl, thumbnailKey } : {}),
       };
@@ -251,7 +375,7 @@ export async function saveArtwork(
     if (options?.thumbnailDataUrl) {
       writeRecord();
     } else {
-      const getReq = store.get(artwork.id);
+      const getReq = store.get(stamped.id);
       getReq.onsuccess = () => writeRecord(getReq.result as StoredRecord | undefined);
       getReq.onerror = () => writeRecord();
     }
@@ -262,6 +386,33 @@ export async function saveArtwork(
 
   db.close();
   return payload.byteLength;
+}
+
+/**
+ * Updates `lastReadByVersion` and `lastReadAtMs` for an already-saved artwork in IndexedDB
+ * without altering `updatedAtMs`, `saveCount`, or invalidating its cached thumbnail.
+ */
+export async function touchArtworkRead(artwork: SavedArtwork): Promise<void> {
+  const db = await openDb();
+  const stamped = stampArtworkRead(artwork);
+  const payload = encodeArtwork(stamped);
+
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(STORE_NAME, 'readwrite');
+    const store = tx.objectStore(STORE_NAME);
+    const getReq = store.get(stamped.id);
+    getReq.onsuccess = () => {
+      const existing = getReq.result as StoredRecord | undefined;
+      if (!existing) return;
+      store.put({
+        ...existing,
+        payload,
+      });
+    };
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error ?? new Error('Failed to record artwork read metadata'));
+  });
+  db.close();
 }
 
 export async function saveArtworkThumbnail(

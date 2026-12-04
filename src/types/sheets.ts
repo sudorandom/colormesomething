@@ -1,18 +1,18 @@
 import rawSheets from '../data/sheets.json';
 
-export type SheetCategory =
+export type BuiltInCategory =
   | 'all'
-  | 'christmas'
   | 'pokemon'
-  | 'pokemon-cards'
-  | 'animals'
-  | 'dinosaurs'
-  | 'ocean'
-  | 'space'
-  | 'vehicles'
-  | 'magic'
+  | 'shapes'
+  | 'holidays'
   | 'nature'
-  | 'food';
+  | 'food'
+  | 'space'
+  | 'people'
+  | 'mythical'
+  | 'vehicles';
+
+export type SheetCategory = BuiltInCategory | (string & {});
 
 export type SheetDifficulty = 'easy' | 'medium' | 'detailed';
 
@@ -22,6 +22,8 @@ export interface ColoringSheet {
   category: Exclude<SheetCategory, 'all'>;
   difficulty: SheetDifficulty;
   svgUrl: string;
+  /** Optional inline SVG for locally uploaded custom category sheets */
+  inlineSvg?: string;
   suggestedColors?: string[];
   sourceName: string;
   author: string;
@@ -34,19 +36,17 @@ export interface ColoringSheet {
 
 export const COLORING_SHEETS: ColoringSheet[] = rawSheets as ColoringSheet[];
 
-export const SHEET_CATEGORIES: { id: SheetCategory; label: string }[] = [
+export const SHEET_CATEGORIES: { id: BuiltInCategory; label: string }[] = [
   { id: 'all', label: 'All Pages' },
-  { id: 'christmas', label: 'Christmas' },
   { id: 'pokemon', label: 'Pokémon' },
-  { id: 'pokemon-cards', label: 'Pokémon Cards' },
-  { id: 'animals', label: 'Animals' },
-  { id: 'dinosaurs', label: 'Dinosaurs' },
-  { id: 'ocean', label: 'Ocean' },
-  { id: 'space', label: 'Space' },
-  { id: 'vehicles', label: 'Vehicles' },
-  { id: 'magic', label: 'Magic' },
+  { id: 'shapes', label: 'Shapes' },
+  { id: 'holidays', label: 'Holidays' },
   { id: 'nature', label: 'Nature' },
-  { id: 'food', label: 'Food & Fun' },
+  { id: 'food', label: 'Food' },
+  { id: 'space', label: 'Space' },
+  { id: 'people', label: 'People' },
+  { id: 'mythical', label: 'Mythical' },
+  { id: 'vehicles', label: 'Vehicles' },
 ];
 
 export interface PaletteSwatch {

@@ -1,0 +1,122 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="800" viewBox="0 0 800 800">
+  <rect x="0" y="0" width="800" height="800" fill="#FFFFFF"/>
+  <g fill="#FFFFFF" stroke="#18181B" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="44" y="44" width="712" height="712" rx="26" stroke-width="8"/>
+    <rect x="68" y="68" width="664" height="664" rx="16" stroke-width="5"/>
+    <clipPath id="sfClip"><rect x="70" y="70" width="660" height="660" rx="14"/></clipPath>
+    <g clip-path="url(#sfClip)">
+      <line x1="400" y1="400" x2="880.0" y2="400.0" stroke-width="4"/>
+      <line x1="400" y1="400" x2="843.5" y2="583.7" stroke-width="4"/>
+      <line x1="400" y1="400" x2="739.4" y2="739.4" stroke-width="4"/>
+      <line x1="400" y1="400" x2="583.7" y2="843.5" stroke-width="4"/>
+      <line x1="400" y1="400" x2="400.0" y2="880.0" stroke-width="4"/>
+      <line x1="400" y1="400" x2="216.3" y2="843.5" stroke-width="4"/>
+      <line x1="400" y1="400" x2="60.6" y2="739.4" stroke-width="4"/>
+      <line x1="400" y1="400" x2="-43.5" y2="583.7" stroke-width="4"/>
+      <line x1="400" y1="400" x2="-80.0" y2="400.0" stroke-width="4"/>
+      <line x1="400" y1="400" x2="-43.5" y2="216.3" stroke-width="4"/>
+      <line x1="400" y1="400" x2="60.6" y2="60.6" stroke-width="4"/>
+      <line x1="400" y1="400" x2="216.3" y2="-43.5" stroke-width="4"/>
+      <line x1="400" y1="400" x2="400.0" y2="-80.0" stroke-width="4"/>
+      <line x1="400" y1="400" x2="583.7" y2="-43.5" stroke-width="4"/>
+      <line x1="400" y1="400" x2="739.4" y2="60.6" stroke-width="4"/>
+      <line x1="400" y1="400" x2="843.5" y2="216.3" stroke-width="4"/>
+      <circle cx="400" cy="400" r="330" fill="none" stroke-width="4"/>
+      <path d="M 569.7 569.7 Q 701.7 567.3 707.6 707.6 Q 567.3 701.7 569.7 569.7 Z" stroke-width="5.5"/>
+      <line x1="569.7" y1="569.7" x2="707.6" y2="707.6" stroke-width="4"/>
+      <path d="M 230.3 569.7 Q 232.7 701.7 92.4 707.6 Q 98.3 567.3 230.3 569.7 Z" stroke-width="5.5"/>
+      <line x1="230.3" y1="569.7" x2="92.4" y2="707.6" stroke-width="4"/>
+      <path d="M 230.3 230.3 Q 98.3 232.7 92.4 92.4 Q 232.7 98.3 230.3 230.3 Z" stroke-width="5.5"/>
+      <line x1="230.3" y1="230.3" x2="92.4" y2="92.4" stroke-width="4"/>
+      <path d="M 569.7 230.3 Q 567.3 98.3 707.6 92.4 Q 701.7 232.7 569.7 230.3 Z" stroke-width="5.5"/>
+      <line x1="569.7" y1="230.3" x2="707.6" y2="92.4" stroke-width="4"/>
+      <path d="M 532.0 402.9 Q 638.0 396.9 708.0 461.3 Q 618.7 493.9 523.0 447.8 Z" stroke-width="4.8"/>
+      <path d="M 520.8 453.2 Q 621.1 488.2 661.1 574.4 Q 566.1 570.5 495.4 491.3 Z" stroke-width="4.8"/>
+      <path d="M 491.3 495.4 Q 570.5 566.1 574.4 661.1 Q 488.2 621.1 453.2 520.8 Z" stroke-width="4.8"/>
+      <path d="M 447.8 523.0 Q 493.9 618.7 461.3 708.0 Q 396.9 638.0 402.9 532.0 Z" stroke-width="4.8"/>
+      <path d="M 397.1 532.0 Q 403.1 638.0 338.7 708.0 Q 306.1 618.7 352.2 523.0 Z" stroke-width="4.8"/>
+      <path d="M 346.8 520.8 Q 311.8 621.1 225.6 661.1 Q 229.5 566.1 308.7 495.4 Z" stroke-width="4.8"/>
+      <path d="M 304.6 491.3 Q 233.9 570.5 138.9 574.4 Q 178.9 488.2 279.2 453.2 Z" stroke-width="4.8"/>
+      <path d="M 277.0 447.8 Q 181.3 493.9 92.0 461.3 Q 162.0 396.9 268.0 402.9 Z" stroke-width="4.8"/>
+      <path d="M 268.0 397.1 Q 162.0 403.1 92.0 338.7 Q 181.3 306.1 277.0 352.2 Z" stroke-width="4.8"/>
+      <path d="M 279.2 346.8 Q 178.9 311.8 138.9 225.6 Q 233.9 229.5 304.6 308.7 Z" stroke-width="4.8"/>
+      <path d="M 308.7 304.6 Q 229.5 233.9 225.6 138.9 Q 311.8 178.9 346.8 279.2 Z" stroke-width="4.8"/>
+      <path d="M 352.2 277.0 Q 306.1 181.3 338.7 92.0 Q 403.1 162.0 397.1 268.0 Z" stroke-width="4.8"/>
+      <path d="M 402.9 268.0 Q 396.9 162.0 461.3 92.0 Q 493.9 181.3 447.8 277.0 Z" stroke-width="4.8"/>
+      <path d="M 453.2 279.2 Q 488.2 178.9 574.4 138.9 Q 570.5 233.9 491.3 304.6 Z" stroke-width="4.8"/>
+      <path d="M 495.4 308.7 Q 566.1 229.5 661.1 225.6 Q 621.1 311.8 520.8 346.8 Z" stroke-width="4.8"/>
+      <path d="M 523.0 352.2 Q 618.7 306.1 708.0 338.7 Q 638.0 403.1 532.0 397.1 Z" stroke-width="4.8"/>
+      <path d="M 523.9 377.0 Q 619.1 353.4 694.0 400.0 Q 619.1 446.6 523.9 423.0 Z" stroke-width="5.2"/>
+      <line x1="536.0" y1="400.0" x2="650.0" y2="400.0" stroke-width="3.6"/>
+      <path d="M 523.2 426.2 Q 620.2 440.8 671.6 512.5 Q 584.6 526.9 505.7 468.6 Z" stroke-width="5.2"/>
+      <line x1="525.6" y1="452.0" x2="631.0" y2="495.7" stroke-width="3.6"/>
+      <path d="M 503.8 471.4 Q 587.9 522.0 607.9 607.9 Q 522.0 587.9 471.4 503.8 Z" stroke-width="5.2"/>
+      <line x1="496.2" y1="496.2" x2="576.8" y2="576.8" stroke-width="3.6"/>
+      <path d="M 468.6 505.7 Q 526.9 584.6 512.5 671.6 Q 440.8 620.2 426.2 523.2 Z" stroke-width="5.2"/>
+      <line x1="452.0" y1="525.6" x2="495.7" y2="631.0" stroke-width="3.6"/>
+      <path d="M 423.0 523.9 Q 446.6 619.1 400.0 694.0 Q 353.4 619.1 377.0 523.9 Z" stroke-width="5.2"/>
+      <line x1="400.0" y1="536.0" x2="400.0" y2="650.0" stroke-width="3.6"/>
+      <path d="M 373.8 523.2 Q 359.2 620.2 287.5 671.6 Q 273.1 584.6 331.4 505.7 Z" stroke-width="5.2"/>
+      <line x1="348.0" y1="525.6" x2="304.3" y2="631.0" stroke-width="3.6"/>
+      <path d="M 328.6 503.8 Q 278.0 587.9 192.1 607.9 Q 212.1 522.0 296.2 471.4 Z" stroke-width="5.2"/>
+      <line x1="303.8" y1="496.2" x2="223.2" y2="576.8" stroke-width="3.6"/>
+      <path d="M 294.3 468.6 Q 215.4 526.9 128.4 512.5 Q 179.8 440.8 276.8 426.2 Z" stroke-width="5.2"/>
+      <line x1="274.4" y1="452.0" x2="169.0" y2="495.7" stroke-width="3.6"/>
+      <path d="M 276.1 423.0 Q 180.9 446.6 106.0 400.0 Q 180.9 353.4 276.1 377.0 Z" stroke-width="5.2"/>
+      <line x1="264.0" y1="400.0" x2="150.0" y2="400.0" stroke-width="3.6"/>
+      <path d="M 276.8 373.8 Q 179.8 359.2 128.4 287.5 Q 215.4 273.1 294.3 331.4 Z" stroke-width="5.2"/>
+      <line x1="274.4" y1="348.0" x2="169.0" y2="304.3" stroke-width="3.6"/>
+      <path d="M 296.2 328.6 Q 212.1 278.0 192.1 192.1 Q 278.0 212.1 328.6 296.2 Z" stroke-width="5.2"/>
+      <line x1="303.8" y1="303.8" x2="223.2" y2="223.2" stroke-width="3.6"/>
+      <path d="M 331.4 294.3 Q 273.1 215.4 287.5 128.4 Q 359.2 179.8 373.8 276.8 Z" stroke-width="5.2"/>
+      <line x1="348.0" y1="274.4" x2="304.3" y2="169.0" stroke-width="3.6"/>
+      <path d="M 377.0 276.1 Q 353.4 180.9 400.0 106.0 Q 446.6 180.9 423.0 276.1 Z" stroke-width="5.2"/>
+      <line x1="400.0" y1="264.0" x2="400.0" y2="150.0" stroke-width="3.6"/>
+      <path d="M 426.2 276.8 Q 440.8 179.8 512.5 128.4 Q 526.9 215.4 468.6 294.3 Z" stroke-width="5.2"/>
+      <line x1="452.0" y1="274.4" x2="495.7" y2="169.0" stroke-width="3.6"/>
+      <path d="M 471.4 296.2 Q 522.0 212.1 607.9 192.1 Q 587.9 278.0 503.8 328.6 Z" stroke-width="5.2"/>
+      <line x1="496.2" y1="303.8" x2="576.8" y2="223.2" stroke-width="3.6"/>
+      <path d="M 505.7 331.4 Q 584.6 273.1 671.6 287.5 Q 620.2 359.2 523.2 373.8 Z" stroke-width="5.2"/>
+      <line x1="525.6" y1="348.0" x2="631.0" y2="304.3" stroke-width="3.6"/>
+      <circle cx="400" cy="400" r="138" stroke-width="6.5"/>
+      <circle cx="400" cy="400" r="118" stroke-width="4.5"/>
+      <clipPath id="seedClip"><circle cx="400" cy="400" r="116"/></clipPath>
+      <g clip-path="url(#seedClip)" fill="none">
+        <path d="M 0 260 Q 296 400 280 540" stroke-width="3.8"/>
+        <path d="M 280 260 Q 296 400 0 540" stroke-width="3.8"/>
+        <path d="M 34 260 Q 309.6 400 314 540" stroke-width="3.8"/>
+        <path d="M 314 260 Q 309.6 400 34 540" stroke-width="3.8"/>
+        <path d="M 68 260 Q 323.2 400 348 540" stroke-width="3.8"/>
+        <path d="M 348 260 Q 323.2 400 68 540" stroke-width="3.8"/>
+        <path d="M 102 260 Q 336.8 400 382 540" stroke-width="3.8"/>
+        <path d="M 382 260 Q 336.8 400 102 540" stroke-width="3.8"/>
+        <path d="M 136 260 Q 350.4 400 416 540" stroke-width="3.8"/>
+        <path d="M 416 260 Q 350.4 400 136 540" stroke-width="3.8"/>
+        <path d="M 170 260 Q 364 400 450 540" stroke-width="3.8"/>
+        <path d="M 450 260 Q 364 400 170 540" stroke-width="3.8"/>
+        <path d="M 204 260 Q 377.6 400 484 540" stroke-width="3.8"/>
+        <path d="M 484 260 Q 377.6 400 204 540" stroke-width="3.8"/>
+        <path d="M 238 260 Q 391.2 400 518 540" stroke-width="3.8"/>
+        <path d="M 518 260 Q 391.2 400 238 540" stroke-width="3.8"/>
+        <path d="M 272 260 Q 404.8 400 552 540" stroke-width="3.8"/>
+        <path d="M 552 260 Q 404.8 400 272 540" stroke-width="3.8"/>
+        <path d="M 306 260 Q 418.4 400 586 540" stroke-width="3.8"/>
+        <path d="M 586 260 Q 418.4 400 306 540" stroke-width="3.8"/>
+        <path d="M 340 260 Q 432 400 620 540" stroke-width="3.8"/>
+        <path d="M 620 260 Q 432 400 340 540" stroke-width="3.8"/>
+        <path d="M 374 260 Q 445.6 400 654 540" stroke-width="3.8"/>
+        <path d="M 654 260 Q 445.6 400 374 540" stroke-width="3.8"/>
+        <path d="M 408 260 Q 459.2 400 688 540" stroke-width="3.8"/>
+        <path d="M 688 260 Q 459.2 400 408 540" stroke-width="3.8"/>
+        <path d="M 442 260 Q 472.8 400 722 540" stroke-width="3.8"/>
+        <path d="M 722 260 Q 472.8 400 442 540" stroke-width="3.8"/>
+        <path d="M 476 260 Q 486.4 400 756 540" stroke-width="3.8"/>
+        <path d="M 756 260 Q 486.4 400 476 540" stroke-width="3.8"/>
+        <path d="M 510 260 Q 500 400 790 540" stroke-width="3.8"/>
+        <path d="M 790 260 Q 500 400 510 540" stroke-width="3.8"/>
+      </g>
+    </g>
+    <rect x="68" y="68" width="664" height="664" rx="16" fill="none" stroke-width="6"/>
+  </g>
+</svg>

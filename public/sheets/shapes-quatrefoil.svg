@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="800" viewBox="0 0 800 800">
+  <rect x="0" y="0" width="800" height="800" fill="#FFFFFF"/>
+  <g fill="#FFFFFF" stroke="#18181B" stroke-linecap="round" stroke-linejoin="round">
+    <polygon points="400,72 728,400 400,728 72,400" stroke-width="7.5"/>
+    <polygon points="400,114 686,400 400,686 114,400" stroke-width="5"/>
+    <path d="M 282 282 A 166 166 0 1 1 518 282 A 166 166 0 1 1 518 518 A 166 166 0 1 1 282 518 A 166 166 0 1 1 282 282 Z" stroke-width="8"/>
+    <path d="M 306 306 A 132 132 0 1 1 494 306 A 132 132 0 1 1 494 494 A 132 132 0 1 1 306 494 A 132 132 0 1 1 306 306 Z" stroke-width="5.5"/>
+    <circle cx="400" cy="252" r="68" stroke-width="5"/>
+    <circle cx="400" cy="252" r="32" stroke-width="4.2"/>
+    <circle cx="548" cy="400" r="68" stroke-width="5"/>
+    <circle cx="548" cy="400" r="32" stroke-width="4.2"/>
+    <circle cx="400" cy="548" r="68" stroke-width="5"/>
+    <circle cx="400" cy="548" r="32" stroke-width="4.2"/>
+    <circle cx="252" cy="400" r="68" stroke-width="5"/>
+    <circle cx="252" cy="400" r="32" stroke-width="4.2"/>
+    <circle cx="400" cy="400" r="96" stroke-width="5.5"/>
+    <polygon points="400,320 480,400 400,480 320,400" stroke-width="5"/>
+    <circle cx="400" cy="400" r="36" stroke-width="4.8"/>
+  </g>
+</svg>

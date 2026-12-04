@@ -8,6 +8,7 @@ enum StrokeTool {
   STROKE_TOOL_CRAYON = 2;
   STROKE_TOOL_ERASER = 3;
   STROKE_TOOL_PENCIL = 4;
+  STROKE_TOOL_PEN = 5;
 }
 
 // Normalized point along a freehand stroke.
@@ -19,6 +20,8 @@ message StrokePoint {
   float pressure = 3;
   // Normalized stylus tilt magnitude in [0, 1].
   float tilt = 4;
+  // Elapsed milliseconds since the previous point (0 on first point or legacy strokes).
+  float dt_ms = 5;
 }
 
 message StrokeOperation {
@@ -56,6 +59,24 @@ message DrawingOperation {
   }
 }
 
+// Debugging and provenance metadata recorded alongside a saved artwork.
+message SaveMetadata {
+  // App version (git tag or short commit hash) that first created this artwork.
+  string created_by_version = 1;
+  // App version that last wrote/saved this artwork.
+  string last_written_by_version = 2;
+  // App version that last opened/read this artwork.
+  string last_read_by_version = 3;
+  // Epoch milliseconds when this artwork was last opened/read.
+  int64 last_read_at_ms = 4;
+  // Number of times this artwork has been saved.
+  uint32 save_count = 5;
+  // Compact browser/platform summary recorded on last write.
+  string last_written_platform = 6;
+  // Distinct app versions that have read or written this artwork (most recent capped).
+  repeated string seen_versions = 7;
+}
+
 // Persisted coloring artwork. Stores only the ordered sequence of strokes and fills,
 // never a flattened raster image.
 message SavedArtwork {
@@ -75,10 +96,16 @@ message SavedArtwork {
   bool trace_mode = 9;
   // Ordered quick-select palette hex colors saved with this coloring page.
   repeated string palette_colors = 10;
+  // Debugging metadata (app versions that created, read, and wrote this save).
+  SaveMetadata metadata = 11;
 }
 
 // Container message for exporting/importing a user's local coloring book archive.
 message ColoringBookArchive {
   uint32 schema_version = 1;
   repeated SavedArtwork artworks = 2;
+  // App version (git tag or short commit hash) that exported this archive.
+  string exported_by_version = 3;
+  // Epoch milliseconds when this archive was exported.
+  int64 exported_at_ms = 4;
 }

@@ -1,8 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { create } from '@bufbuild/protobuf';
 import { SavedArtworkSchema, StrokeTool } from '../../gen/coloring/v1/artwork_pb';
+import {
+  computeLoadRevealDurationMs,
+  computeLoadRevealStepCount,
+  LOAD_REVEAL_MAX_MS,
+} from '../artworkEngine';
 import { hexToHsv, hexToRgb, hsvToHex, normalizeHex, rgbToHex } from '../color';
 import { computeDynamicFloodFill, computeFloodFillRegion } from '../floodFill';
+import { convertColoredSvgToLineArt, extractPaletteFromSvg } from '../lineArt';
 import {
   computeThumbnailKey,
   countArtworkOps,
@@ -16,19 +22,31 @@ import {
   decodeBackupBytes,
   encodeArchive,
   encodeArchiveGzippedJson,
+  encodeArchiveJson,
   encodeArtwork,
   encodeArtworkGzippedJson,
   encodeArtworkJson,
   isGzipBytes,
+  stampArtworkRead,
+  stampArtworkWrite,
 } from '../storage';
-import { createSeededRng } from '../strokeRenderer';
+import {
+  advanceInkSpeed,
+  computeInkNibOffset,
+  computeInkSpeedScale,
+  createSeededRng,
+  INK_DEFAULT_SPEED,
+} from '../strokeRenderer';
 import {
   BLANK_SHEET,
   BLANK_SHEET_ID,
+  COLORING_SHEETS,
   getDefaultPaletteForSheet,
   getSheetById,
   isBlankSheetId,
+  SHEET_CATEGORIES,
 } from '../../types/sheets';
+import { humanizeFilename, parsePackSourceUrl } from '../customPacks';
 
 describe('Protobuf operation-log save model', () => {
   it('round-trips ordered strokes, fills, opacity, pressure, tilt, and undo cursor', () => {
@@ -311,6 +329,81 @@ describe('Protobuf operation-log save model', () => {
       expect(decoded.operations[1].action.value.dynamicBoundary).toBe(true);
     }
   });
+  it('round-trips Ink Pen strokes in binary protobuf and ProtoJSON', () => {
+    const base = createNewArtwork({
+      sheetId: 'squirrel',
+      sheetTitle: 'Squirrel with Acorn',
+    });
+    const inkStroke = createStrokeOp({
+      tool: StrokeTool.PEN,
+      color: '#1C1C1E',
+      opacity: 0.95,
+      size: 0.022,
+      seed: 314,
+      points: [
+        { x: 0.2, y: 0.25, pressure: 0.35, tilt: 0.1, dtMs: 0 },
+        { x: 0.32, y: 0.45, pressure: 0.9, tilt: 0.2, dtMs: 42 },
+      ],
+    });
+    const saved = create(SavedArtworkSchema, {
+      ...base,
+      operations: [inkStroke],
+      cursor: 1,
+    });
+
+    const decodedBin = decodeArtwork(encodeArtwork(saved));
+    expect(decodedBin.operations[0].action.case).toBe('stroke');
+    if (decodedBin.operations[0].action.case === 'stroke') {
+      expect(decodedBin.operations[0].action.value.tool).toBe(StrokeTool.PEN);
+      expect(decodedBin.operations[0].action.value.points[1].dtMs).toBeCloseTo(42, 4);
+    }
+
+    const json = encodeArtworkJson(saved);
+    expect(json).toContain('"STROKE_TOOL_PEN"');
+    const decodedJson = decodeArtworkJson(json);
+    expect(decodedJson.operations[0].action.case).toBe('stroke');
+    if (decodedJson.operations[0].action.case === 'stroke') {
+      expect(decodedJson.operations[0].action.value.tool).toBe(StrokeTool.PEN);
+    }
+  });
+
+  it('tracks debugging metadata (creator, writer, reader versions, saveCount, seenVersions, archive version)', () => {
+    const fresh = createNewArtwork({
+      sheetId: 'squirrel',
+      sheetTitle: 'Squirrel with Acorn',
+    });
+    expect(fresh.metadata).toBeDefined();
+    expect(fresh.metadata!.createdByVersion.length).toBeGreaterThan(0);
+    expect(fresh.metadata!.saveCount).toBe(0);
+
+    const written = stampArtworkWrite(fresh, {
+      version: 'v1.2.0',
+      platform: 'iPadOS / Safari (1024x1366 @2x)',
+    });
+    expect(written.metadata!.lastWrittenByVersion).toBe('v1.2.0');
+    expect(written.metadata!.saveCount).toBe(1);
+    expect(written.metadata!.lastWrittenPlatform).toBe('iPadOS / Safari (1024x1366 @2x)');
+
+    const readLater = stampArtworkRead(written, { version: 'abc1234', nowMs: 1700000000000 });
+    expect(readLater.metadata!.lastReadByVersion).toBe('abc1234');
+    expect(readLater.metadata!.lastReadAtMs).toBe(1700000000000n);
+    // Reading must preserve lastWrittenByVersion, saveCount, and updatedAtMs
+    expect(readLater.metadata!.lastWrittenByVersion).toBe('v1.2.0');
+    expect(readLater.metadata!.saveCount).toBe(1);
+    expect(readLater.updatedAtMs).toBe(written.updatedAtMs);
+    expect(readLater.metadata!.seenVersions).toContain('v1.2.0');
+    expect(readLater.metadata!.seenVersions).toContain('abc1234');
+
+    // Round-trips cleanly through binary protobuf and ProtoJSON
+    const decodedBin = decodeArtwork(encodeArtwork(readLater));
+    expect(decodedBin.metadata?.lastReadByVersion).toBe('abc1234');
+    expect(decodedBin.metadata?.lastWrittenByVersion).toBe('v1.2.0');
+    expect(decodedBin.metadata?.saveCount).toBe(1);
+
+    const archiveJson = encodeArchiveJson([readLater]);
+    expect(archiveJson).toContain('"exportedByVersion"');
+    expect(archiveJson).toContain('"lastReadByVersion": "abc1234"');
+  });
 });
 
 describe('Scanline flood fill on line-art boundary mask', () => {
@@ -431,5 +524,144 @@ describe('Color and deterministic RNG helpers', () => {
     const seq1 = Array.from({ length: 10 }, () => r1());
     const seq2 = Array.from({ length: 10 }, () => r2());
     expect(seq1).toEqual(seq2);
+  });
+
+  it('computes calligraphic ink nib offsets with thick downstrokes and thin hairlines', () => {
+    const nibAngle = -0.63;
+    const major = 10;
+    const minor = 3.4;
+
+    // Moving parallel to the nib angle produces a thin hairline
+    const parallel = computeInkNibOffset(Math.cos(nibAngle), Math.sin(nibAngle), major, minor);
+    expect(Math.hypot(parallel.x, parallel.y)).toBeCloseTo(minor, 4);
+
+    // Moving perpendicular to the nib angle produces the full broad downstroke
+    const perp = computeInkNibOffset(-Math.sin(nibAngle), Math.cos(nibAngle), major, minor);
+    expect(Math.hypot(perp.x, perp.y)).toBeCloseTo(major, 4);
+    expect(Math.hypot(perp.x, perp.y)).toBeGreaterThan(Math.hypot(parallel.x, parallel.y) * 2.5);
+  });
+
+  it('makes ink pen thicker when moving slowly and thinner when moving quickly', () => {
+    const slowScale = computeInkSpeedScale(0.04);
+    const baseScale = computeInkSpeedScale(INK_DEFAULT_SPEED);
+    const fastScale = computeInkSpeedScale(2.5);
+
+    expect(slowScale).toBeGreaterThan(baseScale * 1.4);
+    expect(baseScale).toBeCloseTo(1, 3);
+    expect(fastScale).toBeLessThan(baseScale * 0.55);
+
+    const p0 = { x: 0.2, y: 0.2, pressure: 0.65, tilt: 0, dtMs: 0 };
+    const slowPt = { x: 0.205, y: 0.2, pressure: 0.65, tilt: 0, dtMs: 120 };
+    const fastPt = { x: 0.32, y: 0.2, pressure: 0.65, tilt: 0, dtMs: 16 };
+    const legacyPt = { x: 0.25, y: 0.2, pressure: 0.65, tilt: 0, dtMs: 0 };
+
+    const afterSlow = advanceInkSpeed(INK_DEFAULT_SPEED, p0, slowPt);
+    const afterFast = advanceInkSpeed(INK_DEFAULT_SPEED, p0, fastPt);
+    const afterLegacy = advanceInkSpeed(INK_DEFAULT_SPEED, p0, legacyPt);
+
+    expect(afterSlow).toBeLessThan(INK_DEFAULT_SPEED);
+    expect(afterFast).toBeGreaterThan(INK_DEFAULT_SPEED);
+    expect(afterLegacy).toBe(INK_DEFAULT_SPEED);
+    expect(computeInkSpeedScale(afterSlow)).toBeGreaterThan(computeInkSpeedScale(afterFast));
+  });
+
+  it('spreads load reveal across a 750ms span while keeping small fill counts visible', () => {
+    expect(computeLoadRevealDurationMs(0)).toBe(0);
+    expect(computeLoadRevealDurationMs(1)).toBe(220);
+    expect(computeLoadRevealDurationMs(2)).toBe(480);
+    expect(computeLoadRevealDurationMs(3)).toBe(LOAD_REVEAL_MAX_MS);
+    expect(computeLoadRevealDurationMs(250)).toBe(LOAD_REVEAL_MAX_MS);
+
+    // For 4 fills over 750ms: blank briefly, then 1..4 spaced evenly through 750ms
+    expect(computeLoadRevealStepCount(0, 750, 4)).toBe(0);
+    expect(computeLoadRevealStepCount(60, 750, 4)).toBe(0);
+    expect(computeLoadRevealStepCount(130, 750, 4)).toBe(1);
+    expect(computeLoadRevealStepCount(360, 750, 4)).toBe(2);
+    expect(computeLoadRevealStepCount(560, 750, 4)).toBe(3);
+    expect(computeLoadRevealStepCount(750, 750, 4)).toBe(4);
+
+    // For 100 edits over 750ms: streams steadily and completes at 750ms
+    expect(computeLoadRevealStepCount(375, 750, 100)).toBeGreaterThan(40);
+    expect(computeLoadRevealStepCount(375, 750, 100)).toBeLessThan(60);
+    expect(computeLoadRevealStepCount(750, 750, 100)).toBe(100);
+  });
+
+  it('parses GitHub repo, folder, blob, and raw manifest URLs for custom category packs', () => {
+    const tree = parsePackSourceUrl('https://github.com/octocat/sheets/tree/main/holidays');
+    expect(tree.kind).toBe('contents');
+    expect(tree.apiUrl).toBe('https://api.github.com/repos/octocat/sheets/contents/holidays?ref=main');
+    expect(tree.defaultLabel).toBe('Holidays');
+
+    const blob = parsePackSourceUrl('https://github.com/octocat/sheets/blob/main/packs/pack.json');
+    expect(blob.kind).toBe('raw');
+    expect(blob.rawUrl).toBe('https://raw.githubusercontent.com/octocat/sheets/main/packs/pack.json');
+
+    const repo = parsePackSourceUrl('https://github.com/octocat/my-coloring-pack');
+    expect(repo.kind).toBe('contents');
+    expect(repo.apiUrl).toBe('https://api.github.com/repos/octocat/my-coloring-pack/contents');
+    expect(repo.defaultLabel).toBe('My Coloring Pack');
+
+    expect(humanizeFilename('spooky_haunted-house.svg')).toBe('Spooky Haunted House');
+    expect(() => parsePackSourceUrl('not-a-url')).toThrow();
+  });
+
+  it('converts colored SVGs into B&W line art with extracted palettes while leaving B&W SVGs untouched', () => {
+    const coloredSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+      <path d="M10 10h80v80H10z" fill="#FAD61D" />
+      <path d="M12 12h20v20H12z" fill="#542400" />
+      <circle cx="30" cy="55" r="8" fill="#E63946" />
+      <path d="M10 10h80v80H10z" fill="#0d131a" />
+    </svg>`;
+    const palette = extractPaletteFromSvg(coloredSvg, 6);
+    expect(palette).toContain('#FAD61D');
+    expect(palette).toContain('#E63946');
+
+    const converted = convertColoredSvgToLineArt(coloredSvg);
+    expect(converted.converted).toBe(true);
+    expect(converted.svg).toContain('fill="#FFFFFF"');
+    expect(converted.svg).toContain('fill="#18181B"');
+    // Dream World dark ink (#0d131a) stays solid fill without adding doubled outlines;
+    // saturated brown shadow (#542400) turns white rather than solid black
+    expect(converted.svg).not.toContain('stroke="#18181B"');
+    expect(converted.svg).not.toContain('#542400');
+    expect(converted.svg).not.toContain('#FAD61D');
+    expect(converted.suggestedColors.length).toBeGreaterThanOrEqual(2);
+
+    const flatNoOutlineSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+      <circle cx="50" cy="50" r="40" fill="#38BDF8" />
+    </svg>`;
+    const flatConverted = convertColoredSvgToLineArt(flatNoOutlineSvg);
+    expect(flatConverted.converted).toBe(true);
+    expect(flatConverted.svg).toContain('stroke="#18181B"');
+
+    const bwSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+      <path d="M10 10h80" stroke="#000000" fill="none" />
+    </svg>`;
+    const untouched = convertColoredSvgToLineArt(bwSvg);
+    expect(untouched.converted).toBe(false);
+    expect(untouched.svg).toContain('fill="none"');
+  });
+
+  it('organizes all bundled sheets into consolidated categories with at least 20 pages each', () => {
+    const validCategories = new Set(SHEET_CATEGORIES.filter((c) => c.id !== 'all').map((c) => c.id));
+    const counts = new Map<string, number>();
+    for (const sheet of COLORING_SHEETS) {
+      expect(validCategories.has(sheet.category as never)).toBe(true);
+      counts.set(sheet.category, (counts.get(sheet.category) ?? 0) + 1);
+    }
+    for (const cat of validCategories) {
+      expect(counts.get(cat) ?? 0).toBeGreaterThanOrEqual(20);
+    }
+    expect(SHEET_CATEGORIES[1].id).toBe('pokemon');
+    expect(SHEET_CATEGORIES[2].id).toBe('shapes');
+    expect(getSheetById('shapes-circle')?.category).toBe('shapes');
+    expect(getSheetById('shapes-cathedral-rose-window')?.category).toBe('shapes');
+    expect(getSheetById('holiday-halloween-pumpkin')?.category).toBe('holidays');
+    expect(getSheetById('food-stained-glass-citrus')?.category).toBe('food');
+    expect(getSheetById('space-stained-glass-saturn')?.category).toBe('space');
+    expect(getSheetById('people-stained-glass-ballerina')?.category).toBe('people');
+    expect(getSheetById('mythical-stained-glass-phoenix')?.category).toBe('mythical');
+    expect(getSheetById('vehicles-stained-glass-sailboat')?.category).toBe('vehicles');
+    expect(getSheetById('nature-elephant-mandala')?.category).toBe('nature');
   });
 });

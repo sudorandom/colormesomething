@@ -2,12 +2,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { create } from '@bufbuild/protobuf';
 import {
   BookOpen,
-  ChevronLeft,
   Download,
   Eye,
   EyeOff,
   FileCode2,
   FilePlus2,
+  LayoutGrid,
   MoreHorizontal,
   PenTool,
   Play,
@@ -25,10 +25,17 @@ import {
 } from './gen/coloring/v1/artwork_pb';
 import { ColoringCanvas, type ColoringCanvasHandle } from './components/ColoringCanvas';
 import { ColorPickerPopover } from './components/ColorPickerPopover';
-import { GalleryModal } from './components/GalleryModal';
+import { GalleryModal, type GalleryViewState } from './components/GalleryModal';
 import { PencilKitDock, type DockToolId } from './components/PencilKitDock';
 import { ToolOptionsPopover } from './components/ToolOptionsPopover';
 import { normalizeHex } from './lib/color';
+import { fetchRemoteSheetAsLineArt } from './lib/lineArt';
+import {
+  deleteCustomCategory,
+  listCustomCategories,
+  saveCustomCategory,
+  type CustomCategory,
+} from './lib/customPacks';
 import {
   countArtworkOps,
   createNewArtwork,
@@ -41,6 +48,9 @@ import {
   listArtworks,
   saveArtwork,
   saveArtworkThumbnail,
+  stampArtworkRead,
+  stampArtworkWrite,
+  touchArtworkRead,
   type SavedArtworkListItem,
 } from './lib/storage';
 import {
@@ -59,6 +69,7 @@ const TRACE_DEFAULT_COLOR = '#1C1C1E';
 
 const DEFAULT_TOOL_SIZES: Record<Exclude<DockToolId, 'fill'>, number> = {
   pencil: 0.016,
+  pen: 0.022,
   marker: 0.032,
   crayon: 0.04,
   eraser: 0.044,
@@ -66,6 +77,7 @@ const DEFAULT_TOOL_SIZES: Record<Exclude<DockToolId, 'fill'>, number> = {
 
 function dockToolToStrokeTool(tool: Exclude<DockToolId, 'fill'>): StrokeTool {
   if (tool === 'pencil') return StrokeTool.PENCIL;
+  if (tool === 'pen') return StrokeTool.PEN;
   if (tool === 'crayon') return StrokeTool.CRAYON;
   if (tool === 'eraser') return StrokeTool.ERASER;
   return StrokeTool.MARKER;
@@ -93,6 +105,7 @@ export function App() {
     }),
   );
   const [savedArtworks, setSavedArtworks] = useState<SavedArtworkListItem[]>([]);
+  const [customCategories, setCustomCategories] = useState<CustomCategory[]>([]);
 
   // Studio modes & Apple Notes per-tool memory
   // traceMode (Color vs Trace sheet view) is independent of activeDockTool so Fill works in both modes
@@ -126,7 +139,37 @@ export function App() {
   const [dockCollapsed, setDockCollapsed] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [galleryOpen, setGalleryOpen] = useState(false);
-  const [galleryTab, setGalleryTab] = useState<'sheets' | 'saved' | 'credits'>('sheets');
+  const [galleryView, setGalleryView] = useState<GalleryViewState>(() => {
+    try {
+      const raw = localStorage.getItem('squirrel-coloring-gallery-view-v1');
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<GalleryViewState>;
+        const tab =
+          parsed.tab === 'saved' || parsed.tab === 'credits' ? parsed.tab : 'sheets';
+        return {
+          tab,
+          category: typeof parsed.category === 'string' && parsed.category ? parsed.category : 'all',
+          searchQuery: typeof parsed.searchQuery === 'string' ? parsed.searchQuery : '',
+          scrollTop: typeof parsed.scrollTop === 'number' && parsed.scrollTop >= 0 ? parsed.scrollTop : 0,
+        };
+      }
+    } catch {
+      // Ignore storage read errors
+    }
+    return { tab: 'sheets', category: 'all', searchQuery: '', scrollTop: 0 };
+  });
+
+  const updateGalleryView = useCallback((patch: Partial<GalleryViewState>) => {
+    setGalleryView((prev) => {
+      const next = { ...prev, ...patch };
+      try {
+        localStorage.setItem('squirrel-coloring-gallery-view-v1', JSON.stringify(next));
+      } catch {
+        // Ignore storage quota errors
+      }
+      return next;
+    });
+  }, []);
   const [pencilOnly, setPencilOnly] = useState(false);
   const [isReplaying, setIsReplaying] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -155,7 +198,10 @@ export function App() {
     refreshSavedList().then((items) => {
       if (!active) return;
       if (items.length > 0) {
-        const latest = items[0].artwork;
+        const latest = stampArtworkRead(items[0].artwork);
+        void touchArtworkRead(latest).catch(() => {
+          // Ignore private browsing quota errors gracefully
+        });
         const resolvedPalette =
           latest.paletteColors.length > 0
             ? latest.paletteColors
@@ -186,6 +232,20 @@ export function App() {
     };
   }, [refreshSavedList]);
 
+  useEffect(() => {
+    let active = true;
+    listCustomCategories()
+      .then((cats) => {
+        if (active) setCustomCategories(cats);
+      })
+      .catch(() => {
+        // Ignore private browsing IndexedDB errors gracefully
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
   // Persist artwork to IndexedDB as binary Protobuf + cached JPEG thumbnail off the draw path
   const saveTimerRef = useRef<number | null>(null);
   const pendingSaveRef = useRef<SavedArtwork | null>(null);
@@ -201,7 +261,7 @@ export function App() {
     try {
       const thumbnailDataUrl =
         canvasRef.current?.captureThumbnailDataUrl(pending.id, 320) ?? undefined;
-      await saveArtwork(pending, { thumbnailDataUrl });
+      await saveArtwork(pending, { thumbnailDataUrl, skipWriteStamp: true });
     } catch {
       // Ignore private browsing quota errors gracefully
     }
@@ -279,11 +339,12 @@ export function App() {
 
       setArtwork((prev) => {
         if (prev.traceMode === wantsTrace) return prev;
-        const next = create(SavedArtworkSchema, {
+        const updated = create(SavedArtworkSchema, {
           ...prev,
           traceMode: wantsTrace,
           updatedAtMs: BigInt(Date.now()),
         });
+        const next = prev.operations.length > 0 ? stampArtworkWrite(updated) : updated;
         if (prev.operations.length > 0) {
           persistArtwork(next);
         }
@@ -322,13 +383,15 @@ export function App() {
       setArtwork((prev) => {
         const baseOps = prev.operations.slice(0, prev.cursor);
         const nextOps = [...baseOps, op];
-        const next = create(SavedArtworkSchema, {
-          ...prev,
-          operations: nextOps,
-          cursor: nextOps.length,
-          traceMode,
-          updatedAtMs: BigInt(Date.now()),
-        });
+        const next = stampArtworkWrite(
+          create(SavedArtworkSchema, {
+            ...prev,
+            operations: nextOps,
+            cursor: nextOps.length,
+            traceMode,
+            updatedAtMs: BigInt(Date.now()),
+          }),
+        );
         persistArtwork(next);
         return next;
       });
@@ -342,11 +405,13 @@ export function App() {
   const handleUndo = useCallback(() => {
     setArtwork((prev) => {
       if (prev.cursor <= 0) return prev;
-      const next = create(SavedArtworkSchema, {
-        ...prev,
-        cursor: prev.cursor - 1,
-        updatedAtMs: BigInt(Date.now()),
-      });
+      const next = stampArtworkWrite(
+        create(SavedArtworkSchema, {
+          ...prev,
+          cursor: prev.cursor - 1,
+          updatedAtMs: BigInt(Date.now()),
+        }),
+      );
       persistArtwork(next);
       return next;
     });
@@ -355,11 +420,13 @@ export function App() {
   const handleRedo = useCallback(() => {
     setArtwork((prev) => {
       if (prev.cursor >= prev.operations.length) return prev;
-      const next = create(SavedArtworkSchema, {
-        ...prev,
-        cursor: prev.cursor + 1,
-        updatedAtMs: BigInt(Date.now()),
-      });
+      const next = stampArtworkWrite(
+        create(SavedArtworkSchema, {
+          ...prev,
+          cursor: prev.cursor + 1,
+          updatedAtMs: BigInt(Date.now()),
+        }),
+      );
       persistArtwork(next);
       return next;
     });
@@ -385,6 +452,7 @@ export function App() {
         const k = e.key.toLowerCase();
         if (k === 'f') handleSelectDockTool('fill');
         else if (k === 'p') handleSelectDockTool('pencil');
+        else if (k === 'n' || k === 'k') handleSelectDockTool('pen');
         else if (k === 'b' || k === 'm') handleSelectDockTool('marker');
         else if (k === 'c') handleSelectDockTool('crayon');
         else if (k === 'e') handleSelectDockTool('eraser');
@@ -411,11 +479,13 @@ export function App() {
     (nextPalette: string[]) => {
       const normalized = nextPalette.map((hex) => normalizeHex(hex));
       setArtwork((prev) => {
-        const next = create(SavedArtworkSchema, {
-          ...prev,
-          paletteColors: normalized,
-          updatedAtMs: BigInt(Date.now()),
-        });
+        const next = stampArtworkWrite(
+          create(SavedArtworkSchema, {
+            ...prev,
+            paletteColors: normalized,
+            updatedAtMs: BigInt(Date.now()),
+          }),
+        );
         persistArtwork(next);
         return next;
       });
@@ -544,6 +614,26 @@ export function App() {
     setGalleryOpen(false);
   }, [flushPendingSave, closeAllPopovers]);
 
+  const handleSaveCustomCategory = useCallback(
+    async (category: CustomCategory) => {
+      await saveCustomCategory(category);
+      const all = await listCustomCategories();
+      setCustomCategories(all);
+      showToast(`Saved "${category.label}" (${category.sheets.length} pages)`);
+    },
+    [showToast],
+  );
+
+  const handleDeleteCustomCategory = useCallback(
+    async (id: string) => {
+      await deleteCustomCategory(id);
+      const all = await listCustomCategories();
+      setCustomCategories(all);
+      showToast('Removed custom category');
+    },
+    [showToast],
+  );
+
   const handleSelectSheet = useCallback(
     (sheet: ColoringSheet) => {
       if (isBlankSheetId(sheet.id)) {
@@ -552,38 +642,67 @@ export function App() {
       }
       canvasRef.current?.stopReplay();
       void flushPendingSave();
-      const sheetPalette = getDefaultPaletteForSheet(sheet.id);
-      const fresh = createNewArtwork({
-        sheetId: sheet.id,
-        sheetTitle: sheet.title,
-        traceMode,
-        paletteColors: sheetPalette,
-      });
-      setArtwork(fresh);
-      if (traceMode) {
-        setGuideVisible(true);
-        setGuideOpacity((prev) => (prev < 0.08 ? 0.28 : prev));
-      } else if (sheetPalette.length > 0) {
-        setColor(sheetPalette[0]);
-        setSelectedSwatchIndex(0);
-        savedColorModePrefs.current.color = sheetPalette[0];
+
+      const applyOpenedSheet = (inlineSvg?: string, extractedPalette?: string[]) => {
+        const sheetPalette =
+          extractedPalette && extractedPalette.length >= 2
+            ? extractedPalette.slice(0, 6)
+            : sheet.suggestedColors && sheet.suggestedColors.length > 0
+              ? sheet.suggestedColors.slice(0, 6)
+              : getDefaultPaletteForSheet(sheet.id);
+        const fresh = createNewArtwork({
+          sheetId: sheet.id,
+          sheetTitle: sheet.title,
+          customSheetSvg: inlineSvg,
+          traceMode,
+          paletteColors: sheetPalette,
+        });
+        setArtwork(fresh);
+        if (traceMode) {
+          setGuideVisible(true);
+          setGuideOpacity((prev) => (prev < 0.08 ? 0.28 : prev));
+        } else if (sheetPalette.length > 0) {
+          setColor(sheetPalette[0]);
+          setSelectedSwatchIndex(0);
+          savedColorModePrefs.current.color = sheetPalette[0];
+        }
+        setGalleryOpen(false);
+      };
+
+      if (sheet.inlineSvg) {
+        applyOpenedSheet(sheet.inlineSvg);
+        return;
       }
-      setGalleryOpen(false);
+
+      // Remote custom pack sheet: fetch SVG or raster image, convert colored art to B&W outlines,
+      // extract its palette, and embed inside the artwork so it saves and reopens offline
+      if (/^https?:\/\//i.test(sheet.svgUrl)) {
+        fetchRemoteSheetAsLineArt(sheet.svgUrl)
+          .then(({ svg, suggestedColors }) => applyOpenedSheet(svg, suggestedColors))
+          .catch(() => {
+            showToast(`Could not load "${sheet.title}" from remote pack`);
+          });
+        return;
+      }
+
+      applyOpenedSheet();
     },
-    [traceMode, flushPendingSave, handleNewBlankPage],
+    [traceMode, flushPendingSave, handleNewBlankPage, showToast],
   );
 
   const handleUploadCustomSheet = useCallback(
     (title: string, svg: string) => {
       canvasRef.current?.stopReplay();
       const customPalette = getDefaultPaletteForSheet('custom');
-      const fresh = createNewArtwork({
-        sheetId: `custom-${Date.now()}`,
-        sheetTitle: title,
-        customSheetSvg: svg,
-        traceMode,
-        paletteColors: customPalette,
-      });
+      const fresh = stampArtworkWrite(
+        createNewArtwork({
+          sheetId: `custom-${Date.now()}`,
+          sheetTitle: title,
+          customSheetSvg: svg,
+          traceMode,
+          paletteColors: customPalette,
+        }),
+      );
       setArtwork(fresh);
       persistArtwork(fresh, true);
       if (traceMode) {
@@ -602,7 +721,11 @@ export function App() {
   const handleSelectSaved = useCallback(
     (saved: SavedArtwork) => {
       canvasRef.current?.stopReplay();
-      setArtwork(saved);
+      const opened = stampArtworkRead(saved);
+      void touchArtworkRead(opened).catch(() => {
+        // Ignore private browsing quota errors gracefully
+      });
+      setArtwork(opened);
       const savedPalette =
         saved.paletteColors.length > 0
           ? saved.paletteColors
@@ -645,7 +768,10 @@ export function App() {
       const remaining = await refreshSavedList();
       if (id === artwork.id) {
         if (remaining.length > 0) {
-          const fallback = remaining[0].artwork;
+          const fallback = stampArtworkRead(remaining[0].artwork);
+          void touchArtworkRead(fallback).catch(() => {
+            // Ignore private browsing quota errors gracefully
+          });
           const fallbackIsBlank = !fallback.customSheetSvg && isBlankSheetId(fallback.sheetId);
           setArtwork(fallback);
           setTraceMode(fallbackIsBlank ? false : fallback.traceMode);
@@ -677,11 +803,13 @@ export function App() {
     setMenuOpen(false);
     if (artwork.cursor === 0) return;
     if (!window.confirm('Clear all marks from this page? You can still undo if needed.')) return;
-    const next = create(SavedArtworkSchema, {
-      ...artwork,
-      cursor: 0,
-      updatedAtMs: BigInt(Date.now()),
-    });
+    const next = stampArtworkWrite(
+      create(SavedArtworkSchema, {
+        ...artwork,
+        cursor: 0,
+        updatedAtMs: BigInt(Date.now()),
+      }),
+    );
     setArtwork(next);
     persistArtwork(next, true);
     if (traceMode) {
@@ -758,7 +886,7 @@ export function App() {
         const bytes = new Uint8Array(await file.arrayBuffer());
         const imported = await decodeBackupBytes(bytes);
         for (const item of imported) {
-          await saveArtwork(item);
+          await saveArtwork(stampArtworkRead(item));
         }
         await refreshSavedList();
         showToast(`Imported ${imported.length} saved page${imported.length === 1 ? '' : 's'}`);
@@ -800,15 +928,16 @@ export function App() {
         <div className="notes-nav-left">
           <button
             type="button"
-            className="notes-back-btn"
+            className="notes-pages-btn"
             onClick={() => {
               void flushPendingSave().then(() => refreshSavedList());
-              setGalleryTab('sheets');
               setGalleryOpen(true);
             }}
             aria-label="Browse coloring pages"
+            aria-haspopup="dialog"
+            aria-expanded={galleryOpen}
           >
-            <ChevronLeft size={22} strokeWidth={2.4} />
+            <LayoutGrid size={16} strokeWidth={2.2} />
             <span>Pages</span>
           </button>
 
@@ -1094,7 +1223,7 @@ export function App() {
             onClick={() => {
               setMenuOpen(false);
               void flushPendingSave().then(() => refreshSavedList());
-              setGalleryTab('saved');
+              updateGalleryView({ tab: 'saved' });
               setGalleryOpen(true);
             }}
           >
@@ -1158,7 +1287,7 @@ export function App() {
             role="menuitem"
             onClick={() => {
               setMenuOpen(false);
-              setGalleryTab('credits');
+              updateGalleryView({ tab: 'credits' });
               setGalleryOpen(true);
             }}
           >
@@ -1184,14 +1313,18 @@ export function App() {
       {/* Pages / My Book / Credits Sheet */}
       {galleryOpen && (
         <GalleryModal
-          initialTab={galleryTab}
+          viewState={galleryView}
+          onChangeViewState={updateGalleryView}
           savedArtworks={savedArtworks}
+          customCategories={customCategories}
           activeArtworkId={artwork.id}
           onSelectSheet={handleSelectSheet}
           onStartBlankPage={handleNewBlankPage}
           onSelectSaved={handleSelectSaved}
           onDeleteSaved={handleDeleteSaved}
           onUploadCustomSheet={handleUploadCustomSheet}
+          onSaveCustomCategory={handleSaveCustomCategory}
+          onDeleteCustomCategory={handleDeleteCustomCategory}
           onExportArchive={handleExportArchive}
           onImportArchive={handleImportArchive}
           onCacheThumbnail={handleCacheThumbnail}

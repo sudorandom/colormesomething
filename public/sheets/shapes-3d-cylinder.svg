@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="800" viewBox="0 0 800 800">
+  <rect x="0" y="0" width="800" height="800" fill="#FFFFFF"/>
+  <g fill="#FFFFFF" stroke="#18181B" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M 190 212 L 190 588 A 210 78 0 0 0 610 588 L 610 212 Z" stroke-width="11"/>
+    <line x1="284.5" y1="277.1" x2="284.5" y2="653.1" stroke-width="5.5"/>
+    <line x1="400.0" y1="290.0" x2="400.0" y2="666.0" stroke-width="5.5"/>
+    <line x1="515.5" y1="277.1" x2="515.5" y2="653.1" stroke-width="5.5"/>
+    <path d="M 190 400 A 210 78 0 0 0 610 400" fill="none" stroke-width="5.5"/>
+    <ellipse cx="400" cy="212" rx="210" ry="78" stroke-width="11"/>
+    <ellipse cx="400" cy="212" rx="126" ry="44" stroke-width="5.5"/>
+  </g>
+</svg>

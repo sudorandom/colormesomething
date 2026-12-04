@@ -21,6 +21,3277 @@
     "adapted": false
   },
   {
+    "id": "nature-stained-glass-sunflower",
+    "title": "Stained-Glass Sunflower Window",
+    "category": "nature",
+    "difficulty": "detailed",
+    "svgUrl": "/sheets/nature-stained-glass-sunflower.svg",
+    "suggestedColors": [
+      "#FFE14D",
+      "#F77F00",
+      "#2B9348",
+      "#8B5E3C",
+      "#38BDF8",
+      "#FCBF49"
+    ],
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/nature-stained-glass-sunflower.svg",
+    "adapted": false
+  },
+  {
+    "id": "nature-stained-glass-mountain",
+    "title": "Stained-Glass Alpine Peaks",
+    "category": "nature",
+    "difficulty": "medium",
+    "svgUrl": "/sheets/nature-stained-glass-mountain.svg",
+    "suggestedColors": [
+      "#2563EB",
+      "#38BDF8",
+      "#2B9348",
+      "#FCBF49",
+      "#F77F00",
+      "#00A896"
+    ],
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/nature-stained-glass-mountain.svg",
+    "adapted": false
+  },
+  {
+    "id": "nature-stained-glass-tree-of-life",
+    "title": "Stained-Glass Tree of Life",
+    "category": "nature",
+    "difficulty": "detailed",
+    "svgUrl": "/sheets/nature-stained-glass-tree-of-life.svg",
+    "suggestedColors": [
+      "#2B9348",
+      "#8AC926",
+      "#8B5E3C",
+      "#38BDF8",
+      "#FCBF49",
+      "#E63946"
+    ],
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/nature-stained-glass-tree-of-life.svg",
+    "adapted": false
+  },
+  {
+    "id": "nature-stained-glass-nautilus",
+    "title": "Stained-Glass Nautilus Shell",
+    "category": "nature",
+    "difficulty": "medium",
+    "svgUrl": "/sheets/nature-stained-glass-nautilus.svg",
+    "suggestedColors": [
+      "#38BDF8",
+      "#00A896",
+      "#FDBA74",
+      "#FCBF49",
+      "#EC4899",
+      "#2563EB"
+    ],
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/nature-stained-glass-nautilus.svg",
+    "adapted": false
+  },
+  {
+    "id": "nature-stained-glass-monarch",
+    "title": "Stained-Glass Monarch Butterfly",
+    "category": "nature",
+    "difficulty": "detailed",
+    "svgUrl": "/sheets/nature-stained-glass-monarch.svg",
+    "suggestedColors": [
+      "#F77F00",
+      "#FFE14D",
+      "#38BDF8",
+      "#2563EB",
+      "#9333EA",
+      "#E63946"
+    ],
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/nature-stained-glass-monarch.svg",
+    "adapted": false
+  },
+  {
+    "id": "nature-stained-glass-lotus-pond",
+    "title": "Stained-Glass Lotus Pond",
+    "category": "nature",
+    "difficulty": "detailed",
+    "svgUrl": "/sheets/nature-stained-glass-lotus-pond.svg",
+    "suggestedColors": [
+      "#EC4899",
+      "#F9A8D4",
+      "#2B9348",
+      "#38BDF8",
+      "#00A896",
+      "#FFE14D"
+    ],
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/nature-stained-glass-lotus-pond.svg",
+    "adapted": false
+  },
+  {
+    "id": "food-stained-glass-cupcake",
+    "title": "Stained-Glass Berry Cupcake",
+    "category": "food",
+    "difficulty": "medium",
+    "svgUrl": "/sheets/food-stained-glass-cupcake.svg",
+    "suggestedColors": [
+      "#EC4899",
+      "#F9A8D4",
+      "#E63946",
+      "#FCBF49",
+      "#38BDF8",
+      "#9333EA"
+    ],
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/food-stained-glass-cupcake.svg",
+    "adapted": false
+  },
+  {
+    "id": "food-stained-glass-pineapple",
+    "title": "Geometric Crown Pineapple",
+    "category": "food",
+    "difficulty": "medium",
+    "svgUrl": "/sheets/food-stained-glass-pineapple.svg",
+    "suggestedColors": [
+      "#FFE14D",
+      "#F77F00",
+      "#2B9348",
+      "#8AC926",
+      "#38BDF8",
+      "#EC4899"
+    ],
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/food-stained-glass-pineapple.svg",
+    "adapted": false
+  },
+  {
+    "id": "food-stained-glass-pizza-wheel",
+    "title": "Artisan Pizza Pie Mosaic",
+    "category": "food",
+    "difficulty": "medium",
+    "svgUrl": "/sheets/food-stained-glass-pizza-wheel.svg",
+    "suggestedColors": [
+      "#E63946",
+      "#FCBF49",
+      "#F77F00",
+      "#2B9348",
+      "#B4693E",
+      "#2B2D42"
+    ],
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/food-stained-glass-pizza-wheel.svg",
+    "adapted": false
+  },
+  {
+    "id": "food-stained-glass-teapot",
+    "title": "Folk-Art Floral Teapot",
+    "category": "food",
+    "difficulty": "medium",
+    "svgUrl": "/sheets/food-stained-glass-teapot.svg",
+    "suggestedColors": [
+      "#2563EB",
+      "#38BDF8",
+      "#EC4899",
+      "#FCBF49",
+      "#00A896",
+      "#E63946"
+    ],
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/food-stained-glass-teapot.svg",
+    "adapted": false
+  },
+  {
+    "id": "food-stained-glass-sundae",
+    "title": "Stained-Glass Triple Sundae",
+    "category": "food",
+    "difficulty": "medium",
+    "svgUrl": "/sheets/food-stained-glass-sundae.svg",
+    "suggestedColors": [
+      "#EC4899",
+      "#FFE14D",
+      "#38BDF8",
+      "#B4693E",
+      "#E63946",
+      "#9333EA"
+    ],
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/food-stained-glass-sundae.svg",
+    "adapted": false
+  },
+  {
+    "id": "food-stained-glass-honeycomb",
+    "title": "Honeycomb & Sweet Honey Jar",
+    "category": "food",
+    "difficulty": "detailed",
+    "svgUrl": "/sheets/food-stained-glass-honeycomb.svg",
+    "suggestedColors": [
+      "#FCBF49",
+      "#F77F00",
+      "#FFE14D",
+      "#B4693E",
+      "#8AC926",
+      "#38BDF8"
+    ],
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/food-stained-glass-honeycomb.svg",
+    "adapted": false
+  },
+  {
+    "id": "shapes-circle",
+    "title": "Circle",
+    "category": "shapes",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/shapes-circle.svg",
+    "suggestedColors": [
+      "#E63946",
+      "#38BDF8",
+      "#FFE14D",
+      "#2B9348",
+      "#9333EA",
+      "#F77F00"
+    ],
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/shapes-circle.svg",
+    "adapted": false
+  },
+  {
+    "id": "shapes-square",
+    "title": "Square",
+    "category": "shapes",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/shapes-square.svg",
+    "suggestedColors": [
+      "#2563EB",
+      "#FFE14D",
+      "#E63946",
+      "#2B9348",
+      "#F77F00",
+      "#9333EA"
+    ],
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/shapes-square.svg",
+    "adapted": false
+  },
+  {
+    "id": "shapes-triangle",
+    "title": "Triangle",
+    "category": "shapes",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/shapes-triangle.svg",
+    "suggestedColors": [
+      "#2B9348",
+      "#FCBF49",
+      "#2563EB",
+      "#E63946",
+      "#EC4899",
+      "#00A896"
+    ],
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/shapes-triangle.svg",
+    "adapted": false
+  },
+  {
+    "id": "shapes-rectangle",
+    "title": "Rectangle",
+    "category": "shapes",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/shapes-rectangle.svg",
+    "suggestedColors": [
+      "#F77F00",
+      "#38BDF8",
+      "#2B9348",
+      "#9333EA",
+      "#E63946",
+      "#FFE14D"
+    ],
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/shapes-rectangle.svg",
+    "adapted": false
+  },
+  {
+    "id": "shapes-star",
+    "title": "Star",
+    "category": "shapes",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/shapes-star.svg",
+    "suggestedColors": [
+      "#FFE14D",
+      "#FCBF49",
+      "#F77F00",
+      "#38BDF8",
+      "#9333EA",
+      "#EC4899"
+    ],
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/shapes-star.svg",
+    "adapted": false
+  },
+  {
+    "id": "shapes-heart",
+    "title": "Heart",
+    "category": "shapes",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/shapes-heart.svg",
+    "suggestedColors": [
+      "#E63946",
+      "#EC4899",
+      "#F9A8D4",
+      "#9333EA",
+      "#FCBF49",
+      "#38BDF8"
+    ],
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/shapes-heart.svg",
+    "adapted": false
+  },
+  {
+    "id": "shapes-diamond",
+    "title": "Diamond",
+    "category": "shapes",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/shapes-diamond.svg",
+    "suggestedColors": [
+      "#38BDF8",
+      "#2563EB",
+      "#9333EA",
+      "#00A896",
+      "#EC4899",
+      "#FCBF49"
+    ],
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/shapes-diamond.svg",
+    "adapted": false
+  },
+  {
+    "id": "shapes-oval",
+    "title": "Oval",
+    "category": "shapes",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/shapes-oval.svg",
+    "suggestedColors": [
+      "#8AC926",
+      "#00A896",
+      "#38BDF8",
+      "#FCBF49",
+      "#EC4899",
+      "#9333EA"
+    ],
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/shapes-oval.svg",
+    "adapted": false
+  },
+  {
+    "id": "shapes-pentagon",
+    "title": "Pentagon",
+    "category": "shapes",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/shapes-pentagon.svg",
+    "suggestedColors": [
+      "#9333EA",
+      "#38BDF8",
+      "#FCBF49",
+      "#E63946",
+      "#2B9348",
+      "#F77F00"
+    ],
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/shapes-pentagon.svg",
+    "adapted": false
+  },
+  {
+    "id": "shapes-hexagon",
+    "title": "Hexagon",
+    "category": "shapes",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/shapes-hexagon.svg",
+    "suggestedColors": [
+      "#FCBF49",
+      "#F77F00",
+      "#00A896",
+      "#2563EB",
+      "#8AC926",
+      "#E63946"
+    ],
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/shapes-hexagon.svg",
+    "adapted": false
+  },
+  {
+    "id": "shapes-octagon",
+    "title": "Octagon",
+    "category": "shapes",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/shapes-octagon.svg",
+    "suggestedColors": [
+      "#E63946",
+      "#F77F00",
+      "#2563EB",
+      "#2B9348",
+      "#FCBF49",
+      "#9333EA"
+    ],
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/shapes-octagon.svg",
+    "adapted": false
+  },
+  {
+    "id": "shapes-crescent",
+    "title": "Crescent",
+    "category": "shapes",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/shapes-crescent.svg",
+    "suggestedColors": [
+      "#FFE14D",
+      "#4F46E5",
+      "#38BDF8",
+      "#9333EA",
+      "#FCBF49",
+      "#EC4899"
+    ],
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/shapes-crescent.svg",
+    "adapted": false
+  },
+  {
+    "id": "shapes-trapezoid",
+    "title": "Trapezoid",
+    "category": "shapes",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/shapes-trapezoid.svg",
+    "suggestedColors": [
+      "#00A896",
+      "#FCBF49",
+      "#2563EB",
+      "#E63946",
+      "#9333EA",
+      "#8AC926"
+    ],
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/shapes-trapezoid.svg",
+    "adapted": false
+  },
+  {
+    "id": "shapes-parallelogram",
+    "title": "Parallelogram",
+    "category": "shapes",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/shapes-parallelogram.svg",
+    "suggestedColors": [
+      "#F77F00",
+      "#38BDF8",
+      "#9333EA",
+      "#2B9348",
+      "#E63946",
+      "#FFE14D"
+    ],
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/shapes-parallelogram.svg",
+    "adapted": false
+  },
+  {
+    "id": "shapes-reuleaux-triangle",
+    "title": "Reuleaux Triangle",
+    "category": "shapes",
+    "difficulty": "medium",
+    "svgUrl": "/sheets/shapes-reuleaux-triangle.svg",
+    "suggestedColors": [
+      "#2563EB",
+      "#FCBF49",
+      "#E63946",
+      "#00A896",
+      "#9333EA",
+      "#38BDF8"
+    ],
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/shapes-reuleaux-triangle.svg",
+    "adapted": false
+  },
+  {
+    "id": "shapes-arbelos",
+    "title": "Archimedes Arbelos & Pappus Chain",
+    "category": "shapes",
+    "difficulty": "medium",
+    "svgUrl": "/sheets/shapes-arbelos.svg",
+    "suggestedColors": [
+      "#38BDF8",
+      "#2563EB",
+      "#FCBF49",
+      "#EC4899",
+      "#00A896",
+      "#9333EA"
+    ],
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/shapes-arbelos.svg",
+    "adapted": false
+  },
+  {
+    "id": "shapes-salinon",
+    "title": "Archimedes Salinon",
+    "category": "shapes",
+    "difficulty": "medium",
+    "svgUrl": "/sheets/shapes-salinon.svg",
+    "suggestedColors": [
+      "#00A896",
+      "#38BDF8",
+      "#FCBF49",
+      "#2563EB",
+      "#F77F00",
+      "#9333EA"
+    ],
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/shapes-salinon.svg",
+    "adapted": false
+  },
+  {
+    "id": "shapes-vesica-piscis",
+    "title": "Vesica Piscis Lens",
+    "category": "shapes",
+    "difficulty": "medium",
+    "svgUrl": "/sheets/shapes-vesica-piscis.svg",
+    "suggestedColors": [
+      "#9333EA",
+      "#38BDF8",
+      "#EC4899",
+      "#FCBF49",
+      "#00A896",
+      "#2563EB"
+    ],
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/shapes-vesica-piscis.svg",
+    "adapted": false
+  },
+  {
+    "id": "shapes-astroid",
+    "title": "Hypocycloid Astroid",
+    "category": "shapes",
+    "difficulty": "medium",
+    "svgUrl": "/sheets/shapes-astroid.svg",
+    "suggestedColors": [
+      "#4F46E5",
+      "#EC4899",
+      "#FCBF49",
+      "#38BDF8",
+      "#9333EA",
+      "#00A896"
+    ],
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/shapes-astroid.svg",
+    "adapted": false
+  },
+  {
+    "id": "shapes-deltoid",
+    "title": "Steiner Deltoid Curve",
+    "category": "shapes",
+    "difficulty": "medium",
+    "svgUrl": "/sheets/shapes-deltoid.svg",
+    "suggestedColors": [
+      "#E63946",
+      "#F77F00",
+      "#FFE14D",
+      "#2563EB",
+      "#9333EA",
+      "#00A896"
+    ],
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/shapes-deltoid.svg",
+    "adapted": false
+  },
+  {
+    "id": "shapes-cardioid",
+    "title": "Cardioid String Curve",
+    "category": "shapes",
+    "difficulty": "detailed",
+    "svgUrl": "/sheets/shapes-cardioid.svg",
+    "suggestedColors": [
+      "#EC4899",
+      "#E63946",
+      "#9333EA",
+      "#FCBF49",
+      "#38BDF8",
+      "#F9A8D4"
+    ],
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/shapes-cardioid.svg",
+    "adapted": false
+  },
+  {
+    "id": "shapes-lemniscate",
+    "title": "Infinity Lemniscate",
+    "category": "shapes",
+    "difficulty": "medium",
+    "svgUrl": "/sheets/shapes-lemniscate.svg",
+    "suggestedColors": [
+      "#2563EB",
+      "#00A896",
+      "#9333EA",
+      "#38BDF8",
+      "#FCBF49",
+      "#EC4899"
+    ],
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/shapes-lemniscate.svg",
+    "adapted": false
+  },
+  {
+    "id": "shapes-mitsudomoe",
+    "title": "Mitsudomoe Triple Swirl",
+    "category": "shapes",
+    "difficulty": "medium",
+    "svgUrl": "/sheets/shapes-mitsudomoe.svg",
+    "suggestedColors": [
+      "#E63946",
+      "#2563EB",
+      "#FCBF49",
+      "#2B9348",
+      "#9333EA",
+      "#F77F00"
+    ],
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/shapes-mitsudomoe.svg",
+    "adapted": false
+  },
+  {
+    "id": "shapes-quatrefoil",
+    "title": "Gothic Barbed Quatrefoil",
+    "category": "shapes",
+    "difficulty": "medium",
+    "svgUrl": "/sheets/shapes-quatrefoil.svg",
+    "suggestedColors": [
+      "#1D4ED8",
+      "#FCBF49",
+      "#E63946",
+      "#9333EA",
+      "#00A896",
+      "#38BDF8"
+    ],
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/shapes-quatrefoil.svg",
+    "adapted": false
+  },
+  {
+    "id": "shapes-heptagram",
+    "title": "Seven-Pointed Heptagram",
+    "category": "shapes",
+    "difficulty": "detailed",
+    "svgUrl": "/sheets/shapes-heptagram.svg",
+    "suggestedColors": [
+      "#9333EA",
+      "#FCBF49",
+      "#2563EB",
+      "#EC4899",
+      "#00A896",
+      "#E63946"
+    ],
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/shapes-heptagram.svg",
+    "adapted": false
+  },
+  {
+    "id": "shapes-penrose-star",
+    "title": "Penrose Aperiodic Tiling",
+    "category": "shapes",
+    "difficulty": "detailed",
+    "svgUrl": "/sheets/shapes-penrose-star.svg",
+    "suggestedColors": [
+      "#2563EB",
+      "#38BDF8",
+      "#FCBF49",
+      "#F77F00",
+      "#00A896",
+      "#9333EA"
+    ],
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/shapes-penrose-star.svg",
+    "adapted": false
+  },
+  {
+    "id": "shapes-sierpinski-triangle",
+    "title": "Sierpiński Fractal Triangle",
+    "category": "shapes",
+    "difficulty": "detailed",
+    "svgUrl": "/sheets/shapes-sierpinski-triangle.svg",
+    "suggestedColors": [
+      "#2B9348",
+      "#8AC926",
+      "#FCBF49",
+      "#2563EB",
+      "#9333EA",
+      "#E63946"
+    ],
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/shapes-sierpinski-triangle.svg",
+    "adapted": false
+  },
+  {
+    "id": "shapes-koch-snowflake",
+    "title": "Koch Fractal Snowflake",
+    "category": "shapes",
+    "difficulty": "detailed",
+    "svgUrl": "/sheets/shapes-koch-snowflake.svg",
+    "suggestedColors": [
+      "#38BDF8",
+      "#2563EB",
+      "#4F46E5",
+      "#9333EA",
+      "#00A896",
+      "#F9A8D4"
+    ],
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/shapes-koch-snowflake.svg",
+    "adapted": false
+  },
+  {
+    "id": "shapes-3d-cube",
+    "title": "3D Cube",
+    "category": "shapes",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/shapes-3d-cube.svg",
+    "suggestedColors": [
+      "#2563EB",
+      "#38BDF8",
+      "#1D4ED8",
+      "#FCBF49",
+      "#E63946",
+      "#2B9348"
+    ],
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/shapes-3d-cube.svg",
+    "adapted": false
+  },
+  {
+    "id": "shapes-3d-sphere",
+    "title": "3D Wireframe Sphere",
+    "category": "shapes",
+    "difficulty": "medium",
+    "svgUrl": "/sheets/shapes-3d-sphere.svg",
+    "suggestedColors": [
+      "#38BDF8",
+      "#2563EB",
+      "#00A896",
+      "#8AC926",
+      "#FCBF49",
+      "#9333EA"
+    ],
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/shapes-3d-sphere.svg",
+    "adapted": false
+  },
+  {
+    "id": "shapes-3d-cylinder",
+    "title": "3D Cylinder",
+    "category": "shapes",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/shapes-3d-cylinder.svg",
+    "suggestedColors": [
+      "#F77F00",
+      "#FCBF49",
+      "#E63946",
+      "#38BDF8",
+      "#2B9348",
+      "#9333EA"
+    ],
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/shapes-3d-cylinder.svg",
+    "adapted": false
+  },
+  {
+    "id": "shapes-3d-cone",
+    "title": "3D Cone",
+    "category": "shapes",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/shapes-3d-cone.svg",
+    "suggestedColors": [
+      "#EC4899",
+      "#F9A8D4",
+      "#FCBF49",
+      "#9333EA",
+      "#38BDF8",
+      "#00A896"
+    ],
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/shapes-3d-cone.svg",
+    "adapted": false
+  },
+  {
+    "id": "shapes-3d-pyramid",
+    "title": "3D Stepped Pyramid",
+    "category": "shapes",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/shapes-3d-pyramid.svg",
+    "suggestedColors": [
+      "#FCBF49",
+      "#F77F00",
+      "#B4693E",
+      "#FFE14D",
+      "#38BDF8",
+      "#2563EB"
+    ],
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/shapes-3d-pyramid.svg",
+    "adapted": false
+  },
+  {
+    "id": "shapes-3d-prism",
+    "title": "3D Optical Prism & Rainbow",
+    "category": "shapes",
+    "difficulty": "medium",
+    "svgUrl": "/sheets/shapes-3d-prism.svg",
+    "suggestedColors": [
+      "#E63946",
+      "#F77F00",
+      "#FFE14D",
+      "#2B9348",
+      "#2563EB",
+      "#9333EA"
+    ],
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/shapes-3d-prism.svg",
+    "adapted": false
+  },
+  {
+    "id": "shapes-3d-torus",
+    "title": "3D Torus Donut",
+    "category": "shapes",
+    "difficulty": "detailed",
+    "svgUrl": "/sheets/shapes-3d-torus.svg",
+    "suggestedColors": [
+      "#EC4899",
+      "#9333EA",
+      "#38BDF8",
+      "#FCBF49",
+      "#00A896",
+      "#E63946"
+    ],
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/shapes-3d-torus.svg",
+    "adapted": false
+  },
+  {
+    "id": "shapes-3d-octahedron",
+    "title": "3D Octahedron Crystal",
+    "category": "shapes",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/shapes-3d-octahedron.svg",
+    "suggestedColors": [
+      "#38BDF8",
+      "#00A896",
+      "#2563EB",
+      "#9333EA",
+      "#EC4899",
+      "#FCBF49"
+    ],
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/shapes-3d-octahedron.svg",
+    "adapted": false
+  },
+  {
+    "id": "shapes-3d-dodecahedron",
+    "title": "3D Dodecahedron",
+    "category": "shapes",
+    "difficulty": "medium",
+    "svgUrl": "/sheets/shapes-3d-dodecahedron.svg",
+    "suggestedColors": [
+      "#9333EA",
+      "#4F46E5",
+      "#38BDF8",
+      "#EC4899",
+      "#FCBF49",
+      "#00A896"
+    ],
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/shapes-3d-dodecahedron.svg",
+    "adapted": false
+  },
+  {
+    "id": "shapes-3d-soccer-polyhedron",
+    "title": "3D Truncated Icosahedron",
+    "category": "shapes",
+    "difficulty": "detailed",
+    "svgUrl": "/sheets/shapes-3d-soccer-polyhedron.svg",
+    "suggestedColors": [
+      "#2B2D42",
+      "#38BDF8",
+      "#2563EB",
+      "#2B9348",
+      "#FCBF49",
+      "#E63946"
+    ],
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/shapes-3d-soccer-polyhedron.svg",
+    "adapted": false
+  },
+  {
+    "id": "shapes-3d-penrose-triangle",
+    "title": "Impossible Penrose Triangle",
+    "category": "shapes",
+    "difficulty": "medium",
+    "svgUrl": "/sheets/shapes-3d-penrose-triangle.svg",
+    "suggestedColors": [
+      "#2563EB",
+      "#38BDF8",
+      "#4F46E5",
+      "#FCBF49",
+      "#E63946",
+      "#00A896"
+    ],
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/shapes-3d-penrose-triangle.svg",
+    "adapted": false
+  },
+  {
+    "id": "shapes-3d-mobius-strip",
+    "title": "3D Möbius Strip",
+    "category": "shapes",
+    "difficulty": "detailed",
+    "svgUrl": "/sheets/shapes-3d-mobius-strip.svg",
+    "suggestedColors": [
+      "#00A896",
+      "#38BDF8",
+      "#9333EA",
+      "#EC4899",
+      "#FCBF49",
+      "#2563EB"
+    ],
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/shapes-3d-mobius-strip.svg",
+    "adapted": false
+  },
+  {
+    "id": "shapes-3d-stella-octangula",
+    "title": "3D Stella Octangula Star",
+    "category": "shapes",
+    "difficulty": "medium",
+    "svgUrl": "/sheets/shapes-3d-stella-octangula.svg",
+    "suggestedColors": [
+      "#E63946",
+      "#F77F00",
+      "#FFE14D",
+      "#2563EB",
+      "#9333EA",
+      "#00A896"
+    ],
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/shapes-3d-stella-octangula.svg",
+    "adapted": false
+  },
+  {
+    "id": "shapes-3d-tesseract",
+    "title": "4D Tesseract Hypercube",
+    "category": "shapes",
+    "difficulty": "detailed",
+    "svgUrl": "/sheets/shapes-3d-tesseract.svg",
+    "suggestedColors": [
+      "#4F46E5",
+      "#38BDF8",
+      "#9333EA",
+      "#EC4899",
+      "#00A896",
+      "#FCBF49"
+    ],
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/shapes-3d-tesseract.svg",
+    "adapted": false
+  },
+  {
+    "id": "shapes-cathedral-rose-window",
+    "title": "Cathedral Rose Window",
+    "category": "shapes",
+    "difficulty": "detailed",
+    "svgUrl": "/sheets/shapes-cathedral-rose-window.svg",
+    "suggestedColors": [
+      "#2563EB",
+      "#E63946",
+      "#FCBF49",
+      "#9333EA",
+      "#00A896",
+      "#EC4899"
+    ],
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/shapes-cathedral-rose-window.svg",
+    "adapted": false
+  },
+  {
+    "id": "shapes-islamic-star-tile",
+    "title": "Alhambra Eight-Point Star Tile",
+    "category": "shapes",
+    "difficulty": "detailed",
+    "svgUrl": "/sheets/shapes-islamic-star-tile.svg",
+    "suggestedColors": [
+      "#1D4ED8",
+      "#00A896",
+      "#FCBF49",
+      "#E63946",
+      "#38BDF8",
+      "#2B9348"
+    ],
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/shapes-islamic-star-tile.svg",
+    "adapted": false
+  },
+  {
+    "id": "shapes-isometric-blocks",
+    "title": "Isometric Tumbling Blocks",
+    "category": "shapes",
+    "difficulty": "medium",
+    "svgUrl": "/sheets/shapes-isometric-blocks.svg",
+    "suggestedColors": [
+      "#2563EB",
+      "#38BDF8",
+      "#FCBF49",
+      "#F77F00",
+      "#00A896",
+      "#9333EA"
+    ],
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/shapes-isometric-blocks.svg",
+    "adapted": false
+  },
+  {
+    "id": "shapes-flower-of-life",
+    "title": "Sacred Flower of Life",
+    "category": "shapes",
+    "difficulty": "detailed",
+    "svgUrl": "/sheets/shapes-flower-of-life.svg",
+    "suggestedColors": [
+      "#9333EA",
+      "#EC4899",
+      "#38BDF8",
+      "#00A896",
+      "#FCBF49",
+      "#2563EB"
+    ],
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/shapes-flower-of-life.svg",
+    "adapted": false
+  },
+  {
+    "id": "shapes-art-deco-fan",
+    "title": "Art Deco Sunburst Fans",
+    "category": "shapes",
+    "difficulty": "medium",
+    "svgUrl": "/sheets/shapes-art-deco-fan.svg",
+    "suggestedColors": [
+      "#FCBF49",
+      "#1D4ED8",
+      "#00A896",
+      "#E63946",
+      "#F77F00",
+      "#2B2D42"
+    ],
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/shapes-art-deco-fan.svg",
+    "adapted": false
+  },
+  {
+    "id": "shapes-op-art-spiral",
+    "title": "Op-Art Spiral Vortex",
+    "category": "shapes",
+    "difficulty": "detailed",
+    "svgUrl": "/sheets/shapes-op-art-spiral.svg",
+    "suggestedColors": [
+      "#4F46E5",
+      "#EC4899",
+      "#38BDF8",
+      "#FFE14D",
+      "#00A896",
+      "#9333EA"
+    ],
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/shapes-op-art-spiral.svg",
+    "adapted": false
+  },
+  {
+    "id": "shapes-crystal-geode",
+    "title": "Faceted Crystal Geode",
+    "category": "shapes",
+    "difficulty": "detailed",
+    "svgUrl": "/sheets/shapes-crystal-geode.svg",
+    "suggestedColors": [
+      "#9333EA",
+      "#38BDF8",
+      "#EC4899",
+      "#00A896",
+      "#4F46E5",
+      "#F9A8D4"
+    ],
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/shapes-crystal-geode.svg",
+    "adapted": false
+  },
+  {
+    "id": "shapes-quilt-compass-star",
+    "title": "Mariner’s Compass Quilt Star",
+    "category": "shapes",
+    "difficulty": "detailed",
+    "svgUrl": "/sheets/shapes-quilt-compass-star.svg",
+    "suggestedColors": [
+      "#E63946",
+      "#2563EB",
+      "#FCBF49",
+      "#2B9348",
+      "#38BDF8",
+      "#F77F00"
+    ],
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/shapes-quilt-compass-star.svg",
+    "adapted": false
+  },
+  {
+    "id": "shapes-lotus-kaleidoscope",
+    "title": "Stained-Glass Lotus Kaleidoscope",
+    "category": "shapes",
+    "difficulty": "detailed",
+    "svgUrl": "/sheets/shapes-lotus-kaleidoscope.svg",
+    "suggestedColors": [
+      "#EC4899",
+      "#9333EA",
+      "#00A896",
+      "#FCBF49",
+      "#38BDF8",
+      "#E63946"
+    ],
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/shapes-lotus-kaleidoscope.svg",
+    "adapted": false
+  },
+  {
+    "id": "shapes-asanoha-mosaic",
+    "title": "Japanese Asanoha Lattice",
+    "category": "shapes",
+    "difficulty": "detailed",
+    "svgUrl": "/sheets/shapes-asanoha-mosaic.svg",
+    "suggestedColors": [
+      "#2563EB",
+      "#00A896",
+      "#E63946",
+      "#FCBF49",
+      "#8AC926",
+      "#9333EA"
+    ],
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/shapes-asanoha-mosaic.svg",
+    "adapted": false
+  },
+  {
+    "id": "shapes-stained-glass-prism",
+    "title": "Stained-Glass Prism Mandala",
+    "category": "shapes",
+    "difficulty": "detailed",
+    "svgUrl": "/sheets/shapes-stained-glass-prism.svg",
+    "suggestedColors": [
+      "#E63946",
+      "#F77F00",
+      "#FFE14D",
+      "#2B9348",
+      "#2563EB",
+      "#9333EA"
+    ],
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/shapes-stained-glass-prism.svg",
+    "adapted": false
+  },
+  {
+    "id": "shapes-platonic-polyhedron",
+    "title": "Faceted Polyhedron Gem",
+    "category": "shapes",
+    "difficulty": "medium",
+    "svgUrl": "/sheets/shapes-platonic-polyhedron.svg",
+    "suggestedColors": [
+      "#38BDF8",
+      "#4F46E5",
+      "#EC4899",
+      "#FCBF49",
+      "#00A896",
+      "#9333EA"
+    ],
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/shapes-platonic-polyhedron.svg",
+    "adapted": false
+  },
+  {
+    "id": "people-pearl-earring",
+    "title": "Girl with a Pearl Earring",
+    "category": "people",
+    "difficulty": "detailed",
+    "svgUrl": "/sheets/people-pearl-earring.svg",
+    "suggestedColors": [
+      "#2563EB",
+      "#FCBF49",
+      "#FDBA74",
+      "#1E3A8A",
+      "#8B5E3C",
+      "#E2E8F0"
+    ],
+    "sourceName": "Vector Coloring Pages (pavelkukov/coloring-pages)",
+    "author": "Johannes Vermeer",
+    "license": "CC-BY-SA-4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+    "sourceUrl": "https://github.com/pavelkukov/coloring-pages/blob/master/images/girl_with_a_pearl_earring.svg",
+    "originalSource": "http://www.supercoloring.com/coloring-pages/girl-with-pearl-earring",
+    "adapted": false
+  },
+  {
+    "id": "vehicles-great-lakes-ship",
+    "title": "Great Lakes Freighter Ship",
+    "category": "vehicles",
+    "difficulty": "detailed",
+    "svgUrl": "/sheets/vehicles-great-lakes-ship.svg",
+    "suggestedColors": [
+      "#B91C1C",
+      "#38BDF8",
+      "#1D4ED8",
+      "#94A3B8",
+      "#FCBF49",
+      "#2B2D42"
+    ],
+    "sourceName": "Vector Coloring Pages (pavelkukov/coloring-pages)",
+    "author": "Lena London",
+    "license": "CC-BY-SA-4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+    "sourceUrl": "https://github.com/pavelkukov/coloring-pages/blob/master/images/s_s_edmund_fitzgerald.svg",
+    "originalSource": "http://www.supercoloring.com/coloring-pages/ss-edmund-fitzgerald",
+    "adapted": true
+  },
+  {
+    "id": "mythical-classic-dragon",
+    "title": "Winged Fantasy Dragon",
+    "category": "mythical",
+    "difficulty": "detailed",
+    "svgUrl": "/sheets/mythical-classic-dragon.svg",
+    "suggestedColors": [
+      "#2B9348",
+      "#E63946",
+      "#F77F00",
+      "#FCBF49",
+      "#6D28D9",
+      "#334155"
+    ],
+    "sourceName": "Vector Coloring Pages (pavelkukov/coloring-pages)",
+    "author": "Public domain",
+    "license": "Public Domain / CC-BY-SA-4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+    "sourceUrl": "https://github.com/pavelkukov/coloring-pages/blob/master/images/dragon.svg",
+    "originalSource": "https://publicdomainvectors.org/en/free-clipart/Dragon-ready-to-fly-in-black-and-white/81797.html",
+    "adapted": false
+  },
+  {
+    "id": "mythical-art-nouveau-fairy",
+    "title": "Art Nouveau Woodland Fairy",
+    "category": "mythical",
+    "difficulty": "detailed",
+    "svgUrl": "/sheets/mythical-art-nouveau-fairy.svg",
+    "suggestedColors": [
+      "#9333EA",
+      "#EC4899",
+      "#38BDF8",
+      "#8AC926",
+      "#FCBF49",
+      "#FDBA74"
+    ],
+    "sourceName": "Vector Coloring Pages (pavelkukov/coloring-pages)",
+    "author": "Bianca Vola",
+    "license": "CC-BY-SA-4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+    "sourceUrl": "https://github.com/pavelkukov/coloring-pages/blob/master/images/fairy_tattoo.svg",
+    "originalSource": "http://www.supercoloring.com/coloring-pages/fairy-tattoo?tag=58516",
+    "adapted": false
+  },
+  {
+    "id": "mythical-book-of-kells",
+    "title": "Celtic Knot Dragon Medallion",
+    "category": "mythical",
+    "difficulty": "detailed",
+    "svgUrl": "/sheets/mythical-book-of-kells.svg",
+    "suggestedColors": [
+      "#2B9348",
+      "#D97706",
+      "#2563EB",
+      "#E63946",
+      "#9333EA",
+      "#FFE14D"
+    ],
+    "sourceName": "Vector Coloring Pages (pavelkukov/coloring-pages)",
+    "author": "Artsashina",
+    "license": "CC-BY-SA-4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+    "sourceUrl": "https://github.com/pavelkukov/coloring-pages/blob/master/images/celtic_ornament_book_of_kells.svg",
+    "originalSource": "http://www.supercoloring.com/coloring-pages/celtic-ornament-design-from-book-of-kells?tag=58516",
+    "adapted": false
+  },
+  {
+    "id": "mythical-celtic-mandala",
+    "title": "Celtic Labyrinth Mandala",
+    "category": "mythical",
+    "difficulty": "detailed",
+    "svgUrl": "/sheets/mythical-celtic-mandala.svg",
+    "suggestedColors": [
+      "#00A896",
+      "#2563EB",
+      "#FCBF49",
+      "#2B9348",
+      "#9333EA",
+      "#E63946"
+    ],
+    "sourceName": "Vector Coloring Pages (pavelkukov/coloring-pages)",
+    "author": "Dora Alis",
+    "license": "CC-BY-SA-4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+    "sourceUrl": "https://github.com/pavelkukov/coloring-pages/blob/master/images/celtic_mandala.svg",
+    "originalSource": "http://www.supercoloring.com/coloring-pages/celtic-mandala-0",
+    "adapted": false
+  },
+  {
+    "id": "mythical-hamsa-talisman",
+    "title": "Ornamental Hamsa Talisman",
+    "category": "mythical",
+    "difficulty": "detailed",
+    "svgUrl": "/sheets/mythical-hamsa-talisman.svg",
+    "suggestedColors": [
+      "#2563EB",
+      "#00A896",
+      "#FCBF49",
+      "#9333EA",
+      "#EC4899",
+      "#38BDF8"
+    ],
+    "sourceName": "Vector Coloring Pages (pavelkukov/coloring-pages)",
+    "author": "Public domain",
+    "license": "Public Domain / CC-BY-SA-4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+    "sourceUrl": "https://github.com/pavelkukov/coloring-pages/blob/master/images/hasma.svg",
+    "originalSource": "http://www.supercoloring.com/coloring-pages/hamsa",
+    "adapted": false
+  },
+  {
+    "id": "space-sun-mandala",
+    "title": "Radiant Sun Mandala",
+    "category": "space",
+    "difficulty": "detailed",
+    "svgUrl": "/sheets/space-sun-mandala.svg",
+    "suggestedColors": [
+      "#F77F00",
+      "#FFE14D",
+      "#E63946",
+      "#FCBF49",
+      "#EC4899",
+      "#2563EB"
+    ],
+    "sourceName": "Vector Coloring Pages (pavelkukov/coloring-pages)",
+    "author": "Dora Alis",
+    "license": "CC-BY-SA-4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+    "sourceUrl": "https://github.com/pavelkukov/coloring-pages/blob/master/images/sun_mandala.svg",
+    "originalSource": "http://www.supercoloring.com/coloring-pages/mandala-with-sun",
+    "adapted": false
+  },
+  {
+    "id": "space-solar-wheel",
+    "title": "Geometric Solar Wheel",
+    "category": "space",
+    "difficulty": "medium",
+    "svgUrl": "/sheets/space-solar-wheel.svg",
+    "suggestedColors": [
+      "#FCBF49",
+      "#F77F00",
+      "#2563EB",
+      "#9333EA",
+      "#00A896",
+      "#E63946"
+    ],
+    "sourceName": "Vector Coloring Pages (pavelkukov/coloring-pages)",
+    "author": "Nevit",
+    "license": "CC-BY-SA-4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+    "sourceUrl": "https://github.com/pavelkukov/coloring-pages/blob/master/images/sun_mandala_2.svg",
+    "originalSource": "http://www.supercoloring.com/coloring-pages/sun-mandala-0",
+    "adapted": false
+  },
+  {
+    "id": "food-zentangle-chalice",
+    "title": "Zentangle Fruit & Chalice",
+    "category": "food",
+    "difficulty": "detailed",
+    "svgUrl": "/sheets/food-zentangle-chalice.svg",
+    "suggestedColors": [
+      "#9333EA",
+      "#2B9348",
+      "#E63946",
+      "#FCBF49",
+      "#F77F00",
+      "#38BDF8"
+    ],
+    "sourceName": "Vector Coloring Pages (pavelkukov/coloring-pages)",
+    "author": "Zentangle Food",
+    "license": "CC-BY-SA-4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+    "sourceUrl": "https://github.com/pavelkukov/coloring-pages/blob/master/images/zentangle_fruits_and_chalice.svg",
+    "originalSource": "http://www.supercoloring.com/coloring-pages/zentangle-fruits-and-chalice",
+    "adapted": false
+  },
+  {
+    "id": "food-cake-and-juice",
+    "title": "Birthday Cake & Tropical Drink",
+    "category": "food",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/food-cake-and-juice.svg",
+    "suggestedColors": [
+      "#EC4899",
+      "#FFE14D",
+      "#38BDF8",
+      "#E63946",
+      "#F77F00",
+      "#8AC926"
+    ],
+    "sourceName": "Vector Coloring Pages (pavelkukov/coloring-pages)",
+    "author": "SuperColoring",
+    "license": "CC-BY-SA-4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+    "sourceUrl": "https://github.com/pavelkukov/coloring-pages/blob/master/images/juice_and_cake.svg",
+    "originalSource": "http://www.supercoloring.com/coloring-pages/cocktail-and-cake",
+    "adapted": true
+  },
+  {
+    "id": "food-vineyard-grapes",
+    "title": "Botanical Vineyard Grapes",
+    "category": "food",
+    "difficulty": "medium",
+    "svgUrl": "/sheets/food-vineyard-grapes.svg",
+    "suggestedColors": [
+      "#7C3AED",
+      "#9333EA",
+      "#2B9348",
+      "#8AC926",
+      "#EC4899",
+      "#8B5E3C"
+    ],
+    "sourceName": "Vector Coloring Pages (pavelkukov/coloring-pages)",
+    "author": "Public domain",
+    "license": "Public Domain / CC-BY-SA-4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+    "sourceUrl": "https://github.com/pavelkukov/coloring-pages/blob/master/images/grape.svg",
+    "originalSource": "http://www.supercoloring.com/coloring-pages/grape-4",
+    "adapted": false
+  },
+  {
+    "id": "holiday-mosaic-heart",
+    "title": "Stained-Glass Mosaic Heart",
+    "category": "holidays",
+    "difficulty": "detailed",
+    "svgUrl": "/sheets/holiday-mosaic-heart.svg",
+    "suggestedColors": [
+      "#E63946",
+      "#EC4899",
+      "#F9A8D4",
+      "#9333EA",
+      "#FCBF49",
+      "#38BDF8"
+    ],
+    "sourceName": "Vector Coloring Pages (pavelkukov/coloring-pages)",
+    "author": "Artsashina",
+    "license": "CC-BY-SA-4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+    "sourceUrl": "https://github.com/pavelkukov/coloring-pages/blob/master/images/mosaic_heart.svg",
+    "originalSource": "http://www.supercoloring.com/coloring-pages/mosaic-heart",
+    "adapted": false
+  },
+  {
+    "id": "nature-elephant-mandala",
+    "title": "Lotus Elephant Mandala",
+    "category": "nature",
+    "difficulty": "detailed",
+    "svgUrl": "/sheets/nature-elephant-mandala.svg",
+    "suggestedColors": [
+      "#00A896",
+      "#2563EB",
+      "#EC4899",
+      "#FCBF49",
+      "#9333EA",
+      "#8AC926"
+    ],
+    "sourceName": "Vector Coloring Pages (pavelkukov/coloring-pages)",
+    "author": "Public domain",
+    "license": "Public Domain / CC-BY-SA-4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+    "sourceUrl": "https://github.com/pavelkukov/coloring-pages/blob/master/images/elephant_mandala.svg",
+    "originalSource": "http://www.supercoloring.com/coloring-pages/elephant-mandala-0",
+    "adapted": false
+  },
+  {
+    "id": "nature-paisley-bouquet",
+    "title": "Paisley Botanical Bouquet",
+    "category": "nature",
+    "difficulty": "detailed",
+    "svgUrl": "/sheets/nature-paisley-bouquet.svg",
+    "suggestedColors": [
+      "#EC4899",
+      "#9333EA",
+      "#2B9348",
+      "#00A896",
+      "#FCBF49",
+      "#E63946"
+    ],
+    "sourceName": "Vector Coloring Pages (pavelkukov/coloring-pages)",
+    "author": "Lesya Adamchuk",
+    "license": "CC-BY-SA-4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+    "sourceUrl": "https://github.com/pavelkukov/coloring-pages/blob/master/images/flowers_with_paisley_patterns.svg",
+    "originalSource": "http://www.supercoloring.com/coloring-pages/flowers-with-paisley-patterns",
+    "adapted": false
+  },
+  {
+    "id": "nature-art-nouveau-butterfly",
+    "title": "Art Nouveau Butterfly",
+    "category": "nature",
+    "difficulty": "medium",
+    "svgUrl": "/sheets/nature-art-nouveau-butterfly.svg",
+    "suggestedColors": [
+      "#38BDF8",
+      "#9333EA",
+      "#EC4899",
+      "#FCBF49",
+      "#00A896",
+      "#2563EB"
+    ],
+    "sourceName": "Vector Coloring Pages (pavelkukov/coloring-pages)",
+    "author": "Public domain",
+    "license": "Public Domain / CC-BY-SA-4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+    "sourceUrl": "https://github.com/pavelkukov/coloring-pages/blob/master/images/butterfly_tattoo.svg",
+    "originalSource": "http://www.supercoloring.com/coloring-pages/butterfly-tattoo?tag=58516",
+    "adapted": false
+  },
+  {
+    "id": "vehicles-double-decker",
+    "title": "Red Double-Decker Bus",
+    "category": "vehicles",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/vehicles-double-decker.svg",
+    "suggestedColors": [
+      "#E5534B",
+      "#CFE6F8",
+      "#5A5566",
+      "#A3A7AE",
+      "#E63946",
+      "#F77F00"
+    ],
+    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
+    "author": "Pastelki / tobob",
+    "license": "MIT",
+    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
+    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/pojazdy/czerwony-autobus-pietrowy.svg",
+    "adapted": true
+  },
+  {
+    "id": "vehicles-vintage-steamboat",
+    "title": "Vintage River Steamboat",
+    "category": "vehicles",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/vehicles-vintage-steamboat.svg",
+    "suggestedColors": [
+      "#8DB9E8",
+      "#E5534B",
+      "#4A90D9",
+      "#E63946",
+      "#F77F00",
+      "#FFE14D"
+    ],
+    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
+    "author": "Pastelki / tobob",
+    "license": "MIT",
+    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
+    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/pojazdy/statek-parowy.svg",
+    "adapted": true
+  },
+  {
+    "id": "vehicles-city-tram",
+    "title": "Classic City Tram",
+    "category": "vehicles",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/vehicles-city-tram.svg",
+    "suggestedColors": [
+      "#5A5566",
+      "#A3A7AE",
+      "#F6C945",
+      "#CFE6F8",
+      "#E63946",
+      "#F77F00"
+    ],
+    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
+    "author": "Pastelki / tobob",
+    "license": "MIT",
+    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
+    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/pojazdy/tramwaj.svg",
+    "adapted": true
+  },
+  {
+    "id": "vehicles-construction-crane",
+    "title": "Tall Construction Crane",
+    "category": "vehicles",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/vehicles-construction-crane.svg",
+    "suggestedColors": [
+      "#F6C945",
+      "#A3A7AE",
+      "#BFDDF5",
+      "#E63946",
+      "#F77F00",
+      "#FFE14D"
+    ],
+    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
+    "author": "Pastelki / tobob",
+    "license": "MIT",
+    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
+    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/pojazdy/dzwig.svg",
+    "adapted": true
+  },
+  {
+    "id": "vehicles-dump-truck",
+    "title": "Heavy Dump Truck",
+    "category": "vehicles",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/vehicles-dump-truck.svg",
+    "suggestedColors": [
+      "#A3A7AE",
+      "#F6C945",
+      "#5A5566",
+      "#CFE6F8",
+      "#FFF3C4",
+      "#E63946"
+    ],
+    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
+    "author": "Pastelki / tobob",
+    "license": "MIT",
+    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
+    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/pojazdy/zolta-ciezarowka.svg",
+    "adapted": true
+  },
+  {
+    "id": "vehicles-classic-bicycle",
+    "title": "Sunny Bicycle",
+    "category": "vehicles",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/vehicles-classic-bicycle.svg",
+    "suggestedColors": [
+      "#4B4453",
+      "#CEE8D2",
+      "#5BB36A",
+      "#E63946",
+      "#F77F00",
+      "#FFE14D"
+    ],
+    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
+    "author": "Pastelki / tobob",
+    "license": "MIT",
+    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
+    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/pojazdy/bicycle.svg",
+    "adapted": true
+  },
+  {
+    "id": "vehicles-puppy-sailboat",
+    "title": "Puppy in a Sailboat",
+    "category": "vehicles",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/vehicles-puppy-sailboat.svg",
+    "suggestedColors": [
+      "#E8C9A0",
+      "#4B4453",
+      "#9A6B4A",
+      "#C2A692",
+      "#4A90D9",
+      "#E63946"
+    ],
+    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
+    "author": "Pastelki / tobob",
+    "license": "MIT",
+    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
+    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/pojazdy/szczeniak-w-lodce.svg",
+    "adapted": true
+  },
+  {
+    "id": "vehicles-farm-wagon",
+    "title": "Harvest Hay Wagon",
+    "category": "vehicles",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/vehicles-farm-wagon.svg",
+    "suggestedColors": [
+      "#C2A692",
+      "#9A6B4A",
+      "#F6C945",
+      "#E63946",
+      "#F77F00",
+      "#FFE14D"
+    ],
+    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
+    "author": "Pastelki / tobob",
+    "license": "MIT",
+    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
+    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/pojazdy/woz-z-sianem.svg",
+    "adapted": true
+  },
+  {
+    "id": "space-astro-pup",
+    "title": "Space Pup in Helmet",
+    "category": "space",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/space-astro-pup.svg",
+    "suggestedColors": [
+      "#4A90D9",
+      "#4B4453",
+      "#C2A692",
+      "#BFDDF4",
+      "#E9E3D6",
+      "#E63946"
+    ],
+    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
+    "author": "Pastelki / tobob",
+    "license": "MIT",
+    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
+    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/kosmos/kosmiczny-pies-w-helmie.svg",
+    "adapted": true
+  },
+  {
+    "id": "space-big-dipper",
+    "title": "Big Dipper Constellation",
+    "category": "space",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/space-big-dipper.svg",
+    "suggestedColors": [
+      "#4A90D9",
+      "#F6C945",
+      "#E63946",
+      "#F77F00",
+      "#FFE14D",
+      "#2B9348"
+    ],
+    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
+    "author": "Pastelki / tobob",
+    "license": "MIT",
+    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
+    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/kosmos/gwiazdozbior-wielkiego-wozu.svg",
+    "adapted": true
+  },
+  {
+    "id": "space-planet-earth",
+    "title": "Spinning Planet Earth",
+    "category": "space",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/space-planet-earth.svg",
+    "suggestedColors": [
+      "#4A90D9",
+      "#5BB36A",
+      "#E63946",
+      "#F77F00",
+      "#FFE14D",
+      "#2B9348"
+    ],
+    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
+    "author": "Pastelki / tobob",
+    "license": "MIT",
+    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
+    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/kosmos/ziemia-z-osia.svg",
+    "adapted": true
+  },
+  {
+    "id": "space-astronaut-helmet",
+    "title": "Astronaut Space Helmet",
+    "category": "space",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/space-astronaut-helmet.svg",
+    "suggestedColors": [
+      "#A3A7AE",
+      "#4A90D9",
+      "#E63946",
+      "#F77F00",
+      "#FFE14D",
+      "#2B9348"
+    ],
+    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
+    "author": "Pastelki / tobob",
+    "license": "MIT",
+    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
+    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/kosmos/helm-astronauty.svg",
+    "adapted": true
+  },
+  {
+    "id": "food-flaky-croissant",
+    "title": "French Butter Croissant",
+    "category": "food",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/food-flaky-croissant.svg",
+    "suggestedColors": [
+      "#F28C38",
+      "#E63946",
+      "#F77F00",
+      "#FFE14D",
+      "#2B9348",
+      "#2563EB"
+    ],
+    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
+    "author": "Pastelki / tobob",
+    "license": "MIT",
+    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
+    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/jedzenie/rogalik.svg",
+    "adapted": true
+  },
+  {
+    "id": "food-dumplings-pierogi",
+    "title": "Warm Dumplings & Pierogi",
+    "category": "food",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/food-dumplings-pierogi.svg",
+    "suggestedColors": [
+      "#F3E3C3",
+      "#E63946",
+      "#F77F00",
+      "#FFE14D",
+      "#2B9348",
+      "#2563EB"
+    ],
+    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
+    "author": "Pastelki / tobob",
+    "license": "MIT",
+    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
+    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/jedzenie/pierogi.svg",
+    "adapted": true
+  },
+  {
+    "id": "food-club-sandwich",
+    "title": "Stacked Club Sandwich",
+    "category": "food",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/food-club-sandwich.svg",
+    "suggestedColors": [
+      "#F2CF8E",
+      "#F29BB8",
+      "#F6C945",
+      "#5BB36A",
+      "#E63946",
+      "#F77F00"
+    ],
+    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
+    "author": "Pastelki / tobob",
+    "license": "MIT",
+    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
+    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/jedzenie/sandwich.svg",
+    "adapted": true
+  },
+  {
+    "id": "mythical-storybook-dragon",
+    "title": "Cozy Storybook Dragon",
+    "category": "mythical",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/mythical-storybook-dragon.svg",
+    "suggestedColors": [
+      "#4FA05E",
+      "#F6C945",
+      "#4B4453",
+      "#FFE9C7",
+      "#E63946",
+      "#F77F00"
+    ],
+    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
+    "author": "Pastelki / tobob",
+    "license": "MIT",
+    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
+    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/dinozaury/smok.svg",
+    "adapted": true
+  },
+  {
+    "id": "mythical-woodland-gnome",
+    "title": "Woodland Forest Gnome",
+    "category": "mythical",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/mythical-woodland-gnome.svg",
+    "suggestedColors": [
+      "#4B4453",
+      "#F9C69C",
+      "#F29B8B",
+      "#E5534B",
+      "#E63946",
+      "#F77F00"
+    ],
+    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
+    "author": "Pastelki / tobob",
+    "license": "MIT",
+    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
+    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/swieta/krasnoludek.svg",
+    "adapted": true
+  },
+  {
+    "id": "mythical-magic-carousel",
+    "title": "Enchanted Fairground Carousel",
+    "category": "mythical",
+    "difficulty": "medium",
+    "svgUrl": "/sheets/mythical-magic-carousel.svg",
+    "suggestedColors": [
+      "#F6C945",
+      "#4B4453",
+      "#E5534B",
+      "#E63946",
+      "#F77F00",
+      "#FFE14D"
+    ],
+    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
+    "author": "Pastelki / tobob",
+    "license": "MIT",
+    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
+    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/domki/wesole-miasteczko-karuzela.svg",
+    "adapted": true
+  },
+  {
+    "id": "people-lab-scientist",
+    "title": "Lab Scientist & Beakers",
+    "category": "people",
+    "difficulty": "medium",
+    "svgUrl": "/sheets/people-lab-scientist.svg",
+    "suggestedColors": [
+      "#38BDF8",
+      "#2B9348",
+      "#9333EA",
+      "#FCBF49",
+      "#E63946",
+      "#475569"
+    ],
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/people-lab-scientist.svg",
+    "adapted": false
+  },
+  {
+    "id": "people-street-violinist",
+    "title": "Violinist in the Park",
+    "category": "people",
+    "difficulty": "medium",
+    "svgUrl": "/sheets/people-street-violinist.svg",
+    "suggestedColors": [
+      "#B4693E",
+      "#E63946",
+      "#2B9348",
+      "#FCBF49",
+      "#2563EB",
+      "#475569"
+    ],
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/people-street-violinist.svg",
+    "adapted": false
+  },
+  {
+    "id": "people-skateboarder-kickflip",
+    "title": "Skateboarder Kickflip",
+    "category": "people",
+    "difficulty": "medium",
+    "svgUrl": "/sheets/people-skateboarder-kickflip.svg",
+    "suggestedColors": [
+      "#E63946",
+      "#2563EB",
+      "#FCBF49",
+      "#00A896",
+      "#9333EA",
+      "#2B2D42"
+    ],
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/people-skateboarder-kickflip.svg",
+    "adapted": false
+  },
+  {
+    "id": "people-greenhouse-botanist",
+    "title": "Botanist in the Greenhouse",
+    "category": "people",
+    "difficulty": "detailed",
+    "svgUrl": "/sheets/people-greenhouse-botanist.svg",
+    "suggestedColors": [
+      "#2B9348",
+      "#8AC926",
+      "#B4693E",
+      "#FCBF49",
+      "#38BDF8",
+      "#EC4899"
+    ],
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/people-greenhouse-botanist.svg",
+    "adapted": false
+  },
+  {
+    "id": "people-stained-glass-ballerina",
+    "title": "Stained-Glass Ballerina",
+    "category": "people",
+    "difficulty": "detailed",
+    "svgUrl": "/sheets/people-stained-glass-ballerina.svg",
+    "suggestedColors": [
+      "#EC4899",
+      "#9333EA",
+      "#38BDF8",
+      "#FCBF49",
+      "#F9A8D4",
+      "#2563EB"
+    ],
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/people-stained-glass-ballerina.svg",
+    "adapted": false
+  },
+  {
+    "id": "people-patisserie-baker",
+    "title": "Patisserie Baker & Croissants",
+    "category": "people",
+    "difficulty": "medium",
+    "svgUrl": "/sheets/people-patisserie-baker.svg",
+    "suggestedColors": [
+      "#F77F00",
+      "#FCBF49",
+      "#E63946",
+      "#2563EB",
+      "#B4693E",
+      "#F9A8D4"
+    ],
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/people-patisserie-baker.svg",
+    "adapted": false
+  },
+  {
+    "id": "people-surfer-wave",
+    "title": "Surfer Riding a Big Wave",
+    "category": "people",
+    "difficulty": "medium",
+    "svgUrl": "/sheets/people-surfer-wave.svg",
+    "suggestedColors": [
+      "#2563EB",
+      "#38BDF8",
+      "#00A896",
+      "#F77F00",
+      "#FFE14D",
+      "#E63946"
+    ],
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/people-surfer-wave.svg",
+    "adapted": false
+  },
+  {
+    "id": "people-bookshop-reader",
+    "title": "Cozy Bookshop Reader",
+    "category": "people",
+    "difficulty": "detailed",
+    "svgUrl": "/sheets/people-bookshop-reader.svg",
+    "suggestedColors": [
+      "#B4693E",
+      "#E63946",
+      "#2B9348",
+      "#2563EB",
+      "#FCBF49",
+      "#9333EA"
+    ],
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/people-bookshop-reader.svg",
+    "adapted": false
+  },
+  {
+    "id": "people-doctor-teddy",
+    "title": "Friendly Doctor & Teddy",
+    "category": "people",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/people-doctor-teddy.svg",
+    "suggestedColors": [
+      "#38BDF8",
+      "#E63946",
+      "#B4693E",
+      "#2B9348",
+      "#FCBF49",
+      "#EC4899"
+    ],
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/people-doctor-teddy.svg",
+    "adapted": false
+  },
+  {
+    "id": "people-ceramic-potter",
+    "title": "Ceramic Potter at the Wheel",
+    "category": "people",
+    "difficulty": "detailed",
+    "svgUrl": "/sheets/people-ceramic-potter.svg",
+    "suggestedColors": [
+      "#B4693E",
+      "#00A896",
+      "#F77F00",
+      "#2563EB",
+      "#2B9348",
+      "#FCBF49"
+    ],
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/people-ceramic-potter.svg",
+    "adapted": false
+  },
+  {
+    "id": "people-campers-bonfire",
+    "title": "Campers by the Starry Fire",
+    "category": "people",
+    "difficulty": "medium",
+    "svgUrl": "/sheets/people-campers-bonfire.svg",
+    "suggestedColors": [
+      "#F77F00",
+      "#FFE14D",
+      "#2B9348",
+      "#1D4ED8",
+      "#E63946",
+      "#8B5E3C"
+    ],
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/people-campers-bonfire.svg",
+    "adapted": false
+  },
+  {
+    "id": "people-village-cyclist",
+    "title": "Morning Bike Ride",
+    "category": "people",
+    "difficulty": "medium",
+    "svgUrl": "/sheets/people-village-cyclist.svg",
+    "suggestedColors": [
+      "#E63946",
+      "#38BDF8",
+      "#FCBF49",
+      "#2B9348",
+      "#B4693E",
+      "#EC4899"
+    ],
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/people-village-cyclist.svg",
+    "adapted": false
+  },
+  {
+    "id": "space-stained-glass-saturn",
+    "title": "Stained-Glass Saturn Window",
+    "category": "space",
+    "difficulty": "medium",
+    "svgUrl": "/sheets/space-stained-glass-saturn.svg",
+    "suggestedColors": [
+      "#4F46E5",
+      "#FCBF49",
+      "#38BDF8",
+      "#9333EA",
+      "#F77F00",
+      "#EC4899"
+    ],
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/space-stained-glass-saturn.svg",
+    "adapted": false
+  },
+  {
+    "id": "space-celestial-astrolabe",
+    "title": "Celestial Moon Astrolabe",
+    "category": "space",
+    "difficulty": "detailed",
+    "svgUrl": "/sheets/space-celestial-astrolabe.svg",
+    "suggestedColors": [
+      "#1D4ED8",
+      "#FCBF49",
+      "#9333EA",
+      "#38BDF8",
+      "#F77F00",
+      "#00A896"
+    ],
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/space-celestial-astrolabe.svg",
+    "adapted": false
+  },
+  {
+    "id": "vehicles-stained-glass-sailboat",
+    "title": "Stained-Glass Sunset Sailboat",
+    "category": "vehicles",
+    "difficulty": "medium",
+    "svgUrl": "/sheets/vehicles-stained-glass-sailboat.svg",
+    "suggestedColors": [
+      "#2563EB",
+      "#38BDF8",
+      "#F77F00",
+      "#FFE14D",
+      "#E63946",
+      "#00A896"
+    ],
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/vehicles-stained-glass-sailboat.svg",
+    "adapted": false
+  },
+  {
+    "id": "vehicles-artdeco-zephyr",
+    "title": "Art Deco Streamliner Train",
+    "category": "vehicles",
+    "difficulty": "medium",
+    "svgUrl": "/sheets/vehicles-artdeco-zephyr.svg",
+    "suggestedColors": [
+      "#1D4ED8",
+      "#FCBF49",
+      "#E63946",
+      "#64748B",
+      "#F77F00",
+      "#38BDF8"
+    ],
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/vehicles-artdeco-zephyr.svg",
+    "adapted": false
+  },
+  {
+    "id": "mythical-stained-glass-phoenix",
+    "title": "Stained-Glass Solar Phoenix",
+    "category": "mythical",
+    "difficulty": "detailed",
+    "svgUrl": "/sheets/mythical-stained-glass-phoenix.svg",
+    "suggestedColors": [
+      "#E63946",
+      "#F77F00",
+      "#FFE14D",
+      "#9333EA",
+      "#2563EB",
+      "#EC4899"
+    ],
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/mythical-stained-glass-phoenix.svg",
+    "adapted": false
+  },
+  {
+    "id": "mythical-alchemist-crest",
+    "title": "Alchemist Crystal Crest",
+    "category": "mythical",
+    "difficulty": "medium",
+    "svgUrl": "/sheets/mythical-alchemist-crest.svg",
+    "suggestedColors": [
+      "#9333EA",
+      "#38BDF8",
+      "#FCBF49",
+      "#00A896",
+      "#4F46E5",
+      "#EC4899"
+    ],
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/mythical-alchemist-crest.svg",
+    "adapted": false
+  },
+  {
+    "id": "food-stained-glass-citrus",
+    "title": "Stained-Glass Citrus Mosaic",
+    "category": "food",
+    "difficulty": "medium",
+    "svgUrl": "/sheets/food-stained-glass-citrus.svg",
+    "suggestedColors": [
+      "#F77F00",
+      "#FFE14D",
+      "#8AC926",
+      "#2B9348",
+      "#EC4899",
+      "#38BDF8"
+    ],
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/food-stained-glass-citrus.svg",
+    "adapted": false
+  },
+  {
+    "id": "holiday-halloween-pumpkin",
+    "title": "Smiling Jack-o’-Lantern & Candy",
+    "category": "holidays",
+    "difficulty": "easy",
+    "suggestedColors": [
+      "#F77F00",
+      "#FFE14D",
+      "#9333EA",
+      "#2B9348",
+      "#E63946",
+      "#2B2D42"
+    ],
+    "svgUrl": "/sheets/holiday-halloween-pumpkin.svg",
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/holiday-halloween-pumpkin.svg",
+    "adapted": false
+  },
+  {
+    "id": "holiday-halloween-haunted",
+    "title": "Spooky Haunted House",
+    "category": "holidays",
+    "difficulty": "detailed",
+    "suggestedColors": [
+      "#4F46E5",
+      "#9333EA",
+      "#FFE14D",
+      "#F77F00",
+      "#2B2D42",
+      "#38BDF8"
+    ],
+    "svgUrl": "/sheets/holiday-halloween-haunted.svg",
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/holiday-halloween-haunted.svg",
+    "adapted": false
+  },
+  {
+    "id": "holiday-halloween-witch",
+    "title": "Little Witch & Cat",
+    "category": "holidays",
+    "difficulty": "medium",
+    "suggestedColors": [
+      "#9333EA",
+      "#2B2D42",
+      "#F77F00",
+      "#FFE14D",
+      "#2B9348",
+      "#EC4899"
+    ],
+    "svgUrl": "/sheets/holiday-halloween-witch.svg",
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/holiday-halloween-witch.svg",
+    "adapted": false
+  },
+  {
+    "id": "holiday-valentine-bear",
+    "title": "Valentine Bear & Heart Balloon",
+    "category": "holidays",
+    "difficulty": "easy",
+    "suggestedColors": [
+      "#B4693E",
+      "#E63946",
+      "#EC4899",
+      "#F9A8D4",
+      "#FFE14D",
+      "#2B9348"
+    ],
+    "svgUrl": "/sheets/holiday-valentine-bear.svg",
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/holiday-valentine-bear.svg",
+    "adapted": false
+  },
+  {
+    "id": "holiday-valentine-envelope",
+    "title": "Valentine Love Letter",
+    "category": "holidays",
+    "difficulty": "medium",
+    "suggestedColors": [
+      "#E63946",
+      "#EC4899",
+      "#F9A8D4",
+      "#FFE14D",
+      "#2B9348",
+      "#38BDF8"
+    ],
+    "svgUrl": "/sheets/holiday-valentine-envelope.svg",
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/holiday-valentine-envelope.svg",
+    "adapted": false
+  },
+  {
+    "id": "holiday-easter-basket",
+    "title": "Spring Easter Basket",
+    "category": "holidays",
+    "difficulty": "medium",
+    "suggestedColors": [
+      "#FFE14D",
+      "#F9A8D4",
+      "#38BDF8",
+      "#8AC926",
+      "#9333EA",
+      "#B4693E"
+    ],
+    "svgUrl": "/sheets/holiday-easter-basket.svg",
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/holiday-easter-basket.svg",
+    "adapted": false
+  },
+  {
+    "id": "holiday-thanksgiving-turkey",
+    "title": "Thanksgiving Harvest Turkey",
+    "category": "holidays",
+    "difficulty": "medium",
+    "suggestedColors": [
+      "#B4693E",
+      "#F77F00",
+      "#E63946",
+      "#FCBF49",
+      "#2B9348",
+      "#6F4518"
+    ],
+    "svgUrl": "/sheets/holiday-thanksgiving-turkey.svg",
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/holiday-thanksgiving-turkey.svg",
+    "adapted": false
+  },
+  {
+    "id": "holiday-stpatricks-rainbow",
+    "title": "Pot of Gold & Rainbow",
+    "category": "holidays",
+    "difficulty": "easy",
+    "suggestedColors": [
+      "#2B9348",
+      "#FFE14D",
+      "#E63946",
+      "#38BDF8",
+      "#9333EA",
+      "#2B2D42"
+    ],
+    "svgUrl": "/sheets/holiday-stpatricks-rainbow.svg",
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/holiday-stpatricks-rainbow.svg",
+    "adapted": false
+  },
+  {
+    "id": "holiday-fireworks-celebration",
+    "title": "Fireworks & Party Cake",
+    "category": "holidays",
+    "difficulty": "medium",
+    "suggestedColors": [
+      "#E63946",
+      "#2563EB",
+      "#FFE14D",
+      "#EC4899",
+      "#38BDF8",
+      "#9333EA"
+    ],
+    "svgUrl": "/sheets/holiday-fireworks-celebration.svg",
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/holiday-fireworks-celebration.svg",
+    "adapted": false
+  },
+  {
+    "id": "food-ramen-bowl",
+    "title": "Steaming Ramen Bowl",
+    "category": "food",
+    "difficulty": "medium",
+    "suggestedColors": [
+      "#F77F00",
+      "#FFE14D",
+      "#E63946",
+      "#2B9348",
+      "#B4693E",
+      "#2563EB"
+    ],
+    "svgUrl": "/sheets/food-ramen-bowl.svg",
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/food-ramen-bowl.svg",
+    "adapted": false
+  },
+  {
+    "id": "food-burger-fries",
+    "title": "Cheeseburger & Fries",
+    "category": "food",
+    "difficulty": "easy",
+    "suggestedColors": [
+      "#F77F00",
+      "#FFE14D",
+      "#E63946",
+      "#2B9348",
+      "#B4693E",
+      "#FCBF49"
+    ],
+    "svgUrl": "/sheets/food-burger-fries.svg",
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/food-burger-fries.svg",
+    "adapted": false
+  },
+  {
+    "id": "food-taco-fiesta",
+    "title": "Crunchy Taco & Avocado",
+    "category": "food",
+    "difficulty": "medium",
+    "suggestedColors": [
+      "#FCBF49",
+      "#2B9348",
+      "#8AC926",
+      "#E63946",
+      "#F77F00",
+      "#6F4518"
+    ],
+    "svgUrl": "/sheets/food-taco-fiesta.svg",
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/food-taco-fiesta.svg",
+    "adapted": false
+  },
+  {
+    "id": "food-sushi-platter",
+    "title": "Cute Sushi & Onigiri Tray",
+    "category": "food",
+    "difficulty": "easy",
+    "suggestedColors": [
+      "#FF6B6B",
+      "#2B2D42",
+      "#8AC926",
+      "#B4693E",
+      "#F77F00",
+      "#F9A8D4"
+    ],
+    "svgUrl": "/sheets/food-sushi-platter.svg",
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/food-sushi-platter.svg",
+    "adapted": false
+  },
+  {
+    "id": "food-pancake-stack",
+    "title": "Berry Pancake Stack",
+    "category": "food",
+    "difficulty": "easy",
+    "suggestedColors": [
+      "#FDBA74",
+      "#B4693E",
+      "#E63946",
+      "#2563EB",
+      "#FFE14D",
+      "#2B9348"
+    ],
+    "svgUrl": "/sheets/food-pancake-stack.svg",
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/food-pancake-stack.svg",
+    "adapted": false
+  },
+  {
+    "id": "food-boba-cupcake",
+    "title": "Boba Tea & Cherry Cupcake",
+    "category": "food",
+    "difficulty": "easy",
+    "suggestedColors": [
+      "#EC4899",
+      "#F9A8D4",
+      "#B4693E",
+      "#E63946",
+      "#38BDF8",
+      "#FFE14D"
+    ],
+    "svgUrl": "/sheets/food-boba-cupcake.svg",
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/food-boba-cupcake.svg",
+    "adapted": false
+  },
+  {
+    "id": "food-bakery-basket",
+    "title": "Cozy Bakery Basket",
+    "category": "food",
+    "difficulty": "medium",
+    "suggestedColors": [
+      "#FDBA74",
+      "#B4693E",
+      "#E63946",
+      "#9333EA",
+      "#FCBF49",
+      "#6F4518"
+    ],
+    "svgUrl": "/sheets/food-bakery-basket.svg",
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/food-bakery-basket.svg",
+    "adapted": false
+  },
+  {
+    "id": "space-black-hole",
+    "title": "Swirling Black Hole",
+    "category": "space",
+    "difficulty": "medium",
+    "suggestedColors": [
+      "#4F46E5",
+      "#9333EA",
+      "#F77F00",
+      "#FFE14D",
+      "#38BDF8",
+      "#2B2D42"
+    ],
+    "svgUrl": "/sheets/space-black-hole.svg",
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/space-black-hole.svg",
+    "adapted": false
+  },
+  {
+    "id": "space-comet-planets",
+    "title": "Blazing Comet & Ringed Planet",
+    "category": "space",
+    "difficulty": "easy",
+    "suggestedColors": [
+      "#FFE14D",
+      "#F77F00",
+      "#38BDF8",
+      "#9333EA",
+      "#EC4899",
+      "#2563EB"
+    ],
+    "svgUrl": "/sheets/space-comet-planets.svg",
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/space-comet-planets.svg",
+    "adapted": false
+  },
+  {
+    "id": "space-satellite-orbit",
+    "title": "Orbiting Space Satellite",
+    "category": "space",
+    "difficulty": "medium",
+    "suggestedColors": [
+      "#2563EB",
+      "#38BDF8",
+      "#2B9348",
+      "#FCBF49",
+      "#94A3B8",
+      "#E63946"
+    ],
+    "svgUrl": "/sheets/space-satellite-orbit.svg",
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/space-satellite-orbit.svg",
+    "adapted": false
+  },
+  {
+    "id": "space-astronaut-walk",
+    "title": "Astronaut Spacewalk",
+    "category": "space",
+    "difficulty": "medium",
+    "suggestedColors": [
+      "#38BDF8",
+      "#E63946",
+      "#FFE14D",
+      "#4F46E5",
+      "#F77F00",
+      "#94A3B8"
+    ],
+    "svgUrl": "/sheets/space-astronaut-walk.svg",
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/space-astronaut-walk.svg",
+    "adapted": false
+  },
+  {
+    "id": "space-solar-system",
+    "title": "Smiling Solar System",
+    "category": "space",
+    "difficulty": "medium",
+    "suggestedColors": [
+      "#FFE14D",
+      "#F77F00",
+      "#2563EB",
+      "#2B9348",
+      "#E63946",
+      "#9333EA"
+    ],
+    "svgUrl": "/sheets/space-solar-system.svg",
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/space-solar-system.svg",
+    "adapted": false
+  },
+  {
+    "id": "people-chef-cooking",
+    "title": "Happy Chef Cooking",
+    "category": "people",
+    "difficulty": "medium",
+    "suggestedColors": [
+      "#E63946",
+      "#F77F00",
+      "#2B9348",
+      "#38BDF8",
+      "#FDBA74",
+      "#B4693E"
+    ],
+    "svgUrl": "/sheets/people-chef-cooking.svg",
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/people-chef-cooking.svg",
+    "adapted": false
+  },
+  {
+    "id": "people-firefighter",
+    "title": "Brave Firefighter & Pup",
+    "category": "people",
+    "difficulty": "medium",
+    "suggestedColors": [
+      "#E63946",
+      "#FFE14D",
+      "#2B2D42",
+      "#38BDF8",
+      "#FDBA74",
+      "#F77F00"
+    ],
+    "svgUrl": "/sheets/people-firefighter.svg",
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/people-firefighter.svg",
+    "adapted": false
+  },
+  {
+    "id": "people-painter-easel",
+    "title": "Artist at the Easel",
+    "category": "people",
+    "difficulty": "medium",
+    "suggestedColors": [
+      "#9333EA",
+      "#38BDF8",
+      "#2B9348",
+      "#FFE14D",
+      "#E63946",
+      "#B4693E"
+    ],
+    "svgUrl": "/sheets/people-painter-easel.svg",
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/people-painter-easel.svg",
+    "adapted": false
+  },
+  {
+    "id": "people-playing-park",
+    "title": "Playing at the Park",
+    "category": "people",
+    "difficulty": "medium",
+    "suggestedColors": [
+      "#38BDF8",
+      "#2B9348",
+      "#E63946",
+      "#FFE14D",
+      "#EC4899",
+      "#F77F00"
+    ],
+    "svgUrl": "/sheets/people-playing-park.svg",
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/people-playing-park.svg",
+    "adapted": false
+  },
+  {
+    "id": "people-hammock-reading",
+    "title": "Relaxing in a Hammock",
+    "category": "people",
+    "difficulty": "medium",
+    "suggestedColors": [
+      "#2B9348",
+      "#38BDF8",
+      "#F77F00",
+      "#EC4899",
+      "#FFE14D",
+      "#B4693E"
+    ],
+    "svgUrl": "/sheets/people-hammock-reading.svg",
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/people-hammock-reading.svg",
+    "adapted": false
+  },
+  {
+    "id": "people-picnic-feast",
+    "title": "Friends Picnic Feast",
+    "category": "people",
+    "difficulty": "detailed",
+    "suggestedColors": [
+      "#E63946",
+      "#2B9348",
+      "#FFE14D",
+      "#38BDF8",
+      "#EC4899",
+      "#F77F00"
+    ],
+    "svgUrl": "/sheets/people-picnic-feast.svg",
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/people-picnic-feast.svg",
+    "adapted": false
+  },
+  {
+    "id": "mythical-dragon-castle",
+    "title": "Dragon & Castle Tower",
+    "category": "mythical",
+    "difficulty": "medium",
+    "suggestedColors": [
+      "#2B9348",
+      "#E63946",
+      "#FFE14D",
+      "#4F46E5",
+      "#94A3B8",
+      "#F77F00"
+    ],
+    "svgUrl": "/sheets/mythical-dragon-castle.svg",
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/mythical-dragon-castle.svg",
+    "adapted": false
+  },
+  {
+    "id": "mythical-cheeky-goblin",
+    "title": "Cheeky Treasure Goblin",
+    "category": "mythical",
+    "difficulty": "medium",
+    "suggestedColors": [
+      "#8AC926",
+      "#2B9348",
+      "#E63946",
+      "#FFE14D",
+      "#B4693E",
+      "#6F4518"
+    ],
+    "svgUrl": "/sheets/mythical-cheeky-goblin.svg",
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/mythical-cheeky-goblin.svg",
+    "adapted": false
+  },
+  {
+    "id": "mythical-bouncy-slimes",
+    "title": "Royal Bouncy Slimes",
+    "category": "mythical",
+    "difficulty": "easy",
+    "suggestedColors": [
+      "#38BDF8",
+      "#8AC926",
+      "#EC4899",
+      "#FFE14D",
+      "#9333EA",
+      "#00A896"
+    ],
+    "svgUrl": "/sheets/mythical-bouncy-slimes.svg",
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/mythical-bouncy-slimes.svg",
+    "adapted": false
+  },
+  {
+    "id": "mythical-friendly-skeleton",
+    "title": "Dancing Skeleton & Lantern",
+    "category": "mythical",
+    "difficulty": "medium",
+    "suggestedColors": [
+      "#FFE14D",
+      "#9333EA",
+      "#F77F00",
+      "#38BDF8",
+      "#2B2D42",
+      "#EC4899"
+    ],
+    "svgUrl": "/sheets/mythical-friendly-skeleton.svg",
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/mythical-friendly-skeleton.svg",
+    "adapted": false
+  },
+  {
+    "id": "mythical-bridge-troll",
+    "title": "Friendly Bridge Troll",
+    "category": "mythical",
+    "difficulty": "detailed",
+    "suggestedColors": [
+      "#8AC926",
+      "#B4693E",
+      "#38BDF8",
+      "#94A3B8",
+      "#EC4899",
+      "#FFE14D"
+    ],
+    "svgUrl": "/sheets/mythical-bridge-troll.svg",
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/mythical-bridge-troll.svg",
+    "adapted": false
+  },
+  {
+    "id": "mythical-mermaid-reef",
+    "title": "Mermaid Coral Reef",
+    "category": "mythical",
+    "difficulty": "medium",
+    "suggestedColors": [
+      "#00A896",
+      "#38BDF8",
+      "#EC4899",
+      "#9333EA",
+      "#FFE14D",
+      "#FF6B6B"
+    ],
+    "svgUrl": "/sheets/mythical-mermaid-reef.svg",
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/mythical-mermaid-reef.svg",
+    "adapted": false
+  },
+  {
+    "id": "nature-cozy-forest",
+    "title": "Woodland Forest & Deer",
+    "category": "nature",
+    "difficulty": "detailed",
+    "suggestedColors": [
+      "#2B9348",
+      "#8AC926",
+      "#B4693E",
+      "#38BDF8",
+      "#E63946",
+      "#FFE14D"
+    ],
+    "svgUrl": "/sheets/nature-cozy-forest.svg",
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/nature-cozy-forest.svg",
+    "adapted": false
+  },
+  {
+    "id": "nature-botanical-plants",
+    "title": "Sunny Botanical Plants",
+    "category": "nature",
+    "difficulty": "medium",
+    "suggestedColors": [
+      "#2B9348",
+      "#8AC926",
+      "#F77F00",
+      "#EC4899",
+      "#38BDF8",
+      "#FFE14D"
+    ],
+    "svgUrl": "/sheets/nature-botanical-plants.svg",
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/nature-botanical-plants.svg",
+    "adapted": false
+  },
+  {
+    "id": "nature-mountain-waterfall",
+    "title": "Mountain Waterfall",
+    "category": "nature",
+    "difficulty": "medium",
+    "suggestedColors": [
+      "#38BDF8",
+      "#2563EB",
+      "#2B9348",
+      "#FFE14D",
+      "#8AC926",
+      "#94A3B8"
+    ],
+    "svgUrl": "/sheets/nature-mountain-waterfall.svg",
+    "sourceName": "coloring.kmcd.dev Original",
+    "author": "coloring.kmcd.dev",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://coloring.kmcd.dev/sheets/nature-mountain-waterfall.svg",
+    "adapted": false
+  },
+  {
     "id": "pokemon-eevee",
     "title": "Eevee",
     "category": "pokemon",
@@ -1711,7 +4982,7 @@
   {
     "id": "card-glaceon-prismatic",
     "title": "Glaceon (Prismatic Art)",
-    "category": "pokemon-cards",
+    "category": "pokemon",
     "difficulty": "medium",
     "svgUrl": "/sheets/card-glaceon-prismatic.svg",
     "suggestedColors": [
@@ -1740,7 +5011,7 @@
   {
     "id": "card-glaceon-astral",
     "title": "Glaceon (Astral Radiance)",
-    "category": "pokemon-cards",
+    "category": "pokemon",
     "difficulty": "medium",
     "svgUrl": "/sheets/card-glaceon-astral.svg",
     "suggestedColors": [
@@ -1769,7 +5040,7 @@
   {
     "id": "card-glaceon-furious",
     "title": "Glaceon (Furious Fists)",
-    "category": "pokemon-cards",
+    "category": "pokemon",
     "difficulty": "medium",
     "svgUrl": "/sheets/card-glaceon-furious.svg",
     "suggestedColors": [
@@ -1798,7 +5069,7 @@
   {
     "id": "card-glaceon-majestic",
     "title": "Glaceon (Majestic Dawn)",
-    "category": "pokemon-cards",
+    "category": "pokemon",
     "difficulty": "medium",
     "svgUrl": "/sheets/card-glaceon-majestic.svg",
     "suggestedColors": [
@@ -1827,7 +5098,7 @@
   {
     "id": "card-glaceon-rising",
     "title": "Glaceon (Rising Rivals)",
-    "category": "pokemon-cards",
+    "category": "pokemon",
     "difficulty": "medium",
     "svgUrl": "/sheets/card-glaceon-rising.svg",
     "suggestedColors": [
@@ -1856,7 +5127,7 @@
   {
     "id": "card-eevee-151",
     "title": "Eevee (151 Art)",
-    "category": "pokemon-cards",
+    "category": "pokemon",
     "difficulty": "medium",
     "svgUrl": "/sheets/card-eevee-151.svg",
     "suggestedColors": [
@@ -1885,7 +5156,7 @@
   {
     "id": "card-eevee-evolving",
     "title": "Eevee (Meadow Art)",
-    "category": "pokemon-cards",
+    "category": "pokemon",
     "difficulty": "medium",
     "svgUrl": "/sheets/card-eevee-evolving.svg",
     "suggestedColors": [
@@ -1914,7 +5185,7 @@
   {
     "id": "card-eevee-prismatic",
     "title": "Eevee (Prismatic Art)",
-    "category": "pokemon-cards",
+    "category": "pokemon",
     "difficulty": "medium",
     "svgUrl": "/sheets/card-eevee-prismatic.svg",
     "suggestedColors": [
@@ -1943,7 +5214,7 @@
   {
     "id": "card-eevee-jungle",
     "title": "Eevee (Classic Jungle)",
-    "category": "pokemon-cards",
+    "category": "pokemon",
     "difficulty": "easy",
     "svgUrl": "/sheets/card-eevee-jungle.svg",
     "suggestedColors": [
@@ -1972,7 +5243,7 @@
   {
     "id": "card-pikachu-base",
     "title": "Pikachu (Classic Base Art)",
-    "category": "pokemon-cards",
+    "category": "pokemon",
     "difficulty": "easy",
     "svgUrl": "/sheets/card-pikachu-base.svg",
     "suggestedColors": [
@@ -2001,7 +5272,7 @@
   {
     "id": "card-pikachu-151",
     "title": "Pikachu (151 Art)",
-    "category": "pokemon-cards",
+    "category": "pokemon",
     "difficulty": "medium",
     "svgUrl": "/sheets/card-pikachu-151.svg",
     "suggestedColors": [
@@ -2030,7 +5301,7 @@
   {
     "id": "card-pikachu-evolving",
     "title": "Pikachu (Evolving Skies Art)",
-    "category": "pokemon-cards",
+    "category": "pokemon",
     "difficulty": "easy",
     "svgUrl": "/sheets/card-pikachu-evolving.svg",
     "suggestedColors": [
@@ -2059,7 +5330,7 @@
   {
     "id": "card-pikachu-jungle",
     "title": "Pikachu (Classic Jungle)",
-    "category": "pokemon-cards",
+    "category": "pokemon",
     "difficulty": "easy",
     "svgUrl": "/sheets/card-pikachu-jungle.svg",
     "suggestedColors": [
@@ -2088,7 +5359,7 @@
   {
     "id": "card-pikachu-neo",
     "title": "Pikachu (Neo Genesis)",
-    "category": "pokemon-cards",
+    "category": "pokemon",
     "difficulty": "easy",
     "svgUrl": "/sheets/card-pikachu-neo.svg",
     "suggestedColors": [
@@ -2117,7 +5388,7 @@
   {
     "id": "card-sylveon-prismatic",
     "title": "Sylveon (Prismatic Art)",
-    "category": "pokemon-cards",
+    "category": "pokemon",
     "difficulty": "medium",
     "svgUrl": "/sheets/card-sylveon-prismatic.svg",
     "suggestedColors": [
@@ -2146,7 +5417,7 @@
   {
     "id": "card-umbreon-prismatic",
     "title": "Umbreon (Prismatic Art)",
-    "category": "pokemon-cards",
+    "category": "pokemon",
     "difficulty": "medium",
     "svgUrl": "/sheets/card-umbreon-prismatic.svg",
     "suggestedColors": [
@@ -2175,7 +5446,7 @@
   {
     "id": "card-umbreon-obsidian",
     "title": "Umbreon (Obsidian Flames)",
-    "category": "pokemon-cards",
+    "category": "pokemon",
     "difficulty": "medium",
     "svgUrl": "/sheets/card-umbreon-obsidian.svg",
     "suggestedColors": [
@@ -2204,7 +5475,7 @@
   {
     "id": "card-vaporeon-151",
     "title": "Vaporeon (151 Art)",
-    "category": "pokemon-cards",
+    "category": "pokemon",
     "difficulty": "medium",
     "svgUrl": "/sheets/card-vaporeon-151.svg",
     "suggestedColors": [
@@ -2233,7 +5504,7 @@
   {
     "id": "card-vaporeon-jungle",
     "title": "Vaporeon (Classic Jungle)",
-    "category": "pokemon-cards",
+    "category": "pokemon",
     "difficulty": "medium",
     "svgUrl": "/sheets/card-vaporeon-jungle.svg",
     "suggestedColors": [
@@ -2262,7 +5533,7 @@
   {
     "id": "card-jolteon-151",
     "title": "Jolteon (151 Art)",
-    "category": "pokemon-cards",
+    "category": "pokemon",
     "difficulty": "medium",
     "svgUrl": "/sheets/card-jolteon-151.svg",
     "suggestedColors": [
@@ -2291,7 +5562,7 @@
   {
     "id": "card-flareon-151",
     "title": "Flareon (151 Art)",
-    "category": "pokemon-cards",
+    "category": "pokemon",
     "difficulty": "medium",
     "svgUrl": "/sheets/card-flareon-151.svg",
     "suggestedColors": [
@@ -2320,7 +5591,7 @@
   {
     "id": "card-espeon-prismatic",
     "title": "Espeon (Prismatic Art)",
-    "category": "pokemon-cards",
+    "category": "pokemon",
     "difficulty": "medium",
     "svgUrl": "/sheets/card-espeon-prismatic.svg",
     "suggestedColors": [
@@ -2349,7 +5620,7 @@
   {
     "id": "card-espeon-obsidian",
     "title": "Espeon (Obsidian Flames)",
-    "category": "pokemon-cards",
+    "category": "pokemon",
     "difficulty": "medium",
     "svgUrl": "/sheets/card-espeon-obsidian.svg",
     "suggestedColors": [
@@ -2378,7 +5649,7 @@
   {
     "id": "card-leafeon-prismatic",
     "title": "Leafeon (Prismatic Art)",
-    "category": "pokemon-cards",
+    "category": "pokemon",
     "difficulty": "medium",
     "svgUrl": "/sheets/card-leafeon-prismatic.svg",
     "suggestedColors": [
@@ -2407,7 +5678,7 @@
   {
     "id": "card-leafeon-astral",
     "title": "Leafeon (Astral Radiance)",
-    "category": "pokemon-cards",
+    "category": "pokemon",
     "difficulty": "medium",
     "svgUrl": "/sheets/card-leafeon-astral.svg",
     "suggestedColors": [
@@ -2436,7 +5707,7 @@
   {
     "id": "card-charizard-base",
     "title": "Charizard (Classic Base Art)",
-    "category": "pokemon-cards",
+    "category": "pokemon",
     "difficulty": "detailed",
     "svgUrl": "/sheets/card-charizard-base.svg",
     "suggestedColors": [
@@ -2465,7 +5736,7 @@
   {
     "id": "card-bulbasaur-base",
     "title": "Bulbasaur (Classic Base Art)",
-    "category": "pokemon-cards",
+    "category": "pokemon",
     "difficulty": "easy",
     "svgUrl": "/sheets/card-bulbasaur-base.svg",
     "suggestedColors": [
@@ -2494,7 +5765,7 @@
   {
     "id": "card-charmander-base",
     "title": "Charmander (Classic Base Art)",
-    "category": "pokemon-cards",
+    "category": "pokemon",
     "difficulty": "easy",
     "svgUrl": "/sheets/card-charmander-base.svg",
     "suggestedColors": [
@@ -2523,7 +5794,7 @@
   {
     "id": "card-squirtle-base",
     "title": "Squirtle (Classic Base Art)",
-    "category": "pokemon-cards",
+    "category": "pokemon",
     "difficulty": "easy",
     "svgUrl": "/sheets/card-squirtle-base.svg",
     "suggestedColors": [
@@ -2552,7 +5823,7 @@
   {
     "id": "card-bulbasaur-151",
     "title": "Bulbasaur (151 Art)",
-    "category": "pokemon-cards",
+    "category": "pokemon",
     "difficulty": "medium",
     "svgUrl": "/sheets/card-bulbasaur-151.svg",
     "suggestedColors": [
@@ -2581,7 +5852,7 @@
   {
     "id": "card-charmander-151",
     "title": "Charmander (151 Art)",
-    "category": "pokemon-cards",
+    "category": "pokemon",
     "difficulty": "medium",
     "svgUrl": "/sheets/card-charmander-151.svg",
     "suggestedColors": [
@@ -2610,7 +5881,7 @@
   {
     "id": "card-squirtle-151",
     "title": "Squirtle (151 Art)",
-    "category": "pokemon-cards",
+    "category": "pokemon",
     "difficulty": "medium",
     "svgUrl": "/sheets/card-squirtle-151.svg",
     "suggestedColors": [
@@ -2639,7 +5910,7 @@
   {
     "id": "card-sprigatito-paldea",
     "title": "Sprigatito (Paldea Art)",
-    "category": "pokemon-cards",
+    "category": "pokemon",
     "difficulty": "easy",
     "svgUrl": "/sheets/card-sprigatito-paldea.svg",
     "suggestedColors": [
@@ -2668,7 +5939,7 @@
   {
     "id": "card-fuecoco-paldea",
     "title": "Fuecoco (Paldea Art)",
-    "category": "pokemon-cards",
+    "category": "pokemon",
     "difficulty": "easy",
     "svgUrl": "/sheets/card-fuecoco-paldea.svg",
     "suggestedColors": [
@@ -2697,7 +5968,7 @@
   {
     "id": "card-quaxly-paldea",
     "title": "Quaxly (Paldea Art)",
-    "category": "pokemon-cards",
+    "category": "pokemon",
     "difficulty": "easy",
     "svgUrl": "/sheets/card-quaxly-paldea.svg",
     "suggestedColors": [
@@ -2726,7 +5997,7 @@
   {
     "id": "card-mimikyu-paldea",
     "title": "Mimikyu (Paldea Art)",
-    "category": "pokemon-cards",
+    "category": "pokemon",
     "difficulty": "medium",
     "svgUrl": "/sheets/card-mimikyu-paldea.svg",
     "suggestedColors": [
@@ -2755,7 +6026,7 @@
   {
     "id": "card-fidough-sv",
     "title": "Fidough (Paldea Art)",
-    "category": "pokemon-cards",
+    "category": "pokemon",
     "difficulty": "easy",
     "svgUrl": "/sheets/card-fidough-sv.svg",
     "suggestedColors": [
@@ -2784,7 +6055,7 @@
   {
     "id": "card-pawmi-sv",
     "title": "Pawmi (Paldea Art)",
-    "category": "pokemon-cards",
+    "category": "pokemon",
     "difficulty": "easy",
     "svgUrl": "/sheets/card-pawmi-sv.svg",
     "suggestedColors": [
@@ -2813,7 +6084,7 @@
   {
     "id": "card-rowlet-sm",
     "title": "Rowlet (Alola Art)",
-    "category": "pokemon-cards",
+    "category": "pokemon",
     "difficulty": "easy",
     "svgUrl": "/sheets/card-rowlet-sm.svg",
     "suggestedColors": [
@@ -2842,7 +6113,7 @@
   {
     "id": "card-alolan-vulpix",
     "title": "Alolan Vulpix (Snow Art)",
-    "category": "pokemon-cards",
+    "category": "pokemon",
     "difficulty": "medium",
     "svgUrl": "/sheets/card-alolan-vulpix.svg",
     "suggestedColors": [
@@ -2871,7 +6142,7 @@
   {
     "id": "card-wooloo-swsh",
     "title": "Wooloo (Galar Art)",
-    "category": "pokemon-cards",
+    "category": "pokemon",
     "difficulty": "easy",
     "svgUrl": "/sheets/card-wooloo-swsh.svg",
     "suggestedColors": [
@@ -2900,7 +6171,7 @@
   {
     "id": "card-scorbunny-swsh",
     "title": "Scorbunny (Galar Art)",
-    "category": "pokemon-cards",
+    "category": "pokemon",
     "difficulty": "easy",
     "svgUrl": "/sheets/card-scorbunny-swsh.svg",
     "suggestedColors": [
@@ -2929,7 +6200,7 @@
   {
     "id": "card-sobble-swsh",
     "title": "Sobble (Galar Art)",
-    "category": "pokemon-cards",
+    "category": "pokemon",
     "difficulty": "easy",
     "svgUrl": "/sheets/card-sobble-swsh.svg",
     "suggestedColors": [
@@ -2958,7 +6229,7 @@
   {
     "id": "card-grookey-swsh",
     "title": "Grookey (Galar Art)",
-    "category": "pokemon-cards",
+    "category": "pokemon",
     "difficulty": "easy",
     "svgUrl": "/sheets/card-grookey-swsh.svg",
     "suggestedColors": [
@@ -2987,7 +6258,7 @@
   {
     "id": "card-snorlax-jungle",
     "title": "Snorlax (Classic Jungle)",
-    "category": "pokemon-cards",
+    "category": "pokemon",
     "difficulty": "easy",
     "svgUrl": "/sheets/card-snorlax-jungle.svg",
     "suggestedColors": [
@@ -3016,7 +6287,7 @@
   {
     "id": "card-snorlax-vivid",
     "title": "Snorlax (Cozy Art)",
-    "category": "pokemon-cards",
+    "category": "pokemon",
     "difficulty": "easy",
     "svgUrl": "/sheets/card-snorlax-vivid.svg",
     "suggestedColors": [
@@ -3045,7 +6316,7 @@
   {
     "id": "card-gengar-151",
     "title": "Gengar (151 Art)",
-    "category": "pokemon-cards",
+    "category": "pokemon",
     "difficulty": "medium",
     "svgUrl": "/sheets/card-gengar-151.svg",
     "suggestedColors": [
@@ -3074,7 +6345,7 @@
   {
     "id": "card-dragonite-fossil",
     "title": "Dragonite (Classic Fossil)",
-    "category": "pokemon-cards",
+    "category": "pokemon",
     "difficulty": "medium",
     "svgUrl": "/sheets/card-dragonite-fossil.svg",
     "suggestedColors": [
@@ -3103,7 +6374,7 @@
   {
     "id": "card-dratini-151",
     "title": "Dratini (151 Art)",
-    "category": "pokemon-cards",
+    "category": "pokemon",
     "difficulty": "easy",
     "svgUrl": "/sheets/card-dratini-151.svg",
     "suggestedColors": [
@@ -3132,7 +6403,7 @@
   {
     "id": "card-lapras-151",
     "title": "Lapras (151 Art)",
-    "category": "pokemon-cards",
+    "category": "pokemon",
     "difficulty": "medium",
     "svgUrl": "/sheets/card-lapras-151.svg",
     "suggestedColors": [
@@ -3161,7 +6432,7 @@
   {
     "id": "card-jigglypuff-paldea",
     "title": "Jigglypuff (Singing Art)",
-    "category": "pokemon-cards",
+    "category": "pokemon",
     "difficulty": "easy",
     "svgUrl": "/sheets/card-jigglypuff-paldea.svg",
     "suggestedColors": [
@@ -3190,7 +6461,7 @@
   {
     "id": "card-psyduck-fossil",
     "title": "Psyduck (Classic Fossil)",
-    "category": "pokemon-cards",
+    "category": "pokemon",
     "difficulty": "easy",
     "svgUrl": "/sheets/card-psyduck-fossil.svg",
     "suggestedColors": [
@@ -3219,7 +6490,7 @@
   {
     "id": "card-vulpix-151",
     "title": "Vulpix (151 Art)",
-    "category": "pokemon-cards",
+    "category": "pokemon",
     "difficulty": "medium",
     "svgUrl": "/sheets/card-vulpix-151.svg",
     "suggestedColors": [
@@ -3248,7 +6519,7 @@
   {
     "id": "card-raichu-evolving",
     "title": "Raichu (Evolving Skies)",
-    "category": "pokemon-cards",
+    "category": "pokemon",
     "difficulty": "medium",
     "svgUrl": "/sheets/card-raichu-evolving.svg",
     "suggestedColors": [
@@ -3277,7 +6548,7 @@
   {
     "id": "card-growlithe-151",
     "title": "Growlithe (151 Art)",
-    "category": "pokemon-cards",
+    "category": "pokemon",
     "difficulty": "medium",
     "svgUrl": "/sheets/card-growlithe-151.svg",
     "suggestedColors": [
@@ -3306,7 +6577,7 @@
   {
     "id": "card-ponyta-151",
     "title": "Ponyta (151 Art)",
-    "category": "pokemon-cards",
+    "category": "pokemon",
     "difficulty": "medium",
     "svgUrl": "/sheets/card-ponyta-151.svg",
     "suggestedColors": [
@@ -3335,7 +6606,7 @@
   {
     "id": "card-meowth-151",
     "title": "Meowth (151 Art)",
-    "category": "pokemon-cards",
+    "category": "pokemon",
     "difficulty": "easy",
     "svgUrl": "/sheets/card-meowth-151.svg",
     "suggestedColors": [
@@ -3364,7 +6635,7 @@
   {
     "id": "card-butterfree-151",
     "title": "Butterfree (151 Art)",
-    "category": "pokemon-cards",
+    "category": "pokemon",
     "difficulty": "medium",
     "svgUrl": "/sheets/card-butterfree-151.svg",
     "suggestedColors": [
@@ -3393,7 +6664,7 @@
   {
     "id": "card-ditto-151",
     "title": "Ditto (151 Art)",
-    "category": "pokemon-cards",
+    "category": "pokemon",
     "difficulty": "easy",
     "svgUrl": "/sheets/card-ditto-151.svg",
     "suggestedColors": [
@@ -3422,7 +6693,7 @@
   {
     "id": "card-slowpoke-sv",
     "title": "Slowpoke (Sunny Art)",
-    "category": "pokemon-cards",
+    "category": "pokemon",
     "difficulty": "easy",
     "svgUrl": "/sheets/card-slowpoke-sv.svg",
     "suggestedColors": [
@@ -3451,7 +6722,7 @@
   {
     "id": "card-chikorita-neo",
     "title": "Chikorita (Neo Genesis)",
-    "category": "pokemon-cards",
+    "category": "pokemon",
     "difficulty": "easy",
     "svgUrl": "/sheets/card-chikorita-neo.svg",
     "suggestedColors": [
@@ -3480,7 +6751,7 @@
   {
     "id": "card-cyndaquil-neo",
     "title": "Cyndaquil (Neo Genesis)",
-    "category": "pokemon-cards",
+    "category": "pokemon",
     "difficulty": "easy",
     "svgUrl": "/sheets/card-cyndaquil-neo.svg",
     "suggestedColors": [
@@ -3509,7 +6780,7 @@
   {
     "id": "card-totodile-neo",
     "title": "Totodile (Neo Genesis)",
-    "category": "pokemon-cards",
+    "category": "pokemon",
     "difficulty": "easy",
     "svgUrl": "/sheets/card-totodile-neo.svg",
     "suggestedColors": [
@@ -3538,7 +6809,7 @@
   {
     "id": "card-togepi-neo",
     "title": "Togepi (Neo Genesis)",
-    "category": "pokemon-cards",
+    "category": "pokemon",
     "difficulty": "easy",
     "svgUrl": "/sheets/card-togepi-neo.svg",
     "suggestedColors": [
@@ -3567,7 +6838,7 @@
   {
     "id": "card-pichu-neo",
     "title": "Pichu (Neo Genesis)",
-    "category": "pokemon-cards",
+    "category": "pokemon",
     "difficulty": "easy",
     "svgUrl": "/sheets/card-pichu-neo.svg",
     "suggestedColors": [
@@ -3596,7 +6867,7 @@
   {
     "id": "card-marill-neo",
     "title": "Marill (Neo Genesis)",
-    "category": "pokemon-cards",
+    "category": "pokemon",
     "difficulty": "easy",
     "svgUrl": "/sheets/card-marill-neo.svg",
     "suggestedColors": [
@@ -3625,7 +6896,7 @@
   {
     "id": "card-piplup-stars",
     "title": "Piplup (Brilliant Stars)",
-    "category": "pokemon-cards",
+    "category": "pokemon",
     "difficulty": "easy",
     "svgUrl": "/sheets/card-piplup-stars.svg",
     "suggestedColors": [
@@ -3654,7 +6925,7 @@
   {
     "id": "card-riolu-sv",
     "title": "Riolu (Paldea Art)",
-    "category": "pokemon-cards",
+    "category": "pokemon",
     "difficulty": "easy",
     "svgUrl": "/sheets/card-riolu-sv.svg",
     "suggestedColors": [
@@ -3683,7 +6954,7 @@
   {
     "id": "card-lucario-sv",
     "title": "Lucario (Paldea Art)",
-    "category": "pokemon-cards",
+    "category": "pokemon",
     "difficulty": "detailed",
     "svgUrl": "/sheets/card-lucario-sv.svg",
     "suggestedColors": [
@@ -3712,7 +6983,7 @@
   {
     "id": "card-pachirisu-sv",
     "title": "Pachirisu (Paldea Art)",
-    "category": "pokemon-cards",
+    "category": "pokemon",
     "difficulty": "easy",
     "svgUrl": "/sheets/card-pachirisu-sv.svg",
     "suggestedColors": [
@@ -3741,7 +7012,7 @@
   {
     "id": "card-oshawott-vivid",
     "title": "Oshawott (Vivid Voltage)",
-    "category": "pokemon-cards",
+    "category": "pokemon",
     "difficulty": "easy",
     "svgUrl": "/sheets/card-oshawott-vivid.svg",
     "suggestedColors": [
@@ -3770,7 +7041,7 @@
   {
     "id": "card-emolga-crown",
     "title": "Emolga (Crown Zenith)",
-    "category": "pokemon-cards",
+    "category": "pokemon",
     "difficulty": "easy",
     "svgUrl": "/sheets/card-emolga-crown.svg",
     "suggestedColors": [
@@ -3799,7 +7070,7 @@
   {
     "id": "card-torchic-furious",
     "title": "Torchic (Furious Fists)",
-    "category": "pokemon-cards",
+    "category": "pokemon",
     "difficulty": "easy",
     "svgUrl": "/sheets/card-torchic-furious.svg",
     "suggestedColors": [
@@ -3828,7 +7099,7 @@
   {
     "id": "card-treecko-plasma",
     "title": "Treecko (Plasma Freeze)",
-    "category": "pokemon-cards",
+    "category": "pokemon",
     "difficulty": "easy",
     "svgUrl": "/sheets/card-treecko-plasma.svg",
     "suggestedColors": [
@@ -3857,7 +7128,7 @@
   {
     "id": "christmas-sleigh",
     "title": "Santa's Sleigh & Reindeer",
-    "category": "christmas",
+    "category": "holidays",
     "difficulty": "medium",
     "svgUrl": "/sheets/christmas-sleigh.svg",
     "suggestedColors": [
@@ -3878,7 +7149,7 @@
   {
     "id": "christmas-tree-kitten",
     "title": "Christmas Tree & Kitten",
-    "category": "christmas",
+    "category": "holidays",
     "difficulty": "medium",
     "svgUrl": "/sheets/christmas-tree-kitten.svg",
     "suggestedColors": [
@@ -3899,7 +7170,7 @@
   {
     "id": "christmas-gingerbread-house",
     "title": "Gingerbread House",
-    "category": "christmas",
+    "category": "holidays",
     "difficulty": "medium",
     "svgUrl": "/sheets/christmas-gingerbread-house.svg",
     "suggestedColors": [
@@ -3920,7 +7191,7 @@
   {
     "id": "christmas-wreath",
     "title": "Festive Christmas Wreath",
-    "category": "christmas",
+    "category": "holidays",
     "difficulty": "medium",
     "svgUrl": "/sheets/christmas-wreath.svg",
     "suggestedColors": [
@@ -3941,7 +7212,7 @@
   {
     "id": "squirrel",
     "title": "Squirrel with Acorn",
-    "category": "animals",
+    "category": "nature",
     "difficulty": "easy",
     "svgUrl": "/sheets/squirrel.svg",
     "suggestedColors": [
@@ -3983,7 +7254,7 @@
   {
     "id": "christmas-tree",
     "title": "Christmas Tree",
-    "category": "christmas",
+    "category": "holidays",
     "difficulty": "easy",
     "svgUrl": "/sheets/christmas-tree.svg",
     "suggestedColors": [
@@ -4004,7 +7275,7 @@
   {
     "id": "christmas-reindeer",
     "title": "Christmas Reindeer",
-    "category": "christmas",
+    "category": "holidays",
     "difficulty": "easy",
     "svgUrl": "/sheets/christmas-reindeer.svg",
     "suggestedColors": [
@@ -4025,7 +7296,7 @@
   {
     "id": "jolly-santa",
     "title": "Jolly Santa",
-    "category": "christmas",
+    "category": "holidays",
     "difficulty": "easy",
     "svgUrl": "/sheets/jolly-santa.svg",
     "suggestedColors": [
@@ -4046,7 +7317,7 @@
   {
     "id": "skating-snowman",
     "title": "Skating Snowman",
-    "category": "christmas",
+    "category": "holidays",
     "difficulty": "easy",
     "svgUrl": "/sheets/skating-snowman.svg",
     "suggestedColors": [
@@ -4067,7 +7338,7 @@
   {
     "id": "winter-fox",
     "title": "Winter Fox in Scarf",
-    "category": "christmas",
+    "category": "holidays",
     "difficulty": "easy",
     "svgUrl": "/sheets/winter-fox.svg",
     "suggestedColors": [
@@ -4088,7 +7359,7 @@
   {
     "id": "toy-rocking-horse",
     "title": "Toy Rocking Horse",
-    "category": "christmas",
+    "category": "holidays",
     "difficulty": "easy",
     "svgUrl": "/sheets/toy-rocking-horse.svg",
     "suggestedColors": [
@@ -4109,7 +7380,7 @@
   {
     "id": "cozy-fireplace",
     "title": "Cozy Fireplace",
-    "category": "christmas",
+    "category": "holidays",
     "difficulty": "easy",
     "svgUrl": "/sheets/cozy-fireplace.svg",
     "suggestedColors": [
@@ -4130,7 +7401,7 @@
   {
     "id": "christmas-present",
     "title": "Christmas Present",
-    "category": "christmas",
+    "category": "holidays",
     "difficulty": "easy",
     "svgUrl": "/sheets/christmas-present.svg",
     "suggestedColors": [
@@ -4151,7 +7422,7 @@
   {
     "id": "holiday-bell",
     "title": "Holiday Bell",
-    "category": "christmas",
+    "category": "holidays",
     "difficulty": "easy",
     "svgUrl": "/sheets/holiday-bell.svg",
     "suggestedColors": [
@@ -4172,7 +7443,7 @@
   {
     "id": "winter-sled",
     "title": "Winter Sled",
-    "category": "christmas",
+    "category": "holidays",
     "difficulty": "easy",
     "svgUrl": "/sheets/winter-sled.svg",
     "suggestedColors": [
@@ -4193,7 +7464,7 @@
   {
     "id": "winter-snowflake",
     "title": "Winter Snowflake",
-    "category": "christmas",
+    "category": "holidays",
     "difficulty": "easy",
     "svgUrl": "/sheets/winter-snowflake.svg",
     "suggestedColors": [
@@ -4214,7 +7485,7 @@
   {
     "id": "hedgehog",
     "title": "Woodland Hedgehog",
-    "category": "animals",
+    "category": "nature",
     "difficulty": "easy",
     "svgUrl": "/sheets/hedgehog.svg",
     "suggestedColors": [
@@ -4235,7 +7506,7 @@
   {
     "id": "fox",
     "title": "Friendly Fox",
-    "category": "animals",
+    "category": "nature",
     "difficulty": "easy",
     "svgUrl": "/sheets/fox.svg",
     "suggestedColors": [
@@ -4256,7 +7527,7 @@
   {
     "id": "panda",
     "title": "Playful Panda",
-    "category": "animals",
+    "category": "nature",
     "difficulty": "easy",
     "svgUrl": "/sheets/panda.svg",
     "suggestedColors": [
@@ -4277,7 +7548,7 @@
   {
     "id": "koala",
     "title": "Sleepy Koala",
-    "category": "animals",
+    "category": "nature",
     "difficulty": "easy",
     "svgUrl": "/sheets/koala.svg",
     "suggestedColors": [
@@ -4298,7 +7569,7 @@
   {
     "id": "capybara",
     "title": "Chill Capybara",
-    "category": "animals",
+    "category": "nature",
     "difficulty": "easy",
     "svgUrl": "/sheets/capybara.svg",
     "suggestedColors": [
@@ -4319,7 +7590,7 @@
   {
     "id": "lion",
     "title": "Happy Lion",
-    "category": "animals",
+    "category": "nature",
     "difficulty": "easy",
     "svgUrl": "/sheets/lion.svg",
     "suggestedColors": [
@@ -4340,7 +7611,7 @@
   {
     "id": "elephant",
     "title": "Gentle Elephant",
-    "category": "animals",
+    "category": "nature",
     "difficulty": "easy",
     "svgUrl": "/sheets/elephant.svg",
     "suggestedColors": [
@@ -4361,7 +7632,7 @@
   {
     "id": "giraffe",
     "title": "Tall Giraffe",
-    "category": "animals",
+    "category": "nature",
     "difficulty": "easy",
     "svgUrl": "/sheets/giraffe.svg",
     "suggestedColors": [
@@ -4382,7 +7653,7 @@
   {
     "id": "penguin-bow",
     "title": "Penguin with Bow",
-    "category": "animals",
+    "category": "nature",
     "difficulty": "easy",
     "svgUrl": "/sheets/penguin-bow.svg",
     "suggestedColors": [
@@ -4403,7 +7674,7 @@
   {
     "id": "kitten",
     "title": "Playful Kitten",
-    "category": "animals",
+    "category": "nature",
     "difficulty": "easy",
     "svgUrl": "/sheets/kitten.svg",
     "suggestedColors": [
@@ -4424,7 +7695,7 @@
   {
     "id": "puppy-ball",
     "title": "Puppy with Ball",
-    "category": "animals",
+    "category": "nature",
     "difficulty": "easy",
     "svgUrl": "/sheets/puppy-ball.svg",
     "suggestedColors": [
@@ -4445,7 +7716,7 @@
   {
     "id": "kangaroo-joey",
     "title": "Kangaroo & Joey",
-    "category": "animals",
+    "category": "nature",
     "difficulty": "medium",
     "svgUrl": "/sheets/kangaroo-joey.svg",
     "suggestedColors": [
@@ -4466,7 +7737,7 @@
   {
     "id": "zebra",
     "title": "Striped Zebra",
-    "category": "animals",
+    "category": "nature",
     "difficulty": "medium",
     "svgUrl": "/sheets/zebra.svg",
     "suggestedColors": [
@@ -4487,7 +7758,7 @@
   {
     "id": "flamingo",
     "title": "Pink Flamingo",
-    "category": "animals",
+    "category": "nature",
     "difficulty": "easy",
     "svgUrl": "/sheets/flamingo.svg",
     "suggestedColors": [
@@ -4508,7 +7779,7 @@
   {
     "id": "long-neck-dino",
     "title": "Long-Neck Dinosaur",
-    "category": "dinosaurs",
+    "category": "nature",
     "difficulty": "easy",
     "svgUrl": "/sheets/long-neck-dino.svg",
     "suggestedColors": [
@@ -4529,7 +7800,7 @@
   {
     "id": "baby-dino-egg",
     "title": "Baby Dino in an Egg",
-    "category": "dinosaurs",
+    "category": "nature",
     "difficulty": "easy",
     "svgUrl": "/sheets/baby-dino-egg.svg",
     "suggestedColors": [
@@ -4550,7 +7821,7 @@
   {
     "id": "dino-balloon",
     "title": "Dinosaur with Balloon",
-    "category": "dinosaurs",
+    "category": "nature",
     "difficulty": "easy",
     "svgUrl": "/sheets/dino-balloon.svg",
     "suggestedColors": [
@@ -4571,7 +7842,7 @@
   {
     "id": "dino-flower",
     "title": "Dinosaur with Flower",
-    "category": "dinosaurs",
+    "category": "nature",
     "difficulty": "easy",
     "svgUrl": "/sheets/dino-flower.svg",
     "suggestedColors": [
@@ -4592,7 +7863,7 @@
   {
     "id": "t-rex",
     "title": "Friendly T-Rex",
-    "category": "dinosaurs",
+    "category": "nature",
     "difficulty": "easy",
     "svgUrl": "/sheets/t-rex.svg",
     "suggestedColors": [
@@ -4613,7 +7884,7 @@
   {
     "id": "triceratops",
     "title": "Triceratops",
-    "category": "dinosaurs",
+    "category": "nature",
     "difficulty": "easy",
     "svgUrl": "/sheets/triceratops.svg",
     "suggestedColors": [
@@ -4634,7 +7905,7 @@
   {
     "id": "stegosaurus",
     "title": "Stegosaurus",
-    "category": "dinosaurs",
+    "category": "nature",
     "difficulty": "easy",
     "svgUrl": "/sheets/stegosaurus.svg",
     "suggestedColors": [
@@ -4655,7 +7926,7 @@
   {
     "id": "ankylosaurus",
     "title": "Ankylosaurus",
-    "category": "dinosaurs",
+    "category": "nature",
     "difficulty": "medium",
     "svgUrl": "/sheets/ankylosaurus.svg",
     "suggestedColors": [
@@ -4676,7 +7947,7 @@
   {
     "id": "pterodactyl",
     "title": "Baby Pterodactyl",
-    "category": "dinosaurs",
+    "category": "nature",
     "difficulty": "easy",
     "svgUrl": "/sheets/pterodactyl.svg",
     "suggestedColors": [
@@ -4697,7 +7968,7 @@
   {
     "id": "parasaurolophus",
     "title": "Parasaurolophus",
-    "category": "dinosaurs",
+    "category": "nature",
     "difficulty": "easy",
     "svgUrl": "/sheets/parasaurolophus.svg",
     "suggestedColors": [
@@ -4718,7 +7989,7 @@
   {
     "id": "sea-turtle",
     "title": "Sea Turtle",
-    "category": "ocean",
+    "category": "nature",
     "difficulty": "easy",
     "svgUrl": "/sheets/sea-turtle.svg",
     "suggestedColors": [
@@ -4739,7 +8010,7 @@
   {
     "id": "dolphin",
     "title": "Jumping Dolphin",
-    "category": "ocean",
+    "category": "nature",
     "difficulty": "easy",
     "svgUrl": "/sheets/dolphin.svg",
     "suggestedColors": [
@@ -4760,7 +8031,7 @@
   {
     "id": "whale",
     "title": "Happy Whale",
-    "category": "ocean",
+    "category": "nature",
     "difficulty": "easy",
     "svgUrl": "/sheets/whale.svg",
     "suggestedColors": [
@@ -4781,7 +8052,7 @@
   {
     "id": "narwhal",
     "title": "Friendly Narwhal",
-    "category": "ocean",
+    "category": "nature",
     "difficulty": "easy",
     "svgUrl": "/sheets/narwhal.svg",
     "suggestedColors": [
@@ -4802,7 +8073,7 @@
   {
     "id": "seahorse",
     "title": "Curly Seahorse",
-    "category": "ocean",
+    "category": "nature",
     "difficulty": "easy",
     "svgUrl": "/sheets/seahorse.svg",
     "suggestedColors": [
@@ -4823,7 +8094,7 @@
   {
     "id": "friendly-shark",
     "title": "Smiling Shark",
-    "category": "ocean",
+    "category": "nature",
     "difficulty": "easy",
     "svgUrl": "/sheets/friendly-shark.svg",
     "suggestedColors": [
@@ -4844,7 +8115,7 @@
   {
     "id": "submarine",
     "title": "Yellow Submarine",
-    "category": "ocean",
+    "category": "vehicles",
     "difficulty": "easy",
     "svgUrl": "/sheets/submarine.svg",
     "suggestedColors": [
@@ -4865,7 +8136,7 @@
   {
     "id": "hermit-crab",
     "title": "Hermit Crab",
-    "category": "ocean",
+    "category": "nature",
     "difficulty": "medium",
     "svgUrl": "/sheets/hermit-crab.svg",
     "suggestedColors": [
@@ -5222,7 +8493,7 @@
   {
     "id": "pastel-unicorn",
     "title": "Baby Unicorn",
-    "category": "magic",
+    "category": "mythical",
     "difficulty": "easy",
     "svgUrl": "/sheets/pastel-unicorn.svg",
     "suggestedColors": [
@@ -5243,7 +8514,7 @@
   {
     "id": "wizard-hat",
     "title": "Starry Wizard Hat",
-    "category": "magic",
+    "category": "mythical",
     "difficulty": "easy",
     "svgUrl": "/sheets/wizard-hat.svg",
     "suggestedColors": [
@@ -5432,7 +8703,7 @@
   {
     "id": "treehouse",
     "title": "Backyard Treehouse",
-    "category": "food",
+    "category": "nature",
     "difficulty": "medium",
     "svgUrl": "/sheets/treehouse.svg",
     "suggestedColors": [
@@ -5453,7 +8724,7 @@
   {
     "id": "sandcastle",
     "title": "Beach Sandcastle",
-    "category": "food",
+    "category": "nature",
     "difficulty": "medium",
     "svgUrl": "/sheets/sandcastle.svg",
     "suggestedColors": [
@@ -5474,7 +8745,7 @@
   {
     "id": "alpaca",
     "title": "Fluffy Alpaca",
-    "category": "animals",
+    "category": "nature",
     "difficulty": "easy",
     "svgUrl": "/sheets/alpaca.svg",
     "suggestedColors": [
@@ -5496,7 +8767,7 @@
   {
     "id": "cartoon-frog",
     "title": "Happy Frog",
-    "category": "animals",
+    "category": "nature",
     "difficulty": "easy",
     "svgUrl": "/sheets/cartoon-frog.svg",
     "suggestedColors": [
@@ -5518,7 +8789,7 @@
   {
     "id": "forest-owl",
     "title": "Forest Owl",
-    "category": "animals",
+    "category": "nature",
     "difficulty": "medium",
     "svgUrl": "/sheets/forest-owl.svg",
     "suggestedColors": [
@@ -5540,7 +8811,7 @@
   {
     "id": "bear-flower",
     "title": "Bear with Flower",
-    "category": "animals",
+    "category": "nature",
     "difficulty": "easy",
     "svgUrl": "/sheets/bear-flower.svg",
     "suggestedColors": [
@@ -5562,7 +8833,7 @@
   {
     "id": "cute-cow",
     "title": "Friendly Cow",
-    "category": "animals",
+    "category": "nature",
     "difficulty": "easy",
     "svgUrl": "/sheets/cute-cow.svg",
     "suggestedColors": [
@@ -5584,7 +8855,7 @@
   {
     "id": "sleeping-cat",
     "title": "Sleeping Cat",
-    "category": "animals",
+    "category": "nature",
     "difficulty": "easy",
     "svgUrl": "/sheets/sleeping-cat.svg",
     "suggestedColors": [
@@ -5606,7 +8877,7 @@
   {
     "id": "horse-butterfly",
     "title": "Horse & Butterfly",
-    "category": "animals",
+    "category": "nature",
     "difficulty": "medium",
     "svgUrl": "/sheets/horse-butterfly.svg",
     "suggestedColors": [
@@ -5628,7 +8899,7 @@
   {
     "id": "bunny-eggs",
     "title": "Bunny & Basket Eggs",
-    "category": "animals",
+    "category": "holidays",
     "difficulty": "medium",
     "svgUrl": "/sheets/bunny-eggs.svg",
     "suggestedColors": [
@@ -5650,7 +8921,7 @@
   {
     "id": "friendly-octopus",
     "title": "Friendly Octopus",
-    "category": "ocean",
+    "category": "nature",
     "difficulty": "detailed",
     "svgUrl": "/sheets/friendly-octopus.svg",
     "suggestedColors": [
@@ -5672,7 +8943,7 @@
   {
     "id": "happy-jellyfish",
     "title": "Happy Jellyfish",
-    "category": "ocean",
+    "category": "nature",
     "difficulty": "easy",
     "svgUrl": "/sheets/happy-jellyfish.svg",
     "suggestedColors": [
@@ -5694,7 +8965,7 @@
   {
     "id": "unicorn-cloud",
     "title": "Unicorn on a Cloud",
-    "category": "magic",
+    "category": "mythical",
     "difficulty": "easy",
     "svgUrl": "/sheets/unicorn-cloud.svg",
     "suggestedColors": [
@@ -5716,7 +8987,7 @@
   {
     "id": "friendly-dragon",
     "title": "Friendly Dragon",
-    "category": "magic",
+    "category": "mythical",
     "difficulty": "medium",
     "svgUrl": "/sheets/friendly-dragon.svg",
     "suggestedColors": [
@@ -5738,7 +9009,7 @@
   {
     "id": "magical-pony",
     "title": "Magical Pony",
-    "category": "magic",
+    "category": "mythical",
     "difficulty": "detailed",
     "svgUrl": "/sheets/magical-pony.svg",
     "suggestedColors": [
@@ -5760,7 +9031,7 @@
   {
     "id": "chibi-princess",
     "title": "Little Princess",
-    "category": "magic",
+    "category": "people",
     "difficulty": "medium",
     "svgUrl": "/sheets/chibi-princess.svg",
     "suggestedColors": [
@@ -5782,7 +9053,7 @@
   {
     "id": "brave-knight",
     "title": "Knight on Horse",
-    "category": "magic",
+    "category": "people",
     "difficulty": "detailed",
     "svgUrl": "/sheets/brave-knight.svg",
     "suggestedColors": [
@@ -5804,7 +9075,7 @@
   {
     "id": "santa-rudolph",
     "title": "Santa & Rudolph",
-    "category": "christmas",
+    "category": "holidays",
     "difficulty": "medium",
     "svgUrl": "/sheets/santa-rudolph.svg",
     "suggestedColors": [
@@ -5826,7 +9097,7 @@
   {
     "id": "winter-snowman",
     "title": "Winter Snowman",
-    "category": "christmas",
+    "category": "holidays",
     "difficulty": "medium",
     "svgUrl": "/sheets/winter-snowman.svg",
     "suggestedColors": [
@@ -5848,7 +9119,7 @@
   {
     "id": "gingerbread-man",
     "title": "Gingerbread Man",
-    "category": "christmas",
+    "category": "holidays",
     "difficulty": "easy",
     "svgUrl": "/sheets/gingerbread-man.svg",
     "suggestedColors": [
@@ -6020,5 +9291,1463 @@
     "sourceUrl": "https://github.com/pavelkukov/coloring-pages/blob/master/images/d_is_for_donut.svg",
     "originalSource": "http://www.supercoloring.com/coloring-pages/doughnut",
     "adapted": false
+  },
+  {
+    "id": "food-bitten-apple",
+    "title": "Crunchy Garden Apple",
+    "category": "food",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/food-bitten-apple.svg",
+    "suggestedColors": [
+      "#E63946",
+      "#2B9348",
+      "#8AC926",
+      "#B4693E",
+      "#FFE14D",
+      "#FDBA74"
+    ],
+    "sourceName": "Vector Coloring Pages (pavelkukov/coloring-pages)",
+    "author": "Public domain",
+    "license": "Public Domain / CC-BY-SA-4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+    "sourceUrl": "https://github.com/pavelkukov/coloring-pages/blob/master/images/bitten_apple.svg",
+    "originalSource": "http://www.supercoloring.com/coloring-pages/cartoon-bitten-apple",
+    "adapted": false
+  },
+  {
+    "id": "nature-poppies-meadow",
+    "title": "Botanical Poppies Bouquet",
+    "category": "nature",
+    "difficulty": "detailed",
+    "svgUrl": "/sheets/nature-poppies-meadow.svg",
+    "suggestedColors": [
+      "#E63946",
+      "#F77F00",
+      "#2B9348",
+      "#8AC926",
+      "#FFE14D",
+      "#38BDF8"
+    ],
+    "sourceName": "Vector Coloring Pages (pavelkukov/coloring-pages)",
+    "author": "Public domain",
+    "license": "Public Domain / CC-BY-SA-4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+    "sourceUrl": "https://github.com/pavelkukov/coloring-pages/blob/master/images/poppies_coloring_page.svg",
+    "originalSource": "http://www.supercoloring.com/coloring-pages/flowers-1",
+    "adapted": false
+  },
+  {
+    "id": "nature-hummingbird",
+    "title": "Hovering Hummingbird",
+    "category": "nature",
+    "difficulty": "medium",
+    "svgUrl": "/sheets/nature-hummingbird.svg",
+    "suggestedColors": [
+      "#00A896",
+      "#2B9348",
+      "#38BDF8",
+      "#EC4899",
+      "#FCBF49",
+      "#9333EA"
+    ],
+    "sourceName": "Vector Coloring Pages (pavelkukov/coloring-pages)",
+    "author": "SuperColoring",
+    "license": "CC-BY-SA-4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+    "sourceUrl": "https://github.com/pavelkukov/coloring-pages/blob/master/images/hummingbird.svg",
+    "originalSource": "http://www.supercoloring.com/coloring-pages/hummingbird-6",
+    "adapted": false
+  },
+  {
+    "id": "nature-spring-bird",
+    "title": "Spring Songbird on Branch",
+    "category": "nature",
+    "difficulty": "medium",
+    "svgUrl": "/sheets/nature-spring-bird.svg",
+    "suggestedColors": [
+      "#38BDF8",
+      "#2563EB",
+      "#2B9348",
+      "#EC4899",
+      "#FCBF49",
+      "#8B5E3C"
+    ],
+    "sourceName": "Vector Coloring Pages (pavelkukov/coloring-pages)",
+    "author": "Lena London",
+    "license": "CC-BY-SA-4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+    "sourceUrl": "https://github.com/pavelkukov/coloring-pages/blob/master/images/spring_bird.svg",
+    "originalSource": "http://www.supercoloring.com/coloring-pages/spring-bird",
+    "adapted": false
+  },
+  {
+    "id": "nature-woodland-trees",
+    "title": "Storybook Woodland Trees",
+    "category": "nature",
+    "difficulty": "medium",
+    "svgUrl": "/sheets/nature-woodland-trees.svg",
+    "suggestedColors": [
+      "#2B9348",
+      "#8AC926",
+      "#B4693E",
+      "#FCBF49",
+      "#38BDF8",
+      "#F77F00"
+    ],
+    "sourceName": "Vector Coloring Pages (pavelkukov/coloring-pages)",
+    "author": "SuperColoring",
+    "license": "CC-BY-SA-4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+    "sourceUrl": "https://github.com/pavelkukov/coloring-pages/blob/master/images/trees.svg",
+    "originalSource": "http://www.supercoloring.com/coloring-pages/trees",
+    "adapted": false
+  },
+  {
+    "id": "nature-underwater-octopus",
+    "title": "Underwater Party Octopus",
+    "category": "nature",
+    "difficulty": "detailed",
+    "svgUrl": "/sheets/nature-underwater-octopus.svg",
+    "suggestedColors": [
+      "#9333EA",
+      "#EC4899",
+      "#38BDF8",
+      "#00A896",
+      "#FCBF49",
+      "#F77F00"
+    ],
+    "sourceName": "Vector Coloring Pages (pavelkukov/coloring-pages)",
+    "author": "Public domain",
+    "license": "Public Domain / CC-BY-SA-4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+    "sourceUrl": "https://github.com/pavelkukov/coloring-pages/blob/master/images/octo.svg",
+    "originalSource": "https://www.momjunction.com/print-coloring-image/93028/print/2014/09/The-underwater-birthday-card/",
+    "adapted": false
+  },
+  {
+    "id": "nature-ocean-shark",
+    "title": "Ocean Great White Shark",
+    "category": "nature",
+    "difficulty": "medium",
+    "svgUrl": "/sheets/nature-ocean-shark.svg",
+    "suggestedColors": [
+      "#38BDF8",
+      "#2563EB",
+      "#64748B",
+      "#00A896",
+      "#E63946",
+      "#FCBF49"
+    ],
+    "sourceName": "Vector Coloring Pages (pavelkukov/coloring-pages)",
+    "author": "Public domain",
+    "license": "Public Domain / CC-BY-SA-4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+    "sourceUrl": "https://github.com/pavelkukov/coloring-pages/blob/master/images/shark_jaws.svg",
+    "originalSource": "https://publicdomainvectors.org/en/free-clipart/Shark-jaws/85060.html",
+    "adapted": false
+  },
+  {
+    "id": "nature-desert-camel",
+    "title": "Desert Caravan Camel",
+    "category": "nature",
+    "difficulty": "medium",
+    "svgUrl": "/sheets/nature-desert-camel.svg",
+    "suggestedColors": [
+      "#FDBA74",
+      "#B4693E",
+      "#FCBF49",
+      "#2563EB",
+      "#E63946",
+      "#2B9348"
+    ],
+    "sourceName": "Vector Coloring Pages (pavelkukov/coloring-pages)",
+    "author": "Olga Gaidoush",
+    "license": "CC-BY-SA-4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+    "sourceUrl": "https://github.com/pavelkukov/coloring-pages/blob/master/images/camel.svg",
+    "originalSource": "http://www.supercoloring.com/coloring-pages/camel-0",
+    "adapted": false
+  },
+  {
+    "id": "nature-peace-dove",
+    "title": "Graceful Peace Dove",
+    "category": "nature",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/nature-peace-dove.svg",
+    "suggestedColors": [
+      "#38BDF8",
+      "#2B9348",
+      "#8AC926",
+      "#FCBF49",
+      "#9333EA",
+      "#EC4899"
+    ],
+    "sourceName": "Vector Coloring Pages (pavelkukov/coloring-pages)",
+    "author": "Public domain",
+    "license": "Public Domain / CC-BY-SA-4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+    "sourceUrl": "https://github.com/pavelkukov/coloring-pages/blob/master/images/dove.svg",
+    "originalSource": "http://www.supercoloring.com/coloring-pages/dove-0",
+    "adapted": false
+  },
+  {
+    "id": "food-sweet-strawberry",
+    "title": "Juicy Strawberry",
+    "category": "food",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/food-sweet-strawberry.svg",
+    "suggestedColors": [
+      "#F6C945",
+      "#E5534B",
+      "#5BB36A",
+      "#E63946",
+      "#F77F00",
+      "#FFE14D"
+    ],
+    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
+    "author": "Pastelki / tobob",
+    "license": "MIT",
+    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
+    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/jedzenie/strawberry.svg",
+    "adapted": true
+  },
+  {
+    "id": "food-sunny-banana",
+    "title": "Sunny Banana",
+    "category": "food",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/food-sunny-banana.svg",
+    "suggestedColors": [
+      "#F6C945",
+      "#9A6B4A",
+      "#E63946",
+      "#F77F00",
+      "#FFE14D",
+      "#2B9348"
+    ],
+    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
+    "author": "Pastelki / tobob",
+    "license": "MIT",
+    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
+    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/jedzenie/banana.svg",
+    "adapted": true
+  },
+  {
+    "id": "food-twin-cherries",
+    "title": "Sweet Twin Cherries",
+    "category": "food",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/food-twin-cherries.svg",
+    "suggestedColors": [
+      "#E5534B",
+      "#5BB36A",
+      "#E63946",
+      "#F77F00",
+      "#FFE14D",
+      "#2B9348"
+    ],
+    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
+    "author": "Pastelki / tobob",
+    "license": "MIT",
+    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
+    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/jedzenie/cherry.svg",
+    "adapted": true
+  },
+  {
+    "id": "food-wild-blueberries",
+    "title": "Wild Blueberries",
+    "category": "food",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/food-wild-blueberries.svg",
+    "suggestedColors": [
+      "#4A90D9",
+      "#9BC2EA",
+      "#5BB36A",
+      "#E63946",
+      "#F77F00",
+      "#FFE14D"
+    ],
+    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
+    "author": "Pastelki / tobob",
+    "license": "MIT",
+    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
+    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/jedzenie/blueberries.svg",
+    "adapted": true
+  },
+  {
+    "id": "food-fresh-orange",
+    "title": "Fresh Valencia Orange",
+    "category": "food",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/food-fresh-orange.svg",
+    "suggestedColors": [
+      "#C2702D",
+      "#F28C38",
+      "#F7BA88",
+      "#5BB36A",
+      "#E63946",
+      "#F77F00"
+    ],
+    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
+    "author": "Pastelki / tobob",
+    "license": "MIT",
+    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
+    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/jedzenie/orange.svg",
+    "adapted": true
+  },
+  {
+    "id": "food-zesty-lemon",
+    "title": "Zesty Yellow Lemon",
+    "category": "food",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/food-zesty-lemon.svg",
+    "suggestedColors": [
+      "#F6C945",
+      "#FAE199",
+      "#5BB36A",
+      "#E63946",
+      "#F77F00",
+      "#FFE14D"
+    ],
+    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
+    "author": "Pastelki / tobob",
+    "license": "MIT",
+    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
+    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/jedzenie/lemon.svg",
+    "adapted": true
+  },
+  {
+    "id": "food-orchard-pear",
+    "title": "Orchard Pear",
+    "category": "food",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/food-orchard-pear.svg",
+    "suggestedColors": [
+      "#5BB36A",
+      "#94CE9E",
+      "#E63946",
+      "#F77F00",
+      "#FFE14D",
+      "#2B9348"
+    ],
+    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
+    "author": "Pastelki / tobob",
+    "license": "MIT",
+    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
+    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/jedzenie/pear.svg",
+    "adapted": true
+  },
+  {
+    "id": "food-purple-plum",
+    "title": "Ripe Purple Plum",
+    "category": "food",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/food-purple-plum.svg",
+    "suggestedColors": [
+      "#5BB36A",
+      "#9B6BC9",
+      "#C3A6DF",
+      "#E63946",
+      "#F77F00",
+      "#FFE14D"
+    ],
+    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
+    "author": "Pastelki / tobob",
+    "license": "MIT",
+    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
+    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/jedzenie/plum.svg",
+    "adapted": true
+  },
+  {
+    "id": "food-sliced-kiwi",
+    "title": "Tropical Kiwi Slice",
+    "category": "food",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/food-sliced-kiwi.svg",
+    "suggestedColors": [
+      "#3A3A44",
+      "#9A6B4A",
+      "#5BB36A",
+      "#FFF3C9",
+      "#E63946",
+      "#F77F00"
+    ],
+    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
+    "author": "Pastelki / tobob",
+    "license": "MIT",
+    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
+    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/jedzenie/kiwi.svg",
+    "adapted": true
+  },
+  {
+    "id": "food-bunch-grapes",
+    "title": "Sweet Grape Cluster",
+    "category": "food",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/food-bunch-grapes.svg",
+    "suggestedColors": [
+      "#9B6BC9",
+      "#C8AEE1",
+      "#5BB36A",
+      "#E63946",
+      "#F77F00",
+      "#FFE14D"
+    ],
+    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
+    "author": "Pastelki / tobob",
+    "license": "MIT",
+    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
+    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/jedzenie/grapes.svg",
+    "adapted": true
+  },
+  {
+    "id": "food-crisp-apple",
+    "title": "Red Orchard Apple",
+    "category": "food",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/food-crisp-apple.svg",
+    "suggestedColors": [
+      "#E5534B",
+      "#EE8F8A",
+      "#5BB36A",
+      "#E63946",
+      "#F77F00",
+      "#FFE14D"
+    ],
+    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
+    "author": "Pastelki / tobob",
+    "license": "MIT",
+    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
+    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/jedzenie/apple.svg",
+    "adapted": true
+  },
+  {
+    "id": "food-garden-carrot",
+    "title": "Crunchy Garden Carrot",
+    "category": "food",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/food-garden-carrot.svg",
+    "suggestedColors": [
+      "#5BB36A",
+      "#F28C38",
+      "#E63946",
+      "#F77F00",
+      "#FFE14D",
+      "#2B9348"
+    ],
+    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
+    "author": "Pastelki / tobob",
+    "license": "MIT",
+    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
+    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/jedzenie/carrot.svg",
+    "adapted": true
+  },
+  {
+    "id": "food-green-broccoli",
+    "title": "Little Broccoli Tree",
+    "category": "food",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/food-green-broccoli.svg",
+    "suggestedColors": [
+      "#5BB36A",
+      "#A8D58A",
+      "#E63946",
+      "#F77F00",
+      "#FFE14D",
+      "#2B9348"
+    ],
+    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
+    "author": "Pastelki / tobob",
+    "license": "MIT",
+    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
+    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/jedzenie/brokul.svg",
+    "adapted": true
+  },
+  {
+    "id": "food-sweet-corn",
+    "title": "Golden Sweet Corn",
+    "category": "food",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/food-sweet-corn.svg",
+    "suggestedColors": [
+      "#5BB36A",
+      "#F6C945",
+      "#E63946",
+      "#F77F00",
+      "#FFE14D",
+      "#2B9348"
+    ],
+    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
+    "author": "Pastelki / tobob",
+    "license": "MIT",
+    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
+    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/jedzenie/corn.svg",
+    "adapted": true
+  },
+  {
+    "id": "food-vine-tomato",
+    "title": "Plump Vine Tomato",
+    "category": "food",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/food-vine-tomato.svg",
+    "suggestedColors": [
+      "#E5534B",
+      "#5BB36A",
+      "#E63946",
+      "#F77F00",
+      "#FFE14D",
+      "#2B9348"
+    ],
+    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
+    "author": "Pastelki / tobob",
+    "license": "MIT",
+    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
+    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/jedzenie/tomato.svg",
+    "adapted": true
+  },
+  {
+    "id": "food-fresh-cucumber",
+    "title": "Crisp Garden Cucumber",
+    "category": "food",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/food-fresh-cucumber.svg",
+    "suggestedColors": [
+      "#3F8F51",
+      "#7A8F3E",
+      "#5BB36A",
+      "#E63946",
+      "#F77F00",
+      "#FFE14D"
+    ],
+    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
+    "author": "Pastelki / tobob",
+    "license": "MIT",
+    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
+    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/jedzenie/ogorek.svg",
+    "adapted": true
+  },
+  {
+    "id": "food-purple-eggplant",
+    "title": "Glossy Purple Eggplant",
+    "category": "food",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/food-purple-eggplant.svg",
+    "suggestedColors": [
+      "#9B6BC9",
+      "#5BB36A",
+      "#E63946",
+      "#F77F00",
+      "#FFE14D",
+      "#2B9348"
+    ],
+    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
+    "author": "Pastelki / tobob",
+    "license": "MIT",
+    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
+    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/jedzenie/fioletowy-baklazan.svg",
+    "adapted": true
+  },
+  {
+    "id": "food-fluffy-cauliflower",
+    "title": "Garden Cauliflower",
+    "category": "food",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/food-fluffy-cauliflower.svg",
+    "suggestedColors": [
+      "#5BB36A",
+      "#F8EBC8",
+      "#E63946",
+      "#F77F00",
+      "#FFE14D",
+      "#2B9348"
+    ],
+    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
+    "author": "Pastelki / tobob",
+    "license": "MIT",
+    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
+    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/jedzenie/kalafior.svg",
+    "adapted": true
+  },
+  {
+    "id": "food-pea-pod",
+    "title": "Peas in a Pod",
+    "category": "food",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/food-pea-pod.svg",
+    "suggestedColors": [
+      "#5BB36A",
+      "#B5DDBC",
+      "#E63946",
+      "#F77F00",
+      "#FFE14D",
+      "#2B9348"
+    ],
+    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
+    "author": "Pastelki / tobob",
+    "license": "MIT",
+    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
+    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/jedzenie/peas.svg",
+    "adapted": true
+  },
+  {
+    "id": "food-swiss-cheese",
+    "title": "Wedge of Swiss Cheese",
+    "category": "food",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/food-swiss-cheese.svg",
+    "suggestedColors": [
+      "#CFA93A",
+      "#F6C945",
+      "#E63946",
+      "#F77F00",
+      "#FFE14D",
+      "#2B9348"
+    ],
+    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
+    "author": "Pastelki / tobob",
+    "license": "MIT",
+    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
+    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/jedzenie/cheese.svg",
+    "adapted": true
+  },
+  {
+    "id": "food-crusty-bread",
+    "title": "Artisan Bread Loaf",
+    "category": "food",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/food-crusty-bread.svg",
+    "suggestedColors": [
+      "#9A6B4A",
+      "#E63946",
+      "#F77F00",
+      "#FFE14D",
+      "#2B9348",
+      "#2563EB"
+    ],
+    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
+    "author": "Pastelki / tobob",
+    "license": "MIT",
+    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
+    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/jedzenie/bread.svg",
+    "adapted": true
+  },
+  {
+    "id": "food-breakfast-egg",
+    "title": "Sunny Breakfast Egg",
+    "category": "food",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/food-breakfast-egg.svg",
+    "suggestedColors": [
+      "#E63946",
+      "#F77F00",
+      "#FFE14D",
+      "#2B9348",
+      "#2563EB",
+      "#9333EA"
+    ],
+    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
+    "author": "Pastelki / tobob",
+    "license": "MIT",
+    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
+    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/jedzenie/egg.svg",
+    "adapted": true
+  },
+  {
+    "id": "food-milk-carton",
+    "title": "Fresh Milk Jug",
+    "category": "food",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/food-milk-carton.svg",
+    "suggestedColors": [
+      "#DADCDF",
+      "#4A90D9",
+      "#E63946",
+      "#F77F00",
+      "#FFE14D",
+      "#2B9348"
+    ],
+    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
+    "author": "Pastelki / tobob",
+    "license": "MIT",
+    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
+    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/jedzenie/milk.svg",
+    "adapted": true
+  },
+  {
+    "id": "food-golden-honey",
+    "title": "Little Honey Pot",
+    "category": "food",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/food-golden-honey.svg",
+    "suggestedColors": [
+      "#F28C38",
+      "#CE7730",
+      "#F6C945",
+      "#E63946",
+      "#F77F00",
+      "#FFE14D"
+    ],
+    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
+    "author": "Pastelki / tobob",
+    "license": "MIT",
+    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
+    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/jedzenie/honey.svg",
+    "adapted": true
+  },
+  {
+    "id": "food-choc-cookie",
+    "title": "Chocolate Chip Cookie",
+    "category": "food",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/food-choc-cookie.svg",
+    "suggestedColors": [
+      "#D2A06A",
+      "#6B4636",
+      "#E63946",
+      "#F77F00",
+      "#FFE14D",
+      "#2B9348"
+    ],
+    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
+    "author": "Pastelki / tobob",
+    "license": "MIT",
+    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
+    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/jedzenie/ciastko-z-kawalkiem-czekolady.svg",
+    "adapted": true
+  },
+  {
+    "id": "food-oatmeal-bowl",
+    "title": "Warm Oatmeal Bowl",
+    "category": "food",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/food-oatmeal-bowl.svg",
+    "suggestedColors": [
+      "#F3E2B8",
+      "#7FB6E8",
+      "#E63946",
+      "#F77F00",
+      "#FFE14D",
+      "#2B9348"
+    ],
+    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
+    "author": "Pastelki / tobob",
+    "license": "MIT",
+    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
+    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/jedzenie/platki-owsiane-w-miseczce.svg",
+    "adapted": true
+  },
+  {
+    "id": "food-dinner-plate",
+    "title": "Cozy Dinner Plate",
+    "category": "food",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/food-dinner-plate.svg",
+    "suggestedColors": [
+      "#7BBF5A",
+      "#F3E2B8",
+      "#D98466",
+      "#E63946",
+      "#F77F00",
+      "#FFE14D"
+    ],
+    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
+    "author": "Pastelki / tobob",
+    "license": "MIT",
+    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
+    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/jedzenie/obiad-na-talerzu.svg",
+    "adapted": true
+  },
+  {
+    "id": "nature-striped-tiger",
+    "title": "Jungle Tiger",
+    "category": "nature",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/nature-striped-tiger.svg",
+    "suggestedColors": [
+      "#F28C38",
+      "#F7BA88",
+      "#F29BB8",
+      "#4B4453",
+      "#E5534B",
+      "#E63946"
+    ],
+    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
+    "author": "Pastelki / tobob",
+    "license": "MIT",
+    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
+    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/zwierzeta/tygrys.svg",
+    "adapted": true
+  },
+  {
+    "id": "nature-happy-hippo",
+    "title": "River Hippo",
+    "category": "nature",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/nature-happy-hippo.svg",
+    "suggestedColors": [
+      "#A3A7AE",
+      "#4B4453",
+      "#BFC2C8",
+      "#F3B9C8",
+      "#E63946",
+      "#F77F00"
+    ],
+    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
+    "author": "Pastelki / tobob",
+    "license": "MIT",
+    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
+    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/zwierzeta/hipopotam.svg",
+    "adapted": true
+  },
+  {
+    "id": "nature-savanna-rhino",
+    "title": "Savanna Rhino",
+    "category": "nature",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/nature-savanna-rhino.svg",
+    "suggestedColors": [
+      "#9DB1C9",
+      "#8497B0",
+      "#F3E3C3",
+      "#4B4453",
+      "#E63946",
+      "#F77F00"
+    ],
+    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
+    "author": "Pastelki / tobob",
+    "license": "MIT",
+    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
+    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/zwierzeta/nosorozec.svg",
+    "adapted": true
+  },
+  {
+    "id": "nature-tropical-parrot",
+    "title": "Tropical Parrot",
+    "category": "nature",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/nature-tropical-parrot.svg",
+    "suggestedColors": [
+      "#E5534B",
+      "#4B4453",
+      "#4A90D9",
+      "#F6C945",
+      "#F9D97D",
+      "#E63946"
+    ],
+    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
+    "author": "Pastelki / tobob",
+    "license": "MIT",
+    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
+    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/zwierzeta/parrot.svg",
+    "adapted": true
+  },
+  {
+    "id": "nature-graceful-swan",
+    "title": "Graceful Lake Swan",
+    "category": "nature",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/nature-graceful-swan.svg",
+    "suggestedColors": [
+      "#F28C38",
+      "#3A3A44",
+      "#E63946",
+      "#F77F00",
+      "#FFE14D",
+      "#2B9348"
+    ],
+    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
+    "author": "Pastelki / tobob",
+    "license": "MIT",
+    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
+    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/zwierzeta/labedz.svg",
+    "adapted": true
+  },
+  {
+    "id": "nature-coastal-pelican",
+    "title": "Coastal Pelican",
+    "category": "nature",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/nature-coastal-pelican.svg",
+    "suggestedColors": [
+      "#C9CDD3",
+      "#F6C945",
+      "#F9DE8A",
+      "#4B4453",
+      "#E63946",
+      "#F77F00"
+    ],
+    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
+    "author": "Pastelki / tobob",
+    "license": "MIT",
+    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
+    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/zwierzeta/pelikan.svg",
+    "adapted": true
+  },
+  {
+    "id": "nature-river-beaver",
+    "title": "Busy River Beaver",
+    "category": "nature",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/nature-river-beaver.svg",
+    "suggestedColors": [
+      "#C2A692",
+      "#9A6B4A",
+      "#4B4453",
+      "#7A5238",
+      "#E63946",
+      "#F77F00"
+    ],
+    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
+    "author": "Pastelki / tobob",
+    "license": "MIT",
+    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
+    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/zwierzeta/bobr.svg",
+    "adapted": true
+  },
+  {
+    "id": "nature-forest-woodpecker",
+    "title": "Forest Woodpecker",
+    "category": "nature",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/nature-forest-woodpecker.svg",
+    "suggestedColors": [
+      "#6A9FD6",
+      "#A3A7AE",
+      "#8CB9E8",
+      "#E3D3C6",
+      "#6B6B73",
+      "#E5534B"
+    ],
+    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
+    "author": "Pastelki / tobob",
+    "license": "MIT",
+    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
+    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/zwierzeta/dzieciol.svg",
+    "adapted": true
+  },
+  {
+    "id": "nature-white-stork",
+    "title": "Meadow White Stork",
+    "category": "nature",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/nature-white-stork.svg",
+    "suggestedColors": [
+      "#3A3A44",
+      "#E5534B",
+      "#E63946",
+      "#F77F00",
+      "#FFE14D",
+      "#2B9348"
+    ],
+    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
+    "author": "Pastelki / tobob",
+    "license": "MIT",
+    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
+    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/zwierzeta/bocian-bialy.svg",
+    "adapted": true
+  },
+  {
+    "id": "nature-meadow-deer",
+    "title": "Gentle Meadow Deer",
+    "category": "nature",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/nature-meadow-deer.svg",
+    "suggestedColors": [
+      "#3A3A44",
+      "#A38B78",
+      "#CDBBA8",
+      "#E63946",
+      "#F77F00",
+      "#FFE14D"
+    ],
+    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
+    "author": "Pastelki / tobob",
+    "license": "MIT",
+    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
+    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/zwierzeta/sarna.svg",
+    "adapted": true
+  },
+  {
+    "id": "nature-arctic-fox",
+    "title": "Snowy Arctic Fox",
+    "category": "nature",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/nature-arctic-fox.svg",
+    "suggestedColors": [
+      "#4B4453",
+      "#E63946",
+      "#F77F00",
+      "#FFE14D",
+      "#2B9348",
+      "#2563EB"
+    ],
+    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
+    "author": "Pastelki / tobob",
+    "license": "MIT",
+    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
+    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/zwierzeta/lis-polarny-zima.svg",
+    "adapted": true
+  },
+  {
+    "id": "nature-playful-monkey",
+    "title": "Playful Monkey",
+    "category": "nature",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/nature-playful-monkey.svg",
+    "suggestedColors": [
+      "#C2A692",
+      "#9A6B4A",
+      "#4B4453",
+      "#E8D2BE",
+      "#E63946",
+      "#F77F00"
+    ],
+    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
+    "author": "Pastelki / tobob",
+    "license": "MIT",
+    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
+    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/zwierzeta/malpka.svg",
+    "adapted": true
+  },
+  {
+    "id": "nature-little-duckling",
+    "title": "Little Pond Duckling",
+    "category": "nature",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/nature-little-duckling.svg",
+    "suggestedColors": [
+      "#F28C38",
+      "#F6C945",
+      "#4B4453",
+      "#E63946",
+      "#F77F00",
+      "#FFE14D"
+    ],
+    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
+    "author": "Pastelki / tobob",
+    "license": "MIT",
+    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
+    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/maluchy/duckling.svg",
+    "adapted": true
+  },
+  {
+    "id": "nature-fluffy-lamb",
+    "title": "Fluffy Meadow Lamb",
+    "category": "nature",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/nature-fluffy-lamb.svg",
+    "suggestedColors": [
+      "#E3D6CC",
+      "#4B4453",
+      "#E63946",
+      "#F77F00",
+      "#FFE14D",
+      "#2B9348"
+    ],
+    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
+    "author": "Pastelki / tobob",
+    "license": "MIT",
+    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
+    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/maluchy/lamb.svg",
+    "adapted": true
+  },
+  {
+    "id": "nature-sea-otter",
+    "title": "Floating Sea Otter",
+    "category": "nature",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/nature-sea-otter.svg",
+    "suggestedColors": [
+      "#9A6B4A",
+      "#C2A692",
+      "#4B4453",
+      "#E63946",
+      "#F77F00",
+      "#FFE14D"
+    ],
+    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
+    "author": "Pastelki / tobob",
+    "license": "MIT",
+    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
+    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/morze/wydra-morska.svg",
+    "adapted": true
+  },
+  {
+    "id": "nature-ocean-starfish",
+    "title": "Tidepool Starfish",
+    "category": "nature",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/nature-ocean-starfish.svg",
+    "suggestedColors": [
+      "#DA7E32",
+      "#4B4453",
+      "#E63946",
+      "#F77F00",
+      "#FFE14D",
+      "#2B9348"
+    ],
+    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
+    "author": "Pastelki / tobob",
+    "license": "MIT",
+    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
+    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/morze/rozgwiazda.svg",
+    "adapted": true
+  },
+  {
+    "id": "nature-whale-shark",
+    "title": "Spotted Whale Shark",
+    "category": "nature",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/nature-whale-shark.svg",
+    "suggestedColors": [
+      "#4A90D9",
+      "#A9CBEE",
+      "#4B4453",
+      "#E63946",
+      "#F77F00",
+      "#FFE14D"
+    ],
+    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
+    "author": "Pastelki / tobob",
+    "license": "MIT",
+    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
+    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/morze/rekin-wielorybi.svg",
+    "adapted": true
+  },
+  {
+    "id": "nature-cool-squid",
+    "title": "Ocean Giant Squid",
+    "category": "nature",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/nature-cool-squid.svg",
+    "suggestedColors": [
+      "#D5BCEB",
+      "#4B4453",
+      "#B792DB",
+      "#E63946",
+      "#F77F00",
+      "#FFE14D"
+    ],
+    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
+    "author": "Pastelki / tobob",
+    "license": "MIT",
+    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
+    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/morze/kalamarnica.svg",
+    "adapted": true
+  },
+  {
+    "id": "nature-sea-lion",
+    "title": "Playful Sea Lion",
+    "category": "nature",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/nature-sea-lion.svg",
+    "suggestedColors": [
+      "#8E929A",
+      "#4B4453",
+      "#E5534B",
+      "#4A90D9",
+      "#E63946",
+      "#F77F00"
+    ],
+    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
+    "author": "Pastelki / tobob",
+    "license": "MIT",
+    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
+    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/morze/lew-morski.svg",
+    "adapted": true
+  },
+  {
+    "id": "nature-pond-dragonfly",
+    "title": "Pond Dragonfly",
+    "category": "nature",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/nature-pond-dragonfly.svg",
+    "suggestedColors": [
+      "#4A90D9",
+      "#4B4453",
+      "#C9DEF4",
+      "#E63946",
+      "#F77F00",
+      "#FFE14D"
+    ],
+    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
+    "author": "Pastelki / tobob",
+    "license": "MIT",
+    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
+    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/owady/wazka.svg",
+    "adapted": true
+  },
+  {
+    "id": "nature-glowing-firefly",
+    "title": "Glowing Summer Firefly",
+    "category": "nature",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/nature-glowing-firefly.svg",
+    "suggestedColors": [
+      "#F6C945",
+      "#DCEBF7",
+      "#9A6B4A",
+      "#4B4453",
+      "#FBE9A6",
+      "#E63946"
+    ],
+    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
+    "author": "Pastelki / tobob",
+    "license": "MIT",
+    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
+    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/owady/swietlik.svg",
+    "adapted": true
+  },
+  {
+    "id": "nature-fuzzy-bumblebee",
+    "title": "Fuzzy Bumblebee",
+    "category": "nature",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/nature-fuzzy-bumblebee.svg",
+    "suggestedColors": [
+      "#9A6B4A",
+      "#F6C945",
+      "#DCEBF7",
+      "#4B4453",
+      "#E63946",
+      "#F77F00"
+    ],
+    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
+    "author": "Pastelki / tobob",
+    "license": "MIT",
+    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
+    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/owady/trzmiel.svg",
+    "adapted": true
+  },
+  {
+    "id": "nature-leaf-caterpillar",
+    "title": "Curious Leaf Caterpillar",
+    "category": "nature",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/nature-leaf-caterpillar.svg",
+    "suggestedColors": [
+      "#5BB36A",
+      "#4B4453",
+      "#E63946",
+      "#F77F00",
+      "#FFE14D",
+      "#2B9348"
+    ],
+    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
+    "author": "Pastelki / tobob",
+    "license": "MIT",
+    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
+    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/owady/gasienica-na-galazce.svg",
+    "adapted": true
+  },
+  {
+    "id": "nature-meadow-grasshopper",
+    "title": "Meadow Grasshopper",
+    "category": "nature",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/nature-meadow-grasshopper.svg",
+    "suggestedColors": [
+      "#7CC688",
+      "#5BB36A",
+      "#F6C945",
+      "#4B4453",
+      "#E63946",
+      "#F77F00"
+    ],
+    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
+    "author": "Pastelki / tobob",
+    "license": "MIT",
+    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
+    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/owady/konik-polny.svg",
+    "adapted": true
+  },
+  {
+    "id": "nature-garden-rose",
+    "title": "Blooming Garden Rose",
+    "category": "nature",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/nature-garden-rose.svg",
+    "suggestedColors": [
+      "#E5534B",
+      "#5BB36A",
+      "#E63946",
+      "#F77F00",
+      "#FFE14D",
+      "#2B9348"
+    ],
+    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
+    "author": "Pastelki / tobob",
+    "license": "MIT",
+    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
+    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/natura/roza.svg",
+    "adapted": true
+  },
+  {
+    "id": "nature-spring-tulip",
+    "title": "Spring Garden Tulip",
+    "category": "nature",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/nature-spring-tulip.svg",
+    "suggestedColors": [
+      "#5BB36A",
+      "#E5534B",
+      "#E63946",
+      "#F77F00",
+      "#FFE14D",
+      "#2B9348"
+    ],
+    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
+    "author": "Pastelki / tobob",
+    "license": "MIT",
+    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
+    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/natura/tulipan.svg",
+    "adapted": true
+  },
+  {
+    "id": "nature-sunny-daisy",
+    "title": "Sunny Meadow Daisy",
+    "category": "nature",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/nature-sunny-daisy.svg",
+    "suggestedColors": [
+      "#5BB36A",
+      "#F6C945",
+      "#E63946",
+      "#F77F00",
+      "#FFE14D",
+      "#2B9348"
+    ],
+    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
+    "author": "Pastelki / tobob",
+    "license": "MIT",
+    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
+    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/natura/stokrotka.svg",
+    "adapted": true
+  },
+  {
+    "id": "nature-desert-cactus",
+    "title": "Blooming Desert Cactus",
+    "category": "nature",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/nature-desert-cactus.svg",
+    "suggestedColors": [
+      "#5BB36A",
+      "#F29BB8",
+      "#F6C945",
+      "#E08A5F",
+      "#E63946",
+      "#F77F00"
+    ],
+    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
+    "author": "Pastelki / tobob",
+    "license": "MIT",
+    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
+    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/natura/kaktus.svg",
+    "adapted": true
+  },
+  {
+    "id": "nature-fluffy-dandelion",
+    "title": "Wishing Dandelion",
+    "category": "nature",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/nature-fluffy-dandelion.svg",
+    "suggestedColors": [
+      "#9A6B4A",
+      "#C3C7CE",
+      "#5BB36A",
+      "#E63946",
+      "#F77F00",
+      "#FFE14D"
+    ],
+    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
+    "author": "Pastelki / tobob",
+    "license": "MIT",
+    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
+    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/natura/dmuchawiec.svg",
+    "adapted": true
+  },
+  {
+    "id": "nature-autumn-apple-tree",
+    "title": "Autumn Apple Tree",
+    "category": "nature",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/nature-autumn-apple-tree.svg",
+    "suggestedColors": [
+      "#F9C79A",
+      "#9A6B4A",
+      "#F6A04D",
+      "#E5534B",
+      "#E63946",
+      "#F77F00"
+    ],
+    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
+    "author": "Pastelki / tobob",
+    "license": "MIT",
+    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
+    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/natura/jablon-jesien.svg",
+    "adapted": true
+  },
+  {
+    "id": "nature-spring-apple-tree",
+    "title": "Spring Blossom Tree",
+    "category": "nature",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/nature-spring-apple-tree.svg",
+    "suggestedColors": [
+      "#FDEBF1",
+      "#F29BB8",
+      "#9A6B4A",
+      "#AEDDB5",
+      "#E63946",
+      "#F77F00"
+    ],
+    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
+    "author": "Pastelki / tobob",
+    "license": "MIT",
+    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
+    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/natura/jablon-wiosna.svg",
+    "adapted": true
+  },
+  {
+    "id": "nature-beach-seashell",
+    "title": "Spiral Beach Seashell",
+    "category": "nature",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/nature-beach-seashell.svg",
+    "suggestedColors": [
+      "#E8A0A8",
+      "#F6C6D2",
+      "#E63946",
+      "#F77F00",
+      "#FFE14D",
+      "#2B9348"
+    ],
+    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
+    "author": "Pastelki / tobob",
+    "license": "MIT",
+    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
+    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/natura/muszelka.svg",
+    "adapted": true
+  },
+  {
+    "id": "nature-snowy-peak",
+    "title": "Snow-Capped Mountain Peak",
+    "category": "nature",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/nature-snowy-peak.svg",
+    "suggestedColors": [
+      "#A9B6CA",
+      "#C6D0DE",
+      "#B5D6A8",
+      "#E63946",
+      "#F77F00",
+      "#FFE14D"
+    ],
+    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
+    "author": "Pastelki / tobob",
+    "license": "MIT",
+    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
+    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/natura/osniezony-szczyt.svg",
+    "adapted": true
   }
 ]
