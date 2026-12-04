@@ -52,15 +52,33 @@ function externalCatalogsPlugin(includePokemon: boolean): Plugin {
   };
 }
 
+function stripAnalyticsPlugin(strip: boolean): Plugin {
+  return {
+    name: 'color-me-something-strip-analytics',
+    transformIndexHtml(html) {
+      if (!strip) return html;
+      return html.replace(
+        /\s*<script[^>]*analytics\.ahrefs\.com[^>]*><\/script>\s*/g,
+        '\n',
+      );
+    },
+  };
+}
+
 export default defineConfig(() => {
-  const includePokemon =
-    process.env.VITE_MOBILE_BUILD !== 'true' && process.env.VITE_EXCLUDE_POKEMON !== 'true';
+  const isStoreBuild =
+    process.env.VITE_MOBILE_BUILD === 'true' || process.env.VITE_EXCLUDE_POKEMON === 'true';
+  const includePokemon = !isStoreBuild;
+  const outDir = process.env.VITE_OUT_DIR || 'dist';
 
   return {
-    plugins: [react(), externalCatalogsPlugin(includePokemon)],
+    plugins: [react(), externalCatalogsPlugin(includePokemon), stripAnalyticsPlugin(isStoreBuild)],
     define: {
       __APP_VERSION__: JSON.stringify(resolveAppVersion()),
       __INCLUDE_POKEMON__: JSON.stringify(includePokemon),
+    },
+    build: {
+      outDir,
     },
     server: {
       host: true,

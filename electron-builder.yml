@@ -1,0 +1,62 @@
+appId: com.colormesomething.app
+productName: Color Me Something
+copyright: Copyright © 2026 Color Me Something
+asar: true
+
+directories:
+  output: release
+  buildResources: build
+
+files:
+  - dist-app/**/*
+  - electron/**/*
+  - build/icon.png
+  - package.json
+
+mac:
+  category: public.app-category.graphics-design
+  icon: build/icon.icns
+  hardenedRuntime: true
+  gatekeeperAssess: false
+  target:
+    - target: dmg
+      arch:
+        - arm64
+    - target: zip
+      arch:
+        - arm64
+
+dmg:
+  title: Color Me Something
+
+win:
+  icon: build/icon.ico
+  target:
+    - target: zip
+      arch:
+        - x64
+    - target: nsis
+      arch:
+        - x64
+
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  shortcutName: Color Me Something
+
+linux:
+  icon: build/icon.png
+  category: Graphics
+  maintainer: Color Me Something <hello@colormesomething.com>
+  desktop:
+    entry:
+      Name: Color Me Something
+      Comment: Peaceful coloring and learn-to-draw studio with no ads and no upsells
+      Categories: Graphics;2DGraphics;Education;
+  target:
+    - target: AppImage
+      arch:
+        - x64
+    - target: deb
+      arch:
+        - x64

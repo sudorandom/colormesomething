@@ -9,7 +9,7 @@
 # ]
 # ///
 """
-Pokemon Card Art Vectorization Pipeline for coloring.kmcd.dev.
+Pokemon Card Art Vectorization Pipeline for colormesomething.com.
 
 Downloads hi-res Pokemon TCG card images via PokemonTCG/pokemon-tcg-data metadata
 (or reads local PNG/JPG card images), crops the illustration art window, extracts
@@ -96,7 +96,7 @@ def http_get_bytes(url: str) -> bytes:
     req = urllib.request.Request(
         url,
         headers={
-            "User-Agent": "ColoringKmcdDev/1.0 (+https://coloring.kmcd.dev)",
+            "User-Agent": "ColorMeSomething/1.0 (+https://colormesomething.com)",
             "Accept": "*/*",
         },
     )

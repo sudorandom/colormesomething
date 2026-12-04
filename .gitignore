@@ -2,6 +2,8 @@ node_modules/
 .pnpm-store/
 .cache/
 dist/
+dist-app/
+release/
 *.tsbuildinfo
 .DS_Store
 *.local

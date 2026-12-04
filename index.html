@@ -9,14 +9,24 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="Color Me Something" />
-    <meta name="theme-color" content="#F2F2F7" />
-    <title>Color Me Something</title>
+    <meta name="application-name" content="Color Me Something" />
+    <meta name="theme-color" content="#F5F3EE" />
+    <meta name="color-scheme" content="light" />
+    <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
+    <meta name="author" content="Color Me Something" />
+    <meta
+      name="keywords"
+      content="coloring app, free coloring book, ad-free coloring, learn to draw, trace mode, Apple Pencil coloring, printable coloring pages, stained glass coloring, digital coloring book"
+    />
+    <title>Color Me Something | Ad-Free Coloring &amp; Learn-to-Draw Studio</title>
     <meta
       name="description"
-      content="A simple coloring app with no ads and no upsells. Fill, draw, and trace with Apple Pencil, touch, or mouse."
+      content="No ads, no upsells, no accounts. Fill, draw, trace, and replay every stroke across 1,000+ coloring pages with Apple Pencil, touch, or mouse."
     />
     <link rel="canonical" href="https://colormesomething.com/" />
+    <link rel="alternate" href="https://colormesomething.com/" hreflang="en" />
     <link rel="alternate" href="https://colourmesomething.com/" hreflang="en-GB" />
+    <link rel="alternate" href="https://colormesomething.com/" hreflang="x-default" />
 
     <!-- Favicons & App Icons -->
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
@@ -29,33 +39,91 @@
     <!-- Open Graph -->
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Color Me Something" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:locale:alternate" content="en_GB" />
     <meta property="og:url" content="https://colormesomething.com/" />
     <meta property="og:title" content="Color Me Something" />
     <meta
       property="og:description"
-      content="A simple coloring app with no ads and no upsells. Fill, draw, and trace with Apple Pencil, touch, or mouse."
+      content="No ads, no upsells, no accounts. Fill, draw, trace, and replay every stroke across 1,000+ coloring pages."
     />
     <meta property="og:image" content="https://colormesomething.com/og-image.png" />
+    <meta property="og:image:secure_url" content="https://colormesomething.com/og-image.png" />
     <meta property="og:image:type" content="image/png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta
       property="og:image:alt"
-      content="Color Me Something preview showing a coloring sheet and color palette dock at colormesomething.com"
+      content="Color Me Something studio preview showcasing a stained-glass butterfly coloring page, Trace lightbox mode, replay timeline, and 1,000+ pages at colormesomething.com"
+    />
+    <meta property="og:image" content="https://colormesomething.com/og-image-square.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="1200" />
+    <meta
+      property="og:image:alt"
+      content="Color Me Something square social preview featuring a stained-glass butterfly coloring sheet at colormesomething.com"
     />
 
     <!-- Twitter / X Card -->
     <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:url" content="https://colormesomething.com/" />
     <meta name="twitter:title" content="Color Me Something" />
     <meta
       name="twitter:description"
-      content="A simple coloring app with no ads and no upsells. Fill, draw, and trace with Apple Pencil, touch, or mouse."
+      content="No ads, no upsells, no accounts. Fill, draw, trace, and replay every stroke across 1,000+ coloring pages."
     />
-    <meta name="twitter:image" content="https://colormesomething.com/og-image.png" />
+    <meta name="twitter:image" content="https://colormesomething.com/twitter-image.png" />
     <meta
       name="twitter:image:alt"
-      content="Color Me Something preview showing a coloring sheet and color palette dock at colormesomething.com"
+      content="Color Me Something studio preview showcasing a stained-glass butterfly coloring page, Trace lightbox mode, replay timeline, and 1,000+ pages at colormesomething.com"
     />
+
+    <!-- Structured Data (JSON-LD) -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebSite",
+            "@id": "https://colormesomething.com/#website",
+            "url": "https://colormesomething.com/",
+            "name": "Color Me Something",
+            "alternateName": "Colour Me Something",
+            "description": "No ads, no upsells, no accounts. Fill, draw, trace, and replay every stroke across 1,000+ coloring pages.",
+            "inLanguage": "en"
+          },
+          {
+            "@type": "WebApplication",
+            "@id": "https://colormesomething.com/#app",
+            "name": "Color Me Something",
+            "alternateName": "Colour Me Something",
+            "url": "https://colormesomething.com/",
+            "description": "An ad-free coloring and learn-to-draw studio with tap-to-fill, natural Pencil/Ink Pen/Marker/Crayon tools, Trace lightbox mode, interactive stroke replay timeline, editable PNG exports, and 1,000+ curated pages.",
+            "applicationCategory": "EntertainmentApplication",
+            "applicationSubCategory": "Coloring & Drawing",
+            "operatingSystem": "Web, iOS, iPadOS, macOS, Windows, Linux, Android",
+            "browserRequirements": "Requires HTML5 Canvas and JavaScript",
+            "isAccessibleForFree": true,
+            "offers": {
+              "@type": "Offer",
+              "price": "0",
+              "priceCurrency": "USD"
+            },
+            "image": "https://colormesomething.com/og-image.png",
+            "screenshot": "https://colormesomething.com/og-image.png",
+            "featureList": [
+              "Zero ads, zero upsells, and no account required",
+              "1,000+ curated coloring pages plus Blank Page and custom photo or SVG import",
+              "Tap-to-fill flood coloring plus Pencil, calligraphic Ink Pen, Marker, Crayon, and Eraser tools",
+              "Trace mode lightbox with adjustable non-photo blue guide and Apple Pencil pressure and tilt",
+              "Interactive Replay Steps visual filmstrip timeline with non-destructive Restore Here branching",
+              "Self-contained editable PNG exports with embedded vector stroke data, 1-click print, and ZIP collection backup"
+            ]
+          }
+        ]
+      }
+    </script>
 
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />

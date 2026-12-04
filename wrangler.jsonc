@@ -1,6 +1,7 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "coloring-squirrels-dk",
+  "main": "worker/index.js",
   "compatibility_date": "2026-12-01",
   "observability": {
     "enabled": true
@@ -10,10 +11,13 @@
     { "pattern": "www.colormesomething.com", "custom_domain": true },
     { "pattern": "colourmesomething.com", "custom_domain": true },
     { "pattern": "www.colourmesomething.com", "custom_domain": true },
-    { "pattern": "coloring.kmcd.dev", "custom_domain": true }
+    { "pattern": "coloring.kmcd.dev", "custom_domain": true },
+    { "pattern": "coloring.squirrels.dk", "custom_domain": true }
   ],
   "assets": {
     "directory": "./dist",
-    "not_found_handling": "single-page-application"
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": true
   }
 }
