@@ -11,6 +11,10 @@ on:
         description: Sync App Store Connect iOS metadata and screenshots only
         type: boolean
         default: false
+      mac_release:
+        description: Build signed universal macOS app, upload to App Store Connect, and sync macOS metadata
+        type: boolean
+        default: false
       mac_metadata_only:
         description: Sync App Store Connect macOS metadata and desktop screenshots
         type: boolean
@@ -29,8 +33,8 @@ permissions:
 
 jobs:
   ios:
-    name: iOS App Store
-    if: inputs.ios_release || inputs.ios_metadata_only || inputs.mac_metadata_only
+    name: Apple App Store
+    if: inputs.ios_release || inputs.ios_metadata_only || inputs.mac_release || inputs.mac_metadata_only
     runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
@@ -40,16 +44,16 @@ jobs:
       - name: Install Fastlane
         run: gem install fastlane --no-document
       - uses: pnpm/action-setup@v4
-        if: inputs.ios_release
+        if: inputs.ios_release || inputs.mac_release
         with:
           version: 9
       - uses: actions/setup-node@v4
-        if: inputs.ios_release
+        if: inputs.ios_release || inputs.mac_release
         with:
           node-version: 24
           cache: pnpm
       - name: Select Xcode 26+
-        if: inputs.ios_release
+        if: inputs.ios_release || inputs.mac_release
         run: |
           ls -d /Applications/Xcode*.app
           XCODE_APP=$(ls -d /Applications/Xcode_26*.app /Applications/Xcode_27*.app 2>/dev/null | sort -V | tail -n 1 || true)
@@ -58,13 +62,15 @@ jobs:
             sudo xcode-select -s "$XCODE_APP/Contents/Developer"
           fi
           xcodebuild -version
-      - name: Build and sync iOS web bundle
-        if: inputs.ios_release
+      - name: Build store-safe web bundle
+        if: inputs.ios_release || inputs.mac_release
         run: |
           pnpm install --frozen-lockfile
           pnpm run build:mobile
-          pnpm exec cap sync ios
-      - name: Run Fastlane iOS
+          if [ "${{ inputs.ios_release }}" = "true" ]; then
+            pnpm exec cap sync ios
+          fi
+      - name: Run Fastlane Apple
         env:
           APP_STORE_CONNECT_API_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
           APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
@@ -76,7 +82,9 @@ jobs:
           elif [ "${{ inputs.ios_metadata_only }}" = "true" ]; then
             fastlane ios metadata
           fi
-          if [ "${{ inputs.mac_metadata_only }}" = "true" ]; then
+          if [ "${{ inputs.mac_release }}" = "true" ]; then
+            fastlane mac release
+          elif [ "${{ inputs.mac_metadata_only }}" = "true" ]; then
             fastlane mac metadata
           fi
 
