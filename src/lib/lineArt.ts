@@ -125,10 +125,137 @@ async function loadImage(src: string): Promise<HTMLImageElement> {
   return img;
 }
 
+/**
+ * Hollows out thick solid-black fill regions (e.g. Pichu's black ear rims, neck ruff, and tail)
+ * inside a rasterized line-art mask using a 2-pass Chamfer distance transform + hysteresis flood,
+ * preserving thin outlines and small details (like pupils) while turning large black shapes into
+ * crisp, tap-to-fill colorable regions.
+ */
+export function hollowThickDarkRegions(
+  boundaryMask: Uint8Array,
+  width: number,
+  height: number,
+): Uint8Array {
+  const total = width * height;
+  const maxDim = Math.max(width, height);
+  const wallDist = Math.max(4, Math.round(maxDim * 0.005)) * 3;
+  const coreDist = Math.max(11, Math.round(maxDim * 0.0125)) * 3;
+  const INF = 0xffff;
+
+  const dist = new Uint16Array(total);
+  for (let p = 0; p < total; p++) {
+    dist[p] = boundaryMask[p] ? INF : 0;
+  }
+
+  // Forward Chamfer pass (3-4 metric: cardinal = 3, diagonal = 4)
+  for (let y = 0; y < height; y++) {
+    const row = y * width;
+    for (let x = 0; x < width; x++) {
+      const p = row + x;
+      let d = dist[p];
+      if (d === 0) continue;
+      if (x > 0) {
+        const c = dist[p - 1] + 3;
+        if (c < d) d = c;
+      }
+      if (y > 0) {
+        const up = p - width;
+        const c = dist[up] + 3;
+        if (c < d) d = c;
+        if (x > 0) {
+          const dl = dist[up - 1] + 4;
+          if (dl < d) d = dl;
+        }
+        if (x + 1 < width) {
+          const dr = dist[up + 1] + 4;
+          if (dr < d) d = dr;
+        }
+      }
+      dist[p] = d;
+    }
+  }
+
+  // Backward Chamfer pass
+  for (let y = height - 1; y >= 0; y--) {
+    const row = y * width;
+    for (let x = width - 1; x >= 0; x--) {
+      const p = row + x;
+      let d = dist[p];
+      if (d === 0) continue;
+      if (x + 1 < width) {
+        const c = dist[p + 1] + 3;
+        if (c < d) d = c;
+      }
+      if (y + 1 < height) {
+        const dn = p + width;
+        const c = dist[dn] + 3;
+        if (c < d) d = c;
+        if (x > 0) {
+          const dl = dist[dn - 1] + 4;
+          if (dl < d) d = dl;
+        }
+        if (x + 1 < width) {
+          const dr = dist[dn + 1] + 4;
+          if (dr < d) d = dr;
+        }
+      }
+      dist[p] = d;
+    }
+  }
+
+  // Hysteresis flood from thick cores (>= coreDist) out to wallDist from the region boundary
+  const hollowed = new Uint8Array(total);
+  const queue = new Int32Array(total);
+  let head = 0;
+  let tail = 0;
+
+  for (let p = 0; p < total; p++) {
+    if (dist[p] >= coreDist) {
+      hollowed[p] = 1;
+      queue[tail++] = p;
+    }
+  }
+
+  if (tail === 0) return hollowed;
+
+  while (head < tail) {
+    const p = queue[head++];
+    const x = p % width;
+    const y = (p - x) / width;
+
+    const tryPush = (nx: number, ny: number) => {
+      if (nx < 0 || nx >= width || ny < 0 || ny >= height) return;
+      const np = ny * width + nx;
+      if (!hollowed[np] && dist[np] > wallDist) {
+        hollowed[np] = 1;
+        queue[tail++] = np;
+      }
+    };
+
+    tryPush(x - 1, y);
+    tryPush(x + 1, y);
+    tryPush(x, y - 1);
+    tryPush(x, y + 1);
+    tryPush(x - 1, y - 1);
+    tryPush(x + 1, y - 1);
+    tryPush(x - 1, y + 1);
+    tryPush(x + 1, y + 1);
+  }
+
+  for (let p = 0; p < total; p++) {
+    if (hollowed[p]) {
+      boundaryMask[p] = 0;
+    }
+  }
+
+  return hollowed;
+}
+
 function extractLineArtFromRaster(
   rasterCanvas: HTMLCanvasElement,
   width: number,
   height: number,
+  options?: { hollowThickFills?: boolean },
 ): PreparedLineArt {
   const rCtx = rasterCanvas.getContext('2d', { willReadFrequently: true });
   if (!rCtx) throw new Error('2D canvas context unavailable');
@@ -177,6 +304,32 @@ function extractLineArtFromRaster(
     // Solid flood-fill boundary threshold (captures both core ink and crisp anti-aliased edge)
     if (lum < 175) {
       boundaryMask[p] = 1;
+    }
+  }
+
+  if (options?.hollowThickFills) {
+    const hollowed = hollowThickDarkRegions(boundaryMask, width, height);
+    for (let p = 0; p < hollowed.length; p++) {
+      if (hollowed[p]) {
+        const i = p * 4;
+        dst[i + 3] = 0;
+        gDst[i + 3] = 0;
+      }
+    }
+    // Gentle 1px anti-alias along newly hollowed inner edges
+    for (let y = 1; y < height - 1; y++) {
+      const row = y * width;
+      for (let x = 1; x < width - 1; x++) {
+        const p = row + x;
+        if (!boundaryMask[p]) continue;
+        const adj =
+          hollowed[p - 1] + hollowed[p + 1] + hollowed[p - width] + hollowed[p + width];
+        if (adj >= 2) {
+          const i = p * 4;
+          dst[i + 3] = Math.min(dst[i + 3], 185);
+          gDst[i + 3] = Math.min(gDst[i + 3], 185);
+        }
+      }
     }
   }
 
@@ -283,7 +436,8 @@ export async function prepareLineArt(
       const pad = Math.round(Math.min(width, height) * 0.03);
       ctx.drawImage(img, pad, pad, width - pad * 2, height - pad * 2);
 
-      const prepared = extractLineArtFromRaster(rasterCanvas, width, height);
+      const hollowThickFills = /data-cm-hollow-thick=["']1["']/i.test(svgText);
+      const prepared = extractLineArtFromRaster(rasterCanvas, width, height, { hollowThickFills });
       prepared.sourceSvg = svgText;
       storeCachedLineArt(cacheKey, prepared);
       return prepared;
@@ -361,7 +515,7 @@ function rgbChroma(r: number, g: number, b: number): number {
 function isDarkInkRgb(r: number, g: number, b: number): boolean {
   const lum = rgbLuminance(r, g, b);
   const chroma = rgbChroma(r, g, b);
-  return lum <= 68 && chroma <= 28;
+  return lum <= 45 && chroma <= 24;
 }
 
 function colorDistance(a: [number, number, number], b: [number, number, number]): number {
@@ -835,6 +989,13 @@ export function convertColoredSvgToLineArt(svgText: string): {
       return `<${tag}${updated}${selfClose}>`;
     },
   );
+
+  if (isFilledInkIllustration) {
+    out = out.replace(/<svg\b([^>]*)>/i, (_full, attrs: string) => {
+      if (/\bdata-cm-hollow-thick\s*=/i.test(attrs)) return `<svg${attrs}>`;
+      return `<svg${attrs} data-cm-hollow-thick="1">`;
+    });
+  }
 
   if (maskDefs.length > 0) {
     out = out.replace(/<svg\b([^>]*)>/i, `<svg$1><defs>${maskDefs.join('')}</defs>`);

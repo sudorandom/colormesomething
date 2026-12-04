@@ -17,7 +17,7 @@ import {
   stageToCanvasPoint,
 } from '../canvasTransform';
 import { computeDynamicFloodFill, computeFloodFillRegion } from '../floodFill';
-import { convertColoredSvgToLineArt, extractPaletteFromSvg } from '../lineArt';
+import { convertColoredSvgToLineArt, extractPaletteFromSvg, hollowThickDarkRegions } from '../lineArt';
 import {
   crc32,
   embedArtworkInPng,
@@ -838,6 +838,41 @@ describe('Color and deterministic RNG helpers', () => {
     expect(rattataConv.svg).toContain('mask="url(#cm-m-2)"');
     // White eye glint over red iris keeps a crisp outline
     expect(rattataConv.svg).toMatch(/<circle cx="52" cy="33" r="3" fill="#FFFFFF"\s+stroke="#18181B"/);
+    expect(rattataConv.svg).toContain('data-cm-hollow-thick="1"');
+  });
+
+  it('hollows thick solid-black regions into colorable outlines while leaving thin strokes intact', () => {
+    const w = 120;
+    const h = 120;
+    const mask = new Uint8Array(w * h);
+
+    // Thin 6px horizontal line (radius 3 < corePx 11): must stay completely untouched
+    for (let y = 10; y < 16; y++) {
+      for (let x = 10; x < 110; x++) {
+        mask[y * w + x] = 1;
+      }
+    }
+
+    // Thick 44x44 solid black block (like Pichu's black ear tip): interior must be hollowed
+    for (let y = 40; y < 84; y++) {
+      for (let x = 38; x < 82; x++) {
+        mask[y * w + x] = 1;
+      }
+    }
+
+    const hollowed = hollowThickDarkRegions(mask, w, h);
+
+    // Thin line stays solid ink
+    expect(hollowed[12 * w + 60]).toBe(0);
+    expect(mask[12 * w + 60]).toBe(1);
+
+    // Center of thick black block is hollowed out and now tap-to-fill colorable (mask = 0)
+    expect(hollowed[62 * w + 60]).toBe(1);
+    expect(mask[62 * w + 60]).toBe(0);
+
+    // Outer rim of thick black block remains a crisp outline (mask = 1)
+    expect(hollowed[41 * w + 60]).toBe(0);
+    expect(mask[41 * w + 60]).toBe(1);
   });
 
   it('organizes all bundled sheets into consolidated categories with at least 20 pages each', () => {
