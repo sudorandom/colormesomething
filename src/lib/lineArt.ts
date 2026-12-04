@@ -590,10 +590,12 @@ export function convertColoredSvgToLineArt(svgText: string): {
 
   // For filled-ink cel-shaded illustrations (like PokéAPI Dream World SVGs), unstroked color
   // regions (e.g. Pikachu's red cheeks, Rattata's purple snout over cream cheeks, white eye
-  // glints, Eevee's cream tail tip) meet without dark ink outlines. Detect cel-shading shadow
-  // tones so shading crescents disappear while true color-to-color boundaries get crisp outlines,
-  // using SVG masks to hide internal seams between overlapping shapes of the same base color.
-  const celShadowHexes = new Set<string>();
+  // glints, Eevee's cream tail tip) meet without dark ink outlines, while cel-shading shadow
+  // tones sometimes sit directly over a solid black silhouette (e.g. Fearow's neck/tail).
+  // Map each cel-shadow tone to its parent base color so shadows still paint opaque white over
+  // black silhouettes, internal shadow seams are masked out against their parent base color,
+  // and true color-to-color boundaries get crisp full-thickness outlines.
+  const celShadowParent = new Map<string, string>();
   let dominantBaseHex: string | null = null;
 
   if (isFilledInkIllustration) {
@@ -637,26 +639,42 @@ export function convertColoredSvgToLineArt(svgText: string): {
     for (const c of paletteEntries) {
       // Neutral light gray shading over white areas (e.g. claws, fangs, sclera)
       if (hasWhiteFill && c.sat < 0.12 && c.lum > 155 && c.lum < 242) {
-        celShadowHexes.add(c.hex);
+        celShadowParent.set(c.hex, '#FFFFFF');
         continue;
       }
+      let bestParent: (typeof paletteEntries)[number] | null = null;
+      let bestScore = Infinity;
       for (const b of paletteEntries) {
         if (b.hex === c.hex || b.lum <= c.lum) continue;
         const ratio = c.lum / b.lum;
-        if (
-          hueDistanceDegrees(c.hue, b.hue) <= 16 &&
-          Math.abs(c.sat - b.sat) <= 0.25 &&
-          ratio >= 0.52 &&
-          ratio <= 0.96
-        ) {
-          celShadowHexes.add(c.hex);
-          break;
+        const hDist = hueDistanceDegrees(c.hue, b.hue);
+        const sDist = Math.abs(c.sat - b.sat);
+        if (hDist <= 16 && sDist <= 0.25 && ratio >= 0.52 && ratio <= 0.96) {
+          const score = hDist + sDist * 40 + (1 - ratio) * 20;
+          if (score < bestScore) {
+            bestScore = score;
+            bestParent = b;
+          }
         }
+      }
+      if (bestParent) {
+        celShadowParent.set(c.hex, bestParent.hex);
       }
     }
 
+    // Resolve multi-level shadow chains (e.g. deep shadow -> mid shadow -> lit base)
+    for (const hex of Array.from(celShadowParent.keys())) {
+      let cur = celShadowParent.get(hex)!;
+      let hops = 0;
+      while (celShadowParent.has(cur) && hops < 5) {
+        cur = celShadowParent.get(cur)!;
+        hops++;
+      }
+      celShadowParent.set(hex, cur);
+    }
+
     const baseColors = paletteEntries
-      .filter((c) => !celShadowHexes.has(c.hex))
+      .filter((c) => !celShadowParent.has(c.hex))
       .sort((a, b) => b.area - a.area);
     if (baseColors.length >= 2) {
       dominantBaseHex = baseColors[0].hex;
@@ -686,8 +704,9 @@ export function convertColoredSvgToLineArt(svgText: string): {
 
     if (isFilledInkIllustration) {
       const hex = rgbToHex(rgb[0], rgb[1], rgb[2]);
-      if (celShadowHexes.has(hex)) {
-        return { next: 'none', accentOutline: false, colorKey: null };
+      const shadowParent = celShadowParent.get(hex);
+      if (shadowParent) {
+        return { next: '#FFFFFF', accentOutline: false, colorKey: shadowParent };
       }
       if (dominantBaseHex && hex !== dominantBaseHex) {
         return { next: '#FFFFFF', accentOutline: true, colorKey: hex };
