@@ -309,6 +309,7 @@ const SavedArtworkThumb: React.FC<{
       svgUrl: artwork.customSheetSvg ? undefined : sheet?.svgUrl,
       inlineSvg: artwork.customSheetSvg || undefined,
       blank: isBlank,
+      cropPreset: sheet?.cropPreset,
     })
       .then((lineArt) => {
         if (cancelled) return;

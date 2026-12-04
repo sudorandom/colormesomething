@@ -5,16 +5,16 @@ import { renderStrokeToScratch } from './strokeRenderer';
 
 const CHECKPOINT_INTERVAL = 12;
 
-export const LOAD_REVEAL_MAX_MS = 750;
+export const LOAD_REVEAL_MAX_MS = 500;
 
 /**
  * Computes the total animation duration (in ms) for revealing a saved artwork's edits
- * when opening a coloring sheet, spreading edits cleanly across a 750ms span.
+ * when opening a coloring sheet, spreading edits cleanly across a 500ms span.
  */
 export function computeLoadRevealDurationMs(opCount: number): number {
   if (opCount <= 0) return 0;
-  if (opCount === 1) return 220;
-  if (opCount === 2) return 480;
+  if (opCount === 1) return 180;
+  if (opCount === 2) return 360;
   return LOAD_REVEAL_MAX_MS;
 }
 
@@ -33,7 +33,7 @@ export function computeLoadRevealStepCount(
   if (elapsedMs <= 0) return 0;
   if (totalOps === 1) return 0;
 
-  const leadInMs = Math.min(120, durationMs / totalOps);
+  const leadInMs = Math.min(90, durationMs / totalOps);
   if (elapsedMs < leadInMs) return 0;
 
   const span = Math.max(1, durationMs - leadInMs);
@@ -483,4 +483,97 @@ export function renderArtworkPreviewCanvas(
   }
   engine.dispose();
   return thumb;
+}
+
+export interface ReplayFilmstripFrame {
+  step: number;
+  dataUrl: string;
+}
+
+/**
+ * Computes evenly spaced operation step indices from 0 to `total` (inclusive)
+ * for generating a compact visual replay filmstrip.
+ */
+export function computeFilmstripSampleSteps(total: number, maxFrames = 10): number[] {
+  const clampedTotal = Math.max(0, Math.floor(total));
+  if (clampedTotal === 0) return [0];
+  const targetCount = Math.max(2, Math.min(maxFrames, clampedTotal + 1));
+  const steps: number[] = [];
+  for (let i = 0; i < targetCount; i++) {
+    const step = Math.round((i / (targetCount - 1)) * clampedTotal);
+    if (steps.length === 0 || steps[steps.length - 1] !== step) {
+      steps.push(step);
+    }
+  }
+  if (steps[steps.length - 1] !== clampedTotal) {
+    steps.push(clampedTotal);
+  }
+  return steps;
+}
+
+/**
+ * Generates a visual filmstrip of mini snapshots across `operations[0..total-1]`
+ * in a single O(N) forward pass, reusing one temporary ArtworkEngine.
+ */
+export function renderReplayFilmstrip(
+  lineArt: PreparedLineArt,
+  operations: readonly DrawingOperation[],
+  total: number,
+  options?: { maxFrames?: number; thumbDim?: number; traceMode?: boolean },
+): ReplayFilmstripFrame[] {
+  const clampedTotal = Math.max(0, Math.min(total, operations.length));
+  const sampleSteps = computeFilmstripSampleSteps(clampedTotal, options?.maxFrames ?? 10);
+  const thumbDim = options?.thumbDim ?? 96;
+  const traceMode = options?.traceMode ?? false;
+
+  const engine = new ArtworkEngine(lineArt);
+  const scale = Math.min(1, thumbDim / Math.max(lineArt.width, lineArt.height));
+  const tw = Math.max(1, Math.round(lineArt.width * scale));
+  const th = Math.max(1, Math.round(lineArt.height * scale));
+
+  const thumb = document.createElement('canvas');
+  thumb.width = tw;
+  thumb.height = th;
+  const ctx = thumb.getContext('2d');
+
+  const captureFrame = (step: number): string => {
+    if (!ctx) return '';
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, tw, th);
+    if (traceMode) {
+      if (step === 0) {
+        ctx.save();
+        ctx.globalAlpha = 0.25;
+        ctx.drawImage(lineArt.traceGuideCanvas, 0, 0, tw, th);
+        ctx.restore();
+      }
+      ctx.drawImage(engine.paintCanvas, 0, 0, tw, th);
+    } else {
+      ctx.drawImage(engine.paintCanvas, 0, 0, tw, th);
+      ctx.drawImage(lineArt.lineOverlayCanvas, 0, 0, tw, th);
+    }
+    return thumb.toDataURL('image/jpeg', 0.72);
+  };
+
+  const frames: ReplayFilmstripFrame[] = [];
+  let sampleIdx = 0;
+
+  if (sampleSteps[sampleIdx] === 0) {
+    frames.push({ step: 0, dataUrl: captureFrame(0) });
+    sampleIdx += 1;
+  }
+
+  for (let i = 0; i < clampedTotal && sampleIdx < sampleSteps.length; i++) {
+    engine.applyOperation(operations[i], false);
+    const currentStep = i + 1;
+    if (currentStep === sampleSteps[sampleIdx]) {
+      frames.push({ step: currentStep, dataUrl: captureFrame(currentStep) });
+      sampleIdx += 1;
+    }
+  }
+
+  thumb.width = 0;
+  thumb.height = 0;
+  engine.dispose();
+  return frames;
 }

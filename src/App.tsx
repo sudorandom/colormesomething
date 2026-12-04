@@ -16,6 +16,7 @@ import {
   Share,
   Sparkles,
   Undo2,
+  Upload,
 } from 'lucide-react';
 import {
   SavedArtworkSchema,
@@ -573,6 +574,37 @@ export function App() {
     });
   }, [persistArtwork]);
 
+  const handleRestoreCursor = useCallback(
+    (targetCursor: number) => {
+      void flushPendingSave();
+      const clamped = Math.max(0, Math.min(targetCursor, artwork.operations.length));
+      const base = createNewArtwork({
+        sheetId: artwork.sheetId,
+        sheetTitle: artwork.sheetTitle,
+        customSheetSvg: artwork.customSheetSvg || undefined,
+        traceMode: artwork.traceMode,
+        paletteColors: artwork.paletteColors.length > 0 ? [...artwork.paletteColors] : undefined,
+      });
+      const branched = stampArtworkWrite(
+        create(SavedArtworkSchema, {
+          ...base,
+          operations: artwork.operations.slice(0, clamped),
+          cursor: clamped,
+          updatedAtMs: BigInt(Date.now()),
+        }),
+      );
+      setArtwork(branched);
+      persistArtwork(branched, true);
+      void refreshSavedList();
+      showToast(
+        clamped === 0
+          ? 'Created new blank copy (original kept in My Book)'
+          : `Created new copy at step ${clamped} (original kept in My Book)`,
+      );
+    },
+    [artwork, flushPendingSave, persistArtwork, refreshSavedList, showToast],
+  );
+
   const activePalette =
     artwork.paletteColors.length > 0
       ? artwork.paletteColors
@@ -632,12 +664,14 @@ export function App() {
       const mod = e.metaKey || e.ctrlKey;
       if (mod && e.key.toLowerCase() === 'z') {
         e.preventDefault();
+        if (isReplaying) return;
         if (e.shiftKey) handleRedo();
         else handleUndo();
         return;
       }
       if (mod && e.key.toLowerCase() === 'y') {
         e.preventDefault();
+        if (isReplaying) return;
         handleRedo();
         return;
       }
@@ -652,9 +686,12 @@ export function App() {
           closeAllPopovers();
           setEyedropperActive(false);
           setGalleryOpen(false);
+          if (isReplaying) {
+            canvasRef.current?.stopReplay();
+          }
           return;
         }
-        if (galleryOpen) return;
+        if (galleryOpen || isReplaying) return;
         if (!e.shiftKey && /^[0-9]$/.test(e.key)) {
           const idx = e.key === '0' ? 9 : Number(e.key) - 1;
           if (idx >= 0 && idx < activePalette.length) {
@@ -685,6 +722,7 @@ export function App() {
     isBlankPage,
     closeAllPopovers,
     galleryOpen,
+    isReplaying,
     activePalette,
     selectColor,
   ]);
@@ -1086,6 +1124,7 @@ export function App() {
           svgUrl: item.customSheetSvg ? undefined : sheet?.svgUrl,
           inlineSvg: item.customSheetSvg || undefined,
           blank: isBlank,
+          cropPreset: sheet?.cropPreset,
         });
         const canvas = renderArtworkPreviewCanvas(
           prepared,
@@ -1193,6 +1232,7 @@ export function App() {
 
   const [isDraggingFile, setIsDraggingFile] = useState(false);
   const dragDepthRef = useRef(0);
+  const menuImportRef = useRef<HTMLInputElement>(null);
 
   const handleFileDrop = useCallback(
     async (file: File) => {
@@ -1411,6 +1451,7 @@ export function App() {
               type="button"
               className={`notes-seg-btn ${!traceMode ? 'active' : ''}`}
               aria-pressed={!traceMode}
+              disabled={isReplaying}
               onClick={() => switchTraceMode(false)}
             >
               Color
@@ -1419,6 +1460,7 @@ export function App() {
               type="button"
               className={`notes-seg-btn ${traceMode ? 'active' : ''}`}
               aria-pressed={traceMode}
+              disabled={isReplaying}
               onClick={() => switchTraceMode(true)}
             >
               Trace
@@ -1538,6 +1580,7 @@ export function App() {
         ref={canvasRef}
         artwork={artwork}
         sheetSvgUrl={currentSheet?.svgUrl}
+        sheetCropPreset={currentSheet?.cropPreset}
         traceMode={traceMode}
         isFillTool={activeDockTool === 'fill'}
         freehandTool={freehandTool}
@@ -1573,43 +1616,52 @@ export function App() {
         onPenDetected={() => {
           showToast('Apple Pencil active: pressure & tilt enabled');
         }}
-        onReplayStateChange={setIsReplaying}
+        onReplayStateChange={(active) => {
+          setIsReplaying(active);
+          if (active) {
+            closeAllPopovers();
+            setEyedropperActive(false);
+          }
+        }}
+        onRestoreCursor={handleRestoreCursor}
       />
 
-      {/* Floating Apple Notes / PencilKit Bottom Capsule */}
-      <PencilKitDock
-        activeTool={activeDockTool}
-        color={color}
-        opacity={opacity}
-        paletteColors={activePalette}
-        selectedSwatchIndex={selectedSwatchIndex}
-        eyedropperActive={eyedropperActive}
-        collapsed={dockCollapsed}
-        onSelectTool={handleSelectDockTool}
-        onTapActiveTool={handleTapActiveTool}
-        onSelectSwatch={(hex, idx) => {
-          setEditingSwatchIndex(null);
-          selectColor(hex, false, idx);
-        }}
-        onEditSwatch={(hex, idx) => {
-          selectColor(hex, false, idx);
-          setEditingSwatchIndex(idx);
-          setToolOptionsOpen(false);
-          setMenuOpen(false);
-          setColorPickerOpen(true);
-        }}
-        onOpenColorMixer={() => {
-          setEditingSwatchIndex(selectedSwatchIndex);
-          setToolOptionsOpen(false);
-          setMenuOpen(false);
-          setColorPickerOpen((prev) => !prev);
-        }}
-        onAddQuickColor={handleCreateQuickSwatch}
-        onToggleCollapsed={() => {
-          closeAllPopovers();
-          setDockCollapsed((prev) => !prev);
-        }}
-      />
+      {/* Floating Apple Notes / PencilKit Bottom Capsule (hidden during Replay playback) */}
+      {!isReplaying && (
+        <PencilKitDock
+          activeTool={activeDockTool}
+          color={color}
+          opacity={opacity}
+          paletteColors={activePalette}
+          selectedSwatchIndex={selectedSwatchIndex}
+          eyedropperActive={eyedropperActive}
+          collapsed={dockCollapsed}
+          onSelectTool={handleSelectDockTool}
+          onTapActiveTool={handleTapActiveTool}
+          onSelectSwatch={(hex, idx) => {
+            setEditingSwatchIndex(null);
+            selectColor(hex, false, idx);
+          }}
+          onEditSwatch={(hex, idx) => {
+            selectColor(hex, false, idx);
+            setEditingSwatchIndex(idx);
+            setToolOptionsOpen(false);
+            setMenuOpen(false);
+            setColorPickerOpen(true);
+          }}
+          onOpenColorMixer={() => {
+            setEditingSwatchIndex(selectedSwatchIndex);
+            setToolOptionsOpen(false);
+            setMenuOpen(false);
+            setColorPickerOpen((prev) => !prev);
+          }}
+          onAddQuickColor={handleCreateQuickSwatch}
+          onToggleCollapsed={() => {
+            closeAllPopovers();
+            setDockCollapsed((prev) => !prev);
+          }}
+        />
+      )}
 
       {/* Apple Notes Tool Thickness & Opacity Popover */}
       {toolOptionsOpen && (
@@ -1752,6 +1804,19 @@ export function App() {
             role="menuitem"
             onClick={() => {
               setMenuOpen(false);
+              menuImportRef.current?.click();
+            }}
+          >
+            <Upload size={17} />
+            <span>Import Image or Backup</span>
+          </button>
+
+          <button
+            type="button"
+            className="menu-item"
+            role="menuitem"
+            onClick={() => {
+              setMenuOpen(false);
               updateGalleryView({ tab: 'credits' });
               setGalleryOpen(true);
             }}
@@ -1766,7 +1831,7 @@ export function App() {
             type="button"
             className="menu-item danger"
             role="menuitem"
-            disabled={totalSteps === 0}
+            disabled={totalSteps === 0 || isReplaying}
             onClick={handleClearPage}
           >
             <RotateCcw size={17} />
@@ -1805,6 +1870,20 @@ export function App() {
           </div>
         </div>
       )}
+
+      <input
+        ref={menuImportRef}
+        type="file"
+        accept=".png,.jpg,.jpeg,.webp,.svg,.zip,.json,.gz,.json.gz,.pb,.bin,image/*,application/zip,application/json,application/gzip"
+        style={{ display: 'none' }}
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          e.target.value = '';
+          if (f) {
+            void handleFileDrop(f);
+          }
+        }}
+      />
 
       <div className="print-sheet-stage" aria-hidden="true">
         <img ref={printImgRef} alt={artwork.sheetTitle} />

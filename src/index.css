@@ -343,6 +343,10 @@ button:disabled {
   cursor: copy;
 }
 
+.canvas-stage.mode-replay {
+  cursor: default;
+}
+
 .canvas-stage.mode-pan {
   cursor: grab;
 }
@@ -2373,6 +2377,267 @@ button:disabled {
 
 .print-sheet-stage {
   display: none;
+}
+
+/* =========================================================
+   REPLAY TIMELINE FILMSTRIP SCRUBBER
+   ========================================================= */
+.replay-timeline-wrap {
+  position: absolute;
+  left: 50%;
+  bottom: calc(14px + var(--safe-bottom));
+  transform: translateX(-50%);
+  width: min(640px, calc(100vw - 24px));
+  z-index: 45;
+}
+
+.replay-timeline-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px 14px;
+  border-radius: 22px;
+  background: var(--glass-strong);
+  backdrop-filter: blur(26px) saturate(190%);
+  -webkit-backdrop-filter: blur(26px) saturate(190%);
+  border: 0.5px solid rgba(255, 255, 255, 0.78);
+  box-shadow:
+    0 12px 34px rgba(0, 0, 0, 0.14),
+    inset 0 0 0 0.5px rgba(0, 0, 0, 0.08);
+}
+
+.replay-timeline-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.replay-controls-left,
+.replay-controls-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.replay-play-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--ink);
+  color: #ffffff;
+  transition: transform 0.12s ease, background 0.12s ease;
+}
+
+.replay-play-btn:hover {
+  background: #000000;
+}
+
+.replay-play-btn:active {
+  transform: scale(0.94);
+}
+
+.replay-step-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(118, 118, 128, 0.12);
+  color: var(--ink);
+}
+
+.replay-step-btn:hover:not(:disabled) {
+  background: rgba(118, 118, 128, 0.2);
+}
+
+.replay-step-btn:disabled {
+  opacity: 0.35;
+}
+
+.replay-speed-btn {
+  height: 30px;
+  padding: 0 10px;
+  border-radius: var(--radius-pill);
+  background: rgba(118, 118, 128, 0.12);
+  color: var(--ink);
+  font-size: 0.78rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.replay-speed-btn:hover {
+  background: rgba(118, 118, 128, 0.2);
+}
+
+.replay-step-readout {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.replay-step-count {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.replay-op-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: var(--radius-pill);
+  background: rgba(118, 118, 128, 0.1);
+  color: var(--ink-muted);
+  font-size: 0.76rem;
+  font-weight: 600;
+}
+
+.replay-op-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 1px solid rgba(0, 0, 0, 0.18);
+  flex-shrink: 0;
+}
+
+.replay-restore-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: var(--radius-pill);
+  background: var(--notes-gold-soft);
+  color: #8a6400;
+  border: 1px solid rgba(212, 160, 23, 0.35);
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.replay-restore-btn:hover {
+  background: rgba(212, 160, 23, 0.22);
+}
+
+.replay-done-btn {
+  height: 32px;
+  padding: 0 14px;
+  border-radius: var(--radius-pill);
+  background: var(--ink);
+  color: #ffffff;
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.replay-done-btn:hover {
+  background: #000000;
+}
+
+.replay-filmstrip-track {
+  position: relative;
+  height: 58px;
+  border-radius: 12px;
+  background: #ffffff;
+  border: 1px solid rgba(60, 60, 67, 0.18);
+  overflow: hidden;
+  cursor: ew-resize;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.replay-filmstrip-track:focus-visible {
+  outline: 2px solid var(--notes-gold);
+  outline-offset: 2px;
+}
+
+.replay-filmstrip-frames {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.replay-filmstrip-frame {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #ffffff;
+  border-right: 1px solid rgba(60, 60, 67, 0.08);
+  overflow: hidden;
+}
+
+.replay-filmstrip-frame:last-child {
+  border-right: none;
+}
+
+.replay-filmstrip-frame img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.replay-filmstrip-future {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(28, 28, 30, 0.24);
+  pointer-events: none;
+}
+
+.replay-playhead {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2.5px;
+  transform: translateX(-50%);
+  background: var(--notes-gold);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.9);
+  pointer-events: none;
+}
+
+.replay-playhead-handle {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 14px;
+  height: 30px;
+  transform: translate(-50%, -50%);
+  border-radius: 7px;
+  background: #ffffff;
+  border: 2px solid var(--notes-gold);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.24);
+}
+
+@media (max-width: 600px) {
+  .replay-timeline-card {
+    padding: 10px 12px 12px;
+    gap: 8px;
+  }
+
+  .replay-filmstrip-track {
+    height: 48px;
+  }
+
+  .replay-step-readout {
+    order: 3;
+    width: 100%;
+    justify-content: center;
+  }
 }
 
 @page {

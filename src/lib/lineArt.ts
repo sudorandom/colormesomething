@@ -189,7 +189,7 @@ export function createBlankLineArt(
  */
 export async function prepareLineArt(
   cacheKey: string,
-  source: { svgUrl?: string; inlineSvg?: string; blank?: boolean },
+  source: { svgUrl?: string; inlineSvg?: string; blank?: boolean; cropPreset?: CardCropPreset },
 ): Promise<PreparedLineArt> {
   const existing = preparedCache.get(cacheKey);
   if (existing) return existing;
@@ -205,11 +205,16 @@ export async function prepareLineArt(
   const promise = (async () => {
     let svgText = source.inlineSvg;
     if (!svgText && source.svgUrl) {
-      const res = await fetch(source.svgUrl);
-      if (!res.ok) throw new Error(`Failed to load sheet: ${res.status}`);
-      svgText = await res.text();
+      if (/^https?:\/\//i.test(source.svgUrl)) {
+        const remote = await fetchRemoteSheetAsLineArt(source.svgUrl, source.cropPreset);
+        svgText = remote.svg;
+      } else {
+        const res = await fetch(source.svgUrl);
+        if (!res.ok) throw new Error(`Failed to load sheet: ${res.status}`);
+        svgText = await res.text();
+      }
     }
-    if (!svgText) throw new Error('No SVG source provided');
+    if (!svgText) throw new Error('This coloring page is no longer available.');
 
     const { w: rawW, h: rawH } = parseSvgAspectRatio(svgText);
     const ratio = rawW / rawH;

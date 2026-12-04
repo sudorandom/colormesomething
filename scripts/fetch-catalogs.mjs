@@ -262,6 +262,46 @@ async function buildPastelkiSheets(options) {
   return sheets;
 }
 
+function buildLegacyCardSheets() {
+  const cardConfigPath = path.join(ROOT, 'scripts', 'card-sheets.json');
+  if (!fs.existsSync(cardConfigPath)) return [];
+  try {
+    const raw = JSON.parse(fs.readFileSync(cardConfigPath, 'utf8'));
+    if (!Array.isArray(raw)) return [];
+    const cards = [];
+    for (const item of raw) {
+      if (typeof item?.id !== 'string' || typeof item?.cardId !== 'string') continue;
+      const dashIdx = item.cardId.lastIndexOf('-');
+      if (dashIdx <= 0) continue;
+      const setId = item.cardId.slice(0, dashIdx);
+      const num = item.cardId.slice(dashIdx + 1);
+      const lowerSet = setId.toLowerCase();
+      const cropPreset = /^(base|gym|neo|ecard|si|pop)/.test(lowerSet)
+        ? 'wotc'
+        : /^(sv|me)/.test(lowerSet)
+          ? 'sv'
+          : 'classic_modern';
+      cards.push({
+        id: item.id,
+        title: typeof item.title === 'string' ? item.title : item.id,
+        category: 'pokemon',
+        difficulty: item.difficulty === 'easy' || item.difficulty === 'detailed' ? item.difficulty : 'medium',
+        svgUrl: `https://images.pokemontcg.io/${encodeURIComponent(setId)}/${encodeURIComponent(num)}_hires.png`,
+        cropPreset,
+        sourceName: `Pokémon TCG Card (${item.cardId})`,
+        author: 'Pokémon TCG',
+        license: 'Fan / Non-Commercial',
+        licenseUrl: 'https://github.com/PokemonTCG/pokemon-tcg-data',
+        sourceUrl: `https://images.pokemontcg.io/${encodeURIComponent(setId)}/${encodeURIComponent(num)}_hires.png`,
+        adapted: true,
+      });
+    }
+    return cards;
+  } catch {
+    return [];
+  }
+}
+
 export async function loadExternalCatalogs({
   includePokemon = true,
   forceRefresh = false,
@@ -272,11 +312,13 @@ export async function loadExternalCatalogs({
     buildPastelkiSheets(options),
     includePokemon ? buildPokemonDreamWorldSheets(options) : Promise.resolve([]),
   ]);
+  const legacyCardSheets = includePokemon ? buildLegacyCardSheets() : [];
 
   return {
     openArchiveSheets,
     pastelkiSheets,
     pokemonSheets,
+    legacyCardSheets,
   };
 }
 

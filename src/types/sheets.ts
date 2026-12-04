@@ -1,5 +1,10 @@
 import rawSheets from '../data/sheets.json';
-import { openArchiveSheets, pastelkiSheets, pokemonSheets } from 'virtual:external-catalogs';
+import {
+  legacyCardSheets,
+  openArchiveSheets,
+  pastelkiSheets,
+  pokemonSheets,
+} from 'virtual:external-catalogs';
 
 export const INCLUDE_POKEMON: boolean =
   typeof __INCLUDE_POKEMON__ === 'boolean' ? __INCLUDE_POKEMON__ : true;
@@ -129,9 +134,46 @@ export function isBlankSheetId(sheetId: string): boolean {
   return sheetId === BLANK_SHEET_ID;
 }
 
+function normalizeSheetSlug(raw: string): string {
+  return raw.toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
+const LEGACY_POKEMON_BY_SLUG: Map<string, ColoringSheet> = (() => {
+  const map = new Map<string, ColoringSheet>();
+  if (!INCLUDE_POKEMON) return map;
+  for (const sheet of pokemonSheets) {
+    map.set(normalizeSheetSlug(sheet.title), sheet);
+  }
+  return map;
+})();
+
+const LEGACY_CARD_BY_ID: Map<string, ColoringSheet> = (() => {
+  const map = new Map<string, ColoringSheet>();
+  if (!INCLUDE_POKEMON) return map;
+  for (const sheet of legacyCardSheets) {
+    map.set(sheet.id, sheet);
+  }
+  return map;
+})();
+
 export function getSheetById(id: string): ColoringSheet | undefined {
   if (id === BLANK_SHEET_ID) return BLANK_SHEET;
-  return COLORING_SHEETS.find((s) => s.id === id);
+  const direct = COLORING_SHEETS.find((s) => s.id === id);
+  if (direct) return direct;
+
+  if (INCLUDE_POKEMON) {
+    // Backwards compatibility for previously saved `pokemon-<name>` drawings
+    if (id.startsWith('pokemon-')) {
+      const slug = normalizeSheetSlug(id.slice('pokemon-'.length));
+      const matched = LEGACY_POKEMON_BY_SLUG.get(slug);
+      if (matched) return matched;
+    }
+    // Backwards compatibility for previously saved `card-*` TCG drawings
+    const legacyCard = LEGACY_CARD_BY_ID.get(id);
+    if (legacyCard) return legacyCard;
+  }
+
+  return undefined;
 }
 
 export function getDefaultPaletteForSheet(sheetId: string): string[] {

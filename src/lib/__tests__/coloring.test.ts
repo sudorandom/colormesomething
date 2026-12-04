@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { create } from '@bufbuild/protobuf';
 import { SavedArtworkSchema, StrokeTool } from '../../gen/coloring/v1/artwork_pb';
 import {
+  computeFilmstripSampleSteps,
   computeLoadRevealDurationMs,
   computeLoadRevealStepCount,
   LOAD_REVEAL_MAX_MS,
@@ -636,25 +637,38 @@ describe('Color and deterministic RNG helpers', () => {
     expect(marker).toBeLessThan(eraser);
   });
 
-  it('spreads load reveal across a 750ms span while keeping small fill counts visible', () => {
+  it('computes evenly spaced replay filmstrip sample steps from 0 to total', () => {
+    expect(computeFilmstripSampleSteps(0)).toEqual([0]);
+    expect(computeFilmstripSampleSteps(1)).toEqual([0, 1]);
+    expect(computeFilmstripSampleSteps(4, 10)).toEqual([0, 1, 2, 3, 4]);
+    const sampled = computeFilmstripSampleSteps(50, 10);
+    expect(sampled).toHaveLength(10);
+    expect(sampled[0]).toBe(0);
+    expect(sampled[sampled.length - 1]).toBe(50);
+    for (let i = 1; i < sampled.length; i++) {
+      expect(sampled[i]).toBeGreaterThan(sampled[i - 1]);
+    }
+  });
+
+  it('spreads load reveal across a 500ms span while keeping small fill counts visible', () => {
     expect(computeLoadRevealDurationMs(0)).toBe(0);
-    expect(computeLoadRevealDurationMs(1)).toBe(220);
-    expect(computeLoadRevealDurationMs(2)).toBe(480);
+    expect(computeLoadRevealDurationMs(1)).toBe(180);
+    expect(computeLoadRevealDurationMs(2)).toBe(360);
     expect(computeLoadRevealDurationMs(3)).toBe(LOAD_REVEAL_MAX_MS);
     expect(computeLoadRevealDurationMs(250)).toBe(LOAD_REVEAL_MAX_MS);
 
-    // For 4 fills over 750ms: blank briefly, then 1..4 spaced evenly through 750ms
-    expect(computeLoadRevealStepCount(0, 750, 4)).toBe(0);
-    expect(computeLoadRevealStepCount(60, 750, 4)).toBe(0);
-    expect(computeLoadRevealStepCount(130, 750, 4)).toBe(1);
-    expect(computeLoadRevealStepCount(360, 750, 4)).toBe(2);
-    expect(computeLoadRevealStepCount(560, 750, 4)).toBe(3);
-    expect(computeLoadRevealStepCount(750, 750, 4)).toBe(4);
+    // For 4 fills over 500ms: blank briefly, then 1..4 spaced evenly through 500ms
+    expect(computeLoadRevealStepCount(0, 500, 4)).toBe(0);
+    expect(computeLoadRevealStepCount(45, 500, 4)).toBe(0);
+    expect(computeLoadRevealStepCount(100, 500, 4)).toBe(1);
+    expect(computeLoadRevealStepCount(240, 500, 4)).toBe(2);
+    expect(computeLoadRevealStepCount(380, 500, 4)).toBe(3);
+    expect(computeLoadRevealStepCount(500, 500, 4)).toBe(4);
 
-    // For 100 edits over 750ms: streams steadily and completes at 750ms
-    expect(computeLoadRevealStepCount(375, 750, 100)).toBeGreaterThan(40);
-    expect(computeLoadRevealStepCount(375, 750, 100)).toBeLessThan(60);
-    expect(computeLoadRevealStepCount(750, 750, 100)).toBe(100);
+    // For 100 edits over 500ms: streams steadily and completes at 500ms
+    expect(computeLoadRevealStepCount(250, 500, 100)).toBeGreaterThan(40);
+    expect(computeLoadRevealStepCount(250, 500, 100)).toBeLessThan(60);
+    expect(computeLoadRevealStepCount(500, 500, 100)).toBe(100);
   });
 
   it('parses GitHub repo, folder, blob, and raw manifest URLs for custom category packs', () => {
@@ -748,9 +762,15 @@ describe('Color and deterministic RNG helpers', () => {
       const pikachu = getSheetById('pokemon-dw-25');
       expect(pikachu?.title).toBe('Pikachu');
       expect(pikachu?.svgUrl).toContain('PokeAPI/sprites/master/sprites/pokemon/other/dream-world/25.svg');
+      // Legacy saved Pokémon & TCG card IDs resolve seamlessly
+      expect(getSheetById('pokemon-pikachu')?.svgUrl).toContain('dream-world/25.svg');
+      expect(getSheetById('pokemon-glaceon')?.svgUrl).toContain('dream-world/471.svg');
+      expect(getSheetById('card-pikachu-151')?.svgUrl).toContain('sv3pt5/25_hires.png');
     } else {
       expect(SHEET_CATEGORIES.some((c) => c.id === 'pokemon')).toBe(false);
       expect(COLORING_SHEETS.some((s) => s.category === 'pokemon')).toBe(false);
+      expect(getSheetById('pokemon-pikachu')).toBeUndefined();
+      expect(getSheetById('card-pikachu-151')).toBeUndefined();
     }
     expect(validCategories.has('open-archive')).toBe(true);
     expect(validCategories.has('pastelki')).toBe(true);

@@ -44,6 +44,7 @@ function externalCatalogsPlugin(includePokemon: boolean): Plugin {
           `export const openArchiveSheets = ${JSON.stringify(catalogs.openArchiveSheets)};`,
           `export const pastelkiSheets = ${JSON.stringify(catalogs.pastelkiSheets)};`,
           `export const pokemonSheets = ${JSON.stringify(includePokemon ? catalogs.pokemonSheets : [])};`,
+          `export const legacyCardSheets = ${JSON.stringify(includePokemon ? catalogs.legacyCardSheets : [])};`,
         ].join('\n');
       }
       return cachedModuleCode;

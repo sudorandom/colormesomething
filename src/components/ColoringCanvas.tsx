@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
-import { Maximize2, Minus, PenTool, Plus, RotateCcw, Square } from 'lucide-react';
+import { Maximize2, Minus, PenTool, Plus, RotateCcw } from 'lucide-react';
 import {
   StrokeTool,
   type DrawingOperation,
@@ -9,7 +9,10 @@ import {
   ArtworkEngine,
   computeLoadRevealDurationMs,
   computeLoadRevealStepCount,
+  renderReplayFilmstrip,
+  type ReplayFilmstripFrame,
 } from '../lib/artworkEngine';
+import { ReplayTimeline } from './ReplayTimeline';
 import { clamp, hexToRgb } from '../lib/color';
 import {
   computePinchRotateView,
@@ -32,7 +35,7 @@ import {
   renderLiveSegmentToScratch,
   type StrokePointLike,
 } from '../lib/strokeRenderer';
-import { isBlankSheetId } from '../types/sheets';
+import { isBlankSheetId, type CardCropPreset } from '../types/sheets';
 
 export interface ColoringCanvasHandle {
   exportPngDataUrl: (options?: { hideTraceGuide?: boolean }) => string | null;
@@ -46,6 +49,7 @@ export interface ColoringCanvasHandle {
 interface ColoringCanvasProps {
   artwork: SavedArtwork;
   sheetSvgUrl?: string;
+  sheetCropPreset?: CardCropPreset;
   traceMode: boolean;
   isFillTool: boolean;
   freehandTool: StrokeTool;
@@ -62,6 +66,7 @@ interface ColoringCanvasProps {
   onRedoGesture: () => void;
   onPenDetected: () => void;
   onReplayStateChange: (replaying: boolean) => void;
+  onRestoreCursor?: (cursor: number) => void;
 }
 
 interface ActiveStrokeState {
@@ -96,6 +101,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
     {
       artwork,
       sheetSvgUrl,
+      sheetCropPreset,
       traceMode,
       isFillTool,
       freehandTool,
@@ -112,6 +118,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       onRedoGesture,
       onPenDetected,
       onReplayStateChange,
+      onRestoreCursor,
     },
     ref,
   ) => {
@@ -149,15 +156,21 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
     const [isPanning, setIsPanning] = useState(false);
     const [loupe, setLoupe] = useState<{ x: number; y: number; hex: string } | null>(null);
 
-    // Replay state
+    // Replay timeline state
     const [replayProgress, setReplayProgress] = useState<{
       active: boolean;
+      playing: boolean;
       step: number;
       total: number;
       speed: 1 | 2 | 4;
-    }>({ active: false, step: 0, total: 0, speed: 1 });
+    }>({ active: false, playing: false, step: 0, total: 0, speed: 1 });
+    const [replayFrames, setReplayFrames] = useState<ReplayFilmstripFrame[]>([]);
     const replayTimerRef = useRef<number | null>(null);
     const replaySpeedRef = useRef<1 | 2 | 4>(1);
+    const replayStepRef = useRef(0);
+    const replayTotalRef = useRef(0);
+    const replayActiveRef = useRef(false);
+    replayActiveRef.current = replayProgress.active;
 
     // Quick progressive reveal animation when opening a coloring sheet with existing edits
     const loadRevealRef = useRef<{
@@ -267,6 +280,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         svgUrl: artwork.customSheetSvg ? undefined : sheetSvgUrl,
         inlineSvg: artwork.customSheetSvg || undefined,
         blank: isBlankPage,
+        cropPreset: sheetCropPreset,
       })
         .then((prepared) => {
           if (cancelled) return;
@@ -283,7 +297,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       return () => {
         cancelled = true;
       };
-    }, [sheetCacheKey, artwork.customSheetSvg, sheetSvgUrl, isBlankPage, fitToStage]);
+    }, [sheetCacheKey, artwork.customSheetSvg, sheetSvgUrl, sheetCropPreset, isBlankPage, fitToStage]);
 
     // Bind ArtworkEngine directly to the visible GPU-composited paint & scratch <canvas> elements
     useEffect(() => {
@@ -506,60 +520,166 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       }
     }, []);
 
-    // Stop replay cleanly
-    const stopReplay = useCallback(() => {
+    const clearReplayTimer = useCallback(() => {
       if (replayTimerRef.current !== null) {
         window.clearTimeout(replayTimerRef.current);
         replayTimerRef.current = null;
       }
-      setReplayProgress((prev) => ({ ...prev, active: false }));
+    }, []);
+
+    // Stop replay cleanly and restore canvas to the current saved cursor
+    const stopReplay = useCallback(() => {
+      clearReplayTimer();
+      setReplayProgress((prev) => ({ ...prev, active: false, playing: false }));
+      setReplayFrames([]);
       onReplayStateChange(false);
 
       const engine = engineRef.current;
       if (engine) {
-        engine.renderUpTo(artwork.operations, artwork.cursor, true);
+        engine.renderUpTo(artwork.operations, artwork.cursor, false);
       }
-    }, [artwork.operations, artwork.cursor, onReplayStateChange]);
+    }, [artwork.operations, artwork.cursor, clearReplayTimer, onReplayStateChange]);
 
-    // Start step-by-step replay of stored strokes & fills in exact order
+    const scheduleReplayStep = useCallback(() => {
+      clearReplayTimer();
+      const engine = engineRef.current;
+      const total = replayTotalRef.current;
+      if (!engine || !replayActiveRef.current) return;
+
+      const idx = replayStepRef.current;
+      if (idx >= total) {
+        setReplayProgress((prev) => ({ ...prev, playing: false, step: total }));
+        return;
+      }
+
+      const op = artwork.operations[idx];
+      if (!op) {
+        setReplayProgress((prev) => ({ ...prev, playing: false }));
+        return;
+      }
+      engine.applyOperation(op, true);
+      const nextStep = idx + 1;
+      replayStepRef.current = nextStep;
+      setReplayProgress((prev) => ({
+        ...prev,
+        active: true,
+        playing: nextStep < total,
+        step: nextStep,
+        total,
+        speed: replaySpeedRef.current,
+      }));
+
+      if (nextStep < total) {
+        const baseDelay = op.action.case === 'fill' ? 280 : 180;
+        const delay = Math.max(35, Math.round(baseDelay / replaySpeedRef.current));
+        replayTimerRef.current = window.setTimeout(scheduleReplayStep, delay);
+      }
+    }, [artwork.operations, clearReplayTimer]);
+
+    const seekReplay = useCallback(
+      (targetStep: number) => {
+        clearReplayTimer();
+        const engine = engineRef.current;
+        const total = replayTotalRef.current;
+        if (!engine) return;
+        const clamped = Math.max(0, Math.min(targetStep, total));
+        replayStepRef.current = clamped;
+        engine.renderUpTo(artwork.operations, clamped, false);
+        setReplayProgress((prev) => ({
+          ...prev,
+          active: true,
+          playing: false,
+          step: clamped,
+          total,
+        }));
+      },
+      [artwork.operations, clearReplayTimer],
+    );
+
+    const toggleReplayPlayback = useCallback(() => {
+      const engine = engineRef.current;
+      const total = replayTotalRef.current;
+      if (!engine || total === 0) return;
+
+      if (replayTimerRef.current !== null) {
+        clearReplayTimer();
+        setReplayProgress((prev) => ({ ...prev, playing: false }));
+        return;
+      }
+
+      if (replayStepRef.current >= total) {
+        engine.clear();
+        replayStepRef.current = 0;
+        setReplayProgress((prev) => ({ ...prev, playing: true, step: 0 }));
+        replayTimerRef.current = window.setTimeout(scheduleReplayStep, 180);
+      } else {
+        setReplayProgress((prev) => ({ ...prev, playing: true }));
+        replayTimerRef.current = window.setTimeout(scheduleReplayStep, 80);
+      }
+    }, [clearReplayTimer, scheduleReplayStep]);
+
+    const cycleReplaySpeed = useCallback(() => {
+      const next: 1 | 2 | 4 =
+        replaySpeedRef.current === 1 ? 2 : replaySpeedRef.current === 2 ? 4 : 1;
+      replaySpeedRef.current = next;
+      setReplayProgress((prev) => ({ ...prev, speed: next }));
+    }, []);
+
+    const handleRestoreReplayStep = useCallback(
+      (targetStep: number) => {
+        clearReplayTimer();
+        setReplayProgress((prev) => ({ ...prev, active: false, playing: false }));
+        setReplayFrames([]);
+        onReplayStateChange(false);
+        const engine = engineRef.current;
+        if (engine) {
+          engine.renderUpTo(artwork.operations, targetStep, false);
+        }
+        onRestoreCursor?.(targetStep);
+      },
+      [artwork.operations, clearReplayTimer, onReplayStateChange, onRestoreCursor],
+    );
+
+    // Start step-by-step replay with visual filmstrip timeline
     const startReplay = useCallback(() => {
       cancelLoadReveal();
       const engine = engineRef.current;
       const total = Math.min(artwork.cursor, artwork.operations.length);
-      if (!engine || total === 0) return;
+      if (!engine || !lineArt || total === 0) return;
 
-      if (replayTimerRef.current !== null) {
-        window.clearTimeout(replayTimerRef.current);
-      }
+      clearReplayTimer();
+
+      const frames = renderReplayFilmstrip(lineArt, artwork.operations, total, {
+        maxFrames: 10,
+        thumbDim: 96,
+        traceMode: isTraceMode,
+      });
+      setReplayFrames(frames);
 
       engine.clear();
+      replayStepRef.current = 0;
+      replayTotalRef.current = total;
+      replayActiveRef.current = true;
       onReplayStateChange(true);
-      setReplayProgress({ active: true, step: 0, total, speed: replaySpeedRef.current });
+      setReplayProgress({
+        active: true,
+        playing: true,
+        step: 0,
+        total,
+        speed: replaySpeedRef.current,
+      });
 
-      let idx = 0;
-      const runNext = () => {
-        if (idx >= total) {
-          replayTimerRef.current = window.setTimeout(() => {
-            setReplayProgress((prev) => ({ ...prev, active: false }));
-            onReplayStateChange(false);
-          }, 900);
-          return;
-        }
-        engine.applyOperation(artwork.operations[idx], true);
-        idx++;
-        setReplayProgress({
-          active: true,
-          step: idx,
-          total,
-          speed: replaySpeedRef.current,
-        });
-        const baseDelay = artwork.operations[idx - 1]?.action.case === 'fill' ? 280 : 180;
-        const delay = Math.max(35, Math.round(baseDelay / replaySpeedRef.current));
-        replayTimerRef.current = window.setTimeout(runNext, delay);
-      };
-
-      replayTimerRef.current = window.setTimeout(runNext, 250);
-    }, [artwork.operations, artwork.cursor, onReplayStateChange, cancelLoadReveal]);
+      replayTimerRef.current = window.setTimeout(scheduleReplayStep, 220);
+    }, [
+      artwork.operations,
+      artwork.cursor,
+      lineArt,
+      isTraceMode,
+      clearReplayTimer,
+      onReplayStateChange,
+      cancelLoadReveal,
+      scheduleReplayStep,
+    ]);
 
     useEffect(() => {
       return () => {
@@ -654,6 +774,25 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       const onKeyDown = (e: KeyboardEvent) => {
         if (isTextTarget(e.target)) return;
 
+        if (replayActiveRef.current) {
+          if (e.code === 'Space') {
+            e.preventDefault();
+            toggleReplayPlayback();
+            return;
+          }
+          if (e.key === 'ArrowLeft') {
+            e.preventDefault();
+            seekReplay(Math.max(0, replayStepRef.current - 1));
+            return;
+          }
+          if (e.key === 'ArrowRight') {
+            e.preventDefault();
+            seekReplay(Math.min(replayTotalRef.current, replayStepRef.current + 1));
+            return;
+          }
+          return;
+        }
+
         if (e.code === 'Space') {
           e.preventDefault();
           setSpacePressed(true);
@@ -688,7 +827,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         window.removeEventListener('keydown', onKeyDown);
         window.removeEventListener('keyup', onKeyUp);
       };
-    }, []);
+    }, [toggleReplayPlayback, seekReplay]);
 
     // Convert client screen coordinates -> canonical canvas pixel & normalized (0..1) coordinates
     const clientToCanvas = useCallback(
@@ -1442,6 +1581,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
 
     const stageClass = [
       'canvas-stage',
+      replayProgress.active ? 'mode-replay' : '',
       eyedropperActive ? 'mode-eyedropper' : '',
       spacePressed || isPanning ? 'mode-pan' : '',
       showBrushCursor ? 'mode-brush-cursor' : '',
@@ -1542,29 +1682,21 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           </div>
         )}
 
-        {/* Replay Overlay Bar */}
+        {/* Interactive Replay Timeline with Visual Filmstrip & Scrubbing */}
         {replayProgress.active && (
-          <div className="replay-hud" onPointerDown={(e) => e.stopPropagation()}>
-            <span>
-              Replaying step {replayProgress.step} / {replayProgress.total}
-            </span>
-            <button
-              type="button"
-              className="replay-hud-btn"
-              onClick={() => {
-                const next: 1 | 2 | 4 =
-                  replaySpeedRef.current === 1 ? 2 : replaySpeedRef.current === 2 ? 4 : 1;
-                replaySpeedRef.current = next;
-                setReplayProgress((prev) => ({ ...prev, speed: next }));
-              }}
-            >
-              {replaySpeedRef.current}x
-            </button>
-            <button type="button" className="replay-hud-btn" onClick={stopReplay}>
-              <Square size={13} fill="currentColor" />
-              Stop
-            </button>
-          </div>
+          <ReplayTimeline
+            step={replayProgress.step}
+            total={replayProgress.total}
+            playing={replayProgress.playing}
+            speed={replayProgress.speed}
+            frames={replayFrames}
+            operations={artwork.operations}
+            onSeek={seekReplay}
+            onTogglePlay={toggleReplayPlayback}
+            onCycleSpeed={cycleReplaySpeed}
+            onRestoreStep={handleRestoreReplayStep}
+            onClose={stopReplay}
+          />
         )}
 
         {/* Apple Pencil Only status indicator */}

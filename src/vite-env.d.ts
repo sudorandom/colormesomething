@@ -8,4 +8,5 @@ declare module 'virtual:external-catalogs' {
   export const openArchiveSheets: ColoringSheet[];
   export const pastelkiSheets: ColoringSheet[];
   export const pokemonSheets: ColoringSheet[];
+  export const legacyCardSheets: ColoringSheet[];
 }
