@@ -1031,44 +1031,63 @@ function detectFullArtFromPixels(img: HTMLImageElement): boolean {
   return maxHorizBorder < 42 && lowerVar > Math.max(24, upperVar * 0.58);
 }
 
+const remoteSheetCache = new Map<
+  string,
+  Promise<{ svg: string; suggestedColors: string[] }>
+>();
+
 /**
  * Converts a remote image URL (SVG or PNG/JPG/WebP) from a custom GitHub pack
  * into clean black-and-white coloring line art + extracted color palette.
  */
-export async function fetchRemoteSheetAsLineArt(
+export function fetchRemoteSheetAsLineArt(
   url: string,
   cropPreset?: CardCropPreset,
 ): Promise<{
   svg: string;
   suggestedColors: string[];
 }> {
-  const res = await fetch(url);
-  if (!res.ok) {
-    throw new Error(`HTTP ${res.status}`);
-  }
-  const contentType = (res.headers.get('content-type') || '').toLowerCase();
-  const isSvg = contentType.includes('svg') || /\.svg(?:[?#]|$)/i.test(url);
+  const key = `${url}::${cropPreset ?? ''}`;
+  const existing = remoteSheetCache.get(key);
+  if (existing) return existing;
 
-  if (isSvg) {
-    const svgText = await res.text();
-    const { svg, suggestedColors } = convertColoredSvgToLineArt(svgText);
-    return { svg, suggestedColors };
-  }
-
-  const blob = await res.blob();
-  const objectUrl = URL.createObjectURL(blob);
-  try {
-    const img = await loadImage(objectUrl);
-    let resolvedPreset = cropPreset;
-    if (!resolvedPreset && /(?:^|\.)pokemontcg\.io$/i.test(new URL(url).hostname)) {
-      resolvedPreset = detectFullArtFromPixels(img) ? 'fullart' : 'sv';
+  const promise = (async () => {
+    const res = await fetch(url);
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status}`);
     }
-    const crop =
-      resolvedPreset && resolvedPreset !== 'none' ? CARD_CROP_RECTS[resolvedPreset] : undefined;
-    return convertRasterImageToLineArtSvg(img, crop);
-  } finally {
-    URL.revokeObjectURL(objectUrl);
+    const contentType = (res.headers.get('content-type') || '').toLowerCase();
+    const isSvg = contentType.includes('svg') || /\.svg(?:[?#]|$)/i.test(url);
+
+    if (isSvg) {
+      const svgText = await res.text();
+      const { svg, suggestedColors } = convertColoredSvgToLineArt(svgText);
+      return { svg, suggestedColors };
+    }
+
+    const blob = await res.blob();
+    const objectUrl = URL.createObjectURL(blob);
+    try {
+      const img = await loadImage(objectUrl);
+      let resolvedPreset = cropPreset;
+      if (!resolvedPreset && /(?:^|\.)pokemontcg\.io$/i.test(new URL(url).hostname)) {
+        resolvedPreset = detectFullArtFromPixels(img) ? 'fullart' : 'sv';
+      }
+      const crop =
+        resolvedPreset && resolvedPreset !== 'none' ? CARD_CROP_RECTS[resolvedPreset] : undefined;
+      return convertRasterImageToLineArtSvg(img, crop);
+    } finally {
+      URL.revokeObjectURL(objectUrl);
+    }
+  })();
+
+  if (remoteSheetCache.size >= 24) {
+    const oldest = remoteSheetCache.keys().next().value;
+    if (oldest) remoteSheetCache.delete(oldest);
   }
+  remoteSheetCache.set(key, promise);
+  promise.catch(() => remoteSheetCache.delete(key));
+  return promise;
 }
 
 /**

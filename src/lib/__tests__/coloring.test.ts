@@ -641,6 +641,7 @@ describe('Color and deterministic RNG helpers', () => {
   it('parses and formats browser history routes for pages, sheets, and saved drawings', () => {
     expect(formatAppRouteUrl({ view: 'pages', tab: 'sheets' })).toBe('/pages');
     expect(formatAppRouteUrl({ view: 'pages', tab: 'saved' })).toBe('/pages?tab=saved');
+    expect(formatAppRouteUrl({ view: 'credits' })).toBe('/credits');
     expect(formatAppRouteUrl({ view: 'sheet', sheetId: 'christmas-hot-cocoa' })).toBe(
       '/sheet/christmas-hot-cocoa',
     );
@@ -651,7 +652,8 @@ describe('Color and deterministic RNG helpers', () => {
 
     expect(parseAppRoute('/pages')).toEqual({ view: 'pages', tab: 'sheets' });
     expect(parseAppRoute('/pages', '?tab=saved')).toEqual({ view: 'pages', tab: 'saved' });
-    expect(parseAppRoute('/pages', '?tab=credits')).toEqual({ view: 'pages', tab: 'credits' });
+    expect(parseAppRoute('/credits')).toEqual({ view: 'credits' });
+    expect(parseAppRoute('/pages', '?tab=credits')).toEqual({ view: 'credits' });
     expect(parseAppRoute('/sheet/christmas-hot-cocoa')).toEqual({
       view: 'sheet',
       sheetId: 'christmas-hot-cocoa',

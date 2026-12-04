@@ -3,12 +3,16 @@ import type { GalleryTab } from '../components/GalleryModal';
 export type AppRoute =
   | { view: 'home' }
   | { view: 'pages'; tab: GalleryTab }
+  | { view: 'credits' }
   | { view: 'sheet'; sheetId: string; traceMode?: boolean }
   | { view: 'drawing'; artworkId: string };
 
 export function formatAppRouteUrl(route: AppRoute): string {
   if (route.view === 'pages') {
     return route.tab === 'sheets' ? '/pages' : `/pages?tab=${encodeURIComponent(route.tab)}`;
+  }
+  if (route.view === 'credits') {
+    return '/credits';
   }
   if (route.view === 'drawing') {
     return `/drawing/${encodeURIComponent(route.artworkId)}`;
@@ -24,10 +28,16 @@ export function parseAppRoute(pathname: string, search = ''): AppRoute {
   const cleanPath = pathname.replace(/\/+$/, '') || '/';
   const params = new URLSearchParams(search);
 
+  if (cleanPath === '/credits') {
+    return { view: 'credits' };
+  }
+
   if (cleanPath === '/pages') {
     const rawTab = params.get('tab');
-    const tab: GalleryTab =
-      rawTab === 'saved' || rawTab === 'credits' ? rawTab : 'sheets';
+    if (rawTab === 'credits') {
+      return { view: 'credits' };
+    }
+    const tab: GalleryTab = rawTab === 'saved' ? 'saved' : 'sheets';
     return { view: 'pages', tab };
   }
 

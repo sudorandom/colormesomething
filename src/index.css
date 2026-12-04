@@ -1827,6 +1827,7 @@ button:disabled {
     calc(18px + var(--safe-left));
   scrollbar-width: thin;
   scrollbar-color: rgba(0, 0, 0, 0.18) transparent;
+  outline: none;
 }
 
 .sheets-grid {
@@ -1845,6 +1846,8 @@ button:disabled {
   text-align: left;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
   transition: transform 0.15s ease, box-shadow 0.15s ease;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 220px;
 }
 
 .sheet-card:hover {
@@ -2065,6 +2068,8 @@ button:disabled {
   background: #ffffff;
   border: 0.5px solid rgba(0, 0, 0, 0.08);
   flex-wrap: wrap;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 52px;
 }
 
 .credit-main {

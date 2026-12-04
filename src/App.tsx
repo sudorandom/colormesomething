@@ -26,6 +26,7 @@ import {
 } from './gen/coloring/v1/artwork_pb';
 import { ColoringCanvas, type ColoringCanvasHandle } from './components/ColoringCanvas';
 import { ColorPickerPopover } from './components/ColorPickerPopover';
+import { CreditsView } from './components/CreditsView';
 import { GalleryModal, type GalleryTab, type GalleryViewState } from './components/GalleryModal';
 import { PencilKitDock, type DockToolId } from './components/PencilKitDock';
 import { ToolOptionsPopover } from './components/ToolOptionsPopover';
@@ -182,9 +183,17 @@ export function App() {
       typeof window !== 'undefined' &&
       parseAppRoute(window.location.pathname, window.location.search).view === 'pages',
   );
+  const [creditsOpen, setCreditsOpen] = useState(
+    () =>
+      typeof window !== 'undefined' &&
+      parseAppRoute(window.location.pathname, window.location.search).view === 'credits',
+  );
   const galleryOpenRef = useRef(galleryOpen);
   galleryOpenRef.current = galleryOpen;
+  const creditsOpenRef = useRef(creditsOpen);
+  creditsOpenRef.current = creditsOpen;
   const galleryPushedFromCanvasRef = useRef(false);
+  const creditsPushedFromCanvasRef = useRef(false);
   const artworkRef = useRef(artwork);
   artworkRef.current = artwork;
   const customCategoriesRef = useRef(customCategories);
@@ -212,10 +221,7 @@ export function App() {
     setGalleryView((prev) => {
       const next = { ...prev, ...patch };
       try {
-        // Never persist the temporary 'credits' view as the default gallery tab
-        const persisted =
-          next.tab === 'credits' ? { ...next, tab: prev.tab === 'saved' ? 'saved' : 'sheets' } : next;
-        localStorage.setItem('squirrel-coloring-gallery-view-v1', JSON.stringify(persisted));
+        localStorage.setItem('squirrel-coloring-gallery-view-v1', JSON.stringify(next));
       } catch {
         // Ignore storage quota errors
       }
@@ -425,10 +431,13 @@ export function App() {
         galleryPushedFromCanvasRef.current = false;
         setGalleryView((prev) => ({ ...prev, tab: initialRoute.tab }));
         setGalleryOpen(true);
+      } else if (initialRoute.view === 'credits') {
+        creditsPushedFromCanvasRef.current = false;
+        setCreditsOpen(true);
       }
 
-      const restoreRouteIfNotPages = (route: AppRoute) => {
-        if (initialRoute.view !== 'pages') {
+      const restoreRouteIfNotOverlay = (route: AppRoute) => {
+        if (initialRoute.view !== 'pages' && initialRoute.view !== 'credits') {
           pushAppRoute(route, 'replace');
         }
       };
@@ -438,7 +447,7 @@ export function App() {
         const match = items.find((item) => item.artwork.id === lastOpened.artworkId);
         if (match) {
           applyRestoredSavedArtwork(match.artwork);
-          restoreRouteIfNotPages({ view: 'drawing', artworkId: match.artwork.id });
+          restoreRouteIfNotOverlay({ view: 'drawing', artworkId: match.artwork.id });
           return;
         }
       } else if (lastOpened?.kind === 'sheet') {
@@ -450,7 +459,7 @@ export function App() {
             () => active,
           )
         ) {
-          restoreRouteIfNotPages({
+          restoreRouteIfNotOverlay({
             view: 'sheet',
             sheetId: lastOpened.sheetId,
             traceMode: lastOpened.traceMode,
@@ -461,9 +470,9 @@ export function App() {
 
       if (items.length > 0) {
         applyRestoredSavedArtwork(items[0].artwork);
-        restoreRouteIfNotPages({ view: 'drawing', artworkId: items[0].artwork.id });
+        restoreRouteIfNotOverlay({ view: 'drawing', artworkId: items[0].artwork.id });
       } else {
-        restoreRouteIfNotPages({ view: 'sheet', sheetId: DEFAULT_SHEET.id, traceMode: false });
+        restoreRouteIfNotOverlay({ view: 'sheet', sheetId: DEFAULT_SHEET.id, traceMode: false });
       }
     });
 
@@ -497,7 +506,7 @@ export function App() {
     (next: SavedArtwork, immediate = false) => {
       pendingSaveRef.current = next;
       writeLastOpened({ kind: 'saved', artworkId: next.id });
-      if (!galleryOpenRef.current) {
+      if (!galleryOpenRef.current && !creditsOpenRef.current) {
         pushAppRoute({ view: 'drawing', artworkId: next.id }, 'replace');
       }
 
@@ -668,12 +677,12 @@ export function App() {
 
   const openGallery = useCallback(
     (tabOverride?: GalleryTab) => {
-      void flushPendingSave().then(() => refreshSavedList());
-      const fallbackTab: GalleryTab = galleryView.tab === 'saved' ? 'saved' : 'sheets';
-      const targetTab = tabOverride ?? fallbackTab;
-      if (targetTab !== galleryView.tab) {
-        updateGalleryView({ tab: targetTab });
+      const targetTab = tabOverride ?? galleryView.tab;
+      if (tabOverride && tabOverride !== galleryView.tab) {
+        updateGalleryView({ tab: tabOverride });
       }
+      setCreditsOpen(false);
+      creditsPushedFromCanvasRef.current = false;
       if (!galleryOpenRef.current) {
         galleryPushedFromCanvasRef.current = true;
         pushAppRoute({ view: 'pages', tab: targetTab }, 'push');
@@ -681,6 +690,10 @@ export function App() {
         pushAppRoute({ view: 'pages', tab: targetTab }, 'replace');
       }
       setGalleryOpen(true);
+      // Defer thumbnail flush & IndexedDB refresh off the click frame so Pages opens instantly
+      window.setTimeout(() => {
+        void flushPendingSave().then(() => refreshSavedList());
+      }, 0);
     },
     [flushPendingSave, refreshSavedList, galleryView.tab, updateGalleryView],
   );
@@ -707,6 +720,41 @@ export function App() {
     );
   }, []);
 
+  const openCredits = useCallback(() => {
+    setMenuOpen(false);
+    setGalleryOpen(false);
+    galleryPushedFromCanvasRef.current = false;
+    if (!creditsOpenRef.current) {
+      creditsPushedFromCanvasRef.current = true;
+      pushAppRoute({ view: 'credits' }, 'push');
+    } else {
+      pushAppRoute({ view: 'credits' }, 'replace');
+    }
+    setCreditsOpen(true);
+  }, []);
+
+  const closeCredits = useCallback(() => {
+    if (!creditsOpenRef.current) return;
+    if (
+      creditsPushedFromCanvasRef.current &&
+      parseAppRoute(window.location.pathname, window.location.search).view === 'credits'
+    ) {
+      creditsPushedFromCanvasRef.current = false;
+      window.history.back();
+      return;
+    }
+    creditsPushedFromCanvasRef.current = false;
+    setCreditsOpen(false);
+    const curr = artworkRef.current;
+    const isSaved = curr.operations.length > 0 || Boolean(curr.customSheetSvg);
+    pushAppRoute(
+      isSaved
+        ? { view: 'drawing', artworkId: curr.id }
+        : { view: 'sheet', sheetId: curr.sheetId, traceMode: curr.traceMode },
+      'push',
+    );
+  }, []);
+
   useEffect(() => {
     let active = true;
     const onPopState = () => {
@@ -716,16 +764,30 @@ export function App() {
       void flushPendingSave();
 
       const route = parseAppRoute(window.location.pathname, window.location.search);
+      if (route.view === 'credits') {
+        galleryPushedFromCanvasRef.current = false;
+        creditsPushedFromCanvasRef.current = false;
+        setGalleryOpen(false);
+        setCreditsOpen(true);
+        return;
+      }
+
       if (route.view === 'pages') {
         galleryPushedFromCanvasRef.current = false;
+        creditsPushedFromCanvasRef.current = false;
+        setCreditsOpen(false);
         setGalleryView((prev) => ({ ...prev, tab: route.tab }));
         setGalleryOpen(true);
-        void refreshSavedList();
+        window.setTimeout(() => {
+          void refreshSavedList();
+        }, 0);
         return;
       }
 
       galleryPushedFromCanvasRef.current = false;
+      creditsPushedFromCanvasRef.current = false;
       setGalleryOpen(false);
+      setCreditsOpen(false);
 
       if (route.view === 'drawing') {
         if (artworkRef.current.id === route.artworkId) return;
@@ -883,7 +945,9 @@ export function App() {
         if (k === 'escape') {
           closeAllPopovers();
           setEyedropperActive(false);
-          if (galleryOpenRef.current) {
+          if (creditsOpenRef.current) {
+            closeCredits();
+          } else if (galleryOpenRef.current) {
             closeGallery();
           }
           if (isReplaying) {
@@ -891,7 +955,7 @@ export function App() {
           }
           return;
         }
-        if (galleryOpen || isReplaying) return;
+        if (galleryOpen || creditsOpen || isReplaying) return;
         if (!e.shiftKey && /^[0-9]$/.test(e.key)) {
           const idx = e.key === '0' ? 9 : Number(e.key) - 1;
           if (idx >= 0 && idx < activePalette.length) {
@@ -922,7 +986,9 @@ export function App() {
     isBlankPage,
     closeAllPopovers,
     closeGallery,
+    closeCredits,
     galleryOpen,
+    creditsOpen,
     isReplaying,
     activePalette,
     selectColor,
@@ -1093,13 +1159,58 @@ export function App() {
         return;
       }
 
-      // Remote custom pack sheet: fetch SVG or raster image, convert colored art to B&W outlines,
-      // extract its palette, and embed inside the artwork so it saves and reopens offline
+      // Remote sheet (Dream World, Pastelki, Open Archive, or custom pack):
+      // Switch to the canvas immediately so there is zero UI stall, then apply extracted palette & inline SVG
       if (/^https?:\/\//i.test(sheet.svgUrl)) {
+        const initialPalette =
+          sheet.suggestedColors && sheet.suggestedColors.length > 0
+            ? sheet.suggestedColors.slice(0, 6)
+            : getDefaultPaletteForSheet(sheet.id);
+        const placeholder = createNewArtwork({
+          sheetId: sheet.id,
+          sheetTitle: sheet.title,
+          traceMode,
+          paletteColors: initialPalette,
+        });
+        const openingId = placeholder.id;
+        setArtwork(placeholder);
+        writeLastOpened({ kind: 'sheet', sheetId: sheet.id, traceMode });
+        galleryPushedFromCanvasRef.current = false;
+        pushAppRoute({ view: 'sheet', sheetId: sheet.id, traceMode }, 'push');
+        if (traceMode) {
+          setGuideVisible(true);
+          setGuideOpacity((prev) => (prev < 0.08 ? 0.28 : prev));
+        } else if (initialPalette.length > 0) {
+          setColor(initialPalette[0]);
+          setSelectedSwatchIndex(0);
+          savedColorModePrefs.current.color = initialPalette[0];
+        }
+        setGalleryOpen(false);
+
         fetchRemoteSheetAsLineArt(sheet.svgUrl, sheet.cropPreset)
-          .then(({ svg, suggestedColors }) => applyOpenedSheet(svg, suggestedColors))
+          .then(({ svg, suggestedColors }) => {
+            if (artworkRef.current.id !== openingId) return;
+            const nextPalette =
+              suggestedColors.length >= 2 ? suggestedColors.slice(0, 6) : initialPalette;
+            setArtwork((prev) =>
+              prev.id === openingId
+                ? create(SavedArtworkSchema, {
+                    ...prev,
+                    customSheetSvg: svg,
+                    paletteColors: nextPalette,
+                  })
+                : prev,
+            );
+            if (!traceMode && nextPalette.length > 0) {
+              setColor(nextPalette[0]);
+              setSelectedSwatchIndex(0);
+              savedColorModePrefs.current.color = nextPalette[0];
+            }
+          })
           .catch(() => {
-            showToast(`Could not load "${sheet.title}" from remote pack`);
+            if (artworkRef.current.id === openingId) {
+              showToast(`Could not load "${sheet.title}"`);
+            }
           });
         return;
       }
@@ -1803,6 +1914,7 @@ export function App() {
         guideVisible={guideVisible}
         eyedropperActive={eyedropperActive}
         pencilOnly={pencilOnly}
+        suspended={galleryOpen || creditsOpen}
         onCommitOperation={handleCommitOperation}
         onPickColor={(hex) => {
           if (editingSwatchIndex !== null) {
@@ -2025,10 +2137,7 @@ export function App() {
             type="button"
             className="menu-item"
             role="menuitem"
-            onClick={() => {
-              setMenuOpen(false);
-              openGallery('credits');
-            }}
+            onClick={openCredits}
           >
             <Sparkles size={17} />
             <span>Sheet Credits &amp; Licenses</span>
@@ -2070,6 +2179,9 @@ export function App() {
           onClose={closeGallery}
         />
       )}
+
+      {/* Standalone Sheet Credits & Licenses View (/credits) */}
+      {creditsOpen && <CreditsView onClose={closeCredits} />}
 
       {isDraggingFile && (
         <div className="file-drop-overlay" aria-hidden="true">

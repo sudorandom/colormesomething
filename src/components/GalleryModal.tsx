@@ -51,7 +51,7 @@ import {
   type SheetCategory,
 } from '../types/sheets';
 
-export type GalleryTab = 'sheets' | 'saved' | 'credits';
+export type GalleryTab = 'sheets' | 'saved';
 
 export interface GalleryViewState {
   tab: GalleryTab;
@@ -400,8 +400,12 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
   const [uploading, setUploading] = useState(false);
   const [sheetsBodyEl, setSheetsBodyEl] = useState<HTMLDivElement | null>(null);
   const [savedBodyEl, setSavedBodyEl] = useState<HTMLDivElement | null>(null);
+  const sheetsSentinelRef = useRef<HTMLDivElement>(null);
   const restoredScrollRef = useRef(false);
   const initialScrollTopRef = useRef(viewState.scrollTop);
+  const [visibleSheetCount, setVisibleSheetCount] = useState(() =>
+    Math.max(48, Math.ceil(viewState.scrollTop / 180) * 6 + 48),
+  );
 
   const attachSheetsBody = useCallback((el: HTMLDivElement | null) => {
     if (el && !restoredScrollRef.current && initialScrollTopRef.current > 0) {
@@ -422,12 +426,13 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
     }
   }, [category, customCategories, onChangeViewState]);
 
-  // Reset scroll to top when switching categories or search query inside the open modal
+  // Reset scroll to top & visible window when switching categories or search query inside the open modal
   const prevFilterKeyRef = useRef(`${category}::${searchQuery}`);
   useEffect(() => {
     const key = `${category}::${searchQuery}`;
     if (prevFilterKeyRef.current !== key) {
       prevFilterKeyRef.current = key;
+      setVisibleSheetCount(48);
       if (sheetsBodyEl) sheetsBodyEl.scrollTop = 0;
     }
   }, [category, searchQuery, sheetsBodyEl]);
@@ -482,14 +487,6 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
     [customSheets],
   );
 
-  const thirdPartyCreditSheets = useMemo(
-    () =>
-      COLORING_SHEETS.filter(
-        (sheet) => sheet.license !== 'CC0-1.0' && !sheet.sourceName.includes('Original'),
-      ),
-    [],
-  );
-
   const activeCustomCategory = useMemo(
     () => customCategories.find((c) => c.id === category) ?? null,
     [customCategories, category],
@@ -528,6 +525,86 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
       );
     });
   }, [allSheets, category, categoryLabelMap, normalizedQuery]);
+
+  const visibleFilteredSheets = useMemo(
+    () => filteredSheets.slice(0, visibleSheetCount),
+    [filteredSheets, visibleSheetCount],
+  );
+
+  // Progressively append more sheet cards as the user scrolls near the bottom
+  useEffect(() => {
+    if (tab !== 'sheets') return;
+    const root = sheetsBodyEl;
+    const sentinel = sheetsSentinelRef.current;
+    if (!root || !sentinel || visibleSheetCount >= filteredSheets.length) return;
+    if (typeof IntersectionObserver === 'undefined') {
+      setVisibleSheetCount(filteredSheets.length);
+      return;
+    }
+    const obs = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setVisibleSheetCount((prev) => Math.min(filteredSheets.length, prev + 48));
+        }
+      },
+      { root, rootMargin: '0px 0px 700px 0px' },
+    );
+    obs.observe(sentinel);
+    return () => obs.disconnect();
+  }, [tab, sheetsBodyEl, visibleSheetCount, filteredSheets.length]);
+
+  // Support PageDown/PageUp/Space/Arrow/Home/End scrolling inside the active gallery body
+  useEffect(() => {
+    const activeScroller = tab === 'sheets' ? sheetsBodyEl : savedBodyEl;
+    if (activeScroller && !creatorOpen) {
+      activeScroller.focus({ preventScroll: true });
+    }
+    if (creatorOpen) return;
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target;
+      if (
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        target instanceof HTMLSelectElement ||
+        (target instanceof HTMLElement && target.isContentEditable)
+      ) {
+        return;
+      }
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const scroller = tab === 'sheets' ? sheetsBodyEl : savedBodyEl;
+      if (!scroller) return;
+
+      const pageStep = Math.max(180, Math.round(scroller.clientHeight * 0.85));
+      if (e.key === 'PageDown' || (e.code === 'Space' && !e.shiftKey)) {
+        e.preventDefault();
+        scroller.scrollBy({ top: pageStep, behavior: 'smooth' });
+      } else if (e.key === 'PageUp' || (e.code === 'Space' && e.shiftKey)) {
+        e.preventDefault();
+        scroller.scrollBy({ top: -pageStep, behavior: 'smooth' });
+      } else if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        scroller.scrollBy({ top: 80 });
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        scroller.scrollBy({ top: -80 });
+      } else if (e.key === 'Home') {
+        e.preventDefault();
+        scroller.scrollTo({ top: 0, behavior: 'smooth' });
+      } else if (e.key === 'End') {
+        e.preventDefault();
+        if (tab === 'sheets') {
+          setVisibleSheetCount(filteredSheets.length);
+        }
+        requestAnimationFrame(() => {
+          scroller.scrollTo({ top: scroller.scrollHeight, behavior: 'smooth' });
+        });
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [tab, sheetsBodyEl, savedBodyEl, creatorOpen, filteredSheets.length]);
 
   const handleSheetUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -659,32 +736,28 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
     <div className="gallery-view" role="region" aria-label="Coloring pages and saved book">
       <header className="gallery-header">
         <div className="gallery-header-inner">
-          {tab === 'credits' ? (
-            <h1 className="gallery-title">Credits &amp; Licenses</h1>
-          ) : (
-            <div className="gallery-tabs" role="tablist">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={tab === 'sheets'}
-                className={`gallery-tab ${tab === 'sheets' ? 'active' : ''}`}
-                onClick={() => setTab('sheets')}
-              >
-                <BookOpen size={15} />
-                <span>Pages</span>
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={tab === 'saved'}
-                className={`gallery-tab ${tab === 'saved' ? 'active' : ''}`}
-                onClick={() => setTab('saved')}
-              >
-                <FolderHeart size={15} />
-                <span>My Book ({savedArtworks.length})</span>
-              </button>
-            </div>
-          )}
+          <div className="gallery-tabs" role="tablist">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'sheets'}
+              className={`gallery-tab ${tab === 'sheets' ? 'active' : ''}`}
+              onClick={() => setTab('sheets')}
+            >
+              <BookOpen size={15} />
+              <span>Pages</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'saved'}
+              className={`gallery-tab ${tab === 'saved' ? 'active' : ''}`}
+              onClick={() => setTab('saved')}
+            >
+              <FolderHeart size={15} />
+              <span>My Book ({savedArtworks.length})</span>
+            </button>
+          </div>
 
           {tab === 'sheets' && (
             <div className="gallery-search-wrap">
@@ -858,6 +931,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
           <div
             ref={attachSheetsBody}
             className="gallery-body"
+            tabIndex={-1}
             onScroll={(e) => {
               onChangeViewState({ scrollTop: e.currentTarget.scrollTop });
             }}
@@ -917,7 +991,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                       </div>
                     </button>
                   )}
-                  {filteredSheets.map((sheet) => (
+                  {visibleFilteredSheets.map((sheet) => (
                     <button
                       key={sheet.id}
                       type="button"
@@ -942,6 +1016,9 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                     </button>
                   ))}
                 </div>
+              )}
+              {visibleSheetCount < filteredSheets.length && (
+                <div ref={sheetsSentinelRef} style={{ height: 32 }} aria-hidden="true" />
               )}
             </div>
           </div>
@@ -988,7 +1065,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
             </div>
           </div>
 
-          <div ref={setSavedBodyEl} className="gallery-body">
+          <div ref={setSavedBodyEl} className="gallery-body" tabIndex={-1}>
             <div className="gallery-inner">
               {savedArtworks.length === 0 ? (
                 <div className="empty-state">
@@ -1087,33 +1164,6 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
             </div>
           </div>
         </>
-      )}
-
-      {tab === 'credits' && (
-        <div className="gallery-body">
-          <div className="gallery-inner">
-            <p className="credits-intro">
-              Original sheets in Color Me Something are released under CC0-1.0. Open-licensed
-              collections include Pastelki Assets (MIT; the Pastelki name and logo belong to
-              pastelki.club) and Open Coloring Archive (CC-BY-SA-4.0 / Public Domain).
-              {INCLUDE_POKEMON
-                ? ' PokéAPI Dream World artwork is loaded for personal, non-commercial coloring.'
-                : ''}
-            </p>
-            <div className="credits-list">
-              {thirdPartyCreditSheets.map((sheet) => (
-                <div key={sheet.id} className="credit-row">
-                  <div className="credit-main">
-                    <span className="credit-title">{sheet.title}</span>
-                    <span className="credit-meta">
-                      {sheet.author} · {sheet.sourceName} · {sheet.license}
-                    </span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
       )}
 
       {creatorOpen && (

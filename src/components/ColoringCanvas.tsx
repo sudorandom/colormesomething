@@ -60,6 +60,7 @@ interface ColoringCanvasProps {
   guideVisible: boolean;
   eyedropperActive: boolean;
   pencilOnly: boolean;
+  suspended?: boolean;
   onCommitOperation: (op: DrawingOperation) => void;
   onPickColor: (hex: string) => void;
   onUndoGesture: () => void;
@@ -112,6 +113,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       guideVisible,
       eyedropperActive,
       pencilOnly,
+      suspended = false,
       onCommitOperation,
       onPickColor,
       onUndoGesture,
@@ -772,7 +774,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         (target instanceof HTMLElement && target.isContentEditable);
 
       const onKeyDown = (e: KeyboardEvent) => {
-        if (isTextTarget(e.target)) return;
+        if (suspended || isTextTarget(e.target)) return;
 
         if (replayActiveRef.current) {
           if (e.code === 'Space') {
@@ -827,7 +829,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         window.removeEventListener('keydown', onKeyDown);
         window.removeEventListener('keyup', onKeyUp);
       };
-    }, [toggleReplayPlayback, seekReplay]);
+    }, [suspended, toggleReplayPlayback, seekReplay]);
 
     // Convert client screen coordinates -> canonical canvas pixel & normalized (0..1) coordinates
     const clientToCanvas = useCallback(
