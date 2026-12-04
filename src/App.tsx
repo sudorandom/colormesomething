@@ -7,6 +7,8 @@ import {
   EyeOff,
   FilePlus2,
   LayoutGrid,
+  Monitor,
+  Moon,
   MoreHorizontal,
   PenTool,
   Play,
@@ -15,6 +17,7 @@ import {
   RotateCcw,
   Share,
   Sparkles,
+  Sun,
   Undo2,
   Upload,
 } from 'lucide-react';
@@ -30,6 +33,13 @@ import { CreditsView } from './components/CreditsView';
 import { GalleryModal, type GalleryTab, type GalleryViewState } from './components/GalleryModal';
 import { PencilKitDock, type DockToolId } from './components/PencilKitDock';
 import { ToolOptionsPopover } from './components/ToolOptionsPopover';
+import {
+  applyResolvedTheme,
+  readThemePreference,
+  resolveTheme,
+  writeThemePreference,
+  type ThemePreference,
+} from './lib/theme';
 import { parseAppRoute, pushAppRoute, type AppRoute } from './lib/appRoutes';
 import { renderArtworkPreviewCanvas } from './lib/artworkEngine';
 import { normalizeHex } from './lib/color';
@@ -313,7 +323,23 @@ export function App() {
     });
   }, []);
   const [pencilOnly, setPencilOnly] = useState(false);
+  const [themePref, setThemePref] = useState<ThemePreference>(() => readThemePreference());
   const [isReplaying, setIsReplaying] = useState(false);
+
+  useEffect(() => {
+    applyResolvedTheme(resolveTheme(themePref));
+    if (themePref !== 'system' || typeof window === 'undefined' || !window.matchMedia) return;
+    const mql = window.matchMedia('(prefers-color-scheme: dark)');
+    const onChange = () => applyResolvedTheme(resolveTheme('system'));
+    mql.addEventListener('change', onChange);
+    return () => mql.removeEventListener('change', onChange);
+  }, [themePref]);
+
+  const handleSelectTheme = useCallback((next: ThemePreference) => {
+    setThemePref(next);
+    writeThemePreference(next);
+    applyResolvedTheme(resolveTheme(next));
+  }, []);
   const [toast, setToast] = useState<string | null>(null);
 
   const toastTimerRef = useRef<number | null>(null);
@@ -2372,6 +2398,40 @@ export function App() {
             <PenTool size={17} />
             <span>{pencilOnly ? 'Apple Pencil Only: ON' : 'Apple Pencil Only: OFF'}</span>
           </button>
+
+          <div className="menu-theme-row" role="group" aria-label="Appearance">
+            <span className="menu-theme-label">Theme</span>
+            <div className="menu-theme-seg">
+              <button
+                type="button"
+                className={`menu-theme-btn ${themePref === 'system' ? 'active' : ''}`}
+                aria-pressed={themePref === 'system'}
+                onClick={() => handleSelectTheme('system')}
+                title="Match system appearance"
+              >
+                <Monitor size={13} />
+                <span>Auto</span>
+              </button>
+              <button
+                type="button"
+                className={`menu-theme-btn ${themePref === 'light' ? 'active' : ''}`}
+                aria-pressed={themePref === 'light'}
+                onClick={() => handleSelectTheme('light')}
+                title="Light mode"
+              >
+                <Sun size={13} />
+              </button>
+              <button
+                type="button"
+                className={`menu-theme-btn ${themePref === 'dark' ? 'active' : ''}`}
+                aria-pressed={themePref === 'dark'}
+                onClick={() => handleSelectTheme('dark')}
+                title="Dark mode"
+              >
+                <Moon size={13} />
+              </button>
+            </div>
+          </div>
 
           <div className="menu-divider" />
 

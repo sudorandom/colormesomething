@@ -27,6 +27,7 @@ import {
   PNG_SIGNATURE,
 } from '../pngArtwork';
 import { createZipArchive, extractZipArchive, isZipBytes } from '../zipArchive';
+import { resolveTheme } from '../theme';
 import {
   computeThumbnailKey,
   countArtworkOps,
@@ -1054,5 +1055,12 @@ describe('PNG embedded stroke data', () => {
     expect(restored1?.sheetTitle).toBe('Christmas Hot Cocoa & Cookies');
     expect(restored2?.id).toBe(art2.id);
     expect(restored2?.sheetTitle).toBe('Christmas Puppy in a Gift Box');
+  });
+
+  it('resolves light, dark, and system theme preferences', () => {
+    expect(resolveTheme('light', 'dark')).toBe('light');
+    expect(resolveTheme('dark', 'light')).toBe('dark');
+    expect(resolveTheme('system', 'dark')).toBe('dark');
+    expect(resolveTheme('system', 'light')).toBe('light');
   });
 });

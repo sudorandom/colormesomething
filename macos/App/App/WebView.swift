@@ -45,7 +45,12 @@ struct WebView: NSViewRepresentable {
         let webView = WKWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = context.coordinator
         webView.uiDelegate = context.coordinator
-        webView.underPageBackgroundColor = NSColor(red: 0.961, green: 0.953, blue: 0.933, alpha: 1.0)
+        webView.underPageBackgroundColor = NSColor(name: nil) { appearance in
+            let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            return isDark
+                ? NSColor(red: 0.086, green: 0.086, blue: 0.094, alpha: 1.0)
+                : NSColor(red: 0.957, green: 0.953, blue: 0.937, alpha: 1.0)
+        }
         webView.allowsBackForwardNavigationGestures = false
 
         controller.webView = webView

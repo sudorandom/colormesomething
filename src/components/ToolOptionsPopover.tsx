@@ -84,7 +84,7 @@ export const ToolOptionsPopover: React.FC<ToolOptionsPopoverProps> = ({
                     style={{
                       width: preset.dotPx,
                       height: preset.dotPx,
-                      backgroundColor: active ? previewTint : '#1C1C1E',
+                      backgroundColor: active ? previewTint : 'var(--ink)',
                     }}
                   />
                 </button>

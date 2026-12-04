@@ -28,44 +28,52 @@ interface PencilKitDockProps {
  */
 const FillBucketToolSvg: React.FC<{ color: string; opacity: number }> = ({ color, opacity }) => (
   <svg viewBox="0 0 44 88" className="pk-tool-svg" aria-hidden="true">
+    <defs>
+      <linearGradient id="pk-bucket-grad" x1="0%" y1="0%" x2="100%" y2="80%">
+        <stop offset="0%" stopColor="var(--pk-tool-barrel-lo)" />
+        <stop offset="35%" stopColor="var(--pk-tool-barrel-hi)" />
+        <stop offset="72%" stopColor="var(--pk-tool-barrel-mid)" />
+        <stop offset="100%" stopColor="var(--pk-tool-barrel-lo)" />
+      </linearGradient>
+    </defs>
     {/* Clean tilted paint bucket + falling paint drop */}
     <g transform="translate(0, 10)">
       {/* Falling paint drop */}
       <path
         d="M9.5 23 C9.5 23 4.5 30 4.5 34 C4.5 37.2 6.8 39.5 9.5 39.5 C12.2 39.5 14.5 37.2 14.5 34 C14.5 30 9.5 23 9.5 23 Z"
         fill={color}
-        fillOpacity={Math.max(0.28, opacity)}
-        stroke="#1C1C1E"
-        strokeWidth="1.6"
+        fillOpacity={Math.max(0.35, opacity)}
+        stroke="var(--pk-tool-stroke)"
+        strokeWidth="1.4"
       />
       {/* Tilted bucket body */}
       <g transform="translate(3, 1)">
+        {/* Wire handle behind rim */}
+        <path
+          d="M18.5 15.5 C18.5 8.5 28.5 7 30 13.5"
+          fill="none"
+          stroke="var(--pk-tool-handle)"
+          strokeWidth="1.9"
+          strokeLinecap="round"
+        />
         <path
           d="M10 21 L27 11 L38 30 C39.4 32.5 38.5 35.6 36 37 L26 42.6 C23.5 44 20.4 43.1 19 40.6 Z"
-          fill="#F4F4F6"
-          stroke="#1C1C1E"
-          strokeWidth="1.8"
+          fill="url(#pk-bucket-grad)"
+          stroke="var(--pk-tool-stroke)"
+          strokeWidth="1.5"
           strokeLinejoin="round"
         />
         {/* Paint fill band */}
         <path
           d="M12.5 25 L29.5 15.5 L34.5 24.5 L17.5 34 Z"
           fill={color}
-          fillOpacity={Math.max(0.28, opacity)}
+          fillOpacity={Math.max(0.35, opacity)}
         />
         {/* Bucket rim lip */}
         <path
           d="M8.5 21.8 L28.2 10.4"
-          stroke="#1C1C1E"
-          strokeWidth="2.5"
-          strokeLinecap="round"
-        />
-        {/* Wire handle */}
-        <path
-          d="M18.5 15.5 C18.5 8.5 28.5 7 30 13.5"
-          fill="none"
-          stroke="#6E6E73"
-          strokeWidth="1.8"
+          stroke="var(--pk-tool-rim)"
+          strokeWidth="2.4"
           strokeLinecap="round"
         />
       </g>
@@ -75,64 +83,80 @@ const FillBucketToolSvg: React.FC<{ color: string; opacity: number }> = ({ color
 
 const PencilToolSvg: React.FC<{ color: string; opacity: number }> = ({ color, opacity }) => (
   <svg viewBox="0 0 40 88" className="pk-tool-svg" aria-hidden="true">
-    {/* Graphite/colored tip */}
-    <path d="M20 4 L15.8 14 L24.2 14 Z" fill={color} fillOpacity={Math.max(0.35, opacity)} />
+    <defs>
+      <linearGradient id="pk-pencil-grad" x1="0%" y1="0%" x2="100%" y2="0%">
+        <stop offset="0%" stopColor="var(--pk-tool-barrel-lo)" />
+        <stop offset="32%" stopColor="var(--pk-tool-barrel-hi)" />
+        <stop offset="68%" stopColor="var(--pk-tool-barrel-mid)" />
+        <stop offset="100%" stopColor="var(--pk-tool-barrel-lo)" />
+      </linearGradient>
+    </defs>
     {/* Wood cone */}
     <path
       d="M15.8 14 L12 24 L28 24 L24.2 14 Z"
-      fill="#F3DFC1"
-      stroke="#1C1C1E"
-      strokeWidth="1.5"
+      fill="var(--pk-tool-wood)"
+      stroke="var(--pk-tool-stroke)"
+      strokeWidth="1.35"
       strokeLinejoin="round"
     />
+    {/* Graphite/colored tip */}
+    <path d="M20 4 L15.8 14 L24.2 14 Z" fill={color} fillOpacity={Math.max(0.45, opacity)} />
     {/* Crisp outline on tip */}
     <path
       d="M20 4 L12 24 L28 24 Z"
       fill="none"
-      stroke="#1C1C1E"
-      strokeWidth="1.6"
+      stroke="var(--pk-tool-stroke)"
+      strokeWidth="1.4"
       strokeLinejoin="round"
     />
     {/* Wooden hexagonal barrel extending past bottom clip edge */}
     <path
       d="M12 24 L12 92 L28 92 L28 24 Z"
-      fill="#F5F5F7"
-      stroke="#1C1C1E"
-      strokeWidth="1.6"
+      fill="url(#pk-pencil-grad)"
+      stroke="var(--pk-tool-stroke)"
+      strokeWidth="1.4"
     />
     {/* Colored collar band */}
-    <rect x="12.8" y="29" width="14.4" height="8" fill={color} fillOpacity={Math.max(0.3, opacity)} />
+    <rect x="12.7" y="29" width="14.6" height="8" fill={color} fillOpacity={Math.max(0.38, opacity)} />
     {/* Facet lines */}
-    <line x1="17.2" y1="24" x2="17.2" y2="92" stroke="rgba(28,28,30,0.16)" strokeWidth="1.1" />
-    <line x1="22.8" y1="24" x2="22.8" y2="92" stroke="rgba(28,28,30,0.16)" strokeWidth="1.1" />
+    <line x1="17.2" y1="24" x2="17.2" y2="92" stroke="var(--pk-tool-facet)" strokeWidth="1.1" />
+    <line x1="22.8" y1="24" x2="22.8" y2="92" stroke="var(--pk-tool-facet)" strokeWidth="1.1" />
   </svg>
 );
 
 const PenToolSvg: React.FC<{ color: string; opacity: number }> = ({ color, opacity }) => (
   <svg viewBox="0 0 40 88" className="pk-tool-svg" aria-hidden="true">
+    <defs>
+      <linearGradient id="pk-pen-grad" x1="0%" y1="0%" x2="100%" y2="0%">
+        <stop offset="0%" stopColor="var(--pk-tool-barrel-lo)" />
+        <stop offset="32%" stopColor="var(--pk-tool-barrel-hi)" />
+        <stop offset="68%" stopColor="var(--pk-tool-barrel-mid)" />
+        <stop offset="100%" stopColor="var(--pk-tool-barrel-lo)" />
+      </linearGradient>
+    </defs>
     {/* Metallic fountain-pen nib */}
     <path
       d="M20 3.5 L26.2 15.5 L23.2 23 L16.8 23 L13.8 15.5 Z"
-      fill="#E9E9EE"
-      stroke="#1C1C1E"
-      strokeWidth="1.55"
+      fill="var(--pk-tool-nib)"
+      stroke="var(--pk-tool-stroke)"
+      strokeWidth="1.35"
       strokeLinejoin="round"
     />
     {/* Ink-dipped tip */}
     <path
       d="M20 3.5 L23 9.8 L17 9.8 Z"
       fill={color}
-      fillOpacity={Math.max(0.45, opacity)}
+      fillOpacity={Math.max(0.5, opacity)}
     />
-    {/* Nib slit and breather hole */}
+    {/* Nib slit and breather hole (dark ink against metallic silver nib) */}
     <line x1="20" y1="4.5" x2="20" y2="14.5" stroke="#1C1C1E" strokeWidth="1.2" strokeLinecap="round" />
     <circle cx="20" cy="15.2" r="1.55" fill="#1C1C1E" />
     {/* Tapered dark grip section */}
     <path
       d="M15.2 23 L24.8 23 L27.6 31.5 L12.4 31.5 Z"
-      fill="#2C2C2E"
-      stroke="#1C1C1E"
-      strokeWidth="1.55"
+      fill="var(--pk-tool-grip)"
+      stroke="var(--pk-tool-stroke)"
+      strokeWidth="1.35"
       strokeLinejoin="round"
     />
     {/* Glossy ink pen barrel extending past bottom clip edge */}
@@ -142,12 +166,12 @@ const PenToolSvg: React.FC<{ color: string; opacity: number }> = ({ color, opaci
       width="16.4"
       height="60"
       rx="1.5"
-      fill="#F5F5F7"
-      stroke="#1C1C1E"
-      strokeWidth="1.6"
+      fill="url(#pk-pen-grad)"
+      stroke="var(--pk-tool-stroke)"
+      strokeWidth="1.4"
     />
     {/* Metallic collar ring */}
-    <rect x="12.5" y="32.2" width="15" height="2.6" fill="#C7C7CC" />
+    <rect x="12.5" y="32.2" width="15" height="2.6" fill="var(--pk-tool-ring)" />
     {/* Live ink color band */}
     <rect
       x="12.6"
@@ -155,30 +179,38 @@ const PenToolSvg: React.FC<{ color: string; opacity: number }> = ({ color, opaci
       width="14.8"
       height="13"
       fill={color}
-      fillOpacity={Math.max(0.32, opacity)}
+      fillOpacity={Math.max(0.38, opacity)}
     />
     {/* Specular barrel highlight */}
-    <rect x="14.6" y="34" width="2.4" height="54" rx="1.2" fill="rgba(255,255,255,0.45)" />
+    <rect x="14.6" y="34" width="2.4" height="54" rx="1.2" fill="var(--pk-tool-sheen)" />
   </svg>
 );
 
 const MarkerToolSvg: React.FC<{ color: string; opacity: number }> = ({ color, opacity }) => (
   <svg viewBox="0 0 40 88" className="pk-tool-svg" aria-hidden="true">
+    <defs>
+      <linearGradient id="pk-marker-grad" x1="0%" y1="0%" x2="100%" y2="0%">
+        <stop offset="0%" stopColor="var(--pk-tool-barrel-lo)" />
+        <stop offset="32%" stopColor="var(--pk-tool-barrel-hi)" />
+        <stop offset="68%" stopColor="var(--pk-tool-barrel-mid)" />
+        <stop offset="100%" stopColor="var(--pk-tool-barrel-lo)" />
+      </linearGradient>
+    </defs>
     {/* Chisel felt nib */}
     <path
       d="M15 11 L24 5.5 L25.5 16 L14.5 16 Z"
       fill={color}
-      fillOpacity={Math.max(0.28, opacity)}
-      stroke="#1C1C1E"
-      strokeWidth="1.6"
+      fillOpacity={Math.max(0.38, opacity)}
+      stroke="var(--pk-tool-stroke)"
+      strokeWidth="1.4"
       strokeLinejoin="round"
     />
     {/* Tapered collar */}
     <path
       d="M13 16 L27 16 L30 27 L10 27 Z"
-      fill="#EFEFF4"
-      stroke="#1C1C1E"
-      strokeWidth="1.6"
+      fill="var(--pk-tool-collar)"
+      stroke="var(--pk-tool-stroke)"
+      strokeWidth="1.4"
       strokeLinejoin="round"
     />
     {/* Wide marker barrel extending past bottom clip edge */}
@@ -188,21 +220,21 @@ const MarkerToolSvg: React.FC<{ color: string; opacity: number }> = ({ color, op
       width="20"
       height="65"
       rx="2"
-      fill="#FFFFFF"
-      stroke="#1C1C1E"
-      strokeWidth="1.6"
+      fill="url(#pk-marker-grad)"
+      stroke="var(--pk-tool-stroke)"
+      strokeWidth="1.4"
     />
     {/* Color grip band */}
     <rect
-      x="10.8"
+      x="10.7"
       y="32"
-      width="18.4"
+      width="18.6"
       height="14"
       fill={color}
-      fillOpacity={Math.max(0.25, opacity)}
+      fillOpacity={Math.max(0.35, opacity)}
     />
     {/* Soft specular highlight */}
-    <rect x="13.5" y="29" width="3" height="58" rx="1.5" fill="rgba(255,255,255,0.45)" />
+    <rect x="13.5" y="29" width="3" height="58" rx="1.5" fill="var(--pk-tool-sheen)" />
   </svg>
 );
 
@@ -212,9 +244,9 @@ const CrayonToolSvg: React.FC<{ color: string; opacity: number }> = ({ color, op
     <path
       d="M16.5 7 L23.5 7 L27 23 L13 23 Z"
       fill={color}
-      fillOpacity={Math.max(0.32, opacity)}
-      stroke="#1C1C1E"
-      strokeWidth="1.6"
+      fillOpacity={Math.max(0.45, opacity)}
+      stroke="var(--pk-tool-crayon-edge)"
+      strokeWidth="1.4"
       strokeLinejoin="round"
     />
     {/* Paper wrapper body extending past bottom clip edge */}
@@ -225,54 +257,64 @@ const CrayonToolSvg: React.FC<{ color: string; opacity: number }> = ({ color, op
       height="69"
       rx="1.5"
       fill={color}
-      fillOpacity={Math.max(0.22, opacity * 0.85)}
-      stroke="#1C1C1E"
-      strokeWidth="1.6"
+      fillOpacity={Math.max(0.34, opacity * 0.88)}
+      stroke="var(--pk-tool-crayon-edge)"
+      strokeWidth="1.4"
     />
     {/* Classic crayon wrapper stripes */}
-    <rect x="12.3" y="29" width="15.4" height="3.2" fill="#1C1C1E" fillOpacity="0.72" />
+    <rect x="12.3" y="29" width="15.4" height="3.2" fill="var(--pk-tool-crayon-mark)" fillOpacity="0.72" />
     <path
       d="M12.3 36 Q16 33.5 20 36 T27.7 36"
       fill="none"
-      stroke="#1C1C1E"
+      stroke="var(--pk-tool-crayon-mark)"
       strokeWidth="1.8"
       strokeOpacity="0.65"
     />
-    <ellipse cx="20" cy="48" rx="4.5" ry="6.5" fill="#1C1C1E" fillOpacity="0.22" />
+    <ellipse cx="20" cy="48" rx="4.5" ry="6.5" fill="var(--pk-tool-crayon-mark)" fillOpacity="0.24" />
     <path
       d="M12.3 61 Q16 58.5 20 61 T27.7 61"
       fill="none"
-      stroke="#1C1C1E"
+      stroke="var(--pk-tool-crayon-mark)"
       strokeWidth="1.8"
       strokeOpacity="0.58"
     />
-    <rect x="12.3" y="65" width="15.4" height="3.2" fill="#1C1C1E" fillOpacity="0.65" />
+    <rect x="12.3" y="65" width="15.4" height="3.2" fill="var(--pk-tool-crayon-mark)" fillOpacity="0.65" />
+    {/* Soft wax/paper specular highlight */}
+    <rect x="14.2" y="25" width="2.4" height="60" rx="1.2" fill="var(--pk-tool-sheen)" />
   </svg>
 );
 
 const EraserToolSvg: React.FC = () => (
   <svg viewBox="0 0 40 88" className="pk-tool-svg" aria-hidden="true">
+    <defs>
+      <linearGradient id="pk-eraser-grad" x1="0%" y1="0%" x2="100%" y2="0%">
+        <stop offset="0%" stopColor="var(--pk-tool-barrel-lo)" />
+        <stop offset="32%" stopColor="var(--pk-tool-barrel-hi)" />
+        <stop offset="68%" stopColor="var(--pk-tool-barrel-mid)" />
+        <stop offset="100%" stopColor="var(--pk-tool-barrel-lo)" />
+      </linearGradient>
+    </defs>
     {/* Soft pink rubber tip */}
     <path
       d="M11 16 C11 10.5 14.5 8 20 8 C25.5 8 29 10.5 29 16 L29 29 L11 29 Z"
-      fill="#F7A6B8"
-      stroke="#1C1C1E"
-      strokeWidth="1.6"
+      fill="var(--pk-tool-eraser-tip)"
+      stroke="var(--pk-tool-stroke)"
+      strokeWidth="1.4"
       strokeLinejoin="round"
     />
-    {/* Crisp paper sleeve extending past bottom clip edge */}
+    {/* Crisp sleeve extending past bottom clip edge */}
     <rect
       x="11"
       y="29"
       width="18"
       height="63"
-      fill="#F4F4F7"
-      stroke="#1C1C1E"
-      strokeWidth="1.6"
+      fill="url(#pk-eraser-grad)"
+      stroke="var(--pk-tool-stroke)"
+      strokeWidth="1.4"
     />
     {/* Classic Apple Notes blue collar band */}
-    <rect x="11.8" y="29.8" width="16.4" height="7" fill="#4A90E2" />
-    <rect x="14" y="13" width="3" height="12" rx="1.5" fill="rgba(255,255,255,0.45)" />
+    <rect x="11.7" y="29.8" width="16.6" height="7" fill="var(--pk-tool-eraser-band)" />
+    <rect x="14" y="13" width="3" height="12" rx="1.5" fill="var(--pk-tool-sheen)" />
   </svg>
 );
 

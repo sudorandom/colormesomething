@@ -9,7 +9,12 @@ struct ColorMeSomethingApp: App {
         WindowGroup("Color Me Something") {
             WebView(controller: controller)
                 .frame(minWidth: 760, minHeight: 560)
-                .background(Color(red: 0.961, green: 0.953, blue: 0.933))
+                .background(Color(nsColor: NSColor(name: nil) { appearance in
+                    let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                    return isDark
+                        ? NSColor(red: 0.086, green: 0.086, blue: 0.094, alpha: 1.0)
+                        : NSColor(red: 0.957, green: 0.953, blue: 0.937, alpha: 1.0)
+                }))
         }
         .defaultSize(width: 1280, height: 860)
         .commands {

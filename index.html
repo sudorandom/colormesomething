@@ -10,8 +10,25 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="Color Me Something" />
     <meta name="application-name" content="Color Me Something" />
-    <meta name="theme-color" content="#F5F3EE" />
-    <meta name="color-scheme" content="light" />
+    <meta name="theme-color" content="#F4F3EF" />
+    <meta name="color-scheme" content="light dark" />
+    <script>
+      (function () {
+        try {
+          var pref = localStorage.getItem('color-me-something-theme-v1');
+          var dark =
+            pref === 'dark' ||
+            (pref !== 'light' &&
+              window.matchMedia &&
+              window.matchMedia('(prefers-color-scheme: dark)').matches);
+          var theme = dark ? 'dark' : 'light';
+          document.documentElement.dataset.theme = theme;
+          document.documentElement.style.colorScheme = theme;
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.setAttribute('content', dark ? '#161618' : '#F4F3EF');
+        } catch (e) {}
+      })();
+    </script>
     <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
     <meta name="author" content="kmcd.dev" />
     <meta
