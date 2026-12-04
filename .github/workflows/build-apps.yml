@@ -1,4 +1,4 @@
-name: Build Native Apps
+name: Release Apps
 
 on:
   workflow_dispatch:
@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   test-and-web:
-    name: Tests, Typecheck & Web Build
+    name: Web & Tests
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -27,7 +27,7 @@ jobs:
       - run: pnpm build
 
   build-apple:
-    name: Mac & iOS/iPad Apps (macOS DMG/ZIP + iOS Simulator)
+    name: Mac & iOS
     runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
@@ -40,7 +40,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm run build:mobile
-      - name: Build Mac App (arm64 + x64)
+      - name: Build Mac App
         run: pnpm exec electron-builder --mac dmg zip --arm64 --x64 --publish never
       - uses: actions/upload-artifact@v4
         with:
@@ -48,7 +48,7 @@ jobs:
           path: |
             release/*.dmg
             release/*.zip
-      - name: Sync & build unsigned iOS/iPad Simulator bundle
+      - name: Build iOS Simulator
         run: |
           pnpm exec cap sync ios
           xcodebuild \
@@ -69,7 +69,7 @@ jobs:
           path: release/ios-out/Color-Me-Something-iOS-Simulator.zip
 
   build-windows:
-    name: Windows App (x64 Installer + Portable ZIP)
+    name: Windows
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -91,7 +91,7 @@ jobs:
             release/*.zip
 
   build-linux:
-    name: Linux App (AppImage + deb)
+    name: Linux
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -113,7 +113,7 @@ jobs:
             release/*.deb
 
   build-android:
-    name: Android App (APK + AAB)
+    name: Android
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -131,7 +131,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm run build:mobile
       - run: pnpm exec cap sync android
-      - name: Build Android APK and App Bundle
+      - name: Build Android
         working-directory: android
         run: |
           chmod +x gradlew
@@ -145,7 +145,7 @@ jobs:
             android/app/build/outputs/bundle/release/*.aab
 
   publish-release:
-    name: Publish GitHub Release
+    name: Release
     if: startsWith(github.ref, 'refs/tags/v')
     needs: [test-and-web, build-apple, build-windows, build-linux, build-android]
     runs-on: ubuntu-latest
