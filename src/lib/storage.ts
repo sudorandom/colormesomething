@@ -12,6 +12,7 @@ import {
   type SavedArtwork,
   type SaveMetadata,
 } from '../gen/coloring/v1/artwork_pb';
+import { isBlankSheetId } from '../types/sheets';
 import { getAppVersion } from './appVersion';
 
 const DB_NAME = 'squirrel-coloring-db';
@@ -160,6 +161,29 @@ function openDb(): Promise<IDBDatabase> {
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error ?? new Error('Failed to open IndexedDB'));
+  });
+}
+
+/**
+ * Returns true when an artwork should have its base sheet's SVG markup embedded into
+ * `customSheetSvg` (non-tracing, non-blank drawings that do not already carry base SVG).
+ */
+export function needsBaseSvgBackfill(artwork: SavedArtwork): boolean {
+  return !artwork.traceMode && !artwork.customSheetSvg && !isBlankSheetId(artwork.sheetId);
+}
+
+/**
+ * Embeds the base sheet's SVG markup inside `SavedArtwork.customSheetSvg` when not in
+ * tracing mode (and not a blank page), so saved protobufs and exported PNGs stay
+ * self-contained even if a sheet is later removed or renamed.
+ */
+export function withEmbeddedBaseSvg(artwork: SavedArtwork, baseSvg?: string): SavedArtwork {
+  if (!baseSvg || !needsBaseSvgBackfill(artwork)) {
+    return artwork;
+  }
+  return create(SavedArtworkSchema, {
+    ...artwork,
+    customSheetSvg: baseSvg,
   });
 }
 
@@ -391,28 +415,85 @@ export async function saveArtwork(
 /**
  * Updates `lastReadByVersion` and `lastReadAtMs` for an already-saved artwork in IndexedDB
  * without altering `updatedAtMs`, `saveCount`, or invalidating its cached thumbnail.
+ * Reads the latest stored payload inside the transaction so concurrent background
+ * backfills (such as `customSheetSvg`) are preserved.
  */
 export async function touchArtworkRead(artwork: SavedArtwork): Promise<void> {
   const db = await openDb();
-  const stamped = stampArtworkRead(artwork);
-  const payload = encodeArtwork(stamped);
+  const fallbackPayload = encodeArtwork(stampArtworkRead(artwork));
 
   await new Promise<void>((resolve, reject) => {
     const tx = db.transaction(STORE_NAME, 'readwrite');
     const store = tx.objectStore(STORE_NAME);
-    const getReq = store.get(stamped.id);
+    const getReq = store.get(artwork.id);
     getReq.onsuccess = () => {
       const existing = getReq.result as StoredRecord | undefined;
       if (!existing) return;
+      let nextPayload = fallbackPayload;
+      if (existing.payload) {
+        try {
+          const bytes =
+            existing.payload instanceof Uint8Array
+              ? existing.payload
+              : new Uint8Array(existing.payload);
+          nextPayload = encodeArtwork(stampArtworkRead(decodeArtwork(bytes)));
+        } catch {
+          nextPayload = fallbackPayload;
+        }
+      }
       store.put({
         ...existing,
-        payload,
+        payload: nextPayload,
       });
     };
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error ?? new Error('Failed to record artwork read metadata'));
   });
   db.close();
+}
+
+/**
+ * Quietly backfills `customSheetSvg` into an already-saved IndexedDB artwork record
+ * while its base sheet still exists, without altering `updatedAtMs`, `saveCount`,
+ * or invalidating its cached thumbnail. Reads the latest stored payload inside the
+ * transaction so concurrent user edits are never overwritten.
+ */
+export async function backfillArtworkBaseSvg(id: string, baseSvg: string): Promise<boolean> {
+  if (!baseSvg) return false;
+  const db = await openDb();
+  let updated = false;
+
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(STORE_NAME, 'readwrite');
+    const store = tx.objectStore(STORE_NAME);
+    const getReq = store.get(id);
+    getReq.onsuccess = () => {
+      const existing = getReq.result as StoredRecord | undefined;
+      if (!existing?.payload) return;
+      const bytes =
+        existing.payload instanceof Uint8Array
+          ? existing.payload
+          : new Uint8Array(existing.payload);
+      try {
+        const latest = decodeArtwork(bytes);
+        if (!needsBaseSvgBackfill(latest)) return;
+        const withBase = withEmbeddedBaseSvg(latest, baseSvg);
+        if (withBase === latest) return;
+        store.put({
+          ...existing,
+          payload: encodeArtwork(withBase),
+        });
+        updated = true;
+      } catch {
+        // Ignore corrupt legacy records
+      }
+    };
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error ?? new Error('Failed to backfill artwork base SVG'));
+  });
+
+  db.close();
+  return updated;
 }
 
 export async function saveArtworkThumbnail(

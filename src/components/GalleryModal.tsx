@@ -553,12 +553,28 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
     return () => obs.disconnect();
   }, [tab, sheetsBodyEl, visibleSheetCount, filteredSheets.length]);
 
+  const filteredSheetsLengthRef = useRef(filteredSheets.length);
+  filteredSheetsLengthRef.current = filteredSheets.length;
+
+  // Focus the active scroll body when opening or switching tabs (never steal focus from text inputs)
+  useEffect(() => {
+    if (creatorOpen) return;
+    const activeScroller = tab === 'sheets' ? sheetsBodyEl : savedBodyEl;
+    if (!activeScroller) return;
+    const focused = document.activeElement;
+    if (
+      focused instanceof HTMLInputElement ||
+      focused instanceof HTMLTextAreaElement ||
+      focused instanceof HTMLSelectElement ||
+      (focused instanceof HTMLElement && focused.isContentEditable)
+    ) {
+      return;
+    }
+    activeScroller.focus({ preventScroll: true });
+  }, [tab, sheetsBodyEl, savedBodyEl, creatorOpen]);
+
   // Support PageDown/PageUp/Space/Arrow/Home/End scrolling inside the active gallery body
   useEffect(() => {
-    const activeScroller = tab === 'sheets' ? sheetsBodyEl : savedBodyEl;
-    if (activeScroller && !creatorOpen) {
-      activeScroller.focus({ preventScroll: true });
-    }
     if (creatorOpen) return;
 
     const onKeyDown = (e: KeyboardEvent) => {
@@ -594,7 +610,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
       } else if (e.key === 'End') {
         e.preventDefault();
         if (tab === 'sheets') {
-          setVisibleSheetCount(filteredSheets.length);
+          setVisibleSheetCount(filteredSheetsLengthRef.current);
         }
         requestAnimationFrame(() => {
           scroller.scrollTo({ top: scroller.scrollHeight, behavior: 'smooth' });
@@ -604,7 +620,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [tab, sheetsBodyEl, savedBodyEl, creatorOpen, filteredSheets.length]);
+  }, [tab, sheetsBodyEl, savedBodyEl, creatorOpen]);
 
   const handleSheetUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];

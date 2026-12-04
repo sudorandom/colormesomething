@@ -47,6 +47,8 @@ import {
   isGzipBytes,
   stampArtworkRead,
   stampArtworkWrite,
+  needsBaseSvgBackfill,
+  withEmbeddedBaseSvg,
 } from '../storage';
 import {
   advanceInkSpeed,
@@ -424,6 +426,37 @@ describe('Protobuf operation-log save model', () => {
     const archiveJson = encodeArchiveJson([readLater]);
     expect(archiveJson).toContain('"exportedByVersion"');
     expect(archiveJson).toContain('"lastReadByVersion": "abc1234"');
+  });
+
+  it('embeds the base sheet SVG in protobuf when not in tracing mode and skips it for trace or blank pages', () => {
+    const sampleSvg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="30"/></svg>';
+    const coloringArt = createNewArtwork({
+      sheetId: 'christmas-hot-cocoa',
+      sheetTitle: 'Christmas Hot Cocoa & Cookies',
+      traceMode: false,
+    });
+    expect(needsBaseSvgBackfill(coloringArt)).toBe(true);
+    const embedded = withEmbeddedBaseSvg(coloringArt, sampleSvg);
+    expect(needsBaseSvgBackfill(embedded)).toBe(false);
+    expect(withEmbeddedBaseSvg(embedded, '<svg/>')).toBe(embedded);
+    const roundTripped = decodeArtwork(encodeArtwork(embedded));
+    expect(roundTripped.customSheetSvg).toBe(sampleSvg);
+
+    const traceArt = createNewArtwork({
+      sheetId: 'christmas-hot-cocoa',
+      sheetTitle: 'Christmas Hot Cocoa & Cookies',
+      traceMode: true,
+    });
+    expect(needsBaseSvgBackfill(traceArt)).toBe(false);
+    expect(withEmbeddedBaseSvg(traceArt, sampleSvg).customSheetSvg).toBe('');
+
+    const blankArt = createNewArtwork({
+      sheetId: BLANK_SHEET_ID,
+      sheetTitle: 'Blank Page',
+      traceMode: false,
+    });
+    expect(needsBaseSvgBackfill(blankArt)).toBe(false);
+    expect(withEmbeddedBaseSvg(blankArt, sampleSvg).customSheetSvg).toBe('');
   });
 });
 

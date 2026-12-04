@@ -11,12 +11,46 @@ export interface PreparedLineArt {
   traceGuideCanvas: HTMLCanvasElement;
   /** Binary boundary mask for flood-fill (1 = outline boundary, 0 = fillable region) */
   boundaryMask: Uint8Array;
+  /** Canonical SVG markup of the base line-art sheet (for self-contained protobuf saves) */
+  sourceSvg?: string;
 }
 
 const CANONICAL_MAX_DIM = 1200;
 const MAX_CACHED_SHEETS = 8;
 const preparedCache = new Map<string, Promise<PreparedLineArt>>();
 const resolvedCache = new Map<string, PreparedLineArt>();
+const svgTextCache = new Map<string, string>();
+
+function storeSvgTextCache(key: string, svg: string): void {
+  svgTextCache.delete(key);
+  svgTextCache.set(key, svg);
+  while (svgTextCache.size > 32) {
+    const oldest = svgTextCache.keys().next().value;
+    if (!oldest) break;
+    svgTextCache.delete(oldest);
+  }
+}
+
+export async function resolveSheetSvgText(
+  svgUrl: string,
+  cropPreset?: CardCropPreset,
+): Promise<string> {
+  const key = `${svgUrl}::${cropPreset ?? ''}`;
+  const cached = svgTextCache.get(key);
+  if (cached) return cached;
+
+  let svgText: string;
+  if (/^https?:\/\//i.test(svgUrl)) {
+    const remote = await fetchRemoteSheetAsLineArt(svgUrl, cropPreset);
+    svgText = remote.svg;
+  } else {
+    const res = await fetch(svgUrl);
+    if (!res.ok) throw new Error(`Failed to load sheet: ${res.status}`);
+    svgText = await res.text();
+  }
+  storeSvgTextCache(key, svgText);
+  return svgText;
+}
 
 export function getCachedLineArt(cacheKey: string): PreparedLineArt | undefined {
   const hit = resolvedCache.get(cacheKey);
@@ -205,14 +239,7 @@ export async function prepareLineArt(
   const promise = (async () => {
     let svgText = source.inlineSvg;
     if (!svgText && source.svgUrl) {
-      if (/^https?:\/\//i.test(source.svgUrl)) {
-        const remote = await fetchRemoteSheetAsLineArt(source.svgUrl, source.cropPreset);
-        svgText = remote.svg;
-      } else {
-        const res = await fetch(source.svgUrl);
-        if (!res.ok) throw new Error(`Failed to load sheet: ${res.status}`);
-        svgText = await res.text();
-      }
+      svgText = await resolveSheetSvgText(source.svgUrl, source.cropPreset);
     }
     if (!svgText) throw new Error('This coloring page is no longer available.');
 
@@ -257,6 +284,7 @@ export async function prepareLineArt(
       ctx.drawImage(img, pad, pad, width - pad * 2, height - pad * 2);
 
       const prepared = extractLineArtFromRaster(rasterCanvas, width, height);
+      prepared.sourceSvg = svgText;
       storeCachedLineArt(cacheKey, prepared);
       return prepared;
     } finally {

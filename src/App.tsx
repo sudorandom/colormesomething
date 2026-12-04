@@ -33,7 +33,13 @@ import { ToolOptionsPopover } from './components/ToolOptionsPopover';
 import { parseAppRoute, pushAppRoute, type AppRoute } from './lib/appRoutes';
 import { renderArtworkPreviewCanvas } from './lib/artworkEngine';
 import { normalizeHex } from './lib/color';
-import { convertUploadedFileToSvg, fetchRemoteSheetAsLineArt, prepareLineArt } from './lib/lineArt';
+import {
+  convertUploadedFileToSvg,
+  fetchRemoteSheetAsLineArt,
+  getCachedLineArt,
+  prepareLineArt,
+  resolveSheetSvgText,
+} from './lib/lineArt';
 import {
   dataUrlToUint8Array,
   embedArtworkInPng,
@@ -50,16 +56,19 @@ import {
   type CustomCategory,
 } from './lib/customPacks';
 import {
+  backfillArtworkBaseSvg,
   countArtworkOps,
   createNewArtwork,
   decodeBackupBytes,
   deleteArtwork,
   listArtworks,
+  needsBaseSvgBackfill,
   saveArtwork,
   saveArtworkThumbnail,
   stampArtworkRead,
   stampArtworkWrite,
   touchArtworkRead,
+  withEmbeddedBaseSvg,
   type SavedArtworkListItem,
 } from './lib/storage';
 import {
@@ -254,36 +263,145 @@ export function App() {
     }
   }, []);
 
-  const applyRestoredSavedArtwork = useCallback((target: SavedArtwork) => {
-    const latest = stampArtworkRead(target);
-    void touchArtworkRead(latest).catch(() => {
-      // Ignore private browsing quota errors gracefully
-    });
-    const resolvedPalette =
-      latest.paletteColors.length > 0
-        ? latest.paletteColors
-        : getDefaultPaletteForSheet(latest.sheetId);
-    setArtwork(latest);
-    writeLastOpened({ kind: 'saved', artworkId: latest.id });
-    if (!latest.customSheetSvg && isBlankSheetId(latest.sheetId)) {
-      setTraceMode(false);
-      setActiveDockTool('pencil');
-      if (resolvedPalette.length > 0) {
+  const resolveBaseSvgForSheet = useCallback(
+    async (sheetId: string, cats: CustomCategory[] = customCategoriesRef.current): Promise<string | undefined> => {
+      if (isBlankSheetId(sheetId)) return undefined;
+      const cachedSvg = getCachedLineArt(`sheet:${sheetId}`)?.sourceSvg;
+      if (cachedSvg) return cachedSvg;
+
+      const builtIn = getSheetById(sheetId);
+      if (builtIn?.svgUrl) {
+        try {
+          return await resolveSheetSvgText(builtIn.svgUrl, builtIn.cropPreset);
+        } catch {
+          return undefined;
+        }
+      }
+
+      for (const cat of cats) {
+        const customSheet = cat.sheets.find((s) => s.id === sheetId);
+        if (customSheet) {
+          const asColoringSheet = customSheetToColoringSheet(cat, customSheet);
+          if (asColoringSheet.inlineSvg) return asColoringSheet.inlineSvg;
+          if (asColoringSheet.svgUrl) {
+            try {
+              return await resolveSheetSvgText(asColoringSheet.svgUrl, asColoringSheet.cropPreset);
+            } catch {
+              return undefined;
+            }
+          }
+        }
+      }
+
+      return undefined;
+    },
+    [],
+  );
+
+  const attachBaseSvgForPersistence = useCallback(
+    async (
+      target: SavedArtwork,
+      cats: CustomCategory[] = customCategoriesRef.current,
+    ): Promise<SavedArtwork> => {
+      if (!needsBaseSvgBackfill(target)) return target;
+      const svg = await resolveBaseSvgForSheet(target.sheetId, cats);
+      return withEmbeddedBaseSvg(target, svg);
+    },
+    [resolveBaseSvgForSheet],
+  );
+
+  const backfillSingleArtworkInBackground = useCallback(
+    (target: SavedArtwork) => {
+      if (!needsBaseSvgBackfill(target)) return;
+      void resolveBaseSvgForSheet(target.sheetId)
+        .then((svg) => (svg ? backfillArtworkBaseSvg(target.id, svg) : false))
+        .catch(() => {
+          // Ignore background backfill errors gracefully
+        });
+    },
+    [resolveBaseSvgForSheet],
+  );
+
+  const backfillSavedArtworks = useCallback(
+    async (
+      items: SavedArtworkListItem[],
+      cats: CustomCategory[],
+      isStillActive: () => boolean,
+    ) => {
+      const pending = items.filter((item) => needsBaseSvgBackfill(item.artwork));
+      if (pending.length === 0) return;
+
+      // Let startup & initial canvas reveal settle before running background backfills
+      await new Promise((resolve) => window.setTimeout(resolve, 500));
+      if (!isStillActive()) return;
+
+      const svgPromiseBySheetId = new Map<string, Promise<string | undefined>>();
+      const getSheetSvg = (sheetId: string) => {
+        let p = svgPromiseBySheetId.get(sheetId);
+        if (!p) {
+          p = resolveBaseSvgForSheet(sheetId, cats);
+          svgPromiseBySheetId.set(sheetId, p);
+        }
+        return p;
+      };
+
+      let anyUpdated = false;
+      for (const item of pending) {
+        if (!isStillActive()) return;
+        try {
+          const svg = await getSheetSvg(item.artwork.sheetId);
+          if (!isStillActive()) return;
+          if (svg) {
+            const didWrite = await backfillArtworkBaseSvg(item.artwork.id, svg);
+            if (didWrite) anyUpdated = true;
+          }
+        } catch {
+          // Skip unavailable sheets or storage errors; leave untouched
+        }
+        await new Promise((resolve) => window.setTimeout(resolve, 40));
+      }
+
+      if (anyUpdated && isStillActive()) {
+        await refreshSavedList();
+      }
+    },
+    [resolveBaseSvgForSheet, refreshSavedList],
+  );
+
+  const applyRestoredSavedArtwork = useCallback(
+    (target: SavedArtwork) => {
+      const latest = stampArtworkRead(target);
+      void touchArtworkRead(latest).catch(() => {
+        // Ignore private browsing quota errors gracefully
+      });
+      backfillSingleArtworkInBackground(latest);
+      const resolvedPalette =
+        latest.paletteColors.length > 0
+          ? latest.paletteColors
+          : getDefaultPaletteForSheet(latest.sheetId);
+      setArtwork(latest);
+      writeLastOpened({ kind: 'saved', artworkId: latest.id });
+      if (!latest.customSheetSvg && isBlankSheetId(latest.sheetId)) {
+        setTraceMode(false);
+        setActiveDockTool('pencil');
+        if (resolvedPalette.length > 0) {
+          setColor(resolvedPalette[0]);
+          setSelectedSwatchIndex(0);
+        }
+      } else if (latest.traceMode) {
+        setTraceMode(true);
+        setGuideVisible(true);
+        setActiveDockTool('pencil');
+        setColor(TRACE_DEFAULT_COLOR);
+        setSelectedSwatchIndex(null);
+      } else if (resolvedPalette.length > 0) {
+        setTraceMode(false);
         setColor(resolvedPalette[0]);
         setSelectedSwatchIndex(0);
       }
-    } else if (latest.traceMode) {
-      setTraceMode(true);
-      setGuideVisible(true);
-      setActiveDockTool('pencil');
-      setColor(TRACE_DEFAULT_COLOR);
-      setSelectedSwatchIndex(null);
-    } else if (resolvedPalette.length > 0) {
-      setTraceMode(false);
-      setColor(resolvedPalette[0]);
-      setSelectedSwatchIndex(0);
-    }
-  }, []);
+    },
+    [backfillSingleArtworkInBackground],
+  );
 
   const applyRestoredFreshSheet = useCallback(
     (
@@ -404,6 +522,7 @@ export function App() {
     ]).then(([items, cats]) => {
       if (!active) return;
       setCustomCategories(cats);
+      void backfillSavedArtworks(items, cats, () => active);
 
       const initialRoute = parseAppRoute(window.location.pathname, window.location.search);
 
@@ -479,7 +598,7 @@ export function App() {
     return () => {
       active = false;
     };
-  }, [refreshSavedList, applyRestoredSavedArtwork, openSheetByIdNoHistory]);
+  }, [refreshSavedList, applyRestoredSavedArtwork, openSheetByIdNoHistory, backfillSavedArtworks]);
 
   // Persist artwork to IndexedDB as binary Protobuf + cached JPEG thumbnail off the draw path
   const saveTimerRef = useRef<number | null>(null);
@@ -496,11 +615,12 @@ export function App() {
     try {
       const thumbnailDataUrl =
         canvasRef.current?.captureThumbnailDataUrl(pending.id, 320) ?? undefined;
-      await saveArtwork(pending, { thumbnailDataUrl, skipWriteStamp: true });
+      const toStore = await attachBaseSvgForPersistence(pending);
+      await saveArtwork(toStore, { thumbnailDataUrl, skipWriteStamp: true });
     } catch {
       // Ignore private browsing quota errors gracefully
     }
-  }, []);
+  }, [attachBaseSvgForPersistence]);
 
   const persistArtwork = useCallback(
     (next: SavedArtwork, immediate = false) => {
@@ -1257,6 +1377,7 @@ export function App() {
       void touchArtworkRead(opened).catch(() => {
         // Ignore private browsing quota errors gracefully
       });
+      backfillSingleArtworkInBackground(opened);
       galleryPushedFromCanvasRef.current = false;
       pushAppRoute({ view: 'drawing', artworkId: opened.id }, 'push');
       setArtwork(opened);
@@ -1294,7 +1415,7 @@ export function App() {
       }
       setGalleryOpen(false);
     },
-    [traceMode],
+    [traceMode, backfillSingleArtworkInBackground],
   );
 
   const handleDeleteSaved = useCallback(
@@ -1379,13 +1500,19 @@ export function App() {
           : 'colored';
       const filename = `${artwork.sheetId}-${suffix}.png`;
 
+      const artworkToEmbed = await attachBaseSvgForPersistence(artwork);
+      if (needsBaseSvgBackfill(artwork) && artworkToEmbed.customSheetSvg) {
+        void backfillArtworkBaseSvg(artwork.id, artworkToEmbed.customSheetSvg).catch(() => {
+          // Ignore background backfill errors gracefully
+        });
+      }
       let rawBlob = await canvasRef.current?.exportPngBlob({ hideTraceGuide });
       if (!rawBlob) {
         const dataUrl = canvasRef.current?.exportPngDataUrl({ hideTraceGuide });
         if (!dataUrl) return;
         const rawBytes = dataUrlToUint8Array(dataUrl);
         try {
-          const embedded = await embedArtworkInPng(rawBytes, artwork);
+          const embedded = await embedArtworkInPng(rawBytes, artworkToEmbed);
           downloadBlob(new Blob([new Uint8Array(embedded)], { type: 'image/png' }), filename);
         } catch {
           downloadBlob(new Blob([new Uint8Array(rawBytes)], { type: 'image/png' }), filename);
@@ -1399,7 +1526,7 @@ export function App() {
       }
 
       try {
-        const embeddedBlob = await embedArtworkInPngBlob(rawBlob, artwork);
+        const embeddedBlob = await embedArtworkInPngBlob(rawBlob, artworkToEmbed);
         downloadBlob(embeddedBlob, filename);
       } catch {
         downloadBlob(rawBlob, filename);
@@ -1410,7 +1537,7 @@ export function App() {
           : 'Saved PNG with embedded drawing',
       );
     },
-    [artwork, isBlankPage, traceMode, showToast],
+    [artwork, isBlankPage, traceMode, attachBaseSvgForPersistence, showToast],
   );
 
   const handleExportArchive = useCallback(async () => {
@@ -1440,7 +1567,16 @@ export function App() {
       const entries: ZipEntry[] = [];
       for (const item of all) {
         const isBlank = !item.customSheetSvg && isBlankSheetId(item.sheetId);
-        const sheet = getSheetById(item.sheetId);
+        let sheet = getSheetById(item.sheetId);
+        if (!sheet) {
+          for (const cat of customCategoriesRef.current) {
+            const customSheet = cat.sheets.find((s) => s.id === item.sheetId);
+            if (customSheet) {
+              sheet = customSheetToColoringSheet(cat, customSheet);
+              break;
+            }
+          }
+        }
         const cacheKey = item.customSheetSvg
           ? `export:${item.id}:${item.customSheetSvg.length}`
           : isBlank
@@ -1448,10 +1584,15 @@ export function App() {
             : `sheet:${item.sheetId}`;
         const prepared = await prepareLineArt(cacheKey, {
           svgUrl: item.customSheetSvg ? undefined : sheet?.svgUrl,
-          inlineSvg: item.customSheetSvg || undefined,
+          inlineSvg: item.customSheetSvg || sheet?.inlineSvg || undefined,
           blank: isBlank,
           cropPreset: sheet?.cropPreset,
         });
+        if (needsBaseSvgBackfill(item) && prepared.sourceSvg) {
+          void backfillArtworkBaseSvg(item.id, prepared.sourceSvg).catch(() => {
+            // Ignore background backfill errors gracefully
+          });
+        }
         const canvas = renderArtworkPreviewCanvas(
           prepared,
           item.operations,
@@ -1465,7 +1606,10 @@ export function App() {
         const rawPngBytes = rawBlob
           ? new Uint8Array(await rawBlob.arrayBuffer())
           : dataUrlToUint8Array(canvas.toDataURL('image/png'));
-        const embeddedPng = await embedArtworkInPng(rawPngBytes, item);
+        const embeddedPng = await embedArtworkInPng(
+          rawPngBytes,
+          withEmbeddedBaseSvg(item, prepared.sourceSvg),
+        );
         const updatedMs = Number(item.updatedAtMs);
         entries.push({
           name: makeUniqueFilename(item),
@@ -1513,15 +1657,18 @@ export function App() {
             showToast('No embedded drawings found in that ZIP file');
             return;
           }
+          const savedItems: SavedArtwork[] = [];
           for (const item of imported) {
-            await saveArtwork(stampArtworkRead(item), { skipWriteStamp: true });
+            const enriched = await attachBaseSvgForPersistence(stampArtworkRead(item));
+            await saveArtwork(enriched, { skipWriteStamp: true });
+            savedItems.push(enriched);
           }
           await refreshSavedList();
-          if (imported.length === 1) {
-            handleSelectSaved(imported[0]);
-            showToast(`Opened "${imported[0].sheetTitle}" from ZIP`);
+          if (savedItems.length === 1) {
+            handleSelectSaved(savedItems[0]);
+            showToast(`Opened "${savedItems[0].sheetTitle}" from ZIP`);
           } else {
-            showToast(`Imported ${imported.length} drawings from ZIP`);
+            showToast(`Imported ${savedItems.length} drawings from ZIP`);
           }
           return;
         }
@@ -1531,7 +1678,7 @@ export function App() {
             showToast('No embedded drawing in that PNG. Use Pages > Import to color it.');
             return;
           }
-          const stamped = stampArtworkRead(embedded);
+          const stamped = await attachBaseSvgForPersistence(stampArtworkRead(embedded));
           await saveArtwork(stamped, { skipWriteStamp: true });
           await refreshSavedList();
           handleSelectSaved(stamped);
@@ -1539,21 +1686,24 @@ export function App() {
           return;
         }
         const imported = await decodeBackupBytes(bytes);
+        const savedItems: SavedArtwork[] = [];
         for (const item of imported) {
-          await saveArtwork(stampArtworkRead(item), { skipWriteStamp: true });
+          const enriched = await attachBaseSvgForPersistence(stampArtworkRead(item));
+          await saveArtwork(enriched, { skipWriteStamp: true });
+          savedItems.push(enriched);
         }
         await refreshSavedList();
-        if (imported.length === 1) {
-          handleSelectSaved(imported[0]);
-          showToast(`Opened "${imported[0].sheetTitle}"`);
+        if (savedItems.length === 1) {
+          handleSelectSaved(savedItems[0]);
+          showToast(`Opened "${savedItems[0].sheetTitle}"`);
         } else {
-          showToast(`Imported ${imported.length} saved page${imported.length === 1 ? '' : 's'}`);
+          showToast(`Imported ${savedItems.length} saved page${savedItems.length === 1 ? '' : 's'}`);
         }
       } catch {
         showToast('Could not read that file');
       }
     },
-    [refreshSavedList, handleSelectSaved, showToast],
+    [refreshSavedList, handleSelectSaved, attachBaseSvgForPersistence, showToast],
   );
 
   const [isDraggingFile, setIsDraggingFile] = useState(false);
@@ -1571,7 +1721,7 @@ export function App() {
         if (isPngBytes(bytes)) {
           const embedded = await extractArtworkFromPng(bytes);
           if (embedded) {
-            const stamped = stampArtworkRead(embedded);
+            const stamped = await attachBaseSvgForPersistence(stampArtworkRead(embedded));
             await saveArtwork(stamped, { skipWriteStamp: true });
             await refreshSavedList();
             handleSelectSaved(stamped);
@@ -1608,7 +1758,14 @@ export function App() {
         showToast('Could not open that dropped file');
       }
     },
-    [refreshSavedList, handleSelectSaved, handleImportArchive, handleUploadCustomSheet, showToast],
+    [
+      refreshSavedList,
+      handleSelectSaved,
+      handleImportArchive,
+      handleUploadCustomSheet,
+      attachBaseSvgForPersistence,
+      showToast,
+    ],
   );
 
   const togglePencilOnly = useCallback(() => {
