@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>com.colormesomething.app</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>Color Me Something</name>
+  <summary>Ad-free coloring book and learn-to-draw studio</summary>
+
+  <developer id="dev.kmcd">
+    <name>Kevin McDonald</name>
+  </developer>
+
+  <description>
+    <p>
+      Color Me Something is a calm coloring and learn-to-draw studio with no ads, no upsells,
+      and no account required. Open a page and start coloring right away.
+    </p>
+    <p>Key features:</p>
+    <ul>
+      <li>1,000+ curated coloring pages across Holidays, Nature, Food, Space, Mythical, Vehicles, and Shapes, plus Blank Page free-draw and custom photo or SVG import</li>
+      <li>Crisp tap-to-fill flood coloring paired with Pencil, calligraphic Ink Pen, Marker, waxy Crayon, and Eraser tools</li>
+      <li>Trace Mode lightbox that turns any coloring page into an adjustable non-photo blue tracing guide</li>
+      <li>Interactive Replay Steps visual filmstrip timeline to watch your drawing unfold and branch a copy from any step</li>
+      <li>Self-contained editable PNG exports with embedded vector stroke data, one-click printing, and full ZIP collection backups</li>
+    </ul>
+  </description>
+
+  <launchable type="desktop-id">com.colormesomething.app.desktop</launchable>
+
+  <url type="homepage">https://colormesomething.com</url>
+  <url type="help">https://colormesomething.com/support</url>
+  <url type="bugtracker">https://github.com/sudorandom/colormesomething/issues</url>
+  <url type="vcs-browser">https://github.com/sudorandom/colormesomething</url>
+
+  <categories>
+    <category>Graphics</category>
+    <category>2DGraphics</category>
+    <category>Education</category>
+  </categories>
+
+  <keywords>
+    <keyword>coloring</keyword>
+    <keyword>drawing</keyword>
+    <keyword>sketch</keyword>
+    <keyword>trace</keyword>
+    <keyword>art</keyword>
+    <keyword>kids</keyword>
+  </keywords>
+
+  <screenshots>
+    <screenshot type="default">
+      <caption>Tap to fill stained-glass pages or shade freely with Pencil, Ink Pen, Marker, and Crayon</caption>
+      <image>https://raw.githubusercontent.com/sudorandom/colormesomething/main/store-assets/desktop/01-color.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Replay every stroke with the interactive visual filmstrip timeline and Restore Here</caption>
+      <image>https://raw.githubusercontent.com/sudorandom/colormesomething/main/store-assets/desktop/02-replay.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Turn any page into a non-photo blue tracing lightbox in Trace mode</caption>
+      <image>https://raw.githubusercontent.com/sudorandom/colormesomething/main/store-assets/desktop/03-trace.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Browse 1,000+ curated pages or import your own photos and SVGs</caption>
+      <image>https://raw.githubusercontent.com/sudorandom/colormesomething/main/store-assets/desktop/04-pages.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Export self-contained editable PNGs, print in one click, or back up to ZIP</caption>
+      <image>https://raw.githubusercontent.com/sudorandom/colormesomething/main/store-assets/desktop/05-portable.png</image>
+    </screenshot>
+  </screenshots>
+
+  <branding>
+    <color type="primary" scheme_preference="light">#F5F3EE</color>
+    <color type="primary" scheme_preference="dark">#27272A</color>
+  </branding>
+
+  <content_rating type="oars-1.1" />
+
+  <releases>
+    <release version="1.0.1" date="2026-12-04">
+      <description>
+        <p>Preserved unstroked accent markings when converting cel-shaded SVGs to coloring pages.</p>
+      </description>
+    </release>
+    <release version="1.0.0" date="2026-12-04">
+      <description>
+        <p>Initial desktop release of Color Me Something with 1,000+ pages, Trace Mode, Replay Timeline, and editable PNG exports.</p>
+      </description>
+    </release>
+  </releases>
+</component>

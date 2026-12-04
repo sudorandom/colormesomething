@@ -133,7 +133,16 @@ export const CreditsView: React.FC<CreditsViewProps> = ({ onClose }) => {
             Archive (CC-BY-SA-4.0 / Public Domain).
             {INCLUDE_POKEMON
               ? ' PokéAPI Dream World artwork is loaded for personal, non-commercial coloring.'
-              : ''}
+              : ''}{' '}
+            See our{' '}
+            <a href="/privacy" className="credit-link">
+              Privacy Policy
+            </a>{' '}
+            and{' '}
+            <a href="/support" className="credit-link">
+              Support
+            </a>{' '}
+            pages for help and backup tips.
           </p>
           <div className="credits-list">
             {visibleSheets.map((sheet) => (

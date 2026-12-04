@@ -45,12 +45,15 @@ function resolveDistFile(pathname) {
   }
   const rel = decoded === '/' ? 'index.html' : decoded.replace(/^\/+/, '');
   const candidate = path.resolve(DIST_DIR, rel);
-  if (
-    candidate.startsWith(DIST_DIR + path.sep) &&
-    fs.existsSync(candidate) &&
-    fs.statSync(candidate).isFile()
-  ) {
-    return candidate;
+  if (candidate.startsWith(DIST_DIR + path.sep) && fs.existsSync(candidate)) {
+    const stat = fs.statSync(candidate);
+    if (stat.isFile()) return candidate;
+    if (stat.isDirectory()) {
+      const nestedIndex = path.join(candidate, 'index.html');
+      if (fs.existsSync(nestedIndex) && fs.statSync(nestedIndex).isFile()) {
+        return nestedIndex;
+      }
+    }
   }
   return path.join(DIST_DIR, 'index.html');
 }

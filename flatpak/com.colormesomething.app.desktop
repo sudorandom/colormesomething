@@ -1,0 +1,10 @@
+[Desktop Entry]
+Name=Color Me Something
+Comment=Ad-free coloring book and learn-to-draw studio
+Exec=color-me-something %U
+Terminal=false
+Type=Application
+Icon=com.colormesomething.app
+Categories=Graphics;2DGraphics;Education;
+Keywords=coloring;drawing;trace;art;sketch;
+StartupWMClass=Color Me Something
