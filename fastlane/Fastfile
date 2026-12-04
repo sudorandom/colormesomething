@@ -34,6 +34,15 @@ def stage_ios_screenshots
   File.dirname(stage_dir)
 end
 
+def stage_mac_metadata
+  stage_dir = File.join(ROOT_DIR, ".cache", "fastlane-mac-metadata")
+  FileUtils.rm_rf(stage_dir)
+  FileUtils.cp_r(File.join(ROOT_DIR, "fastlane", "metadata", "ios"), stage_dir)
+  # Avoid patching App Review Detail without personal contact fields (phone/name)
+  FileUtils.rm_rf(File.join(stage_dir, "review_information"))
+  stage_dir
+end
+
 def stage_mac_screenshots
   stage_dir = File.join(ROOT_DIR, ".cache", "fastlane-mac-screenshots", "en-US")
   FileUtils.rm_rf(stage_dir)
@@ -163,13 +172,14 @@ platform :mac do
   desc "Upload macOS App Store listing metadata and desktop screenshots"
   lane :metadata do
     api_key = load_asc_api_key
+    metadata_root = stage_mac_metadata
     screenshots_root = stage_mac_screenshots
 
     deliver(
       api_key: api_key,
       platform: "osx",
       app_identifier: "com.colormesomething.app",
-      metadata_path: File.join(ROOT_DIR, "fastlane", "metadata", "ios"),
+      metadata_path: metadata_root,
       screenshots_path: screenshots_root,
       overwrite_screenshots: true,
       skip_binary_upload: true,
