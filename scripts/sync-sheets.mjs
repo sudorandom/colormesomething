@@ -160,7 +160,6 @@ const CURATED_PASTELKI = [
   { id: 'puppy-ball', title: 'Puppy with Ball', file: 'svg/maluchy/maly-pies-szczeniak-z-pilka.svg', category: 'animals', difficulty: 'easy' },
   { id: 'kangaroo-joey', title: 'Kangaroo & Joey', file: 'svg/maluchy/kangurek-z-mama.svg', category: 'animals', difficulty: 'medium' },
   { id: 'zebra', title: 'Striped Zebra', file: 'svg/zwierzeta/zebra-2.svg', category: 'animals', difficulty: 'medium' },
-  { id: 'flamingo', title: 'Pink Flamingo', file: 'svg/zwierzeta/flamingo.svg', category: 'animals', difficulty: 'easy' },
 
   // Dinosaurs
   { id: 'long-neck-dino', title: 'Long-Neck Dinosaur', file: 'svg/dinozaury/dinozaur-z-dluga-szyja.svg', category: 'dinosaurs', difficulty: 'easy' },

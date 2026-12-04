@@ -4138,19 +4138,19 @@
     "difficulty": "easy",
     "svgUrl": "/sheets/flamingo.svg",
     "suggestedColors": [
-      "#F29BB8",
-      "#F7E6EC",
-      "#E63946",
-      "#F77F00",
-      "#FFE14D",
-      "#2B9348"
+      "#FF6B9D",
+      "#FFB3C6",
+      "#38BDF8",
+      "#2B9348",
+      "#8B5E3C",
+      "#2B2D42"
     ],
-    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
-    "author": "Pastelki / tobob",
-    "license": "MIT",
-    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
-    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/zwierzeta/flamingo.svg",
-    "adapted": true
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/flamingo.svg",
+    "adapted": false
   },
   {
     "id": "long-neck-dino",
