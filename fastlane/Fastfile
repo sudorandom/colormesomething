@@ -213,7 +213,8 @@ platform :mac do
       </plist>
     PLIST
 
-    # Step 1: Compile universal release archive without requiring a local Development profile
+    # Step 1: Compile universal release archive with ad-hoc signing so App.entitlements
+    # (including com.apple.security.app-sandbox) are embedded without needing a local cert
     sh(
       "xcodebuild", "archive",
       "-project", File.join(ROOT_DIR, "macos", "App", "App.xcodeproj"),
@@ -221,8 +222,15 @@ platform :mac do
       "-configuration", "Release",
       "-destination", "generic/platform=macOS",
       "-archivePath", archive_path,
-      "CODE_SIGNING_ALLOWED=NO"
+      "CODE_SIGN_STYLE=Manual",
+      "CODE_SIGN_IDENTITY=-",
+      "PROVISIONING_PROFILE_SPECIFIER=",
+      "CODE_SIGNING_REQUIRED=NO",
+      "CODE_SIGNING_ALLOWED=YES",
+      "AD_HOC_CODE_SIGNING_ALLOWED=YES"
     )
+
+    sh("codesign", "-d", "--entitlements", "-", File.join(archive_path, "Products", "Applications", "ColorMeSomething.app"))
 
     # Step 2: Cloud-sign and upload directly to App Store Connect via API key
     sh(
