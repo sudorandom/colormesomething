@@ -565,8 +565,8 @@ function convertRasterImageToLineArtSvg(
   const sh = cropRect ? Math.max(1, Math.round(fullH * (cropRect.bottom - cropRect.top))) : fullH;
   const maxNat = Math.max(sw, sh);
 
-  // Upscale tiny pixel sprites (e.g. 96x96 PokéAPI sprites) so outlines trace smoothly on canvas
-  const targetMax = maxNat < 280 ? 720 : Math.min(1200, maxNat);
+  // Upscale cropped card art (~600px) and tiny sprites (<280px) so NMS produces razor-thin, smooth lines
+  const targetMax = cropRect ? 1050 : maxNat < 280 ? 720 : Math.min(1200, maxNat);
   const scale = targetMax / maxNat;
   const w = Math.max(64, Math.round(sw * scale));
   const h = Math.max(64, Math.round(sh * scale));
@@ -627,145 +627,268 @@ function convertRasterImageToLineArtSvg(
       dst[i + 3] = 255;
     }
   } else {
-    // Colored illustration / sprite -> extract dark ink + color-region edges + alpha silhouette
+    // Colored illustration / card / sprite -> crisp, thin coloring-book outlines
     const total = w * h;
-    const compR = new Uint8Array(total);
-    const compG = new Uint8Array(total);
-    const compB = new Uint8Array(total);
+    const compR = new Float32Array(total);
+    const compG = new Float32Array(total);
+    const compB = new Float32Array(total);
     const compA = new Uint8Array(total);
-    const lumArr = new Float32Array(total);
+    let transparentPixels = 0;
 
     for (let p = 0, i = 0; p < total; p++, i += 4) {
       const a = rawData[i + 3];
       compA[p] = a;
+      if (a < 80) transparentPixels++;
       const af = a / 255;
-      const r = Math.round(rawData[i] * af + 255 * (1 - af));
-      const g = Math.round(rawData[i + 1] * af + 255 * (1 - af));
-      const b = Math.round(rawData[i + 2] * af + 255 * (1 - af));
-      compR[p] = r;
-      compG[p] = g;
-      compB[p] = b;
-      lumArr[p] = rgbLuminance(r, g, b);
+      compR[p] = rawData[i] * af + 255 * (1 - af);
+      compG[p] = rawData[i + 1] * af + 255 * (1 - af);
+      compB[p] = rawData[i + 2] * af + 255 * (1 - af);
     }
 
-    // Slight box blur on color channels reduces JPEG/upscale noise before Sobel edge detection
-    const edgeMask = new Uint8Array(total);
-    const step = maxNat < 280 ? 2 : 1;
+    const hasTransparency = transparentPixels / total > 0.05;
 
-    for (let y = step; y < h - step; y++) {
+    // 1. Fast 3x3 Gaussian smoothing reduces print/JPEG grain before edge extraction
+    const smR = new Float32Array(total);
+    const smG = new Float32Array(total);
+    const smB = new Float32Array(total);
+    const smLum = new Float32Array(total);
+
+    for (let y = 0; y < h; y++) {
+      const y0 = Math.max(0, y - 1) * w;
+      const y1 = y * w;
+      const y2 = Math.min(h - 1, y + 1) * w;
+      for (let x = 0; x < w; x++) {
+        const xm = Math.max(0, x - 1);
+        const xp = Math.min(w - 1, x + 1);
+        const idx = y1 + x;
+        const r =
+          (compR[y0 + xm] + 2 * compR[y0 + x] + compR[y0 + xp] +
+            2 * compR[y1 + xm] + 4 * compR[idx] + 2 * compR[y1 + xp] +
+            compR[y2 + xm] + 2 * compR[y2 + x] + compR[y2 + xp]) / 16;
+        const g =
+          (compG[y0 + xm] + 2 * compG[y0 + x] + compG[y0 + xp] +
+            2 * compG[y1 + xm] + 4 * compG[idx] + 2 * compG[y1 + xp] +
+            compG[y2 + xm] + 2 * compG[y2 + x] + compG[y2 + xp]) / 16;
+        const b =
+          (compB[y0 + xm] + 2 * compB[y0 + x] + compB[y0 + xp] +
+            2 * compB[y1 + xm] + 4 * compB[idx] + 2 * compB[y1 + xp] +
+            compB[y2 + xm] + 2 * compB[y2 + x] + compB[y2 + xp]) / 16;
+        smR[idx] = r;
+        smG[idx] = g;
+        smB[idx] = b;
+        smLum[idx] = rgbLuminance(r, g, b);
+      }
+    }
+
+    // 2. Compute multi-channel Sobel gradient magnitude + quantized direction (0..3)
+    const gradMag = new Float32Array(total);
+    const gradDir = new Uint8Array(total);
+
+    for (let y = 1; y < h - 1; y++) {
       const row = y * w;
-      const rowUp = (y - step) * w;
-      const rowDn = (y + step) * w;
+      const rowUp = (y - 1) * w;
+      const rowDn = (y + 1) * w;
 
-      for (let x = step; x < w - step; x++) {
+      for (let x = 1; x < w - 1; x++) {
         const idx = row + x;
-        const a = compA[idx];
-        const lum = lumArr[idx];
-
-        // 1. Existing dark ink outlines inside colored art/sprites (prevents hollow double-lines)
-        if (a > 120 && (isDarkInkRgb(compR[idx], compG[idx], compB[idx]) || (lum < 82 && rgbChroma(compR[idx], compG[idx], compB[idx]) < 34))) {
-          edgeMask[idx] = 255;
-          continue;
-        }
-
-        // 2. Alpha silhouette edge (for transparent PNG sprites)
-        if (a > 128) {
-          const minNeighborA = Math.min(
-            compA[rowUp + x],
-            compA[rowDn + x],
-            compA[idx - step],
-            compA[idx + step],
-          );
-          if (minNeighborA < 80) {
-            edgeMask[idx] = 255;
-            continue;
-          }
-        }
-
-        // 3. Color-region Sobel gradient across R, G, B channels
         const gxR =
-          -compR[rowUp + x - step] +
-          compR[rowUp + x + step] -
-          2 * compR[idx - step] +
-          2 * compR[idx + step] -
-          compR[rowDn + x - step] +
-          compR[rowDn + x + step];
+          -smR[rowUp + x - 1] + smR[rowUp + x + 1] -
+          2 * smR[idx - 1] + 2 * smR[idx + 1] -
+          smR[rowDn + x - 1] + smR[rowDn + x + 1];
         const gyR =
-          -compR[rowUp + x - step] -
-          2 * compR[rowUp + x] -
-          compR[rowUp + x + step] +
-          compR[rowDn + x - step] +
-          2 * compR[rowDn + x] +
-          compR[rowDn + x + step];
+          -smR[rowUp + x - 1] - 2 * smR[rowUp + x] - smR[rowUp + x + 1] +
+          smR[rowDn + x - 1] + 2 * smR[rowDn + x] + smR[rowDn + x + 1];
 
         const gxG =
-          -compG[rowUp + x - step] +
-          compG[rowUp + x + step] -
-          2 * compG[idx - step] +
-          2 * compG[idx + step] -
-          compG[rowDn + x - step] +
-          compG[rowDn + x + step];
+          -smG[rowUp + x - 1] + smG[rowUp + x + 1] -
+          2 * smG[idx - 1] + 2 * smG[idx + 1] -
+          smG[rowDn + x - 1] + smG[rowDn + x + 1];
         const gyG =
-          -compG[rowUp + x - step] -
-          2 * compG[rowUp + x] -
-          compG[rowUp + x + step] +
-          compG[rowDn + x - step] +
-          2 * compG[rowDn + x] +
-          compG[rowDn + x + step];
+          -smG[rowUp + x - 1] - 2 * smG[rowUp + x] - smG[rowUp + x + 1] +
+          smG[rowDn + x - 1] + 2 * smG[rowDn + x] + smG[rowDn + x + 1];
 
         const gxB =
-          -compB[rowUp + x - step] +
-          compB[rowUp + x + step] -
-          2 * compB[idx - step] +
-          2 * compB[idx + step] -
-          compB[rowDn + x - step] +
-          compB[rowDn + x + step];
+          -smB[rowUp + x - 1] + smB[rowUp + x + 1] -
+          2 * smB[idx - 1] + 2 * smB[idx + 1] -
+          smB[rowDn + x - 1] + smB[rowDn + x + 1];
         const gyB =
-          -compB[rowUp + x - step] -
-          2 * compB[rowUp + x] -
-          compB[rowUp + x + step] +
-          compB[rowDn + x - step] +
-          2 * compB[rowDn + x] +
-          compB[rowDn + x + step];
+          -smB[rowUp + x - 1] - 2 * smB[rowUp + x] - smB[rowUp + x + 1] +
+          smB[rowDn + x - 1] + 2 * smB[rowDn + x] + smB[rowDn + x + 1];
 
-        const mag = Math.max(
-          Math.hypot(gxR, gyR),
-          Math.hypot(gxG, gyG),
-          Math.hypot(gxB, gyB),
-        );
+        const mR = Math.hypot(gxR, gyR);
+        const mG = Math.hypot(gxG, gyG);
+        const mB = Math.hypot(gxB, gyB);
 
-        if (mag > 145) {
-          edgeMask[idx] = Math.min(255, Math.round((mag - 120) * 2.2));
+        let mag = mR;
+        let domGx = gxR;
+        let domGy = gyR;
+        if (mG > mag) {
+          mag = mG;
+          domGx = gxG;
+          domGy = gyG;
+        }
+        if (mB > mag) {
+          mag = mB;
+          domGx = gxB;
+          domGy = gyB;
+        }
+
+        gradMag[idx] = mag;
+        // Quantize gradient normal to 0 (horiz), 1 (45deg), 2 (vert), 3 (135deg)
+        let angle = (Math.atan2(domGy, domGx) * 180) / Math.PI;
+        if (angle < 0) angle += 180;
+        if (angle < 22.5 || angle >= 157.5) gradDir[idx] = 0;
+        else if (angle < 67.5) gradDir[idx] = 1;
+        else if (angle < 112.5) gradDir[idx] = 2;
+        else gradDir[idx] = 3;
+      }
+    }
+
+    // 3. Canny Non-Maximum Suppression (NMS) + hysteresis keeps lines crisp and thin (1-2px)
+    const highThresh = cropRect ? 145 : 135;
+    const lowThresh = cropRect ? 75 : 70;
+    const nmsStrong = new Uint8Array(total);
+    const nmsWeak = new Uint8Array(total);
+
+    for (let y = 1; y < h - 1; y++) {
+      const row = y * w;
+      for (let x = 1; x < w - 1; x++) {
+        const idx = row + x;
+        const m = gradMag[idx];
+        if (m < lowThresh) continue;
+
+        const dir = gradDir[idx];
+        let n1 = 0;
+        let n2 = 0;
+        if (dir === 0) {
+          n1 = gradMag[idx - 1];
+          n2 = gradMag[idx + 1];
+        } else if (dir === 1) {
+          n1 = gradMag[idx - w - 1];
+          n2 = gradMag[idx + w + 1];
+        } else if (dir === 2) {
+          n1 = gradMag[idx - w];
+          n2 = gradMag[idx + w];
+        } else {
+          n1 = gradMag[idx - w + 1];
+          n2 = gradMag[idx + w - 1];
+        }
+
+        if (m >= n1 && m >= n2) {
+          if (m >= highThresh) nmsStrong[idx] = 1;
+          else nmsWeak[idx] = 1;
         }
       }
     }
 
-    // Light 1px dilation so thin 1px edges form solid closed flood-fill walls
-    for (let y = 0; y < h; y++) {
-      const row = y * w;
-      for (let x = 0; x < w; x++) {
-        const idx = row + x;
-        let strength = edgeMask[idx];
-        if (strength < 255) {
-          if (x > 0 && edgeMask[idx - 1] > 180) strength = Math.max(strength, 210);
-          else if (x + 1 < w && edgeMask[idx + 1] > 180) strength = Math.max(strength, 210);
-          else if (y > 0 && edgeMask[idx - w] > 180) strength = Math.max(strength, 210);
-          else if (y + 1 < h && edgeMask[idx + w] > 180) strength = Math.max(strength, 210);
+    // Promote weak NMS ridge pixels connected to strong edges (keeps contours unbroken without thickening)
+    const thinMask = new Uint8Array(total);
+    const stack: number[] = [];
+    for (let i = 0; i < total; i++) {
+      if (nmsStrong[i]) {
+        thinMask[i] = 1;
+        stack.push(i);
+      }
+    }
+    while (stack.length > 0) {
+      const cur = stack.pop()!;
+      const cx = cur % w;
+      const cy = (cur - cx) / w;
+      for (let dy = -1; dy <= 1; dy++) {
+        const ny = cy + dy;
+        if (ny < 1 || ny >= h - 1) continue;
+        for (let dx = -1; dx <= 1; dx++) {
+          if (dx === 0 && dy === 0) continue;
+          const nx = cx + dx;
+          if (nx < 1 || nx >= w - 1) continue;
+          const nIdx = ny * w + nx;
+          if (nmsWeak[nIdx] && !thinMask[nIdx]) {
+            thinMask[nIdx] = 1;
+            stack.push(nIdx);
+          }
         }
+      }
+    }
 
-        const i = idx * 4;
-        if (strength > 110) {
-          const ink = Math.max(24, Math.round(255 - (strength / 255) * 231));
-          dst[i] = ink;
-          dst[i + 1] = ink;
-          dst[i + 2] = ink;
-          dst[i + 3] = 255;
-        } else {
-          dst[i] = 255;
-          dst[i + 1] = 255;
-          dst[i + 2] = 255;
-          dst[i + 3] = 255;
+    // Also include crisp dark-ridge ink lines (narrow dark valleys like pen outlines inside art)
+    // without filling broad dark shadows solid black
+    const rRidge = 2;
+    for (let y = rRidge; y < h - rRidge; y++) {
+      const row = y * w;
+      for (let x = rRidge; x < w - rRidge; x++) {
+        const idx = row + x;
+        if (thinMask[idx]) continue;
+        const a = compA[idx];
+        // Transparent PNG sprite silhouette edge (1px crisp rim)
+        if (hasTransparency && a > 128) {
+          if (
+            compA[idx - 1] < 80 ||
+            compA[idx + 1] < 80 ||
+            compA[idx - w] < 80 ||
+            compA[idx + w] < 80
+          ) {
+            thinMask[idx] = 1;
+            continue;
+          }
         }
+        // Thin dark-ink valley detector: pixel is noticeably darker than surrounding ring
+        const centerLum = smLum[idx];
+        if (centerLum < 95) {
+          const ringAvg =
+            (smLum[idx - rRidge] +
+              smLum[idx + rRidge] +
+              smLum[idx - rRidge * w] +
+              smLum[idx + rRidge * w]) *
+            0.25;
+          if (ringAvg - centerLum > 36) {
+            thinMask[idx] = 1;
+          }
+        }
+      }
+    }
+
+    // 4. Despeckle isolated 1-2px noise dots, then bridge 8-connected diagonal corners only
+    const cleanMask = new Uint8Array(thinMask);
+    for (let y = 1; y < h - 1; y++) {
+      const row = y * w;
+      for (let x = 1; x < w - 1; x++) {
+        const idx = row + x;
+        if (!thinMask[idx]) continue;
+        const nCount =
+          thinMask[idx - w - 1] + thinMask[idx - w] + thinMask[idx - w + 1] +
+          thinMask[idx - 1] + thinMask[idx + 1] +
+          thinMask[idx + w - 1] + thinMask[idx + w] + thinMask[idx + w + 1];
+        if (nCount <= 1) cleanMask[idx] = 0;
+      }
+    }
+
+    const finalMask = new Uint8Array(cleanMask);
+    for (let y = 1; y < h - 1; y++) {
+      const row = y * w;
+      for (let x = 1; x < w - 1; x++) {
+        const idx = row + x;
+        if (!cleanMask[idx]) continue;
+        if (cleanMask[idx + w + 1] && !cleanMask[idx + 1] && !cleanMask[idx + w]) {
+          finalMask[idx + 1] = 1;
+        }
+        if (cleanMask[idx + w - 1] && !cleanMask[idx - 1] && !cleanMask[idx + w]) {
+          finalMask[idx - 1] = 1;
+        }
+      }
+    }
+
+    // 5. Render crisp, fine black ink (#18181B) on pure white (#FFFFFF)
+    for (let idx = 0, i = 0; idx < total; idx++, i += 4) {
+      if (finalMask[idx]) {
+        dst[i] = 24;
+        dst[i + 1] = 24;
+        dst[i + 2] = 27;
+        dst[i + 3] = 255;
+      } else {
+        dst[i] = 255;
+        dst[i + 1] = 255;
+        dst[i + 2] = 255;
+        dst[i + 3] = 255;
       }
     }
   }
