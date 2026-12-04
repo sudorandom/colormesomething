@@ -1,0 +1,122 @@
+name: Publish Stores
+
+on:
+  workflow_dispatch:
+    inputs:
+      ios_release:
+        description: Build signed iOS/iPad IPA, upload to TestFlight, and sync App Store metadata
+        type: boolean
+        default: false
+      ios_metadata_only:
+        description: Sync App Store Connect metadata and screenshots only
+        type: boolean
+        default: false
+      android_internal:
+        description: Build signed Android AAB and upload to Google Play Internal Testing
+        type: boolean
+        default: false
+      android_metadata_only:
+        description: Sync Google Play metadata and screenshots only
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  ios:
+    name: iOS App Store
+    if: inputs.ios_release || inputs.ios_metadata_only
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.3'
+      - name: Install Fastlane
+        run: gem install fastlane --no-document
+      - uses: pnpm/action-setup@v4
+        if: inputs.ios_release
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        if: inputs.ios_release
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: Build and sync iOS web bundle
+        if: inputs.ios_release
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm run build:mobile
+          pnpm exec cap sync ios
+      - name: Run Fastlane iOS
+        env:
+          APP_STORE_CONNECT_API_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          APP_STORE_CONNECT_API_KEY_B64: ${{ secrets.APP_STORE_CONNECT_API_KEY_B64 }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [ "${{ inputs.ios_release }}" = "true" ]; then
+            fastlane ios release
+          else
+            fastlane ios metadata
+          fi
+
+  android:
+    name: Google Play
+    if: inputs.android_internal || inputs.android_metadata_only
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.3'
+      - name: Install Fastlane
+        run: gem install fastlane --no-document
+      - uses: actions/setup-java@v5
+        if: inputs.android_internal
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: pnpm/action-setup@v4
+        if: inputs.android_internal
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        if: inputs.android_internal
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: Build and sync Android web bundle
+        if: inputs.android_internal
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm run build:mobile
+          pnpm exec cap sync android
+          chmod +x android/gradlew
+      - name: Decode Play service account and keystore
+        env:
+          GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+        run: |
+          echo "$GOOGLE_PLAY_SERVICE_ACCOUNT_JSON" > "$RUNNER_TEMP/play-service-account.json"
+          if [ "${{ inputs.android_internal }}" = "true" ]; then
+            echo "$ANDROID_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/upload.jks"
+          fi
+      - name: Run Fastlane Android
+        env:
+          SUPPLY_JSON_KEY: ${{ runner.temp }}/play-service-account.json
+          ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/upload.jks
+          ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ "${{ inputs.android_internal }}" = "true" ]; then
+            fastlane android internal
+          else
+            fastlane android metadata
+          fi
+      - name: Cleanup credentials
+        if: always()
+        run: rm -f "$RUNNER_TEMP/play-service-account.json" "$RUNNER_TEMP/upload.jks"

@@ -1,0 +1,1 @@
+Initial release of Color Me Something with 1,000+ coloring pages, Trace Mode lightbox, Replay Steps visual filmstrip timeline, stylus support, and self-contained editable PNG exports.

@@ -4,6 +4,7 @@ node_modules/
 dist/
 dist-app/
 release/
+fastlane/metadata/android/en-US/images/
 *.tsbuildinfo
 .DS_Store
 *.local

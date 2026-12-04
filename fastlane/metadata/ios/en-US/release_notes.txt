@@ -1,0 +1,1 @@
+Initial App Store release of Color Me Something with 1,000+ curated coloring pages, Trace Mode lightbox, Replay Steps visual filmstrip timeline, Apple Pencil support, and self-contained editable PNG exports.
