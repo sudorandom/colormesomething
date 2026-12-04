@@ -481,5 +481,6 @@ export function renderArtworkPreviewCanvas(
       ctx.drawImage(lineArt.lineOverlayCanvas, 0, 0, tw, th);
     }
   }
+  engine.dispose();
   return thumb;
 }

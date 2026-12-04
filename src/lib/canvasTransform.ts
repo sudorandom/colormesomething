@@ -1,0 +1,139 @@
+import { clamp } from './color';
+
+export interface CanvasView {
+  x: number;
+  y: number;
+  scale: number;
+  rotation: number; // radians
+}
+
+export const ROTATION_UNLOCK_RAD = (7 * Math.PI) / 180; // 7 deg deadzone from upright
+export const ROTATION_SNAP_RAD = (5 * Math.PI) / 180; // 5 deg magnetic snap to 0/90/180/-90
+
+export function normalizeAngle(rad: number): number {
+  let a = rad;
+  while (a > Math.PI) a -= Math.PI * 2;
+  while (a <= -Math.PI) a += Math.PI * 2;
+  return a;
+}
+
+/**
+ * Snaps an angle cleanly to the nearest 90-degree cardinal orientation when within `snapThresholdRad`.
+ */
+export function snapCardinalAngle(rad: number, snapThresholdRad = ROTATION_SNAP_RAD): number {
+  const norm = normalizeAngle(rad);
+  const cardinals = [0, Math.PI / 2, -Math.PI / 2, Math.PI, -Math.PI];
+  for (const target of cardinals) {
+    if (Math.abs(norm - target) <= snapThresholdRad) {
+      return target === -Math.PI ? Math.PI : target;
+    }
+  }
+  return norm;
+}
+
+/**
+ * Forward transform: canonical canvas pixel (px, py) -> stage CSS coordinates (sx, sy).
+ * Matches CSS `translate3d(x, y, 0) rotate(rotation rad) scale(scale)` with `transform-origin: 0 0`.
+ */
+export function canvasToStagePoint(
+  px: number,
+  py: number,
+  view: CanvasView,
+): { sx: number; sy: number } {
+  const cos = Math.cos(view.rotation);
+  const sin = Math.sin(view.rotation);
+  return {
+    sx: view.x + view.scale * (px * cos - py * sin),
+    sy: view.y + view.scale * (px * sin + py * cos),
+  };
+}
+
+/**
+ * Inverse transform: stage CSS coordinates (sx, sy) -> canonical canvas pixel (px, py).
+ */
+export function stageToCanvasPoint(
+  sx: number,
+  sy: number,
+  view: CanvasView,
+): { px: number; py: number } {
+  const dx = sx - view.x;
+  const dy = sy - view.y;
+  const cos = Math.cos(view.rotation);
+  const sin = Math.sin(view.rotation);
+  return {
+    px: (dx * cos + dy * sin) / view.scale,
+    py: (-dx * sin + dy * cos) / view.scale,
+  };
+}
+
+/**
+ * Computes the next CanvasView for a combined 2-finger pinch + rotate + pan gesture,
+ * keeping the exact canvas point that started under `(startMidX, startMidY)` locked
+ * directly beneath `(currMidX, currMidY)`.
+ */
+export function computePinchRotateView(params: {
+  startView: CanvasView;
+  startDist: number;
+  startMidX: number;
+  startMidY: number;
+  currDist: number;
+  currMidX: number;
+  currMidY: number;
+  nextRotation: number;
+  minScale: number;
+  maxScale: number;
+}): CanvasView {
+  const {
+    startView,
+    startDist,
+    startMidX,
+    startMidY,
+    currDist,
+    currMidX,
+    currMidY,
+    nextRotation,
+    minScale,
+    maxScale,
+  } = params;
+
+  const nextScale = clamp(startView.scale * (currDist / Math.max(8, startDist)), minScale, maxScale);
+  const scaleRatio = nextScale / startView.scale;
+  const dTheta = nextRotation - startView.rotation;
+  const cos = Math.cos(dTheta);
+  const sin = Math.sin(dTheta);
+
+  const ux = startMidX - startView.x;
+  const uy = startMidY - startView.y;
+  const rx = scaleRatio * (ux * cos - uy * sin);
+  const ry = scaleRatio * (ux * sin + uy * cos);
+
+  return {
+    x: currMidX - rx,
+    y: currMidY - ry,
+    scale: nextScale,
+    rotation: nextRotation,
+  };
+}
+
+/**
+ * Rotates the current view to `targetRotation` around a stage pivot `(pivotX, pivotY)`
+ * without shifting the canvas point under the pivot.
+ */
+export function rotateViewAroundPivot(
+  view: CanvasView,
+  targetRotation: number,
+  pivotX: number,
+  pivotY: number,
+): CanvasView {
+  const dTheta = targetRotation - view.rotation;
+  const cos = Math.cos(dTheta);
+  const sin = Math.sin(dTheta);
+  const ux = pivotX - view.x;
+  const uy = pivotY - view.y;
+  return {
+    ...view,
+    x: pivotX - (ux * cos - uy * sin),
+    y: pivotY - (ux * sin + uy * cos),
+    rotation: targetRotation,
+  };
+}

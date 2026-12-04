@@ -7,8 +7,24 @@ import {
   LOAD_REVEAL_MAX_MS,
 } from '../artworkEngine';
 import { hexToHsv, hexToRgb, hsvToHex, normalizeHex, rgbToHex } from '../color';
+import {
+  canvasToStagePoint,
+  computePinchRotateView,
+  rotateViewAroundPivot,
+  snapCardinalAngle,
+  stageToCanvasPoint,
+} from '../canvasTransform';
 import { computeDynamicFloodFill, computeFloodFillRegion } from '../floodFill';
 import { convertColoredSvgToLineArt, extractPaletteFromSvg } from '../lineArt';
+import {
+  crc32,
+  embedArtworkInPng,
+  extractArtworkFromPng,
+  isPngBytes,
+  PNG_ARTWORK_KEYWORD,
+  PNG_SIGNATURE,
+} from '../pngArtwork';
+import { createZipArchive, extractZipArchive, isZipBytes } from '../zipArchive';
 import {
   computeThumbnailKey,
   countArtworkOps,
@@ -35,6 +51,7 @@ import {
   computeInkNibOffset,
   computeInkSpeedScale,
   createSeededRng,
+  getStrokePreviewDiameterPx,
   INK_DEFAULT_SPEED,
 } from '../strokeRenderer';
 import {
@@ -43,10 +60,11 @@ import {
   COLORING_SHEETS,
   getDefaultPaletteForSheet,
   getSheetById,
+  INCLUDE_POKEMON,
   isBlankSheetId,
   SHEET_CATEGORIES,
 } from '../../types/sheets';
-import { humanizeFilename, parsePackSourceUrl } from '../customPacks';
+import { humanizeFilename, inferTcgCardCropPreset, parsePackSourceUrl } from '../customPacks';
 
 describe('Protobuf operation-log save model', () => {
   it('round-trips ordered strokes, fills, opacity, pressure, tilt, and undo cursor', () => {
@@ -153,17 +171,18 @@ describe('Protobuf operation-log save model', () => {
   });
 
   it('round-trips custom per-page quick-select palette colors in protobuf and provides sheet defaults', () => {
-    const glaceonDefaults = getDefaultPaletteForSheet('pokemon-glaceon');
-    expect(glaceonDefaults).toHaveLength(6);
-    expect(glaceonDefaults[0]).toBe('#007A95'); // Glaceon icy teal hero swatch
+    const sleighDefaults = getDefaultPaletteForSheet('christmas-sleigh');
+    expect(sleighDefaults).toHaveLength(6);
+    expect(sleighDefaults[0]).toBe('#D62828');
 
-    const cardGlaceonDefaults = getDefaultPaletteForSheet('card-glaceon-prismatic');
-    expect(cardGlaceonDefaults).toHaveLength(6);
+    const pumpkinDefaults = getDefaultPaletteForSheet('holiday-halloween-pumpkin');
+    expect(pumpkinDefaults).toHaveLength(6);
+    expect(pumpkinDefaults[0]).toBe('#F77F00');
 
     const customPalette = ['#00A0CF', '#D2ECFA', '#FF99C8', '#2B2D42'];
     const base = createNewArtwork({
-      sheetId: 'pokemon-glaceon',
-      sheetTitle: 'Glaceon',
+      sheetId: 'christmas-sleigh',
+      sheetTitle: "Santa's Sleigh & Reindeer",
       paletteColors: customPalette,
     });
     const decoded = decodeArtwork(encodeArtwork(base));
@@ -565,6 +584,58 @@ describe('Color and deterministic RNG helpers', () => {
     expect(computeInkSpeedScale(afterSlow)).toBeGreaterThan(computeInkSpeedScale(afterFast));
   });
 
+  it('maps canvas coordinates accurately under arbitrary rotation and keeps 2-finger pinch pivot locked', () => {
+    const view = { x: 140, y: 95, scale: 1.45, rotation: 0.64 };
+    const stagePt = canvasToStagePoint(312, 488, view);
+    const back = stageToCanvasPoint(stagePt.sx, stagePt.sy, view);
+    expect(back.px).toBeCloseTo(312, 5);
+    expect(back.py).toBeCloseTo(488, 5);
+
+    // Combined 2-finger pinch + rotate + pan keeps the exact canvas point locked under the midpoint
+    const startMidX = 420;
+    const startMidY = 310;
+    const beforeCanvas = stageToCanvasPoint(startMidX, startMidY, view);
+    const nextView = computePinchRotateView({
+      startView: view,
+      startDist: 160,
+      startMidX,
+      startMidY,
+      currDist: 240,
+      currMidX: 485,
+      currMidY: 365,
+      nextRotation: 1.25,
+      minScale: 0.2,
+      maxScale: 6,
+    });
+    const afterCanvas = stageToCanvasPoint(485, 365, nextView);
+    expect(afterCanvas.px).toBeCloseTo(beforeCanvas.px, 4);
+    expect(afterCanvas.py).toBeCloseTo(beforeCanvas.py, 4);
+
+    // Resetting rotation around a pivot keeps that pivot's canvas point stationary
+    const straightened = rotateViewAroundPivot(nextView, 0, 500, 400);
+    const pivotBefore = stageToCanvasPoint(500, 400, nextView);
+    const pivotAfter = stageToCanvasPoint(500, 400, straightened);
+    expect(pivotAfter.px).toBeCloseTo(pivotBefore.px, 4);
+    expect(pivotAfter.py).toBeCloseTo(pivotBefore.py, 4);
+
+    // Magnetic cardinal snap levels angles within 5 deg of 0/90/180/-90
+    expect(snapCardinalAngle((3 * Math.PI) / 180)).toBe(0);
+    expect(snapCardinalAngle((92 * Math.PI) / 180)).toBeCloseTo(Math.PI / 2, 6);
+    expect(snapCardinalAngle((32 * Math.PI) / 180)).toBeCloseTo((32 * Math.PI) / 180, 6);
+  });
+
+  it('computes per-tool brush preview diameters proportional to size and canvas width', () => {
+    const smallMarker = getStrokePreviewDiameterPx(0.02, 1000, StrokeTool.MARKER);
+    const largeMarker = getStrokePreviewDiameterPx(0.06, 1000, StrokeTool.MARKER);
+    expect(largeMarker).toBeCloseTo(smallMarker * 3, 4);
+
+    const pencil = getStrokePreviewDiameterPx(0.04, 1000, StrokeTool.PENCIL);
+    const marker = getStrokePreviewDiameterPx(0.04, 1000, StrokeTool.MARKER);
+    const eraser = getStrokePreviewDiameterPx(0.04, 1000, StrokeTool.ERASER);
+    expect(pencil).toBeLessThan(marker);
+    expect(marker).toBeLessThan(eraser);
+  });
+
   it('spreads load reveal across a 750ms span while keeping small fill counts visible', () => {
     expect(computeLoadRevealDurationMs(0)).toBe(0);
     expect(computeLoadRevealDurationMs(1)).toBe(220);
@@ -603,6 +674,25 @@ describe('Color and deterministic RNG helpers', () => {
 
     expect(humanizeFilename('spooky_haunted-house.svg')).toBe('Spooky Haunted House');
     expect(() => parsePackSourceUrl('not-a-url')).toThrow();
+
+    expect(
+      inferTcgCardCropPreset({ id: 'sv3pt5-166', rarity: 'Illustration Rare', subtypes: ['Basic'] }),
+    ).toBe('fullart');
+    expect(
+      inferTcgCardCropPreset({ id: 'sv3pt5-199', rarity: 'Special Illustration Rare', subtypes: ['Stage 2', 'ex'] }),
+    ).toBe('fullart');
+    expect(
+      inferTcgCardCropPreset({ id: 'swsh7-125', rarity: 'Rare Holo VMAX', subtypes: ['VMAX'] }),
+    ).toBe('fullart');
+    expect(
+      inferTcgCardCropPreset({ id: 'base1-58', rarity: 'Common', subtypes: ['Basic'] }),
+    ).toBe('wotc');
+    expect(
+      inferTcgCardCropPreset({ id: 'xy3-19', rarity: 'Rare', subtypes: ['Stage 1'] }),
+    ).toBe('classic_modern');
+    expect(
+      inferTcgCardCropPreset({ id: 'sv3pt5-1', rarity: 'Common', subtypes: ['Basic'] }),
+    ).toBe('sv');
   });
 
   it('converts colored SVGs into B&W line art with extracted palettes while leaving B&W SVGs untouched', () => {
@@ -652,8 +742,20 @@ describe('Color and deterministic RNG helpers', () => {
     for (const cat of validCategories) {
       expect(counts.get(cat) ?? 0).toBeGreaterThanOrEqual(20);
     }
-    expect(SHEET_CATEGORIES[1].id).toBe('pokemon');
-    expect(SHEET_CATEGORIES[2].id).toBe('shapes');
+    if (INCLUDE_POKEMON) {
+      expect(SHEET_CATEGORIES[1].id).toBe('pokemon');
+      expect(SHEET_CATEGORIES[2].id).toBe('shapes');
+      const pikachu = getSheetById('pokemon-dw-25');
+      expect(pikachu?.title).toBe('Pikachu');
+      expect(pikachu?.svgUrl).toContain('PokeAPI/sprites/master/sprites/pokemon/other/dream-world/25.svg');
+    } else {
+      expect(SHEET_CATEGORIES.some((c) => c.id === 'pokemon')).toBe(false);
+      expect(COLORING_SHEETS.some((s) => s.category === 'pokemon')).toBe(false);
+    }
+    expect(validCategories.has('open-archive')).toBe(true);
+    expect(validCategories.has('pastelki')).toBe(true);
+    expect(counts.get('open-archive')).toBeGreaterThanOrEqual(70);
+    expect(counts.get('pastelki')).toBeGreaterThanOrEqual(600);
     expect(getSheetById('shapes-circle')?.category).toBe('shapes');
     expect(getSheetById('shapes-cathedral-rose-window')?.category).toBe('shapes');
     expect(getSheetById('holiday-halloween-pumpkin')?.category).toBe('holidays');
@@ -663,5 +765,145 @@ describe('Color and deterministic RNG helpers', () => {
     expect(getSheetById('mythical-stained-glass-phoenix')?.category).toBe('mythical');
     expect(getSheetById('vehicles-stained-glass-sailboat')?.category).toBe('vehicles');
     expect(getSheetById('nature-elephant-mandala')?.category).toBe('nature');
+  });
+});
+
+function buildMinimal1x1Png(): Uint8Array {
+  // Valid 1x1 RGBA white PNG
+  return new Uint8Array([
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+    0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+    0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+    0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4, 0x89,
+    0x00, 0x00, 0x00, 0x0d, 0x49, 0x44, 0x41, 0x54,
+    0x78, 0x9c, 0x63, 0xf8, 0xcf, 0xc0, 0xf0, 0x1f,
+    0x00, 0x05, 0x00, 0x01, 0xff, 0x89, 0x99, 0x3d, 0x1d,
+    0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44,
+    0xae, 0x42, 0x60, 0x82,
+  ]);
+}
+
+describe('PNG embedded stroke data', () => {
+  it('embeds and round-trips SavedArtwork inside a valid PNG tEXt chunk before IEND', async () => {
+    const basePng = buildMinimal1x1Png();
+    expect(isPngBytes(basePng)).toBe(true);
+    expect(await extractArtworkFromPng(basePng)).toBeNull();
+    expect(await extractArtworkFromPng(new Uint8Array([1, 2, 3, 4]))).toBeNull();
+
+    const base = createNewArtwork({
+      sheetId: 'custom-dragon',
+      sheetTitle: 'My Dragon 🐉',
+      customSheetSvg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="40" fill="none" stroke="#000"/></svg>',
+      traceMode: true,
+      paletteColors: ['#E63946', '#2A9D8F', '#F4A261'],
+    });
+    const stroke = createStrokeOp({
+      tool: StrokeTool.PEN,
+      color: '#1C1C1E',
+      opacity: 0.9,
+      size: 0.025,
+      seed: 77,
+      points: [
+        { x: 0.1, y: 0.2, pressure: 0.5, tilt: 0.1, dtMs: 0 },
+        { x: 0.4, y: 0.6, pressure: 0.85, tilt: 0.2, dtMs: 18 },
+      ],
+    });
+    const fill = createFillOp({
+      x: 0.5,
+      y: 0.5,
+      color: '#2A9D8F',
+      opacity: 1,
+      dynamicBoundary: true,
+    });
+    const artwork = stampArtworkWrite(
+      create(SavedArtworkSchema, {
+        ...base,
+        operations: [stroke, fill],
+        cursor: 2,
+      }),
+      { version: 'v2.0.0', platform: 'macOS / Chrome' },
+    );
+
+    const embeddedPng = await embedArtworkInPng(basePng, artwork);
+    expect(isPngBytes(embeddedPng)).toBe(true);
+
+    // Walk every chunk in the output PNG and verify structure, ordering, and CRC32
+    const view = new DataView(embeddedPng.buffer, embeddedPng.byteOffset, embeddedPng.byteLength);
+    const chunkTypes: string[] = [];
+    let offset = PNG_SIGNATURE.length;
+    while (offset < embeddedPng.length) {
+      const len = view.getUint32(offset, false);
+      const type = String.fromCharCode(...embeddedPng.subarray(offset + 4, offset + 8));
+      const storedCrc = view.getUint32(offset + 8 + len, false);
+      const computedCrc = crc32(embeddedPng, offset + 4, offset + 8 + len);
+      expect(storedCrc).toBe(computedCrc);
+      chunkTypes.push(type);
+      offset += 12 + len;
+    }
+    expect(offset).toBe(embeddedPng.length);
+    expect(chunkTypes).toEqual(['IHDR', 'IDAT', 'tEXt', 'IEND']);
+
+    const extracted = await extractArtworkFromPng(embeddedPng);
+    expect(extracted).not.toBeNull();
+    expect(extracted!.id).toBe(artwork.id);
+    expect(extracted!.sheetId).toBe('custom-dragon');
+    expect(extracted!.sheetTitle).toBe('My Dragon 🐉');
+    expect(extracted!.traceMode).toBe(true);
+    expect(extracted!.paletteColors).toEqual(['#E63946', '#2A9D8F', '#F4A261']);
+    expect(extracted!.customSheetSvg).toContain('<circle');
+    expect(extracted!.cursor).toBe(2);
+    expect(extracted!.operations).toHaveLength(2);
+    expect(extracted!.metadata?.lastWrittenByVersion).toBe('v2.0.0');
+    if (extracted!.operations[0].action.case === 'stroke') {
+      expect(extracted!.operations[0].action.value.tool).toBe(StrokeTool.PEN);
+      expect(extracted!.operations[0].action.value.points).toHaveLength(2);
+    }
+
+    // Re-embedding replaces the existing chunk rather than duplicating it
+    const updated = create(SavedArtworkSchema, {
+      ...artwork,
+      sheetTitle: 'Updated Dragon',
+    });
+    const reEmbedded = await embedArtworkInPng(embeddedPng, updated);
+    const decodedText = new TextDecoder('latin1').decode(reEmbedded);
+    expect(decodedText.split(PNG_ARTWORK_KEYWORD).length - 1).toBe(1);
+    const extractedAgain = await extractArtworkFromPng(reEmbedded);
+    expect(extractedAgain?.sheetTitle).toBe('Updated Dragon');
+  });
+
+  it('packs and extracts a ZIP archive of multiple embedded-artwork PNGs', async () => {
+    const basePng = buildMinimal1x1Png();
+    const art1 = createNewArtwork({
+      sheetId: 'christmas-hot-cocoa',
+      sheetTitle: 'Christmas Hot Cocoa & Cookies',
+    });
+    const art2 = createNewArtwork({
+      sheetId: 'christmas-puppy-gift',
+      sheetTitle: 'Christmas Puppy in a Gift Box',
+    });
+
+    const png1 = await embedArtworkInPng(basePng, art1);
+    const png2 = await embedArtworkInPng(basePng, art2);
+
+    const zipBytes = createZipArchive([
+      { name: 'christmas-hot-cocoa.png', data: png1 },
+      { name: 'christmas-puppy-gift.png', data: png2 },
+      { name: '__MACOSX/._christmas-hot-cocoa.png', data: new Uint8Array([1, 2, 3]) },
+    ]);
+    expect(isZipBytes(zipBytes)).toBe(true);
+
+    const extracted = await extractZipArchive(zipBytes);
+    expect(extracted).toHaveLength(2);
+    expect(extracted.map((e) => e.name)).toEqual([
+      'christmas-hot-cocoa.png',
+      'christmas-puppy-gift.png',
+    ]);
+
+    const restored1 = await extractArtworkFromPng(extracted[0].data);
+    const restored2 = await extractArtworkFromPng(extracted[1].data);
+    expect(restored1?.id).toBe(art1.id);
+    expect(restored1?.sheetTitle).toBe('Christmas Hot Cocoa & Cookies');
+    expect(restored2?.id).toBe(art2.id);
+    expect(restored2?.sheetTitle).toBe('Christmas Puppy in a Gift Box');
   });
 });

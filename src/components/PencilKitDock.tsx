@@ -9,7 +9,6 @@ interface PencilKitDockProps {
   activeTool: DockToolId;
   color: string;
   opacity: number;
-  brushSize: number;
   paletteColors: string[];
   selectedSwatchIndex: number | null;
   eyedropperActive: boolean;
@@ -298,7 +297,6 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
   activeTool,
   color,
   opacity,
-  brushSize,
   paletteColors,
   selectedSwatchIndex,
   eyedropperActive,
@@ -443,9 +441,6 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
     );
   }
 
-  // Visual indicator of stroke width shown subtly when a drawing tool is active
-  const sizeBadgePx = Math.round(5 + ((brushSize - 0.008) / (0.085 - 0.008)) * 8);
-
   return (
     <div className="pk-dock-wrap" onPointerDown={(e) => e.stopPropagation()}>
       <div className="pk-capsule" role="toolbar" aria-label="Drawing tools and colors">
@@ -481,17 +476,6 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
                   {tool.id === 'crayon' && <CrayonToolSvg color={color} opacity={opacity} />}
                   {tool.id === 'eraser' && <EraserToolSvg />}
                 </span>
-                {isSelected && tool.id !== 'fill' && (
-                  <span
-                    className="pk-tool-size-pip"
-                    style={{
-                      width: sizeBadgePx,
-                      height: sizeBadgePx,
-                      backgroundColor: tool.id === 'eraser' ? '#8E8E93' : color,
-                    }}
-                    aria-hidden="true"
-                  />
-                )}
               </button>
             );
           })}

@@ -1,7 +1,7 @@
 {
-  "name": "Coloring",
-  "short_name": "Coloring",
-  "description": "Touch and Apple Pencil coloring and learn-to-draw studio with 250+ crisp coloring pages.",
+  "name": "Color Me Something",
+  "short_name": "Color Me",
+  "description": "A simple coloring app with no ads and no upsells. Fill, draw, and trace with Apple Pencil, touch, or mouse.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#F2F2F7",

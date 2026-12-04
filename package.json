@@ -1,11 +1,13 @@
 {
-  "name": "coloring-kmcd-dev",
+  "name": "color-me-something",
   "private": true,
   "version": "1.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "build:mobile": "tsc -b && VITE_MOBILE_BUILD=true vite build",
+    "fetch-catalogs": "node scripts/fetch-catalogs.mjs --refresh",
     "preview": "vite preview",
     "test": "vitest run",
     "proto:gen": "protoc --plugin=protoc-gen-es=./node_modules/.bin/protoc-gen-es --es_out=src/gen --es_opt=target=ts -I proto proto/coloring/v1/artwork.proto",

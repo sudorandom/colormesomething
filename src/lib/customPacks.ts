@@ -1,5 +1,11 @@
 import { convertUploadedFileToLineArt } from './lineArt';
-import { FALLBACK_QUICK_COLORS, type ColoringSheet, type SheetDifficulty } from '../types/sheets';
+import {
+  FALLBACK_QUICK_COLORS,
+  INCLUDE_POKEMON,
+  type CardCropPreset,
+  type ColoringSheet,
+  type SheetDifficulty,
+} from '../types/sheets';
 
 export interface CustomCategorySheet {
   id: string;
@@ -9,6 +15,8 @@ export interface CustomCategorySheet {
   svgUrl: string;
   /** Cached or locally uploaded inline SVG markup */
   inlineSvg?: string;
+  /** Optional crop preset for remote card illustrations (full art vs standard art box) */
+  cropPreset?: CardCropPreset;
   suggestedColors?: string[];
 }
 
@@ -42,11 +50,15 @@ const PACKS_STORE_NAME = 'categories';
  * or replace with any GitHub repo / folder / pack.json URL of their own.
  */
 export const SAMPLE_GITHUB_PACK_PRESETS: { label: string; categoryName: string; url: string }[] = [
-  {
-    label: 'PokeAPI Dream World',
-    categoryName: 'Dream World',
-    url: 'https://github.com/PokeAPI/sprites/tree/master/sprites/pokemon/other/dream-world',
-  },
+  ...(INCLUDE_POKEMON
+    ? [
+        {
+          label: 'Pokémon TCG 151 Cards',
+          categoryName: 'TCG 151 Cards',
+          url: 'https://github.com/PokemonTCG/pokemon-tcg-data/blob/master/cards/en/sv3pt5.json',
+        },
+      ]
+    : []),
   {
     label: 'Pastelki Assets',
     categoryName: 'Pastelki',
@@ -56,11 +68,6 @@ export const SAMPLE_GITHUB_PACK_PRESETS: { label: string; categoryName: string; 
     label: 'Open Coloring Archive',
     categoryName: 'Open Archive',
     url: 'https://github.com/pavelkukov/coloring-pages/tree/master/images',
-  },
-  {
-    label: 'Pokémon TCG 151 Cards',
-    categoryName: 'TCG 151 Cards',
-    url: 'https://github.com/PokemonTCG/pokemon-tcg-data/blob/master/cards/en/sv3pt5.json',
   },
 ];
 
@@ -226,6 +233,9 @@ interface RawManifestItem {
   name?: string;
   number?: string;
   supertype?: string;
+  subtypes?: string[];
+  rarity?: string;
+  cropPreset?: CardCropPreset;
   svgUrl?: string;
   url?: string;
   file?: string;
@@ -236,6 +246,51 @@ interface RawManifestItem {
   difficulty?: string;
   suggestedColors?: string[];
   palette?: string[];
+}
+
+const FULL_ART_RARITY_RE =
+  /\b(illustration|ultra|hyper|double|secret|rainbow|shiny|amazing|radiant|trainer gallery|ace spec|full art|special)\b/i;
+const FULL_ART_SUBTYPE_SET = new Set([
+  'ex',
+  'gx',
+  'v',
+  'vmax',
+  'vstar',
+  'v-union',
+  'tag team',
+  'mega',
+  'break',
+  'radiant',
+]);
+
+/**
+ * Infers whether a Pokemon TCG card entry from pokemon-tcg-data is full-art
+ * (spanning the entire card) or framed inside a standard era illustration window.
+ */
+export function inferTcgCardCropPreset(item: {
+  id?: string;
+  rarity?: string;
+  subtypes?: string[];
+}): CardCropPreset {
+  const rarity = (item.rarity || '').trim();
+  if (rarity && FULL_ART_RARITY_RE.test(rarity)) {
+    return 'fullart';
+  }
+  if (Array.isArray(item.subtypes)) {
+    for (const st of item.subtypes) {
+      if (FULL_ART_SUBTYPE_SET.has(st.trim().toLowerCase())) {
+        return 'fullart';
+      }
+    }
+  }
+  const setId = (item.id || '').split('-')[0].toLowerCase();
+  if (/^(?:base|jungle|fossil|neo|gym|ecard)/.test(setId)) {
+    return 'wotc';
+  }
+  if (/^(?:dp|pl|hgss|bw|xy|sm|ex)/.test(setId)) {
+    return 'classic_modern';
+  }
+  return 'sv';
 }
 
 function resolveSheetUrl(raw: string, baseRawUrl?: string): string {
@@ -299,11 +354,16 @@ function parseManifestJson(
       : Array.isArray(item.palette)
         ? item.palette
         : undefined;
+    const isTcgCardItem = Boolean(item.images && (item.supertype || item.rarity || item.subtypes));
+    const cropPreset: CardCropPreset | undefined =
+      item.cropPreset ?? (isTcgCardItem ? inferTcgCardCropPreset(item) : undefined);
+
     sheets.push({
       id: `${categoryId}:${item.id || `item-${i}`}`,
       title,
       difficulty: diff,
       svgUrl: resolvedUrl,
+      cropPreset,
       suggestedColors: colors && colors.length > 0 ? colors.slice(0, 6) : [...FALLBACK_QUICK_COLORS],
     });
   }
@@ -527,6 +587,7 @@ export function customSheetToColoringSheet(
     difficulty: sheet.difficulty,
     svgUrl: previewSrc,
     inlineSvg: sheet.inlineSvg,
+    cropPreset: sheet.cropPreset,
     suggestedColors: sheet.suggestedColors ?? [...FALLBACK_QUICK_COLORS],
     sourceName: category.label,
     author: 'Custom Category',

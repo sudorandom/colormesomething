@@ -8,7 +8,9 @@ import {
   FolderPlus,
   IceCreamCone,
   LayoutGrid,
+  Library,
   Link2,
+  Palette,
   PartyPopper,
   Plus,
   RefreshCw,
@@ -33,6 +35,7 @@ import {
   type CustomCategory,
 } from '../lib/customPacks';
 import { convertUploadedFileToSvg, prepareLineArt } from '../lib/lineArt';
+import { extractArtworkFromPng, isPngBytes } from '../lib/pngArtwork';
 import {
   computeThumbnailKey,
   countArtworkOps,
@@ -41,6 +44,7 @@ import {
 import {
   COLORING_SHEETS,
   getSheetById,
+  INCLUDE_POKEMON,
   isBlankSheetId,
   SHEET_CATEGORIES,
   type ColoringSheet,
@@ -97,9 +101,13 @@ const CategoryIcon: React.FC<{ id: SheetCategory; isRemoteCustom?: boolean }> = 
     case 'vehicles':
       return <Car size={14} aria-hidden="true" />;
     case 'pokemon':
-      return <PokeballIcon size={14} />;
+      return INCLUDE_POKEMON ? <PokeballIcon size={14} /> : <Shapes size={14} aria-hidden="true" />;
     case 'shapes':
       return <Shapes size={14} aria-hidden="true" />;
+    case 'open-archive':
+      return <Library size={14} aria-hidden="true" />;
+    case 'pastelki':
+      return <Palette size={14} aria-hidden="true" />;
     default:
       return isRemoteCustom ? (
         <Link2 size={14} aria-hidden="true" />
@@ -518,11 +526,19 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
     if (!file) return;
     setUploading(true);
     try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      if (isPngBytes(bytes)) {
+        const embedded = await extractArtworkFromPng(bytes);
+        if (embedded) {
+          onImportArchive(file);
+          return;
+        }
+      }
       const svg = await convertUploadedFileToSvg(file);
       const cleanName = file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim() || 'Custom Page';
       onUploadCustomSheet(cleanName, svg);
     } catch {
-      alert('Could not read that image file. Try a black-and-white SVG, PNG, or JPG coloring page.');
+      alert('Could not read that image file. Try a PNG, JPG, or SVG coloring page.');
     } finally {
       setUploading(false);
     }
@@ -934,7 +950,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                 <input
                   ref={archiveFileRef}
                   type="file"
-                  accept=".json,.gz,.json.gz,.pb,.bin,application/json,application/gzip,application/x-gzip,application/octet-stream"
+                  accept=".zip,application/zip,.png,image/png,.json,.gz,.json.gz,.pb,.bin,application/json,application/gzip,application/x-gzip,application/octet-stream"
                   style={{ display: 'none' }}
                   onChange={(e) => {
                     const f = e.target.files?.[0];
@@ -957,7 +973,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                   onClick={onExportArchive}
                 >
                   <Download size={16} />
-                  <span>Backup (.json.gz)</span>
+                  <span>Backup (.zip)</span>
                 </button>
               </div>
             </div>
@@ -1068,10 +1084,12 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
         <div className="gallery-body">
           <div className="gallery-inner">
             <p className="credits-intro">
-              Original sheets are released under CC0-1.0. Open-licensed bundled sheets include
-              Pastelki Assets (MIT) converted to black-line drawings and Vector Coloring Pages
-              (CC-BY-SA-4.0 / Public Domain). Pokémon sheets are included for personal,
-              non-commercial coloring.
+              Original sheets in Color Me Something are released under CC0-1.0. Open-licensed
+              collections include Pastelki Assets (MIT; the Pastelki name and logo belong to
+              pastelki.club) and Open Coloring Archive (CC-BY-SA-4.0 / Public Domain).
+              {INCLUDE_POKEMON
+                ? ' PokéAPI Dream World artwork is loaded for personal, non-commercial coloring.'
+                : ''}
             </p>
             <div className="credits-list">
               {COLORING_SHEETS.map((sheet) => (

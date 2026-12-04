@@ -5,12 +5,12 @@ import {
   Download,
   Eye,
   EyeOff,
-  FileCode2,
   FilePlus2,
   LayoutGrid,
   MoreHorizontal,
   PenTool,
   Play,
+  Printer,
   Redo2,
   RotateCcw,
   Share,
@@ -28,9 +28,19 @@ import { ColorPickerPopover } from './components/ColorPickerPopover';
 import { GalleryModal, type GalleryViewState } from './components/GalleryModal';
 import { PencilKitDock, type DockToolId } from './components/PencilKitDock';
 import { ToolOptionsPopover } from './components/ToolOptionsPopover';
+import { renderArtworkPreviewCanvas } from './lib/artworkEngine';
 import { normalizeHex } from './lib/color';
-import { fetchRemoteSheetAsLineArt } from './lib/lineArt';
+import { convertUploadedFileToSvg, fetchRemoteSheetAsLineArt, prepareLineArt } from './lib/lineArt';
 import {
+  dataUrlToUint8Array,
+  embedArtworkInPng,
+  embedArtworkInPngBlob,
+  extractArtworkFromPng,
+  isPngBytes,
+} from './lib/pngArtwork';
+import { createZipArchive, extractZipArchive, isZipBytes, type ZipEntry } from './lib/zipArchive';
+import {
+  customSheetToColoringSheet,
   deleteCustomCategory,
   listCustomCategories,
   saveCustomCategory,
@@ -41,10 +51,6 @@ import {
   createNewArtwork,
   decodeBackupBytes,
   deleteArtwork,
-  encodeArchiveGzippedJson,
-  encodeArchiveJson,
-  encodeArtworkGzippedJson,
-  encodeArtworkJson,
   listArtworks,
   saveArtwork,
   saveArtworkThumbnail,
@@ -66,6 +72,37 @@ import {
 const DEFAULT_SHEET = COLORING_SHEETS[0];
 const DEFAULT_SHEET_PALETTE = getDefaultPaletteForSheet(DEFAULT_SHEET.id);
 const TRACE_DEFAULT_COLOR = '#1C1C1E';
+
+type LastOpenedState =
+  | { kind: 'saved'; artworkId: string }
+  | { kind: 'sheet'; sheetId: string; traceMode?: boolean };
+
+const LAST_OPENED_STORAGE_KEY = 'squirrel-coloring-last-opened-v1';
+
+function readLastOpened(): LastOpenedState | null {
+  try {
+    const raw = localStorage.getItem(LAST_OPENED_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<LastOpenedState>;
+    if (parsed.kind === 'saved' && typeof parsed.artworkId === 'string' && parsed.artworkId) {
+      return { kind: 'saved', artworkId: parsed.artworkId };
+    }
+    if (parsed.kind === 'sheet' && typeof parsed.sheetId === 'string' && parsed.sheetId) {
+      return { kind: 'sheet', sheetId: parsed.sheetId, traceMode: Boolean(parsed.traceMode) };
+    }
+  } catch {
+    // Ignore storage read errors
+  }
+  return null;
+}
+
+function writeLastOpened(next: LastOpenedState): void {
+  try {
+    localStorage.setItem(LAST_OPENED_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
 
 const DEFAULT_TOOL_SIZES: Record<Exclude<DockToolId, 'fill'>, number> = {
   pencil: 0.016,
@@ -195,56 +232,155 @@ export function App() {
 
   useEffect(() => {
     let active = true;
-    refreshSavedList().then((items) => {
-      if (!active) return;
-      if (items.length > 0) {
-        const latest = stampArtworkRead(items[0].artwork);
-        void touchArtworkRead(latest).catch(() => {
-          // Ignore private browsing quota errors gracefully
-        });
-        const resolvedPalette =
-          latest.paletteColors.length > 0
-            ? latest.paletteColors
-            : getDefaultPaletteForSheet(latest.sheetId);
-        setArtwork(latest);
-        if (!latest.customSheetSvg && isBlankSheetId(latest.sheetId)) {
-          setTraceMode(false);
-          setActiveDockTool('pencil');
-          if (resolvedPalette.length > 0) {
-            setColor(resolvedPalette[0]);
-            setSelectedSwatchIndex(0);
-          }
-        } else if (latest.traceMode) {
-          setTraceMode(true);
-          setGuideVisible(true);
-          setActiveDockTool('pencil');
-          setColor(TRACE_DEFAULT_COLOR);
-          setSelectedSwatchIndex(null);
-        } else if (resolvedPalette.length > 0) {
-          setTraceMode(false);
+
+    const restoreSavedArtwork = (target: SavedArtwork) => {
+      const latest = stampArtworkRead(target);
+      void touchArtworkRead(latest).catch(() => {
+        // Ignore private browsing quota errors gracefully
+      });
+      const resolvedPalette =
+        latest.paletteColors.length > 0
+          ? latest.paletteColors
+          : getDefaultPaletteForSheet(latest.sheetId);
+      setArtwork(latest);
+      if (!latest.customSheetSvg && isBlankSheetId(latest.sheetId)) {
+        setTraceMode(false);
+        setActiveDockTool('pencil');
+        if (resolvedPalette.length > 0) {
           setColor(resolvedPalette[0]);
           setSelectedSwatchIndex(0);
         }
+      } else if (latest.traceMode) {
+        setTraceMode(true);
+        setGuideVisible(true);
+        setActiveDockTool('pencil');
+        setColor(TRACE_DEFAULT_COLOR);
+        setSelectedSwatchIndex(null);
+      } else if (resolvedPalette.length > 0) {
+        setTraceMode(false);
+        setColor(resolvedPalette[0]);
+        setSelectedSwatchIndex(0);
+      }
+    };
+
+    const restoreFreshSheet = (
+      sheet: ColoringSheet,
+      wantsTrace: boolean,
+      inlineSvg?: string,
+      extractedPalette?: string[],
+    ) => {
+      const sheetPalette =
+        extractedPalette && extractedPalette.length >= 2
+          ? extractedPalette.slice(0, 6)
+          : sheet.suggestedColors && sheet.suggestedColors.length > 0
+            ? sheet.suggestedColors.slice(0, 6)
+            : getDefaultPaletteForSheet(sheet.id);
+      const fresh = createNewArtwork({
+        sheetId: sheet.id,
+        sheetTitle: sheet.title,
+        customSheetSvg: inlineSvg,
+        traceMode: wantsTrace,
+        paletteColors: sheetPalette,
+      });
+      setArtwork(fresh);
+      if (wantsTrace) {
+        setTraceMode(true);
+        setGuideVisible(true);
+        setActiveDockTool('pencil');
+        setColor(TRACE_DEFAULT_COLOR);
+        setSelectedSwatchIndex(null);
+      } else {
+        setTraceMode(false);
+        if (sheetPalette.length > 0) {
+          setColor(sheetPalette[0]);
+          setSelectedSwatchIndex(0);
+        }
+      }
+    };
+
+    Promise.all([
+      refreshSavedList(),
+      listCustomCategories().catch(() => [] as CustomCategory[]),
+    ]).then(([items, cats]) => {
+      if (!active) return;
+      setCustomCategories(cats);
+
+      const lastOpened = readLastOpened();
+      if (lastOpened?.kind === 'saved') {
+        const match = items.find((item) => item.artwork.id === lastOpened.artworkId);
+        if (match) {
+          restoreSavedArtwork(match.artwork);
+          return;
+        }
+      } else if (lastOpened?.kind === 'sheet') {
+        if (isBlankSheetId(lastOpened.sheetId)) {
+          const blankPalette = getDefaultPaletteForSheet(BLANK_SHEET_ID);
+          setArtwork(
+            createNewArtwork({
+              sheetId: BLANK_SHEET_ID,
+              sheetTitle: BLANK_SHEET.title,
+              traceMode: false,
+              paletteColors: blankPalette,
+            }),
+          );
+          setTraceMode(false);
+          setActiveDockTool('pencil');
+          if (blankPalette.length > 0) {
+            setColor(blankPalette[0]);
+            setSelectedSwatchIndex(0);
+          }
+          return;
+        }
+
+        const builtIn = getSheetById(lastOpened.sheetId);
+        if (builtIn) {
+          restoreFreshSheet(builtIn, Boolean(lastOpened.traceMode));
+          return;
+        }
+
+        for (const cat of cats) {
+          const customSheet = cat.sheets.find((s) => s.id === lastOpened.sheetId);
+          if (customSheet) {
+            const asColoringSheet = customSheetToColoringSheet(cat, customSheet);
+            if (asColoringSheet.inlineSvg) {
+              restoreFreshSheet(
+                asColoringSheet,
+                Boolean(lastOpened.traceMode),
+                asColoringSheet.inlineSvg,
+              );
+              return;
+            }
+            if (/^https?:\/\//i.test(asColoringSheet.svgUrl)) {
+              fetchRemoteSheetAsLineArt(asColoringSheet.svgUrl, asColoringSheet.cropPreset)
+                .then(({ svg, suggestedColors }) => {
+                  if (!active) return;
+                  restoreFreshSheet(
+                    asColoringSheet,
+                    Boolean(lastOpened.traceMode),
+                    svg,
+                    suggestedColors,
+                  );
+                })
+                .catch(() => {
+                  if (active && items.length > 0) {
+                    restoreSavedArtwork(items[0].artwork);
+                  }
+                });
+              return;
+            }
+          }
+        }
+      }
+
+      if (items.length > 0) {
+        restoreSavedArtwork(items[0].artwork);
       }
     });
+
     return () => {
       active = false;
     };
   }, [refreshSavedList]);
-
-  useEffect(() => {
-    let active = true;
-    listCustomCategories()
-      .then((cats) => {
-        if (active) setCustomCategories(cats);
-      })
-      .catch(() => {
-        // Ignore private browsing IndexedDB errors gracefully
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
 
   // Persist artwork to IndexedDB as binary Protobuf + cached JPEG thumbnail off the draw path
   const saveTimerRef = useRef<number | null>(null);
@@ -270,6 +406,7 @@ export function App() {
   const persistArtwork = useCallback(
     (next: SavedArtwork, immediate = false) => {
       pendingSaveRef.current = next;
+      writeLastOpened({ kind: 'saved', artworkId: next.id });
 
       if (saveTimerRef.current !== null) {
         window.clearTimeout(saveTimerRef.current);
@@ -338,6 +475,10 @@ export function App() {
       }
 
       setArtwork((prev) => {
+        const lastOpened = readLastOpened();
+        if (lastOpened?.kind === 'sheet' && lastOpened.sheetId === prev.sheetId) {
+          writeLastOpened({ kind: 'sheet', sheetId: prev.sheetId, traceMode: wantsTrace });
+        }
         if (prev.traceMode === wantsTrace) return prev;
         const updated = create(SavedArtworkSchema, {
           ...prev,
@@ -432,44 +573,6 @@ export function App() {
     });
   }, [persistArtwork]);
 
-  // Keyboard shortcuts
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-      const mod = e.metaKey || e.ctrlKey;
-      if (mod && e.key.toLowerCase() === 'z') {
-        e.preventDefault();
-        if (e.shiftKey) handleRedo();
-        else handleUndo();
-        return;
-      }
-      if (mod && e.key.toLowerCase() === 'y') {
-        e.preventDefault();
-        handleRedo();
-        return;
-      }
-      if (!mod && !e.altKey) {
-        const k = e.key.toLowerCase();
-        if (k === 'f') handleSelectDockTool('fill');
-        else if (k === 'p') handleSelectDockTool('pencil');
-        else if (k === 'n' || k === 'k') handleSelectDockTool('pen');
-        else if (k === 'b' || k === 'm') handleSelectDockTool('marker');
-        else if (k === 'c') handleSelectDockTool('crayon');
-        else if (k === 'e') handleSelectDockTool('eraser');
-        else if (k === 't' && !isBlankPage) switchTraceMode(!traceMode);
-        else if (k === 'g' && traceMode && !isBlankPage) setGuideVisible((prev) => !prev);
-        else if (k === 'i') setEyedropperActive((prev) => !prev);
-        else if (k === 'escape') {
-          closeAllPopovers();
-          setEyedropperActive(false);
-          setGalleryOpen(false);
-        }
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleUndo, handleRedo, handleSelectDockTool, switchTraceMode, traceMode, isBlankPage, closeAllPopovers]);
-
   const activePalette =
     artwork.paletteColors.length > 0
       ? artwork.paletteColors
@@ -514,6 +617,77 @@ export function App() {
     },
     [activePalette, traceMode],
   );
+
+  // Keyboard shortcuts
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement ||
+        e.target instanceof HTMLSelectElement ||
+        (e.target instanceof HTMLElement && e.target.isContentEditable)
+      ) {
+        return;
+      }
+      const mod = e.metaKey || e.ctrlKey;
+      if (mod && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) handleRedo();
+        else handleUndo();
+        return;
+      }
+      if (mod && e.key.toLowerCase() === 'y') {
+        e.preventDefault();
+        handleRedo();
+        return;
+      }
+      if (mod && e.key.toLowerCase() === 'p') {
+        e.preventDefault();
+        handlePrintPageRef.current();
+        return;
+      }
+      if (!mod && !e.altKey) {
+        const k = e.key.toLowerCase();
+        if (k === 'escape') {
+          closeAllPopovers();
+          setEyedropperActive(false);
+          setGalleryOpen(false);
+          return;
+        }
+        if (galleryOpen) return;
+        if (!e.shiftKey && /^[0-9]$/.test(e.key)) {
+          const idx = e.key === '0' ? 9 : Number(e.key) - 1;
+          if (idx >= 0 && idx < activePalette.length) {
+            setEditingSwatchIndex(null);
+            selectColor(activePalette[idx], false, idx);
+          }
+          return;
+        }
+        if (k === 'f') handleSelectDockTool('fill');
+        else if (k === 'p') handleSelectDockTool('pencil');
+        else if (k === 'n' || k === 'k') handleSelectDockTool('pen');
+        else if (k === 'b' || k === 'm') handleSelectDockTool('marker');
+        else if (k === 'c') handleSelectDockTool('crayon');
+        else if (k === 'e') handleSelectDockTool('eraser');
+        else if (k === 't' && !isBlankPage) switchTraceMode(!traceMode);
+        else if (k === 'g' && traceMode && !isBlankPage) setGuideVisible((prev) => !prev);
+        else if (k === 'i') setEyedropperActive((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    handleUndo,
+    handleRedo,
+    handleSelectDockTool,
+    switchTraceMode,
+    traceMode,
+    isBlankPage,
+    closeAllPopovers,
+    galleryOpen,
+    activePalette,
+    selectColor,
+  ]);
 
   const handleReplaceSwatch = useCallback(
     (index: number, hex: string, silent = false) => {
@@ -612,6 +786,7 @@ export function App() {
     setEyedropperActive(false);
     closeAllPopovers();
     setGalleryOpen(false);
+    writeLastOpened({ kind: 'sheet', sheetId: BLANK_SHEET_ID, traceMode: false });
   }, [flushPendingSave, closeAllPopovers]);
 
   const handleSaveCustomCategory = useCallback(
@@ -658,6 +833,7 @@ export function App() {
           paletteColors: sheetPalette,
         });
         setArtwork(fresh);
+        writeLastOpened({ kind: 'sheet', sheetId: sheet.id, traceMode });
         if (traceMode) {
           setGuideVisible(true);
           setGuideOpacity((prev) => (prev < 0.08 ? 0.28 : prev));
@@ -677,7 +853,7 @@ export function App() {
       // Remote custom pack sheet: fetch SVG or raster image, convert colored art to B&W outlines,
       // extract its palette, and embed inside the artwork so it saves and reopens offline
       if (/^https?:\/\//i.test(sheet.svgUrl)) {
-        fetchRemoteSheetAsLineArt(sheet.svgUrl)
+        fetchRemoteSheetAsLineArt(sheet.svgUrl, sheet.cropPreset)
           .then(({ svg, suggestedColors }) => applyOpenedSheet(svg, suggestedColors))
           .catch(() => {
             showToast(`Could not load "${sheet.title}" from remote pack`);
@@ -726,6 +902,7 @@ export function App() {
         // Ignore private browsing quota errors gracefully
       });
       setArtwork(opened);
+      writeLastOpened({ kind: 'saved', artworkId: opened.id });
       const savedPalette =
         saved.paletteColors.length > 0
           ? saved.paletteColors
@@ -764,6 +941,11 @@ export function App() {
 
   const handleDeleteSaved = useCallback(
     async (id: string) => {
+      const target = savedArtworks.find((item) => item.artwork.id === id);
+      const label = target?.artwork.sheetTitle || 'this drawing';
+      if (!window.confirm(`Delete "${label}" from your coloring book? This cannot be undone.`)) {
+        return;
+      }
       await deleteArtwork(id);
       const remaining = await refreshSavedList();
       if (id === artwork.id) {
@@ -774,6 +956,7 @@ export function App() {
           });
           const fallbackIsBlank = !fallback.customSheetSvg && isBlankSheetId(fallback.sheetId);
           setArtwork(fallback);
+          writeLastOpened({ kind: 'saved', artworkId: fallback.id });
           setTraceMode(fallbackIsBlank ? false : fallback.traceMode);
           if (!fallbackIsBlank && fallback.traceMode) {
             setGuideVisible(true);
@@ -788,6 +971,7 @@ export function App() {
               paletteColors: DEFAULT_SHEET_PALETTE,
             }),
           );
+          writeLastOpened({ kind: 'sheet', sheetId: DEFAULT_SHEET.id, traceMode });
           if (traceMode) {
             setGuideVisible(true);
             setGuideOpacity((prev) => (prev < 0.08 ? 0.28 : prev));
@@ -796,7 +980,7 @@ export function App() {
       }
       showToast('Removed saved page');
     },
-    [artwork.id, traceMode, refreshSavedList, showToast],
+    [savedArtworks, artwork.id, traceMode, refreshSavedList, showToast],
   );
 
   const handleClearPage = useCallback(() => {
@@ -820,12 +1004,8 @@ export function App() {
   }, [artwork, traceMode, persistArtwork, showToast]);
 
   const handleDownloadPng = useCallback(
-    (hideTraceGuide = false) => {
+    async (hideTraceGuide = false) => {
       setMenuOpen(false);
-      const dataUrl = canvasRef.current?.exportPngDataUrl({ hideTraceGuide });
-      if (!dataUrl) return;
-      const a = document.createElement('a');
-      a.href = dataUrl;
       const suffix = isBlankPage
         ? 'drawing'
         : traceMode
@@ -833,50 +1013,110 @@ export function App() {
             ? 'my-drawing'
             : 'traced'
           : 'colored';
-      a.download = `${artwork.sheetId}-${suffix}.png`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      showToast(isBlankPage || hideTraceGuide ? 'Saved your drawing' : 'Saved PNG image');
-    },
-    [artwork.sheetId, isBlankPage, traceMode, showToast],
-  );
+      const filename = `${artwork.sheetId}-${suffix}.png`;
 
-  const handleBackupDrawing = useCallback(async () => {
-    setMenuOpen(false);
-    try {
-      const gzBytes = await encodeArtworkGzippedJson(artwork);
-      downloadBlob(
-        new Blob([new Uint8Array(gzBytes)], { type: 'application/gzip' }),
-        `${artwork.sheetId}-backup.json.gz`,
+      let rawBlob = await canvasRef.current?.exportPngBlob({ hideTraceGuide });
+      if (!rawBlob) {
+        const dataUrl = canvasRef.current?.exportPngDataUrl({ hideTraceGuide });
+        if (!dataUrl) return;
+        const rawBytes = dataUrlToUint8Array(dataUrl);
+        try {
+          const embedded = await embedArtworkInPng(rawBytes, artwork);
+          downloadBlob(new Blob([new Uint8Array(embedded)], { type: 'image/png' }), filename);
+        } catch {
+          downloadBlob(new Blob([new Uint8Array(rawBytes)], { type: 'image/png' }), filename);
+        }
+        showToast(
+          isBlankPage || hideTraceGuide
+            ? 'Saved drawing PNG (editable)'
+            : 'Saved PNG with embedded drawing',
+        );
+        return;
+      }
+
+      try {
+        const embeddedBlob = await embedArtworkInPngBlob(rawBlob, artwork);
+        downloadBlob(embeddedBlob, filename);
+      } catch {
+        downloadBlob(rawBlob, filename);
+      }
+      showToast(
+        isBlankPage || hideTraceGuide
+          ? 'Saved drawing PNG (editable)'
+          : 'Saved PNG with embedded drawing',
       );
-      showToast(`Backed up "${artwork.sheetTitle}" (.json.gz)`);
-    } catch {
-      const json = encodeArtworkJson(artwork);
-      downloadBlob(
-        new Blob([json], { type: 'application/json;charset=utf-8' }),
-        `${artwork.sheetId}-backup.json`,
-      );
-      showToast(`Backed up "${artwork.sheetTitle}" (.json)`);
-    }
-  }, [artwork, showToast]);
+    },
+    [artwork, isBlankPage, traceMode, showToast],
+  );
 
   const handleExportArchive = useCallback(async () => {
     const all = savedArtworks.map((s) => s.artwork);
+    if (all.length === 0) return;
+
+    showToast(`Exporting ${all.length} PNG${all.length === 1 ? '' : 's'} to ZIP...`);
+
+    const usedNames = new Set<string>();
+    const makeUniqueFilename = (art: SavedArtwork): string => {
+      const base =
+        (art.sheetTitle || art.sheetId || 'drawing')
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/^-+|-+$/g, '') || 'drawing';
+      let candidate = `${base}.png`;
+      let n = 2;
+      while (usedNames.has(candidate)) {
+        candidate = `${base}-${n}.png`;
+        n += 1;
+      }
+      usedNames.add(candidate);
+      return candidate;
+    };
+
     try {
-      const gzBytes = await encodeArchiveGzippedJson(all);
+      const entries: ZipEntry[] = [];
+      for (const item of all) {
+        const isBlank = !item.customSheetSvg && isBlankSheetId(item.sheetId);
+        const sheet = getSheetById(item.sheetId);
+        const cacheKey = item.customSheetSvg
+          ? `export:${item.id}:${item.customSheetSvg.length}`
+          : isBlank
+            ? 'blank'
+            : `sheet:${item.sheetId}`;
+        const prepared = await prepareLineArt(cacheKey, {
+          svgUrl: item.customSheetSvg ? undefined : sheet?.svgUrl,
+          inlineSvg: item.customSheetSvg || undefined,
+          blank: isBlank,
+        });
+        const canvas = renderArtworkPreviewCanvas(
+          prepared,
+          item.operations,
+          item.cursor,
+          1600,
+          item.traceMode,
+        );
+        const rawBlob = await new Promise<Blob | null>((resolve) =>
+          canvas.toBlob((b) => resolve(b), 'image/png'),
+        );
+        const rawPngBytes = rawBlob
+          ? new Uint8Array(await rawBlob.arrayBuffer())
+          : dataUrlToUint8Array(canvas.toDataURL('image/png'));
+        const embeddedPng = await embedArtworkInPng(rawPngBytes, item);
+        const updatedMs = Number(item.updatedAtMs);
+        entries.push({
+          name: makeUniqueFilename(item),
+          data: embeddedPng,
+          modifiedAt: Number.isFinite(updatedMs) && updatedMs > 0 ? new Date(updatedMs) : new Date(),
+        });
+      }
+
+      const zipBytes = createZipArchive(entries);
       downloadBlob(
-        new Blob([new Uint8Array(gzBytes)], { type: 'application/gzip' }),
-        'coloring-book-backup.json.gz',
+        new Blob([new Uint8Array(zipBytes)], { type: 'application/zip' }),
+        'coloring-book.zip',
       );
-      showToast(`Backed up ${all.length} page${all.length === 1 ? '' : 's'} (.json.gz)`);
+      showToast(`Saved ${entries.length} drawing${entries.length === 1 ? '' : 's'} (.zip)`);
     } catch {
-      const json = encodeArchiveJson(all);
-      downloadBlob(
-        new Blob([json], { type: 'application/json;charset=utf-8' }),
-        'coloring-book-backup.json',
-      );
-      showToast(`Backed up ${all.length} page${all.length === 1 ? '' : 's'} (.json)`);
+      showToast('Could not create ZIP backup');
     }
   }, [savedArtworks, showToast]);
 
@@ -884,17 +1124,125 @@ export function App() {
     async (file: File) => {
       try {
         const bytes = new Uint8Array(await file.arrayBuffer());
+        if (isZipBytes(bytes)) {
+          const entries = await extractZipArchive(bytes);
+          const imported: SavedArtwork[] = [];
+          for (const entry of entries) {
+            if (isPngBytes(entry.data)) {
+              try {
+                const embedded = await extractArtworkFromPng(entry.data);
+                if (embedded) imported.push(embedded);
+              } catch {
+                // Skip unreadable PNG entries
+              }
+            } else if (/\.(json|gz|pb|bin)$/i.test(entry.name)) {
+              try {
+                const decoded = await decodeBackupBytes(entry.data);
+                imported.push(...decoded);
+              } catch {
+                // Skip non-backup entries
+              }
+            }
+          }
+          if (imported.length === 0) {
+            showToast('No embedded drawings found in that ZIP file');
+            return;
+          }
+          for (const item of imported) {
+            await saveArtwork(stampArtworkRead(item), { skipWriteStamp: true });
+          }
+          await refreshSavedList();
+          if (imported.length === 1) {
+            handleSelectSaved(imported[0]);
+            showToast(`Opened "${imported[0].sheetTitle}" from ZIP`);
+          } else {
+            showToast(`Imported ${imported.length} drawings from ZIP`);
+          }
+          return;
+        }
+        if (isPngBytes(bytes)) {
+          const embedded = await extractArtworkFromPng(bytes);
+          if (!embedded) {
+            showToast('No embedded drawing in that PNG. Use Pages > Import to color it.');
+            return;
+          }
+          const stamped = stampArtworkRead(embedded);
+          await saveArtwork(stamped, { skipWriteStamp: true });
+          await refreshSavedList();
+          handleSelectSaved(stamped);
+          showToast(`Opened "${stamped.sheetTitle}" from PNG`);
+          return;
+        }
         const imported = await decodeBackupBytes(bytes);
         for (const item of imported) {
-          await saveArtwork(stampArtworkRead(item));
+          await saveArtwork(stampArtworkRead(item), { skipWriteStamp: true });
         }
         await refreshSavedList();
-        showToast(`Imported ${imported.length} saved page${imported.length === 1 ? '' : 's'}`);
+        if (imported.length === 1) {
+          handleSelectSaved(imported[0]);
+          showToast(`Opened "${imported[0].sheetTitle}"`);
+        } else {
+          showToast(`Imported ${imported.length} saved page${imported.length === 1 ? '' : 's'}`);
+        }
       } catch {
-        showToast('Could not read that backup file');
+        showToast('Could not read that file');
       }
     },
-    [refreshSavedList, showToast],
+    [refreshSavedList, handleSelectSaved, showToast],
+  );
+
+  const [isDraggingFile, setIsDraggingFile] = useState(false);
+  const dragDepthRef = useRef(0);
+
+  const handleFileDrop = useCallback(
+    async (file: File) => {
+      try {
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        if (isZipBytes(bytes)) {
+          await handleImportArchive(file);
+          return;
+        }
+        if (isPngBytes(bytes)) {
+          const embedded = await extractArtworkFromPng(bytes);
+          if (embedded) {
+            const stamped = stampArtworkRead(embedded);
+            await saveArtwork(stamped, { skipWriteStamp: true });
+            await refreshSavedList();
+            handleSelectSaved(stamped);
+            showToast(`Opened "${stamped.sheetTitle}" from PNG`);
+            return;
+          }
+        }
+
+        const lower = file.name.toLowerCase();
+        if (
+          lower.endsWith('.zip') ||
+          lower.endsWith('.json') ||
+          lower.endsWith('.gz') ||
+          lower.endsWith('.pb') ||
+          lower.endsWith('.bin')
+        ) {
+          await handleImportArchive(file);
+          return;
+        }
+
+        if (
+          file.type.startsWith('image/') ||
+          /\.(png|jpe?g|webp|svg)$/i.test(lower)
+        ) {
+          const svg = await convertUploadedFileToSvg(file);
+          const cleanName =
+            file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim() || 'Custom Page';
+          handleUploadCustomSheet(cleanName, svg);
+          return;
+        }
+
+        showToast('Drop a saved PNG, backup file, or image to open it');
+      } catch {
+        showToast('Could not open that dropped file');
+      }
+    },
+    [refreshSavedList, handleSelectSaved, handleImportArchive, handleUploadCustomSheet, showToast],
   );
 
   const togglePencilOnly = useCallback(() => {
@@ -914,12 +1262,120 @@ export function App() {
   const totalSteps = strokes + fills;
   const guidePct = Math.round(guideOpacity * 100);
 
+  const shellRef = useRef<HTMLDivElement>(null);
+  const printImgRef = useRef<HTMLImageElement>(null);
+  const printInFlightRef = useRef(false);
+
+  const preparePrintImage = useCallback((): string | null => {
+    const hideGuide = traceMode && totalSteps > 0;
+    const dataUrl = canvasRef.current?.exportPngDataUrl({ hideTraceGuide: hideGuide });
+    const img = printImgRef.current;
+    const shell = shellRef.current;
+    if (dataUrl && img && shell) {
+      img.src = dataUrl;
+      shell.dataset.printReady = 'true';
+      return dataUrl;
+    }
+    return null;
+  }, [traceMode, totalSteps]);
+
+  const cleanupPrintImage = useCallback(() => {
+    printInFlightRef.current = false;
+    const img = printImgRef.current;
+    const shell = shellRef.current;
+    if (img) {
+      img.removeAttribute('src');
+    }
+    if (shell) {
+      delete shell.dataset.printReady;
+    }
+  }, []);
+
+  const handlePrintPage = useCallback(() => {
+    setMenuOpen(false);
+    const dataUrl = preparePrintImage();
+    if (!dataUrl || !printImgRef.current) {
+      window.print();
+      return;
+    }
+    printInFlightRef.current = true;
+    const img = printImgRef.current;
+    const runPrint = () => {
+      requestAnimationFrame(() => {
+        window.print();
+        window.setTimeout(() => {
+          if (printInFlightRef.current) {
+            cleanupPrintImage();
+          }
+        }, 1500);
+      });
+    };
+    if (typeof img.decode === 'function') {
+      img.decode().then(runPrint, runPrint);
+    } else if (img.complete) {
+      runPrint();
+    } else {
+      img.onload = runPrint;
+      img.onerror = runPrint;
+    }
+  }, [preparePrintImage, cleanupPrintImage]);
+
+  const handlePrintPageRef = useRef(handlePrintPage);
+  handlePrintPageRef.current = handlePrintPage;
+
+  useEffect(() => {
+    const onBeforePrint = () => {
+      if (!printInFlightRef.current) {
+        preparePrintImage();
+      }
+    };
+    const onAfterPrint = () => {
+      cleanupPrintImage();
+    };
+    window.addEventListener('beforeprint', onBeforePrint);
+    window.addEventListener('afterprint', onAfterPrint);
+    return () => {
+      window.removeEventListener('beforeprint', onBeforePrint);
+      window.removeEventListener('afterprint', onAfterPrint);
+    };
+  }, [preparePrintImage, cleanupPrintImage]);
+
   return (
     <div
+      ref={shellRef}
       className="notes-shell"
       onPointerDown={() => {
         if (colorPickerOpen || toolOptionsOpen || menuOpen) {
           closeAllPopovers();
+        }
+      }}
+      onDragEnter={(e) => {
+        if (!Array.from(e.dataTransfer.types).includes('Files')) return;
+        e.preventDefault();
+        dragDepthRef.current += 1;
+        setIsDraggingFile(true);
+      }}
+      onDragOver={(e) => {
+        if (!Array.from(e.dataTransfer.types).includes('Files')) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'copy';
+      }}
+      onDragLeave={(e) => {
+        if (!Array.from(e.dataTransfer.types).includes('Files')) return;
+        e.preventDefault();
+        dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+        if (dragDepthRef.current === 0) {
+          setIsDraggingFile(false);
+        }
+      }}
+      onDrop={(e) => {
+        if (!Array.from(e.dataTransfer.types).includes('Files')) return;
+        e.preventDefault();
+        dragDepthRef.current = 0;
+        setIsDraggingFile(false);
+        const file = e.dataTransfer.files?.[0];
+        if (file) {
+          void handleFileDrop(file);
         }
       }}
     >
@@ -1005,6 +1461,16 @@ export function App() {
             title="Apple Pencil only (finger pans, pencil draws)"
           >
             <PenTool size={17} strokeWidth={2} />
+          </button>
+
+          <button
+            type="button"
+            className="notes-circle-btn hide-on-phone"
+            onClick={handlePrintPage}
+            aria-label="Print page"
+            title="Print coloring page"
+          >
+            <Printer size={17} strokeWidth={2} />
           </button>
 
           <button
@@ -1115,7 +1581,6 @@ export function App() {
         activeTool={activeDockTool}
         color={color}
         opacity={opacity}
-        brushSize={activeBrushSize}
         paletteColors={activePalette}
         selectedSwatchIndex={selectedSwatchIndex}
         eyedropperActive={eyedropperActive}
@@ -1265,20 +1730,20 @@ export function App() {
             type="button"
             className="menu-item"
             role="menuitem"
-            onClick={() => handleDownloadPng(traceMode)}
+            onClick={handlePrintPage}
           >
-            <Download size={17} />
-            <span>{isBlankPage || traceMode ? 'Save My Drawing (.png)' : 'Save Picture (.png)'}</span>
+            <Printer size={17} />
+            <span>Print Page</span>
           </button>
 
           <button
             type="button"
             className="menu-item"
             role="menuitem"
-            onClick={handleBackupDrawing}
+            onClick={() => handleDownloadPng(traceMode)}
           >
-            <FileCode2 size={17} />
-            <span>Backup Drawing (.json.gz)</span>
+            <Download size={17} />
+            <span>{isBlankPage || traceMode ? 'Save My Drawing (.png)' : 'Save Picture (.png)'}</span>
           </button>
 
           <button
@@ -1331,6 +1796,19 @@ export function App() {
           onClose={() => setGalleryOpen(false)}
         />
       )}
+
+      {isDraggingFile && (
+        <div className="file-drop-overlay" aria-hidden="true">
+          <div className="file-drop-card">
+            <strong>Drop a PNG, ZIP backup, or image to open</strong>
+            <span>Editable drawings open right where you left off</span>
+          </div>
+        </div>
+      )}
+
+      <div className="print-sheet-stage" aria-hidden="true">
+        <img ref={printImgRef} alt={artwork.sheetTitle} />
+      </div>
 
       {toast && (
         <div className="toast" role="status" aria-live="polite">

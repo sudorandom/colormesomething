@@ -351,6 +351,60 @@ button:disabled {
   cursor: grabbing;
 }
 
+.canvas-stage.mode-brush-cursor {
+  cursor: none;
+}
+
+.canvas-stage.mode-brush-cursor .zoom-pill,
+.canvas-stage.mode-brush-cursor .replay-hud,
+.canvas-stage.mode-brush-cursor .pencil-badge {
+  cursor: default;
+}
+
+.canvas-stage.mode-brush-cursor button {
+  cursor: pointer;
+}
+
+.brush-cursor {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  z-index: 25;
+  will-change: transform;
+}
+
+.brush-cursor-ring {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border-radius: 50%;
+  border: 1.5px solid rgba(28, 28, 30, 0.85);
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.9),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.6);
+  box-sizing: border-box;
+}
+
+.brush-cursor-ring.eraser {
+  border-style: dashed;
+  border-color: rgba(28, 28, 30, 0.9);
+}
+
+.brush-cursor-dot {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  background: rgba(28, 28, 30, 0.8);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.9);
+}
+
 .paper-transform {
   transform-origin: 0 0;
   will-change: transform;
@@ -485,16 +539,6 @@ button:disabled {
   display: block;
   width: 100%;
   height: 100%;
-}
-
-.pk-tool-size-pip {
-  position: absolute;
-  bottom: 10px;
-  right: 3px;
-  border-radius: 50%;
-  border: 1.5px solid #ffffff;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
-  pointer-events: none;
 }
 
 .pk-divider {
@@ -2287,5 +2331,128 @@ button:disabled {
 
   .pk-swatch-strip {
     max-width: 34vw;
+  }
+}
+
+.file-drop-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(242, 242, 247, 0.72);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  pointer-events: none;
+}
+
+.file-drop-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 26px 34px;
+  border-radius: 20px;
+  border: 2px dashed var(--notes-gold);
+  background: rgba(255, 255, 255, 0.94);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.12);
+  color: var(--ink);
+  text-align: center;
+}
+
+.file-drop-card strong {
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.file-drop-card span {
+  font-size: 0.84rem;
+  color: var(--ink-muted);
+}
+
+.print-sheet-stage {
+  display: none;
+}
+
+@page {
+  margin: 0.4in;
+}
+
+@media print {
+  html,
+  body,
+  #root,
+  .notes-shell {
+    width: 100% !important;
+    height: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    overflow: visible !important;
+  }
+
+  .notes-shell > :not(.print-sheet-stage) {
+    display: none !important;
+  }
+
+  .notes-shell:not([data-print-ready='true']) > .print-sheet-stage {
+    display: none !important;
+  }
+
+  .notes-shell:not([data-print-ready='true']) > .canvas-stage {
+    display: flex !important;
+    position: static !important;
+    inset: auto !important;
+    align-items: center !important;
+    justify-content: center !important;
+    width: 100% !important;
+    height: 100% !important;
+  }
+
+  .notes-shell:not([data-print-ready='true']) .zoom-pill,
+  .notes-shell:not([data-print-ready='true']) .pencil-badge,
+  .notes-shell:not([data-print-ready='true']) .replay-hud,
+  .notes-shell:not([data-print-ready='true']) .brush-cursor,
+  .notes-shell:not([data-print-ready='true']) .eyedropper-loupe {
+    display: none !important;
+  }
+
+  .notes-shell:not([data-print-ready='true']) .paper-transform {
+    position: static !important;
+    transform: none !important;
+    width: 100% !important;
+    height: auto !important;
+    max-height: 95vh !important;
+  }
+
+  .notes-shell:not([data-print-ready='true']) .paper-frame {
+    box-shadow: none !important;
+    border-radius: 0 !important;
+    width: 100% !important;
+    height: auto !important;
+    aspect-ratio: 1 / 1;
+    max-height: 95vh !important;
+    margin: 0 auto !important;
+  }
+
+  .notes-shell[data-print-ready='true'] > .print-sheet-stage {
+    display: flex !important;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 100vh;
+    margin: 0;
+    padding: 0;
+    background: #ffffff;
+  }
+
+  .print-sheet-stage img {
+    display: block;
+    max-width: 100%;
+    max-height: 100%;
+    width: auto;
+    height: auto;
+    object-fit: contain;
   }
 }

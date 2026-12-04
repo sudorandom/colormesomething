@@ -1,0 +1,11 @@
+/// <reference types="vite/client" />
+
+declare const __APP_VERSION__: string | undefined;
+declare const __INCLUDE_POKEMON__: boolean | undefined;
+
+declare module 'virtual:external-catalogs' {
+  import type { ColoringSheet } from './types/sheets';
+  export const openArchiveSheets: ColoringSheet[];
+  export const pastelkiSheets: ColoringSheet[];
+  export const pokemonSheets: ColoringSheet[];
+}

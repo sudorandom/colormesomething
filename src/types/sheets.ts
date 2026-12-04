@@ -1,4 +1,8 @@
 import rawSheets from '../data/sheets.json';
+import { openArchiveSheets, pastelkiSheets, pokemonSheets } from 'virtual:external-catalogs';
+
+export const INCLUDE_POKEMON: boolean =
+  typeof __INCLUDE_POKEMON__ === 'boolean' ? __INCLUDE_POKEMON__ : true;
 
 export type BuiltInCategory =
   | 'all'
@@ -10,11 +14,15 @@ export type BuiltInCategory =
   | 'space'
   | 'people'
   | 'mythical'
-  | 'vehicles';
+  | 'vehicles'
+  | 'open-archive'
+  | 'pastelki';
 
 export type SheetCategory = BuiltInCategory | (string & {});
 
 export type SheetDifficulty = 'easy' | 'medium' | 'detailed';
+
+export type CardCropPreset = 'fullart' | 'wotc' | 'classic_modern' | 'sv' | 'none';
 
 export interface ColoringSheet {
   id: string;
@@ -24,6 +32,8 @@ export interface ColoringSheet {
   svgUrl: string;
   /** Optional inline SVG for locally uploaded custom category sheets */
   inlineSvg?: string;
+  /** Optional crop preset for remote trading card images (standard art window vs full art) */
+  cropPreset?: CardCropPreset;
   suggestedColors?: string[];
   sourceName: string;
   author: string;
@@ -34,11 +44,20 @@ export interface ColoringSheet {
   adapted: boolean;
 }
 
-export const COLORING_SHEETS: ColoringSheet[] = rawSheets as ColoringSheet[];
+const LOCAL_SHEETS: ColoringSheet[] = (rawSheets as ColoringSheet[]).filter(
+  (sheet) => INCLUDE_POKEMON || sheet.category !== 'pokemon',
+);
+
+export const COLORING_SHEETS: ColoringSheet[] = [
+  ...LOCAL_SHEETS,
+  ...(INCLUDE_POKEMON ? pokemonSheets : []),
+  ...openArchiveSheets,
+  ...pastelkiSheets,
+];
 
 export const SHEET_CATEGORIES: { id: BuiltInCategory; label: string }[] = [
   { id: 'all', label: 'All Pages' },
-  { id: 'pokemon', label: 'Pokémon' },
+  ...(INCLUDE_POKEMON ? [{ id: 'pokemon' as const, label: 'Pokémon' }] : []),
   { id: 'shapes', label: 'Shapes' },
   { id: 'holidays', label: 'Holidays' },
   { id: 'nature', label: 'Nature' },
@@ -47,6 +66,8 @@ export const SHEET_CATEGORIES: { id: BuiltInCategory; label: string }[] = [
   { id: 'people', label: 'People' },
   { id: 'mythical', label: 'Mythical' },
   { id: 'vehicles', label: 'Vehicles' },
+  { id: 'open-archive', label: 'Open Archive' },
+  { id: 'pastelki', label: 'Pastelki' },
 ];
 
 export interface PaletteSwatch {

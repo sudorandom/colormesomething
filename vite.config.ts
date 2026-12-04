@@ -1,6 +1,7 @@
 import { execSync } from 'node:child_process';
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
+import { loadExternalCatalogs } from './scripts/fetch-catalogs.mjs';
 
 function resolveAppVersion(): string {
   try {
@@ -21,13 +22,48 @@ function resolveAppVersion(): string {
   return process.env.npm_package_version || 'dev';
 }
 
-export default defineConfig({
-  plugins: [react()],
-  define: {
-    __APP_VERSION__: JSON.stringify(resolveAppVersion()),
-  },
-  server: {
-    host: true,
-    port: 5173,
-  },
+const VIRTUAL_CATALOGS_ID = 'virtual:external-catalogs';
+const RESOLVED_VIRTUAL_CATALOGS_ID = `\0${VIRTUAL_CATALOGS_ID}`;
+
+function externalCatalogsPlugin(includePokemon: boolean): Plugin {
+  let cachedModuleCode: string | null = null;
+
+  return {
+    name: 'color-me-something-external-catalogs',
+    resolveId(id) {
+      if (id === VIRTUAL_CATALOGS_ID) {
+        return RESOLVED_VIRTUAL_CATALOGS_ID;
+      }
+      return null;
+    },
+    async load(id) {
+      if (id !== RESOLVED_VIRTUAL_CATALOGS_ID) return null;
+      if (!cachedModuleCode) {
+        const catalogs = await loadExternalCatalogs({ includePokemon });
+        cachedModuleCode = [
+          `export const openArchiveSheets = ${JSON.stringify(catalogs.openArchiveSheets)};`,
+          `export const pastelkiSheets = ${JSON.stringify(catalogs.pastelkiSheets)};`,
+          `export const pokemonSheets = ${JSON.stringify(includePokemon ? catalogs.pokemonSheets : [])};`,
+        ].join('\n');
+      }
+      return cachedModuleCode;
+    },
+  };
+}
+
+export default defineConfig(() => {
+  const includePokemon =
+    process.env.VITE_MOBILE_BUILD !== 'true' && process.env.VITE_EXCLUDE_POKEMON !== 'true';
+
+  return {
+    plugins: [react(), externalCatalogsPlugin(includePokemon)],
+    define: {
+      __APP_VERSION__: JSON.stringify(resolveAppVersion()),
+      __INCLUDE_POKEMON__: JSON.stringify(includePokemon),
+    },
+    server: {
+      host: true,
+      port: 5173,
+    },
+  };
 });

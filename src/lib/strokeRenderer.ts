@@ -132,11 +132,22 @@ function makeCrayonStyles(r: number, g: number, b: number): [string, string, str
   ];
 }
 
+export function getStrokePreviewDiameterPx(
+  size: number,
+  canvasWidth: number,
+  tool: StrokeTool,
+  pressure = 0.65,
+  tilt = 0,
+): number {
+  const baseDiameterPx = Math.max(2, size * canvasWidth);
+  return getEffectiveRadius(baseDiameterPx, pressure, tilt, tool, INK_DEFAULT_SPEED) * 2;
+}
+
 // Angled calligraphic fountain-pen nib geometry (~-36 deg slant, ~3:1 thick/thin contrast)
-const INK_NIB_ANGLE = -0.63;
+export const INK_NIB_ANGLE = -0.63;
 const INK_NIB_COS = Math.cos(INK_NIB_ANGLE);
 const INK_NIB_SIN = Math.sin(INK_NIB_ANGLE);
-const INK_NIB_ASPECT = 0.34;
+export const INK_NIB_ASPECT = 0.34;
 
 /**
  * Computes the exact tangent support offset on an oriented calligraphic nib ellipse

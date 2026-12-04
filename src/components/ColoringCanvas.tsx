@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
-import { Maximize2, Minus, PenTool, Plus, Square } from 'lucide-react';
+import { Maximize2, Minus, PenTool, Plus, RotateCcw, Square } from 'lucide-react';
 import {
   StrokeTool,
   type DrawingOperation,
@@ -10,13 +10,25 @@ import {
   computeLoadRevealDurationMs,
   computeLoadRevealStepCount,
 } from '../lib/artworkEngine';
-import { clamp } from '../lib/color';
+import { clamp, hexToRgb } from '../lib/color';
+import {
+  computePinchRotateView,
+  normalizeAngle,
+  ROTATION_UNLOCK_RAD,
+  rotateViewAroundPivot,
+  snapCardinalAngle,
+  stageToCanvasPoint,
+  type CanvasView,
+} from '../lib/canvasTransform';
 import { getCachedLineArt, prepareLineArt, type PreparedLineArt } from '../lib/lineArt';
 import { createFillOp, createStrokeOp } from '../lib/storage';
 import {
   advanceInkSpeed,
   createSeededRng,
+  getStrokePreviewDiameterPx,
   INK_DEFAULT_SPEED,
+  INK_NIB_ANGLE,
+  INK_NIB_ASPECT,
   renderLiveSegmentToScratch,
   type StrokePointLike,
 } from '../lib/strokeRenderer';
@@ -24,6 +36,7 @@ import { isBlankSheetId } from '../types/sheets';
 
 export interface ColoringCanvasHandle {
   exportPngDataUrl: (options?: { hideTraceGuide?: boolean }) => string | null;
+  exportPngBlob: (options?: { hideTraceGuide?: boolean }) => Promise<Blob | null>;
   captureThumbnailDataUrl: (expectedArtworkId: string, maxDim?: number) => string | null;
   startReplay: () => void;
   stopReplay: () => void;
@@ -103,6 +116,9 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
     ref,
   ) => {
     const stageRef = useRef<HTMLDivElement>(null);
+    const brushCursorRef = useRef<HTMLDivElement>(null);
+    const brushCursorVisibleRef = useRef(false);
+    const brushCursorPosRef = useRef<{ x: number; y: number } | null>(null);
     // 3 GPU-composited stacked canvases: paint (committed), scratch (active stroke), line (outlines/guide)
     const paintCanvasRef = useRef<HTMLCanvasElement>(null);
     const scratchCanvasRef = useRef<HTMLCanvasElement>(null);
@@ -123,8 +139,8 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
     const lineArt =
       loadedLineArt && loadedLineArt.key === sheetCacheKey ? loadedLineArt.art : null;
 
-    // Viewport pan/zoom transform (CSS pixels inside stageRef)
-    const [view, setView] = useState({ x: 0, y: 0, scale: 1 });
+    // Viewport pan/zoom/rotate transform (CSS pixels inside stageRef)
+    const [view, setView] = useState<CanvasView>({ x: 0, y: 0, scale: 1, rotation: 0 });
     const viewRef = useRef(view);
     viewRef.current = view;
     const fitScaleRef = useRef(1);
@@ -192,11 +208,12 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
     } | null>(null);
     const pinchStartRef = useRef<{
       dist: number;
+      angle: number;
       midX: number;
       midY: number;
-      viewX: number;
-      viewY: number;
-      viewScale: number;
+      startView: CanvasView;
+      rotationUnlocked: boolean;
+      angleOffset: number;
     } | null>(null);
     const panDragRef = useRef<{
       pointerId: number;
@@ -227,7 +244,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       fitScaleRef.current = scale;
       const x = (rect.width - art.width * scale) * 0.5;
       const y = padTop + (availH - art.height * scale) * 0.5;
-      setView({ x, y, scale });
+      setView({ x, y, scale, rotation: 0 });
     }, []);
 
     // Load & rasterize line art when the underlying sheet changes (avoid reloading on fresh copy of same sheet)
@@ -575,6 +592,23 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           });
           return out.toDataURL('image/png');
         },
+        exportPngBlob: async (options) => {
+          flushLoadReveal();
+          const engine = engineRef.current;
+          if (!engine) return null;
+          const out = document.createElement('canvas');
+          out.width = engine.lineArt.width;
+          out.height = engine.lineArt.height;
+          const ctx = out.getContext('2d');
+          if (!ctx) return null;
+          engine.compositeForExport(ctx, {
+            traceMode: isTraceMode,
+            guideOpacity: options?.hideTraceGuide ? 0 : effectiveGuideOpacity,
+          });
+          return new Promise<Blob | null>((resolve) => {
+            out.toBlob((blob) => resolve(blob), 'image/png');
+          });
+        },
         captureThumbnailDataUrl: (expectedArtworkId, maxDim = 320) => {
           const engine = engineRef.current;
           if (!engine || loading || replayProgress.active) return null;
@@ -663,8 +697,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         if (!stage || !lineArt) return null;
         const rect = stage.getBoundingClientRect();
         const v = viewRef.current;
-        const px = (clientX - rect.left - v.x) / v.scale;
-        const py = (clientY - rect.top - v.y) / v.scale;
+        const { px, py } = stageToCanvasPoint(clientX - rect.left, clientY - rect.top, v);
         return {
           px,
           py,
@@ -703,6 +736,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           const nextScale = clamp(v.scale * factor, minScale, MAX_SCALE);
           const ratio = nextScale / v.scale;
           return {
+            ...v,
             scale: nextScale,
             x: cx - (cx - v.x) * ratio,
             y: cy - (cy - v.y) * ratio,
@@ -712,6 +746,13 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       [],
     );
 
+    const resetRotation = useCallback(() => {
+      const stage = stageRef.current;
+      if (!stage) return;
+      const rect = stage.getBoundingClientRect();
+      setView((v) => rotateViewAroundPivot(v, 0, rect.width * 0.5, rect.height * 0.5));
+    }, []);
+
     // Non-passive Safari gesture, touchmove, and trackpad-pinch wheel listeners so iPadOS/iOS Safari
     // never hijacks 2-finger pinch-to-zoom or cancels our touch pointers.
     useEffect(() => {
@@ -720,34 +761,74 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
 
       type SafariGestureEvent = Event & {
         scale?: number;
+        rotation?: number;
         clientX?: number;
         clientY?: number;
       };
 
-      let lastGestureScale = 1;
+      let gestureStartView: CanvasView | null = null;
+      let gestureStartScale = 1;
+      let gestureStartRotationDeg = 0;
+      let gestureStartX = 0;
+      let gestureStartY = 0;
+      let gestureRotationUnlocked = false;
+      let gestureAngleOffset = 0;
+      let wheelRotateRaw = 0;
+      let wheelRotateLastTime = 0;
 
       const onGestureStart = (e: Event) => {
         e.preventDefault();
-        lastGestureScale = (e as SafariGestureEvent).scale ?? 1;
+        const ge = e as SafariGestureEvent;
+        const rect = stage.getBoundingClientRect();
+        gestureStartView = { ...viewRef.current };
+        gestureStartScale = ge.scale ?? 1;
+        gestureStartRotationDeg = ge.rotation ?? 0;
+        gestureStartX = ge.clientX !== undefined ? ge.clientX - rect.left : rect.width * 0.5;
+        gestureStartY = ge.clientY !== undefined ? ge.clientY - rect.top : rect.height * 0.5;
+        gestureRotationUnlocked = Math.abs(viewRef.current.rotation) > 0.001;
+        gestureAngleOffset = 0;
       };
 
       const onGestureChange = (e: Event) => {
         e.preventDefault();
-        // On iPad/iOS touchscreens, 2-finger pointermove already handles pinch-to-zoom.
-        // On macOS Safari, trackpad pinch fires gesturechange with no active touch pointers.
-        if (touchPointersRef.current.size > 0) return;
+        // On iPad/iOS touchscreens, 2-finger pointermove already handles pinch/rotate/pan.
+        // On macOS Safari, trackpad pinch+rotate fires gesturechange with no active touch pointers.
+        if (touchPointersRef.current.size > 0 || !gestureStartView) return;
         const ge = e as SafariGestureEvent;
-        const scale = ge.scale ?? 1;
-        if (lastGestureScale > 0 && scale > 0) {
-          const stepFactor = clamp(scale / lastGestureScale, 0.85, 1.18);
-          zoomByFactor(stepFactor, ge.clientX, ge.clientY);
+        const rect = stage.getBoundingClientRect();
+        const cx = ge.clientX !== undefined ? ge.clientX - rect.left : gestureStartX;
+        const cy = ge.clientY !== undefined ? ge.clientY - rect.top : gestureStartY;
+
+        const currScale = ge.scale ?? 1;
+        const rawDeltaRad = (((ge.rotation ?? 0) - gestureStartRotationDeg) * Math.PI) / 180;
+        if (!gestureRotationUnlocked && Math.abs(rawDeltaRad) >= ROTATION_UNLOCK_RAD) {
+          gestureRotationUnlocked = true;
+          gestureAngleOffset = Math.sign(rawDeltaRad) * ROTATION_UNLOCK_RAD;
         }
-        lastGestureScale = scale;
+        const nextRotation = gestureRotationUnlocked
+          ? snapCardinalAngle(gestureStartView.rotation + (rawDeltaRad - gestureAngleOffset))
+          : gestureStartView.rotation;
+
+        const minScale = Math.min(0.22, fitScaleRef.current * 0.65);
+        setView(
+          computePinchRotateView({
+            startView: gestureStartView,
+            startDist: Math.max(0.01, gestureStartScale) * 100,
+            startMidX: gestureStartX,
+            startMidY: gestureStartY,
+            currDist: Math.max(0.01, currScale) * 100,
+            currMidX: cx,
+            currMidY: cy,
+            nextRotation,
+            minScale,
+            maxScale: MAX_SCALE,
+          }),
+        );
       };
 
       const onGestureEnd = (e: Event) => {
         e.preventDefault();
-        lastGestureScale = 1;
+        gestureStartView = null;
       };
 
       const onTouchMove = (e: TouchEvent) => {
@@ -757,13 +838,37 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
 
       const onNativeWheel = (e: WheelEvent) => {
         e.preventDefault();
-        // Normalize deltaY to pixels so high-frequency macOS/Windows trackpad ticks scale smoothly
-        // instead of jumping by a fixed percentage on every 1-2px event.
+        let dx = e.deltaX;
         let dy = e.deltaY;
-        if (e.deltaMode === 1) dy *= 16;
-        else if (e.deltaMode === 2) dy *= 120;
-        if (dy === 0) return;
+        if (e.deltaMode === 1) {
+          dx *= 16;
+          dy *= 16;
+        } else if (e.deltaMode === 2) {
+          dx *= 120;
+          dy *= 120;
+        }
 
+        // Shift or Option/Alt + 2-finger trackpad scroll rotates the page in Chrome/Firefox/Edge
+        // (which do not expose native WebKit GestureEvent.rotation)
+        if ((e.altKey || e.shiftKey) && !e.ctrlKey) {
+          const primary = Math.abs(dx) > Math.abs(dy) ? dx : dy;
+          if (primary === 0) return;
+          const now = performance.now();
+          if (now - wheelRotateLastTime > 260) {
+            wheelRotateRaw = viewRef.current.rotation;
+          }
+          wheelRotateLastTime = now;
+          const clamped = clamp(primary, -120, 120);
+          wheelRotateRaw = normalizeAngle(wheelRotateRaw + clamped * 0.0045);
+          const snapped = snapCardinalAngle(wheelRotateRaw);
+          const rect = stage.getBoundingClientRect();
+          const cx = e.clientX - rect.left;
+          const cy = e.clientY - rect.top;
+          setView((v) => rotateViewAroundPivot(v, snapped, cx, cy));
+          return;
+        }
+
+        if (dy === 0) return;
         const clampedDy = clamp(dy, -120, 120);
         const sensitivity = e.ctrlKey ? 0.0045 : 0.0012;
         const factor = Math.exp(-clampedDy * sensitivity);
@@ -802,10 +907,65 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       }
     }, []);
 
+    const showBrushCursor = Boolean(
+      lineArt &&
+        !loading &&
+        !isFillTool &&
+        !eyedropperActive &&
+        !spacePressed &&
+        !isPanning &&
+        !replayProgress.active,
+    );
+
+    const hideBrushCursor = useCallback(() => {
+      brushCursorVisibleRef.current = false;
+      const el = brushCursorRef.current;
+      if (el) {
+        el.style.opacity = '0';
+      }
+    }, []);
+
+    const updateBrushCursor = useCallback(
+      (e: React.PointerEvent<HTMLDivElement>) => {
+        const el = brushCursorRef.current;
+        const stage = stageRef.current;
+        if (!el || !stage) return;
+
+        const native = e.nativeEvent;
+        if (!showBrushCursor || native.pointerType === 'touch') {
+          hideBrushCursor();
+          return;
+        }
+
+        if (
+          !activeStrokeRef.current &&
+          e.target instanceof Element &&
+          e.target.closest('.zoom-pill, .replay-hud, .pencil-badge')
+        ) {
+          hideBrushCursor();
+          return;
+        }
+
+        const rect = stage.getBoundingClientRect();
+        const x = native.clientX - rect.left;
+        const y = native.clientY - rect.top;
+        brushCursorPosRef.current = { x, y };
+        brushCursorVisibleRef.current = true;
+        el.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+        el.style.opacity = '1';
+      },
+      [showBrushCursor, hideBrushCursor],
+    );
+
     const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
       if (!lineArt || !engineRef.current || replayProgress.active) return;
 
       const native = e.nativeEvent;
+      if (native.pointerType === 'touch') {
+        hideBrushCursor();
+      } else {
+        updateBrushCursor(e);
+      }
 
       if (native.pointerType === 'pen' && !penSeenRef.current) {
         penSeenRef.current = true;
@@ -860,16 +1020,18 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           if (touchPointersRef.current.size === 2 && stageRef.current) {
             const pts = Array.from(touchPointersRef.current.values());
             const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+            const angle = Math.atan2(pts[1].y - pts[0].y, pts[1].x - pts[0].x);
             const stageRect = stageRef.current.getBoundingClientRect();
             const midX = (pts[0].x + pts[1].x) * 0.5 - stageRect.left;
             const midY = (pts[0].y + pts[1].y) * 0.5 - stageRect.top;
             pinchStartRef.current = {
               dist: Math.max(8, dist),
+              angle,
               midX,
               midY,
-              viewX: viewRef.current.x,
-              viewY: viewRef.current.y,
-              viewScale: viewRef.current.scale,
+              startView: { ...viewRef.current },
+              rotationUnlocked: Math.abs(viewRef.current.rotation) > 0.001,
+              angleOffset: 0,
             };
           }
           return;
@@ -1051,6 +1213,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
 
     const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
       const native = e.nativeEvent;
+      updateBrushCursor(e);
 
       if (native.pointerType === 'touch' && touchPointersRef.current.has(native.pointerId)) {
         const existing = touchPointersRef.current.get(native.pointerId)!;
@@ -1060,18 +1223,36 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         if (touchPointersRef.current.size === 2 && pinchStartRef.current && stageRef.current) {
           const pts = Array.from(touchPointersRef.current.values());
           const dist = Math.max(8, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y));
+          const currAngle = Math.atan2(pts[1].y - pts[0].y, pts[1].x - pts[0].x);
           const stageRect = stageRef.current.getBoundingClientRect();
           const midX = (pts[0].x + pts[1].x) * 0.5 - stageRect.left;
           const midY = (pts[0].y + pts[1].y) * 0.5 - stageRect.top;
 
           const start = pinchStartRef.current;
-          const minScale = Math.min(0.22, fitScaleRef.current * 0.65);
-          const nextScale = clamp(start.viewScale * (dist / start.dist), minScale, MAX_SCALE);
-          const ratio = nextScale / start.viewScale;
-          const nextX = midX - (start.midX - start.viewX) * ratio;
-          const nextY = midY - (start.midY - start.viewY) * ratio;
+          const rawDelta = normalizeAngle(currAngle - start.angle);
+          if (!start.rotationUnlocked && Math.abs(rawDelta) >= ROTATION_UNLOCK_RAD) {
+            start.rotationUnlocked = true;
+            start.angleOffset = Math.sign(rawDelta) * ROTATION_UNLOCK_RAD;
+          }
+          const nextRotation = start.rotationUnlocked
+            ? snapCardinalAngle(start.startView.rotation + (rawDelta - start.angleOffset))
+            : start.startView.rotation;
 
-          setView({ x: nextX, y: nextY, scale: nextScale });
+          const minScale = Math.min(0.22, fitScaleRef.current * 0.65);
+          setView(
+            computePinchRotateView({
+              startView: start.startView,
+              startDist: start.dist,
+              startMidX: start.midX,
+              startMidY: start.midY,
+              currDist: dist,
+              currMidX: midX,
+              currMidY: midY,
+              nextRotation,
+              minScale,
+              maxScale: MAX_SCALE,
+            }),
+          );
           return;
         }
 
@@ -1263,11 +1444,30 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       'canvas-stage',
       eyedropperActive ? 'mode-eyedropper' : '',
       spacePressed || isPanning ? 'mode-pan' : '',
+      showBrushCursor ? 'mode-brush-cursor' : '',
     ]
       .filter(Boolean)
       .join(' ');
 
     const zoomPercent = Math.round(view.scale * 100);
+    const rotationDeg = Math.round((view.rotation * 180) / Math.PI);
+    const isRotated = Math.abs(view.rotation) > 0.005;
+    const brushCanvasDiameterPx = lineArt
+      ? getStrokePreviewDiameterPx(brushSize, lineArt.width, freehandTool)
+      : 0;
+    const brushScreenDiameterPx = brushCanvasDiameterPx * view.scale;
+    const isInkNibCursor = freehandTool === StrokeTool.PEN;
+    const isEraserCursor = freehandTool === StrokeTool.ERASER;
+    const cursorWidthPx = Math.max(4, brushScreenDiameterPx);
+    const cursorHeightPx = isInkNibCursor
+      ? Math.max(3, brushScreenDiameterPx * INK_NIB_ASPECT)
+      : cursorWidthPx;
+    const cursorFillColor = (() => {
+      if (isEraserCursor) return 'rgba(255, 255, 255, 0.35)';
+      const rgb = hexToRgb(color);
+      return `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, ${Math.max(0.08, Math.min(0.24, opacity * 0.2))})`;
+    })();
+    const lastCursorPos = brushCursorPosRef.current;
 
     return (
       <div
@@ -1278,6 +1478,10 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         onPointerMove={handlePointerMove}
         onPointerUp={(e) => finishPointer(e, false)}
         onPointerCancel={(e) => finishPointer(e, true)}
+        onPointerLeave={() => {
+          brushCursorPosRef.current = null;
+          hideBrushCursor();
+        }}
       >
         {loading && (
           <div className="stage-loading" role="status">
@@ -1298,7 +1502,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
             style={{
               width: lineArt.width,
               height: lineArt.height,
-              transform: `translate3d(${view.x}px, ${view.y}px, 0) scale(${view.scale})`,
+              transform: `translate3d(${view.x}px, ${view.y}px, 0) rotate(${view.rotation}rad) scale(${view.scale})`,
             }}
           >
             <div className="paper-frame" style={{ width: lineArt.width, height: lineArt.height }}>
@@ -1399,6 +1603,18 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
             >
               <Plus size={16} />
             </button>
+            {isRotated && (
+              <button
+                type="button"
+                className="zoom-btn"
+                onClick={resetRotation}
+                aria-label="Reset rotation to upright"
+                title="Straighten page"
+              >
+                <RotateCcw size={13} />
+                <span style={{ marginLeft: 3 }}>{rotationDeg}°</span>
+              </button>
+            )}
             <button
               type="button"
               className="zoom-btn"
@@ -1407,6 +1623,34 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
             >
               <Maximize2 size={15} />
             </button>
+          </div>
+        )}
+
+        {/* Live Brush Size Cursor (matches exact on-screen stroke width & zoom) */}
+        {showBrushCursor && (
+          <div
+            ref={brushCursorRef}
+            className="brush-cursor"
+            style={{
+              opacity: brushCursorVisibleRef.current && lastCursorPos ? 1 : 0,
+              transform: lastCursorPos
+                ? `translate3d(${lastCursorPos.x}px, ${lastCursorPos.y}px, 0)`
+                : undefined,
+            }}
+            aria-hidden="true"
+          >
+            <div
+              className={`brush-cursor-ring ${isEraserCursor ? 'eraser' : ''}`}
+              style={{
+                width: `${cursorWidthPx.toFixed(1)}px`,
+                height: `${cursorHeightPx.toFixed(1)}px`,
+                backgroundColor: cursorFillColor,
+                transform: isInkNibCursor
+                  ? `translate(-50%, -50%) rotate(${((INK_NIB_ANGLE * 180) / Math.PI).toFixed(1)}deg)`
+                  : 'translate(-50%, -50%)',
+              }}
+            />
+            {brushScreenDiameterPx >= 18 && <div className="brush-cursor-dot" />}
           </div>
         )}
 

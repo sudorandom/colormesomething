@@ -1,3 +1,5 @@
+import type { CardCropPreset } from '../types/sheets';
+
 export interface PreparedLineArt {
   /** Canonical logical canvas width (deterministic across devices) */
   width: number;
@@ -901,11 +903,90 @@ function convertRasterImageToLineArtSvg(
   };
 }
 
+const CARD_CROP_RECTS: Record<
+  Exclude<CardCropPreset, 'none'>,
+  { left: number; top: number; right: number; bottom: number }
+> = {
+  // Full-art / Illustration Rare / ex / V cards: keep almost the whole canvas inside the outer card border
+  fullart: { left: 0.042, top: 0.088, right: 0.958, bottom: 0.925 },
+  // Classic Wizards of the Coast (Base / Jungle / Fossil / Neo)
+  wotc: { left: 0.108, top: 0.128, right: 0.892, bottom: 0.512 },
+  // Diamond & Pearl / Platinum / BW / XY / Sun & Moon
+  classic_modern: { left: 0.096, top: 0.132, right: 0.904, bottom: 0.474 },
+  // Sword & Shield / Scarlet & Violet standard art window
+  sv: { left: 0.088, top: 0.128, right: 0.912, bottom: 0.474 },
+};
+
+/**
+ * Pixel-based fallback detector for trading card images without metadata:
+ * checks whether the lower half of the card continues rich illustration contrast
+ * instead of sitting behind a uniform solid/energy text box beneath a horizontal art-box frame.
+ */
+function detectFullArtFromPixels(img: HTMLImageElement): boolean {
+  const probeW = 120;
+  const probeH = 168;
+  const c = document.createElement('canvas');
+  c.width = probeW;
+  c.height = probeH;
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return false;
+  ctx.drawImage(img, 0, 0, probeW, probeH);
+  const d = ctx.getImageData(0, 0, probeW, probeH).data;
+
+  // Measure strongest horizontal border line across y in [46%..53%] (standard art box bottom frame)
+  let maxHorizBorder = 0;
+  const xStart = Math.round(probeW * 0.14);
+  const xEnd = Math.round(probeW * 0.86);
+  for (let y = Math.round(probeH * 0.46); y <= Math.round(probeH * 0.53); y++) {
+    let diffSum = 0;
+    for (let x = xStart; x < xEnd; x++) {
+      const top = ((y - 1) * probeW + x) * 4;
+      const bot = ((y + 1) * probeW + x) * 4;
+      diffSum +=
+        Math.abs(d[top] - d[bot]) +
+        Math.abs(d[top + 1] - d[bot + 1]) +
+        Math.abs(d[top + 2] - d[bot + 2]);
+    }
+    const avg = diffSum / ((xEnd - xStart) * 3);
+    if (avg > maxHorizBorder) maxHorizBorder = avg;
+  }
+
+  // Compare color variance in the lower half (y in [58%..84%]) vs upper art box (y in [16%..42%])
+  const regionStd = (y0Frac: number, y1Frac: number) => {
+    const y0 = Math.round(probeH * y0Frac);
+    const y1 = Math.round(probeH * y1Frac);
+    let rSum = 0, gSum = 0, bSum = 0, count = 0;
+    for (let y = y0; y < y1; y++) {
+      for (let x = xStart; x < xEnd; x++) {
+        const i = (y * probeW + x) * 4;
+        rSum += d[i]; gSum += d[i + 1]; bSum += d[i + 2]; count++;
+      }
+    }
+    const rm = rSum / count, gm = gSum / count, bm = bSum / count;
+    let vSum = 0;
+    for (let y = y0; y < y1; y++) {
+      for (let x = xStart; x < xEnd; x++) {
+        const i = (y * probeW + x) * 4;
+        vSum += Math.abs(d[i] - rm) + Math.abs(d[i + 1] - gm) + Math.abs(d[i + 2] - bm);
+      }
+    }
+    return vSum / (count * 3);
+  };
+
+  const upperVar = regionStd(0.16, 0.42);
+  const lowerVar = regionStd(0.58, 0.84);
+  // Full-art cards lack the strong straight horizontal divider and have rich color variation across the lower half
+  return maxHorizBorder < 42 && lowerVar > Math.max(24, upperVar * 0.58);
+}
+
 /**
  * Converts a remote image URL (SVG or PNG/JPG/WebP) from a custom GitHub pack
  * into clean black-and-white coloring line art + extracted color palette.
  */
-export async function fetchRemoteSheetAsLineArt(url: string): Promise<{
+export async function fetchRemoteSheetAsLineArt(
+  url: string,
+  cropPreset?: CardCropPreset,
+): Promise<{
   svg: string;
   suggestedColors: string[];
 }> {
@@ -926,9 +1007,12 @@ export async function fetchRemoteSheetAsLineArt(url: string): Promise<{
   const objectUrl = URL.createObjectURL(blob);
   try {
     const img = await loadImage(objectUrl);
-    // Automatically crop the illustration window on Pokemon TCG card images so card text is excluded
-    const isTcgCard = /(?:^|\.)pokemontcg\.io$/i.test(new URL(url).hostname);
-    const crop = isTcgCard ? { left: 0.088, top: 0.128, right: 0.912, bottom: 0.474 } : undefined;
+    let resolvedPreset = cropPreset;
+    if (!resolvedPreset && /(?:^|\.)pokemontcg\.io$/i.test(new URL(url).hostname)) {
+      resolvedPreset = detectFullArtFromPixels(img) ? 'fullart' : 'sv';
+    }
+    const crop =
+      resolvedPreset && resolvedPreset !== 'none' ? CARD_CROP_RECTS[resolvedPreset] : undefined;
     return convertRasterImageToLineArtSvg(img, crop);
   } finally {
     URL.revokeObjectURL(objectUrl);
