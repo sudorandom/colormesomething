@@ -12,7 +12,11 @@ function resolveAppVersion(): string {
   } catch {
     // Fallback for environments without git metadata
   }
-  const envSha = process.env.CF_PAGES_COMMIT_SHA || process.env.GITHUB_SHA || process.env.COMMIT_SHA;
+  const envSha =
+    process.env.WORKERS_CI_COMMIT_SHA ||
+    process.env.CF_PAGES_COMMIT_SHA ||
+    process.env.GITHUB_SHA ||
+    process.env.COMMIT_SHA;
   if (envSha) return envSha.slice(0, 7);
   return process.env.npm_package_version || 'dev';
 }
