@@ -9,7 +9,7 @@
 Once your Apple Developer membership changes from Pending to Active:
 1. Register Bundle ID `com.colormesomething.app` in Apple Developer Identifiers.
 2. Create the iOS app in App Store Connect (`com.colormesomething.app`, SKU `colormesomething-ios`).
-3. Create an App Store Connect API Key (Users & Access > Integrations > App Store Connect API, role: App Manager).
+3. Create an App Store Connect API Key (Users & Access > Integrations > App Store Connect API, role: Admin).
 4. Set GitHub Actions secrets:
    ```bash
    gh secret set APP_STORE_CONNECT_API_KEY_ID

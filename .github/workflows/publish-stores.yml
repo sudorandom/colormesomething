@@ -44,6 +44,16 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
+      - name: Select Xcode 26+
+        if: inputs.ios_release
+        run: |
+          ls -d /Applications/Xcode*.app
+          XCODE_APP=$(ls -d /Applications/Xcode_26*.app /Applications/Xcode_27*.app 2>/dev/null | sort -V | tail -n 1 || true)
+          if [ -n "$XCODE_APP" ]; then
+            echo "Selecting $XCODE_APP"
+            sudo xcode-select -s "$XCODE_APP/Contents/Developer"
+          fi
+          xcodebuild -version
       - name: Build and sync iOS web bundle
         if: inputs.ios_release
         run: |
