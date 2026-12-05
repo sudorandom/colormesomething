@@ -4,8 +4,8 @@
   "description": "A simple coloring app with no ads and no upsells. Fill, draw, and trace with Apple Pencil, touch, or mouse.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#F2F2F7",
-  "theme_color": "#F2F2F7",
+  "background_color": "#F4F3EF",
+  "theme_color": "#F4F3EF",
   "icons": [
     {
       "src": "/icon-192.png",

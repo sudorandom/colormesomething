@@ -41,6 +41,7 @@ struct WebView: NSViewRepresentable {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .default()
         config.setURLSchemeHandler(AppSchemeHandler(), forURLScheme: AppSchemeHandler.scheme)
+        config.userContentController.add(context.coordinator, name: "colorMeNative")
 
         let webView = WKWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = context.coordinator
@@ -65,8 +66,75 @@ struct WebView: NSViewRepresentable {
         controller.webView = nsView
     }
 
-    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
+    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, WKScriptMessageHandler {
         private var activeDownloads: Set<WKDownload> = []
+
+        func userContentController(
+            _ userContentController: WKUserContentController,
+            didReceive message: WKScriptMessage
+        ) {
+            guard message.name == "colorMeNative",
+                  let body = message.body as? [String: Any],
+                  let action = body["action"] as? String else {
+                return
+            }
+
+            if action == "printImage" {
+                let dataUrl = body["dataUrl"] as? String ?? ""
+                let title = body["title"] as? String ?? "Color Me Something"
+                let webView = message.webView
+                Task { @MainActor in
+                    guard let window = webView?.window else { return }
+                    let printInfo = NSPrintInfo.shared.copy() as! NSPrintInfo
+                    printInfo.horizontalPagination = .fit
+                    printInfo.verticalPagination = .fit
+                    printInfo.isHorizontallyCentered = true
+                    printInfo.isVerticallyCentered = true
+
+                    if let data = Self.decodeDataUrl(dataUrl), let image = NSImage(data: data) {
+                        let paperBounds = printInfo.imageablePageBounds
+                        let targetRect = NSRect(
+                            x: 0,
+                            y: 0,
+                            width: max(200, paperBounds.width),
+                            height: max(200, paperBounds.height)
+                        )
+                        let imageView = NSImageView(frame: targetRect)
+                        imageView.image = image
+                        imageView.imageScaling = .scaleProportionallyUpOrDown
+                        let op = NSPrintOperation(view: imageView, printInfo: printInfo)
+                        op.jobTitle = title
+                        op.showsPrintPanel = true
+                        op.showsProgressPanel = true
+                        op.runModal(for: window, delegate: nil, didRun: nil, contextInfo: nil)
+                    } else if let webView {
+                        let op = webView.printOperation(with: printInfo)
+                        op.jobTitle = title
+                        op.showsPrintPanel = true
+                        op.showsProgressPanel = true
+                        op.runModal(for: window, delegate: nil, didRun: nil, contextInfo: nil)
+                    }
+                }
+            } else if action == "shareFile" || action == "shareImage" {
+                let dataUrl = body["dataUrl"] as? String ?? ""
+                let filename = body["filename"] as? String ?? "color-me-something.png"
+                Task { @MainActor in
+                    guard let data = Self.decodeDataUrl(dataUrl) else { return }
+                    let panel = NSSavePanel()
+                    panel.canCreateDirectories = true
+                    panel.nameFieldStringValue = filename.isEmpty ? "color-me-something.png" : filename
+                    if panel.runModal() == .OK, let dest = panel.url {
+                        try? data.write(to: dest, options: .atomic)
+                    }
+                }
+            }
+        }
+
+        private static func decodeDataUrl(_ dataUrl: String) -> Data? {
+            guard let commaIndex = dataUrl.firstIndex(of: ",") else { return nil }
+            let base64Part = String(dataUrl[dataUrl.index(after: commaIndex)...])
+            return Data(base64Encoded: base64Part, options: .ignoreUnknownCharacters)
+        }
 
         func webView(
             _ webView: WKWebView,

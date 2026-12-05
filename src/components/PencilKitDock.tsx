@@ -21,6 +21,7 @@ import {
   detectDockEdgeForDrag,
   getSafeBounds,
   orientationForEdge,
+  readViewportRect,
   type ClampedDockRect,
   type DockAnchor,
   type DockEdge,
@@ -485,16 +486,6 @@ export function strokeToolToDockId(tool: StrokeTool): DockToolId {
   return 'marker';
 }
 
-function readViewportRect(): ViewportRect {
-  if (typeof window === 'undefined') {
-    return { width: 1280, height: 860 };
-  }
-  return {
-    width: window.innerWidth,
-    height: window.innerHeight,
-  };
-}
-
 export const PencilKitDock: React.FC<PencilKitDockProps> = ({
   activeTool,
   color,
@@ -852,7 +843,7 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
         // Ignore synthetic pointer capture errors
       }
     },
-    [onChangeDockAnchor],
+    [collapsed, onChangeDockAnchor],
   );
 
   const guidePct = Math.round(guideOpacity * 100);
@@ -945,7 +936,7 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
       onPointerDown={(e) => e.stopPropagation()}
     >
       <div
-        className={`pk-capsule ${isVertical ? 'vertical' : 'horizontal'} ${isDragging ? 'dragging' : ''}`}
+        className={`pk-capsule ${isVertical ? 'vertical' : 'horizontal'} ${isBlankPage ? 'blank-page' : ''} ${isDragging ? 'dragging' : ''}`}
         role="toolbar"
         aria-label="Drawing tools and colors"
         aria-orientation={effectiveOrientation}
@@ -961,10 +952,8 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
         {/* Dedicated drag handle (also supports dragging any empty area of the bar) */}
         <div
           className="pk-drag-handle"
-          role="button"
-          tabIndex={0}
           aria-label="Drag to move palette"
-          title="Drag to move (move near an edge to switch vertical or horizontal)"
+          title="Drag to move (touch any edge to switch vertical or horizontal)"
           onPointerDown={(e) => {
             e.stopPropagation();
             startDockDrag(e);
@@ -1010,10 +999,10 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
                 </button>
               )}
             </div>
+
+            <div className="pk-divider" aria-hidden="true" />
           </>
         )}
-
-        <div className="pk-divider" aria-hidden="true" />
 
         {/* Illustrated PencilKit tools (point inward toward the canvas on all 4 edges) */}
         <div className="pk-tools-group" role="group" aria-label="Tools">
@@ -1082,7 +1071,9 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
                   className={`pk-color-dot ${selected ? 'selected' : ''}`}
                   style={{
                     backgroundColor: hex,
-                    boxShadow: light ? 'inset 0 0 0 1px rgba(0, 0, 0, 0.16)' : undefined,
+                    boxShadow: light
+                      ? 'inset 0 0 0 1px rgba(0, 0, 0, 0.16)'
+                      : 'inset 0 0 0 1px var(--border-strong)',
                   }}
                   onPointerDown={() => {
                     longPressTriggeredRef.current = false;

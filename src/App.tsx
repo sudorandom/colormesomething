@@ -5,6 +5,7 @@ import {
   Download,
   FilePlus2,
   ImagePlus,
+  Info,
   LayoutGrid,
   Monitor,
   Moon,
@@ -25,6 +26,7 @@ import {
   type DrawingOperation,
   type SavedArtwork,
 } from './gen/coloring/v1/artwork_pb';
+import { AboutView } from './components/AboutView';
 import { ColoringCanvas, type ColoringCanvasHandle } from './components/ColoringCanvas';
 import { ColorPickerPopover } from './components/ColorPickerPopover';
 import { CreditsView } from './components/CreditsView';
@@ -35,6 +37,7 @@ import { TraceGuidePopover } from './components/TraceGuidePopover';
 import {
   computePopoverStyleForDock,
   readStoredDockAnchor,
+  readViewportRect,
   writeStoredDockAnchor,
   type ClampedDockRect,
   type DockAnchor,
@@ -277,9 +280,16 @@ export function App() {
   const [recentColors, setRecentColors] = useState<string[]>([]);
 
   // Remember coloring vs tracing defaults when toggling Color | Trace
-  const savedColorModePrefs = useRef({
+  const savedColorModePrefs = useRef<{
+    sheetId: string;
+    color: string;
+    tool: DockToolId;
+    swatchIndex: number | null;
+  }>({
+    sheetId: initialStartup.artwork.sheetId,
     color: DEFAULT_SHEET_PALETTE[0],
     tool: 'fill' as DockToolId,
+    swatchIndex: 0,
   });
   const savedTraceModePrefs = useRef({
     color: TRACE_DEFAULT_COLOR,
@@ -310,12 +320,20 @@ export function App() {
       typeof window !== 'undefined' &&
       parseAppRoute(window.location.pathname, window.location.search).view === 'credits',
   );
+  const [aboutOpen, setAboutOpen] = useState(
+    () =>
+      typeof window !== 'undefined' &&
+      parseAppRoute(window.location.pathname, window.location.search).view === 'about',
+  );
   const galleryOpenRef = useRef(galleryOpen);
   galleryOpenRef.current = galleryOpen;
   const creditsOpenRef = useRef(creditsOpen);
   creditsOpenRef.current = creditsOpen;
+  const aboutOpenRef = useRef(aboutOpen);
+  aboutOpenRef.current = aboutOpen;
   const galleryPushedFromCanvasRef = useRef(false);
   const creditsPushedFromCanvasRef = useRef(false);
+  const aboutPushedFromCanvasRef = useRef(false);
   const artworkRef = useRef(artwork);
   artworkRef.current = artwork;
   const customCategoriesRef = useRef(customCategories);
@@ -845,6 +863,7 @@ export function App() {
 
   const closeAllPopovers = useCallback(() => {
     setColorPickerOpen(false);
+    setEditingSwatchIndex(null);
     setToolOptionsOpen(false);
     setGuidePopoverOpen(false);
     setMenuOpen(false);
@@ -861,8 +880,10 @@ export function App() {
 
       if (wantsTrace && !traceMode) {
         savedColorModePrefs.current = {
+          sheetId: artwork.sheetId,
           color,
           tool: activeDockTool,
+          swatchIndex: selectedSwatchIndex,
         };
         setColor(savedTraceModePrefs.current.color);
         setActiveDockTool(savedTraceModePrefs.current.tool);
@@ -871,8 +892,21 @@ export function App() {
         setTraceMode(true);
       } else if (!wantsTrace && traceMode) {
         savedTraceModePrefs.current = { color, tool: activeDockTool };
-        setColor(savedColorModePrefs.current.color);
-        setActiveDockTool(savedColorModePrefs.current.tool);
+        const prefs = savedColorModePrefs.current;
+        const sheetPalette =
+          artwork.paletteColors.length > 0
+            ? artwork.paletteColors
+            : getDefaultPaletteForSheet(artwork.sheetId);
+        const hasSheetPrefs = prefs.sheetId === artwork.sheetId;
+        const nextColor = hasSheetPrefs ? prefs.color : (sheetPalette[0] ?? prefs.color);
+        const nextSwatchIdx = hasSheetPrefs
+          ? prefs.swatchIndex
+          : sheetPalette.length > 0
+            ? 0
+            : null;
+        setColor(nextColor);
+        setSelectedSwatchIndex(nextSwatchIdx);
+        setActiveDockTool(prefs.tool);
         setTraceMode(false);
       }
 
@@ -894,7 +928,17 @@ export function App() {
         return next;
       });
     },
-    [isBlankPage, traceMode, color, activeDockTool, closeAllPopovers, persistArtwork],
+    [
+      isBlankPage,
+      traceMode,
+      artwork.sheetId,
+      artwork.paletteColors,
+      color,
+      selectedSwatchIndex,
+      activeDockTool,
+      closeAllPopovers,
+      persistArtwork,
+    ],
   );
 
   // Selecting an illustrated tool in the floating PencilKit dock (stays in Color or Trace mode)
@@ -979,12 +1023,15 @@ export function App() {
 
   const openGallery = useCallback(
     (tabOverride?: GalleryTab) => {
+      canvasRef.current?.stopReplay();
       const targetTab = tabOverride ?? galleryView.tab;
       if (tabOverride && tabOverride !== galleryView.tab) {
         updateGalleryView({ tab: tabOverride });
       }
       setCreditsOpen(false);
+      setAboutOpen(false);
       creditsPushedFromCanvasRef.current = false;
+      aboutPushedFromCanvasRef.current = false;
       if (!galleryOpenRef.current) {
         galleryPushedFromCanvasRef.current = true;
         pushAppRoute({ view: 'pages', tab: targetTab }, 'push');
@@ -1023,9 +1070,12 @@ export function App() {
   }, []);
 
   const openCredits = useCallback(() => {
+    canvasRef.current?.stopReplay();
     setMenuOpen(false);
     setGalleryOpen(false);
+    setAboutOpen(false);
     galleryPushedFromCanvasRef.current = false;
+    aboutPushedFromCanvasRef.current = false;
     if (!creditsOpenRef.current) {
       creditsPushedFromCanvasRef.current = true;
       pushAppRoute({ view: 'credits' }, 'push');
@@ -1057,6 +1107,44 @@ export function App() {
     );
   }, []);
 
+  const openAbout = useCallback(() => {
+    canvasRef.current?.stopReplay();
+    setMenuOpen(false);
+    setGalleryOpen(false);
+    setCreditsOpen(false);
+    galleryPushedFromCanvasRef.current = false;
+    creditsPushedFromCanvasRef.current = false;
+    if (!aboutOpenRef.current) {
+      aboutPushedFromCanvasRef.current = true;
+      pushAppRoute({ view: 'about' }, 'push');
+    } else {
+      pushAppRoute({ view: 'about' }, 'replace');
+    }
+    setAboutOpen(true);
+  }, []);
+
+  const closeAbout = useCallback(() => {
+    if (!aboutOpenRef.current) return;
+    if (
+      aboutPushedFromCanvasRef.current &&
+      parseAppRoute(window.location.pathname, window.location.search).view === 'about'
+    ) {
+      aboutPushedFromCanvasRef.current = false;
+      window.history.back();
+      return;
+    }
+    aboutPushedFromCanvasRef.current = false;
+    setAboutOpen(false);
+    const curr = artworkRef.current;
+    const isSaved = curr.operations.length > 0 || Boolean(curr.customSheetSvg);
+    pushAppRoute(
+      isSaved
+        ? { view: 'drawing', artworkId: curr.id }
+        : { view: 'sheet', sheetId: curr.sheetId, traceMode: curr.traceMode },
+      'push',
+    );
+  }, []);
+
   useEffect(() => {
     let active = true;
     const onPopState = () => {
@@ -1069,15 +1157,29 @@ export function App() {
       if (route.view === 'credits') {
         galleryPushedFromCanvasRef.current = false;
         creditsPushedFromCanvasRef.current = false;
+        aboutPushedFromCanvasRef.current = false;
         setGalleryOpen(false);
+        setAboutOpen(false);
         setCreditsOpen(true);
+        return;
+      }
+
+      if (route.view === 'about') {
+        galleryPushedFromCanvasRef.current = false;
+        creditsPushedFromCanvasRef.current = false;
+        aboutPushedFromCanvasRef.current = false;
+        setGalleryOpen(false);
+        setCreditsOpen(false);
+        setAboutOpen(true);
         return;
       }
 
       if (route.view === 'pages') {
         galleryPushedFromCanvasRef.current = false;
         creditsPushedFromCanvasRef.current = false;
+        aboutPushedFromCanvasRef.current = false;
         setCreditsOpen(false);
+        setAboutOpen(false);
         setGalleryView((prev) => ({ ...prev, tab: route.tab }));
         setGalleryOpen(true);
         window.setTimeout(() => {
@@ -1088,8 +1190,10 @@ export function App() {
 
       galleryPushedFromCanvasRef.current = false;
       creditsPushedFromCanvasRef.current = false;
+      aboutPushedFromCanvasRef.current = false;
       setGalleryOpen(false);
       setCreditsOpen(false);
+      setAboutOpen(false);
 
       if (route.view === 'drawing') {
         if (artworkRef.current.id === route.artworkId) return;
@@ -1224,20 +1328,22 @@ export function App() {
         return;
       }
       const mod = e.metaKey || e.ctrlKey;
+      const modalBlocking = galleryOpen || creditsOpen || aboutOpen;
       if (mod && e.key.toLowerCase() === 'z') {
+        if (modalBlocking || isReplaying) return;
         e.preventDefault();
-        if (isReplaying) return;
         if (e.shiftKey) handleRedo();
         else handleUndo();
         return;
       }
       if (mod && e.key.toLowerCase() === 'y') {
+        if (modalBlocking || isReplaying) return;
         e.preventDefault();
-        if (isReplaying) return;
         handleRedo();
         return;
       }
       if (mod && e.key.toLowerCase() === 'p') {
+        if (modalBlocking) return;
         e.preventDefault();
         handlePrintPageRef.current();
         return;
@@ -1247,7 +1353,9 @@ export function App() {
         if (k === 'escape') {
           closeAllPopovers();
           setEyedropperActive(false);
-          if (creditsOpenRef.current) {
+          if (aboutOpenRef.current) {
+            closeAbout();
+          } else if (creditsOpenRef.current) {
             closeCredits();
           } else if (galleryOpenRef.current) {
             closeGallery();
@@ -1257,7 +1365,7 @@ export function App() {
           }
           return;
         }
-        if (galleryOpen || creditsOpen || isReplaying) return;
+        if (modalBlocking || isReplaying) return;
         if (!e.shiftKey && /^[0-9]$/.test(e.key)) {
           const idx = e.key === '0' ? 9 : Number(e.key) - 1;
           if (idx >= 0 && idx < activePalette.length) {
@@ -1289,8 +1397,10 @@ export function App() {
     closeAllPopovers,
     closeGallery,
     closeCredits,
+    closeAbout,
     galleryOpen,
     creditsOpen,
+    aboutOpen,
     isReplaying,
     activePalette,
     selectColor,
@@ -1345,15 +1455,32 @@ export function App() {
     [activePalette, updatePagePalette, showToast],
   );
 
+  const resolveSheetById = useCallback(
+    (sheetId: string) => {
+      const builtIn = getSheetById(sheetId);
+      if (builtIn) return builtIn;
+      for (const cat of customCategories) {
+        const match = cat.sheets.find((s) => s.id === sheetId);
+        if (match) return customSheetToColoringSheet(cat, match);
+      }
+      return undefined;
+    },
+    [customCategories],
+  );
+
   const handleResetPalette = useCallback(() => {
-    const defaults = getDefaultPaletteForSheet(artwork.sheetId);
+    const resolved = resolveSheetById(artwork.sheetId);
+    const defaults =
+      resolved?.suggestedColors && resolved.suggestedColors.length > 0
+        ? resolved.suggestedColors.slice(0, 6)
+        : getDefaultPaletteForSheet(artwork.sheetId);
     updatePagePalette(defaults);
     if (defaults.length > 0 && !traceMode) {
       setColor(defaults[0]);
       setSelectedSwatchIndex(0);
     }
     showToast(`Reset to ${artwork.sheetTitle} colors`);
-  }, [artwork.sheetId, artwork.sheetTitle, traceMode, updatePagePalette, showToast]);
+  }, [artwork.sheetId, artwork.sheetTitle, resolveSheetById, traceMode, updatePagePalette, showToast]);
 
   const handleCreateQuickSwatch = useCallback(() => {
     const initialHex = '#000000';
@@ -1365,6 +1492,7 @@ export function App() {
     setEditingSwatchIndex(newIndex);
     setEyedropperActive(false);
     setToolOptionsOpen(false);
+    setGuidePopoverOpen(false);
     setMenuOpen(false);
     setActiveDockTool((prev) =>
       prev === 'eraser' ? (traceMode ? 'pencil' : 'marker') : prev,
@@ -1451,7 +1579,12 @@ export function App() {
         } else if (sheetPalette.length > 0) {
           setColor(sheetPalette[0]);
           setSelectedSwatchIndex(0);
-          savedColorModePrefs.current.color = sheetPalette[0];
+          savedColorModePrefs.current = {
+            ...savedColorModePrefs.current,
+            sheetId: sheet.id,
+            color: sheetPalette[0],
+            swatchIndex: 0,
+          };
         }
         setGalleryOpen(false);
       };
@@ -1485,7 +1618,12 @@ export function App() {
         } else if (initialPalette.length > 0) {
           setColor(initialPalette[0]);
           setSelectedSwatchIndex(0);
-          savedColorModePrefs.current.color = initialPalette[0];
+          savedColorModePrefs.current = {
+            ...savedColorModePrefs.current,
+            sheetId: sheet.id,
+            color: initialPalette[0],
+            swatchIndex: 0,
+          };
         }
         setGalleryOpen(false);
 
@@ -1506,7 +1644,12 @@ export function App() {
             if (!traceMode && nextPalette.length > 0) {
               setColor(nextPalette[0]);
               setSelectedSwatchIndex(0);
-              savedColorModePrefs.current.color = nextPalette[0];
+              savedColorModePrefs.current = {
+                ...savedColorModePrefs.current,
+                sheetId: sheet.id,
+                color: nextPalette[0],
+                swatchIndex: 0,
+              };
             }
           })
           .catch(() => {
@@ -1971,14 +2114,11 @@ export function App() {
     });
   }, [showToast]);
 
-  const currentSheet = getSheetById(artwork.sheetId);
+  const currentSheet = resolveSheetById(artwork.sheetId);
   const { strokes, fills } = countArtworkOps(artwork);
   const totalSteps = strokes + fills;
 
-  const popoverViewport =
-    typeof window !== 'undefined'
-      ? { width: window.innerWidth, height: window.innerHeight }
-      : { width: 1280, height: 860 };
+  const popoverViewport = readViewportRect();
 
   const makeDockedPopoverStyle = (width: number, height: number): React.CSSProperties | undefined => {
     if (!dockRect) return undefined;
@@ -2087,7 +2227,7 @@ export function App() {
       ref={shellRef}
       className="notes-shell"
       onPointerDown={() => {
-        if (colorPickerOpen || toolOptionsOpen || menuOpen) {
+        if (colorPickerOpen || toolOptionsOpen || guidePopoverOpen || menuOpen) {
           closeAllPopovers();
         }
       }}
@@ -2140,8 +2280,6 @@ export function App() {
             {startupReady ? artwork.sheetTitle : ''}
           </span>
         </div>
-
-        <div aria-hidden="true" />
 
         {/* Native iOS Notes Right Action Cluster */}
         <div className="notes-nav-right">
@@ -2235,7 +2373,7 @@ export function App() {
           guideVisible={guideVisible}
           eyedropperActive={eyedropperActive}
           pencilOnly={pencilOnly}
-          suspended={galleryOpen || creditsOpen}
+          suspended={galleryOpen || creditsOpen || aboutOpen}
           onCommitOperation={handleCommitOperation}
           onPickColor={(hex) => {
             if (editingSwatchIndex !== null) {
@@ -2339,7 +2477,7 @@ export function App() {
           color={color}
           brushSize={activeBrushSize}
           opacity={activeOpacity}
-          style={makeDockedPopoverStyle(286, activeDockTool === 'fill' ? 168 : 268)}
+          style={makeDockedPopoverStyle(310, activeDockTool === 'fill' ? 168 : 268)}
           onChangeSize={handleChangeCurrentToolSize}
           onChangeOpacity={handleChangeCurrentToolOpacity}
           onClose={() => setToolOptionsOpen(false)}
@@ -2366,7 +2504,7 @@ export function App() {
           editingSwatchIndex={editingSwatchIndex}
           canRemoveSwatch={activePalette.length > 3}
           sheetTitle={artwork.sheetTitle}
-          style={makeDockedPopoverStyle(326, 396)}
+          style={makeDockedPopoverStyle(326, recentColors.length > 0 ? 452 : 396)}
           onChange={(hex) => {
             if (editingSwatchIndex !== null) {
               handleReplaceSwatch(editingSwatchIndex, hex, true);
@@ -2530,6 +2668,16 @@ export function App() {
             type="button"
             className="menu-item"
             role="menuitem"
+            onClick={openAbout}
+          >
+            <Info size={17} />
+            <span>About Color Me Something</span>
+          </button>
+
+          <button
+            type="button"
+            className="menu-item"
+            role="menuitem"
             onClick={openCredits}
           >
             <Sparkles size={17} />
@@ -2575,6 +2723,9 @@ export function App() {
 
       {/* Standalone Sheet Credits & Licenses View (/credits) */}
       {creditsOpen && <CreditsView onClose={closeCredits} />}
+
+      {/* Standalone About View (/about) */}
+      {aboutOpen && <AboutView onOpenCredits={openCredits} onClose={closeAbout} />}
 
       {isDraggingFile && (
         <div className="file-drop-overlay" aria-hidden="true">

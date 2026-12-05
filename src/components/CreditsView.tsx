@@ -33,6 +33,8 @@ export const CreditsView: React.FC<CreditsViewProps> = ({ onClose }) => {
         target instanceof HTMLInputElement ||
         target instanceof HTMLTextAreaElement ||
         target instanceof HTMLSelectElement ||
+        target instanceof HTMLButtonElement ||
+        target instanceof HTMLAnchorElement ||
         (target instanceof HTMLElement && target.isContentEditable)
       ) {
         return;
@@ -135,11 +137,11 @@ export const CreditsView: React.FC<CreditsViewProps> = ({ onClose }) => {
               ? ' PokéAPI Dream World artwork is loaded for personal, non-commercial coloring.'
               : ''}{' '}
             See our{' '}
-            <a href="/privacy" className="credit-link">
+            <a href="/privacy" target="_blank" rel="noopener noreferrer" className="credit-link">
               Privacy Policy
             </a>{' '}
             and{' '}
-            <a href="/support" className="credit-link">
+            <a href="/support" target="_blank" rel="noopener noreferrer" className="credit-link">
               Support
             </a>{' '}
             pages for help and backup tips.

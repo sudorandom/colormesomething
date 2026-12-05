@@ -42,6 +42,42 @@ export const DEFAULT_DOCK_ANCHOR: DockAnchor = {
 const NAV_CLEARANCE = 56;
 const EDGE_MARGIN = 12;
 
+let safeInsetProbeEl: HTMLDivElement | null = null;
+
+/**
+ * Reads live viewport dimensions plus real iOS/iPadOS safe-area insets
+ * (notch, status bar, Dynamic Island, home indicator) via computed CSS values.
+ */
+export function readViewportRect(): ViewportRect {
+  if (typeof window === 'undefined') {
+    return { width: 1024, height: 768, safeTop: 0, safeBottom: 0, safeLeft: 0, safeRight: 0 };
+  }
+  const width = window.innerWidth;
+  const height = window.innerHeight;
+  let safeTop = 0;
+  let safeBottom = 0;
+  let safeLeft = 0;
+  let safeRight = 0;
+  if (typeof document !== 'undefined' && document.body) {
+    if (!safeInsetProbeEl || !safeInsetProbeEl.isConnected) {
+      const probe = document.createElement('div');
+      probe.setAttribute('aria-hidden', 'true');
+      probe.style.cssText =
+        'position:fixed;top:0;left:0;width:0;height:0;visibility:hidden;pointer-events:none;' +
+        'padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);' +
+        'padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inset-right,0px);';
+      document.body.appendChild(probe);
+      safeInsetProbeEl = probe;
+    }
+    const cs = window.getComputedStyle(safeInsetProbeEl);
+    safeTop = parseFloat(cs.paddingTop) || 0;
+    safeBottom = parseFloat(cs.paddingBottom) || 0;
+    safeLeft = parseFloat(cs.paddingLeft) || 0;
+    safeRight = parseFloat(cs.paddingRight) || 0;
+  }
+  return { width, height, safeTop, safeBottom, safeLeft, safeRight };
+}
+
 export function orientationForEdge(edge: DockEdge): DockOrientation {
   return edge === 'left' || edge === 'right' ? 'vertical' : 'horizontal';
 }

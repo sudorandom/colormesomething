@@ -228,9 +228,12 @@ const SheetThumbImg: React.FC<{
   );
   const [loaded, setLoaded] = useState(() => alreadyCached);
 
+  const [failed, setFailed] = useState(false);
+
   useEffect(() => {
     const cached = loadedThumbSrcs.has(src) || src.startsWith('data:');
     setLoaded(cached);
+    setFailed(false);
     if (cached) {
       setShouldLoad(true);
       return;
@@ -244,7 +247,7 @@ const SheetThumbImg: React.FC<{
   return (
     <div
       ref={holderRef}
-      className={!loaded ? 'thumb-placeholder' : undefined}
+      className={!loaded && !failed ? 'thumb-placeholder' : undefined}
       style={{
         width: '100%',
         height: '100%',
@@ -253,20 +256,27 @@ const SheetThumbImg: React.FC<{
         justifyContent: 'center',
       }}
     >
-      {shouldLoad && (
-        <img
-          src={src}
-          alt={alt}
-          decoding="async"
-          onLoad={() => {
-            loadedThumbSrcs.add(src);
-            setLoaded(true);
-          }}
-          style={{
-            opacity: loaded ? 1 : 0,
-            transition: 'opacity 0.16s ease',
-          }}
-        />
+      {failed ? (
+        <span className="thumb-error-label">Offline</span>
+      ) : (
+        shouldLoad && (
+          <img
+            src={src}
+            alt={alt}
+            decoding="async"
+            onLoad={() => {
+              loadedThumbSrcs.add(src);
+              setLoaded(true);
+            }}
+            onError={() => {
+              setFailed(true);
+            }}
+            style={{
+              opacity: loaded ? 1 : 0,
+              transition: 'opacity 0.16s ease',
+            }}
+          />
+        )
       )}
     </div>
   );
@@ -280,9 +290,10 @@ const SheetThumbImg: React.FC<{
 const SavedArtworkThumb: React.FC<{
   artwork: SavedArtwork;
   thumbnailDataUrl?: string;
+  sheetLookup: Map<string, ColoringSheet>;
   observeVisibility: (el: Element, cb: VisibilitySubscriber) => () => void;
   onCacheThumbnail: (id: string, thumbnailKey: string, dataUrl: string) => void;
-}> = ({ artwork, thumbnailDataUrl, observeVisibility, onCacheThumbnail }) => {
+}> = ({ artwork, thumbnailDataUrl, sheetLookup, observeVisibility, onCacheThumbnail }) => {
   const holderRef = useRef<HTMLDivElement>(null);
   const [generatedUrl, setGeneratedUrl] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
@@ -300,7 +311,7 @@ const SavedArtworkThumb: React.FC<{
   useEffect(() => {
     if (resolvedUrl || !visible) return;
     let cancelled = false;
-    const sheet = getSheetById(artwork.sheetId);
+    const sheet = getSheetById(artwork.sheetId) ?? sheetLookup.get(artwork.sheetId);
     const isBlank = !artwork.customSheetSvg && isBlankSheetId(artwork.sheetId);
     const cacheKey = artwork.customSheetSvg
       ? `custom:${artwork.id}:${artwork.customSheetSvg.length}`
@@ -500,6 +511,27 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
     return map;
   }, [customCategories]);
 
+  const customSheetLookup = useMemo(() => {
+    const map = new Map<string, ColoringSheet>();
+    for (const cat of customCategories) {
+      for (const s of cat.sheets) {
+        map.set(s.id, customSheetToColoringSheet(cat, s));
+      }
+    }
+    return map;
+  }, [customCategories]);
+
+  const scrollSyncTimerRef = useRef<number | null>(null);
+  const latestScrollTopRef = useRef<number>(viewState.scrollTop);
+  useEffect(() => {
+    return () => {
+      if (scrollSyncTimerRef.current !== null) {
+        window.clearTimeout(scrollSyncTimerRef.current);
+        onChangeViewState({ scrollTop: latestScrollTopRef.current });
+      }
+    };
+  }, [onChangeViewState]);
+
   const normalizedQuery = searchQuery.trim().toLowerCase();
   const showBlankCard = useMemo(() => {
     if (category !== 'all') return false;
@@ -584,6 +616,8 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
         target instanceof HTMLInputElement ||
         target instanceof HTMLTextAreaElement ||
         target instanceof HTMLSelectElement ||
+        target instanceof HTMLButtonElement ||
+        target instanceof HTMLAnchorElement ||
         (target instanceof HTMLElement && target.isContentEditable)
       ) {
         return;
@@ -950,7 +984,15 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
             className="gallery-body"
             tabIndex={-1}
             onScroll={(e) => {
-              onChangeViewState({ scrollTop: e.currentTarget.scrollTop });
+              const nextTop = e.currentTarget.scrollTop;
+              latestScrollTopRef.current = nextTop;
+              if (scrollSyncTimerRef.current !== null) {
+                window.clearTimeout(scrollSyncTimerRef.current);
+              }
+              scrollSyncTimerRef.current = window.setTimeout(() => {
+                scrollSyncTimerRef.current = null;
+                onChangeViewState({ scrollTop: latestScrollTopRef.current });
+              }, 180);
             }}
           >
             <div className="gallery-inner">
@@ -1129,6 +1171,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                           <SavedArtworkThumb
                             artwork={artwork}
                             thumbnailDataUrl={thumbnailDataUrl}
+                            sheetLookup={customSheetLookup}
                             observeVisibility={observeSavedVisibility}
                             onCacheThumbnail={onCacheThumbnail}
                           />

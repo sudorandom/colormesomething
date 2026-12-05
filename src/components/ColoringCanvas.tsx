@@ -157,6 +157,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
     const [spacePressed, setSpacePressed] = useState(false);
     const [isPanning, setIsPanning] = useState(false);
     const [loupe, setLoupe] = useState<{ x: number; y: number; hex: string } | null>(null);
+    const loupeRef = useRef<{ x: number; y: number; hex: string } | null>(null);
 
     // Replay timeline state
     const [replayProgress, setReplayProgress] = useState<{
@@ -773,11 +774,15 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         target instanceof HTMLSelectElement ||
         (target instanceof HTMLElement && target.isContentEditable);
 
+      const isInteractiveControl = (target: EventTarget | null) =>
+        target instanceof HTMLButtonElement || target instanceof HTMLAnchorElement;
+
       const onKeyDown = (e: KeyboardEvent) => {
         if (suspended || isTextTarget(e.target)) return;
 
         if (replayActiveRef.current) {
           if (e.code === 'Space') {
+            if (isInteractiveControl(e.target)) return;
             e.preventDefault();
             toggleReplayPlayback();
             return;
@@ -796,6 +801,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         }
 
         if (e.code === 'Space') {
+          if (isInteractiveControl(e.target)) return;
           e.preventDefault();
           setSpacePressed(true);
           return;
@@ -823,11 +829,16 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           setSpacePressed(false);
         }
       };
+      const onWindowBlur = () => {
+        setSpacePressed(false);
+      };
       window.addEventListener('keydown', onKeyDown);
       window.addEventListener('keyup', onKeyUp);
+      window.addEventListener('blur', onWindowBlur);
       return () => {
         window.removeEventListener('keydown', onKeyDown);
         window.removeEventListener('keyup', onKeyUp);
+        window.removeEventListener('blur', onWindowBlur);
       };
     }, [suspended, toggleReplayPlayback, seekReplay]);
 
@@ -1080,7 +1091,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         if (
           !activeStrokeRef.current &&
           e.target instanceof Element &&
-          e.target.closest('.zoom-pill, .replay-hud, .pencil-badge')
+          e.target.closest('.zoom-pill, .replay-timeline-wrap, .pencil-badge')
         ) {
           hideBrushCursor();
           return;
@@ -1222,7 +1233,9 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         eyedropperPointerRef.current = native.pointerId;
         e.currentTarget.setPointerCapture(native.pointerId);
         const sampled = engineRef.current.sampleColorAt(coords.px, coords.py);
-        setLoupe({ x: native.clientX, y: native.clientY, hex: sampled });
+        const nextLoupe = { x: native.clientX, y: native.clientY, hex: sampled };
+        loupeRef.current = nextLoupe;
+        setLoupe(nextLoupe);
         return;
       }
 
@@ -1424,7 +1437,9 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         const coords = clientToCanvas(native.clientX, native.clientY);
         if (coords && coords.inside) {
           const sampled = engineRef.current.sampleColorAt(coords.px, coords.py);
-          setLoupe({ x: native.clientX, y: native.clientY, hex: sampled });
+          const nextLoupe = { x: native.clientX, y: native.clientY, hex: sampled };
+          loupeRef.current = nextLoupe;
+          setLoupe(nextLoupe);
         }
         return;
       }
@@ -1531,9 +1546,11 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
 
       if (eyedropperPointerRef.current === native.pointerId) {
         eyedropperPointerRef.current = null;
-        if (!cancelled && loupe) {
-          onPickColor(loupe.hex);
+        const currentLoupe = loupeRef.current;
+        if (!cancelled && currentLoupe) {
+          onPickColor(currentLoupe.hex);
         }
+        loupeRef.current = null;
         setLoupe(null);
         return;
       }

@@ -33,14 +33,14 @@ class AppErrorBoundary extends React.Component<
             justifyContent: 'center',
             gap: '14px',
             padding: '24px',
-            background: '#f2f2f7',
-            color: '#1c1c1e',
+            background: 'var(--desk-bg, #f4f3ef)',
+            color: 'var(--ink, #1c1c1e)',
             fontFamily: '-apple-system, BlinkMacSystemFont, sans-serif',
             textAlign: 'center',
           }}
         >
           <h1 style={{ margin: 0, fontSize: '1.25rem' }}>Something went wrong</h1>
-          <p style={{ margin: 0, color: '#636366', maxWidth: '340px' }}>
+          <p style={{ margin: 0, color: 'var(--ink-muted, #636366)', maxWidth: '340px' }}>
             Your saved drawings are still safe on this device. Tap below to reload the canvas.
           </p>
           <button
@@ -51,8 +51,8 @@ class AppErrorBoundary extends React.Component<
               padding: '0 20px',
               borderRadius: '999px',
               border: 'none',
-              background: '#1c1c1e',
-              color: '#ffffff',
+              background: 'var(--ink, #1c1c1e)',
+              color: 'var(--ink-on-solid, #ffffff)',
               fontSize: '0.92rem',
               fontWeight: 600,
               cursor: 'pointer',

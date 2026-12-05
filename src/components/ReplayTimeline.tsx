@@ -18,7 +18,7 @@ interface ReplayTimelineProps {
 }
 
 function describeStepOp(op: DrawingOperation | undefined): { label: string; color?: string } {
-  if (!op) return { label: 'Blank page' };
+  if (!op) return { label: 'Start' };
   if (op.action.case === 'fill') {
     return { label: 'Fill', color: op.action.value.color };
   }
@@ -200,15 +200,19 @@ export const ReplayTimeline: React.FC<ReplayTimelineProps> = ({
           onKeyDown={(e) => {
             if (e.key === 'ArrowLeft') {
               e.preventDefault();
+              e.stopPropagation();
               onSeek(Math.max(0, step - 1));
             } else if (e.key === 'ArrowRight') {
               e.preventDefault();
+              e.stopPropagation();
               onSeek(Math.min(total, step + 1));
             } else if (e.key === 'Home') {
               e.preventDefault();
+              e.stopPropagation();
               onSeek(0);
             } else if (e.key === 'End') {
               e.preventDefault();
+              e.stopPropagation();
               onSeek(total);
             }
           }}

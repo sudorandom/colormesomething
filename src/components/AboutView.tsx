@@ -1,0 +1,209 @@
+import React, { useEffect, useRef } from 'react';
+import { ExternalLink, Heart, Palette, ShieldCheck, Sparkles } from 'lucide-react';
+
+interface AboutViewProps {
+  onOpenCredits: () => void;
+  onClose: () => void;
+}
+
+export const AboutView: React.FC<AboutViewProps> = ({ onOpenCredits, onClose }) => {
+  const bodyRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const el = bodyRef.current;
+    el?.focus({ preventScroll: true });
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target;
+      if (
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        target instanceof HTMLSelectElement ||
+        target instanceof HTMLButtonElement ||
+        target instanceof HTMLAnchorElement ||
+        (target instanceof HTMLElement && target.isContentEditable)
+      ) {
+        return;
+      }
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const scroller = bodyRef.current;
+      if (!scroller) return;
+
+      const pageStep = Math.max(160, Math.round(scroller.clientHeight * 0.85));
+      if (e.key === 'PageDown' || (e.code === 'Space' && !e.shiftKey)) {
+        e.preventDefault();
+        scroller.scrollBy({ top: pageStep, behavior: 'smooth' });
+      } else if (e.key === 'PageUp' || (e.code === 'Space' && e.shiftKey)) {
+        e.preventDefault();
+        scroller.scrollBy({ top: -pageStep, behavior: 'smooth' });
+      } else if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        scroller.scrollBy({ top: 72 });
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        scroller.scrollBy({ top: -72 });
+      } else if (e.key === 'Home') {
+        e.preventDefault();
+        scroller.scrollTo({ top: 0, behavior: 'smooth' });
+      } else if (e.key === 'End') {
+        e.preventDefault();
+        scroller.scrollTo({ top: scroller.scrollHeight, behavior: 'smooth' });
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  return (
+    <div className="gallery-view about-view" role="region" aria-label="About Color Me Something">
+      <header className="gallery-header">
+        <div className="gallery-header-inner">
+          <h1 className="gallery-title">About</h1>
+          <div className="gallery-header-right">
+            <button
+              type="button"
+              className="gallery-done-btn"
+              onClick={onClose}
+              aria-label="Back to drawing"
+            >
+              Done
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <div ref={bodyRef} className="gallery-body" tabIndex={-1}>
+        <div className="gallery-inner about-inner">
+          <section className="about-hero">
+            <img src="/icon-192.png" alt="Color Me Something app icon" className="about-hero-icon" />
+            <div className="about-hero-text">
+              <h2 className="about-hero-title">Color Me Something</h2>
+              <p className="about-hero-subtitle">
+                A simple, free, offline coloring and drawing app built for kids and families.
+              </p>
+            </div>
+          </section>
+
+          <section className="about-card">
+            <h3 className="about-section-title">
+              <Heart size={16} aria-hidden="true" />
+              <span>Why It Exists</span>
+            </h3>
+            <p>
+              I built Color Me Something for my daughter. Most coloring apps on the App Store are
+              buried in ads, subscription popups, account screens, and upsells that interrupt a kid
+              every two minutes.
+            </p>
+            <p>
+              I wanted something quiet and dependable instead. Open the app, pick a picture or a
+              blank page, and start drawing right away. No login, no Wi-Fi required, and nothing
+              phoning home.
+            </p>
+          </section>
+
+          <section className="about-card">
+            <h3 className="about-section-title">
+              <Palette size={16} aria-hidden="true" />
+              <span>What You Can Do</span>
+            </h3>
+            <ul className="about-list">
+              <li>
+                <strong>Color &amp; Free Draw</strong>: Tap to fill shapes cleanly inside the lines,
+                or sketch with Pencil, Ink Pen, Marker, and Crayon on any coloring sheet or blank
+                page.
+              </li>
+              <li>
+                <strong>Trace Mode</strong>: Fade any coloring page into a light blue tracing guide
+                to practice hand-eye coordination and learn to draw outlines from scratch.
+              </li>
+              <li>
+                <strong>Editable PNG Saves</strong>: Saved pictures carry their full stroke history
+                inside the PNG file itself, so you can share a drawing or reopen it later and keep
+                going.
+              </li>
+              <li>
+                <strong>Print &amp; Import</strong>: Print any page straight to paper, or turn your
+                own photos and SVGs into fresh coloring pages on-device.
+              </li>
+            </ul>
+          </section>
+
+          <section className="about-card">
+            <h3 className="about-section-title">
+              <ShieldCheck size={16} aria-hidden="true" />
+              <span>Private &amp; Non-Connected</span>
+            </h3>
+            <p>
+              Every drawing stays on your own device. There are no accounts, no ads, no trackers in
+              the native apps, and no cloud uploads. You can hand an iPad to a child in airplane
+              mode and everything just works.
+            </p>
+          </section>
+
+          <section className="about-card">
+            <h3 className="about-section-title">
+              <Sparkles size={16} aria-hidden="true" />
+              <span>About the Maker</span>
+            </h3>
+            <p>
+              Made by <strong>Kevin McDonald</strong>, a software engineer and dad who likes
+              building fast, focused tools for the web and Apple platforms. You can find my other
+              projects, writing, and contact links at{' '}
+              <a
+                href="https://kmcd.dev"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="credit-link"
+              >
+                kmcd.dev
+              </a>
+              .
+            </p>
+            <div className="about-links">
+              <a
+                href="https://kmcd.dev"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="about-link-pill primary"
+              >
+                <span>Visit kmcd.dev</span>
+                <ExternalLink size={14} aria-hidden="true" />
+              </a>
+              <button type="button" className="about-link-pill" onClick={onOpenCredits}>
+                <span>Sheet Credits &amp; Licenses</span>
+              </button>
+              <a
+                href="/privacy"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="about-link-pill"
+              >
+                <span>Privacy Policy</span>
+                <ExternalLink size={13} aria-hidden="true" />
+              </a>
+              <a
+                href="/support"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="about-link-pill"
+              >
+                <span>Support &amp; Shortcuts</span>
+                <ExternalLink size={13} aria-hidden="true" />
+              </a>
+              <a
+                href="https://github.com/sudorandom/colormesomething"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="about-link-pill"
+              >
+                <span>Source on GitHub</span>
+                <ExternalLink size={13} aria-hidden="true" />
+              </a>
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
+  );
+};
