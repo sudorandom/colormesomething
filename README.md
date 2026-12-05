@@ -26,7 +26,7 @@ A calm, ad-free coloring and learn-to-draw studio built with Vite, React, TypeSc
 
 Color Me Something loads public GitHub repositories, folder links (`tree/...`), and JSON manifests (`blob/...json`) straight into the gallery. Open **Pages**, click **+**, switch to **From Link**, and paste any URL below.
 
-Colored SVGs and PNGs convert to black-and-white line art automatically. Dominant colors from the original art are extracted into the quick-color palette, and Pokémon TCG card JSONs crop straight to the card's illustration window.
+Colored SVGs and PNGs convert to black-and-white line art automatically. Dominant colors from the original art are extracted into the quick-color palette, and Pokémon TCG card JSONs crop straight to the card's illustration window. Flat-colored SVGs and bold-outlined cartoons produce the cleanest coloring pages; heavily shaded artwork or 3D renders tend to yield busier outlines.
 
 ### Fun Community & Fandom Repos
 
@@ -35,19 +35,13 @@ These third-party repositories are not bundled in store builds and remain subjec
 | Pack | Format | Link to paste |
 | --- | --- | --- |
 | Pokémon Dream World | SVG | https://github.com/PokeAPI/sprites/tree/master/sprites/pokemon/other/dream-world |
+| Pokémon Minimalist Icons | SVG | https://github.com/TheArtificial/pokemon-icons/tree/master/_icons/SVG |
 | Pokémon Official Artwork | PNG | https://github.com/PokeAPI/sprites/tree/master/sprites/pokemon/other/official-artwork |
-| Pokémon HOME Renders | PNG | https://github.com/PokeAPI/sprites/tree/master/sprites/pokemon/other/home |
 | Pokémon TCG: 151 | JSON (auto-cropped) | https://github.com/PokemonTCG/pokemon-tcg-data/blob/master/cards/en/sv3pt5.json |
 | Pokémon TCG: Base Set | JSON (auto-cropped) | https://github.com/PokemonTCG/pokemon-tcg-data/blob/master/cards/en/base1.json |
 | Pokémon TCG: Celebrations | JSON (auto-cropped) | https://github.com/PokemonTCG/pokemon-tcg-data/blob/master/cards/en/cel25.json |
-| Digimon Characters (428 portraits) | JPG | https://github.com/AMGHs/dimigon-imgs |
-| Digimon TCG Cards | JPG | https://github.com/erwinnurhaq/digimon-image-db/tree/main/cards |
-| Animal Crossing: Villagers | PNG | https://github.com/alexislours/ACNHAPI/tree/master/images/villagers |
-| Animal Crossing: Bugs | PNG | https://github.com/alexislours/ACNHAPI/tree/master/images/bugs |
-| Animal Crossing: Fish | PNG | https://github.com/alexislours/ACNHAPI/tree/master/images/fish |
-| Animal Crossing: Fossils | PNG | https://github.com/alexislours/ACNHAPI/tree/master/images/fossils |
 
-Any other set file under `https://github.com/PokemonTCG/pokemon-tcg-data/tree/master/cards/en` works the same way.
+Any other set file under `https://github.com/PokemonTCG/pokemon-tcg-data/tree/master/cards/en` works the same way. Painted TCG cards yield lighter, sketchier outlines than clean SVGs like Dream World.
 
 ### Open-Licensed Coloring & Vector Resources
 
@@ -56,12 +50,15 @@ Any other set file under `https://github.com/PokemonTCG/pokemon-tcg-data/tree/ma
 | Open Coloring Pages | CC-BY-SA-4.0 | SVG | https://github.com/pavelkukov/coloring-pages/tree/master/images |
 | Pastelki Assets | MIT | SVG | https://github.com/tobob/pastelki-assets |
 | Coloring Book Gallery (Mandalas & FreeSVG) | Public Domain / CC0 | PNG | https://github.com/niccokunzmann/coloring-book-gallery/tree/master/images |
+| Mega Doodles Pack (151 hand-drawn doodles) | CC-BY-SA-4.0 | SVG | https://github.com/MariaLetta/mega-doodles-pack/tree/master/doodles/svg |
+| Free Gophers Pack (Characters) | CC0-1.0 | SVG | https://github.com/MariaLetta/free-gophers-pack/tree/master/characters/svg |
+| Free Gophers Pack (Illustrations) | CC0-1.0 | SVG | https://github.com/MariaLetta/free-gophers-pack/tree/master/illustrations/svg |
+| Blobmoji (Classic Blob Emojis) | Apache-2.0 | SVG | https://github.com/C1710/blobmoji/tree/main/svg |
 | OpenMoji (Black Outlines) | CC-BY-SA-4.0 | SVG | https://github.com/hfg-gmuend/openmoji/tree/master/black/svg |
 | OpenMoji (Color) | CC-BY-SA-4.0 | SVG | https://github.com/hfg-gmuend/openmoji/tree/master/color/svg |
 | Google Noto Emoji | Apache-2.0 / OFL-1.1 | SVG | https://github.com/googlefonts/noto-emoji/tree/main/2D/svg |
 | Twemoji | CC-BY-4.0 / MIT | SVG | https://github.com/jdecked/twemoji/tree/main/assets/svg |
 | World Country Flags | Public Domain | SVG | https://github.com/hampusborgos/country-flags/tree/main/svg |
-| Game Icons (Fantasy & RPG, `lorc` set) | CC-BY-3.0 | SVG | https://github.com/game-icons/icons/tree/master/lorc |
 | unDraw SVG Collection | MIT | SVG | https://github.com/balazser/undraw-svg-collection/tree/main/svgs |
 
 Note: GitHub's directory API caps single-folder listings at 1,000 files and rate-limits unauthenticated requests to 60 per hour. Direct raw JSON manifests bypass the GitHub API rate limit.

@@ -1097,11 +1097,80 @@ export function convertColoredSvgToLineArt(svgText: string): {
     }
   }
 
+  // Parse CSS class fill rules from any <style> blocks (e.g. Adobe Illustrator exports)
+  const cssClassFill = new Map<string, string>();
+  const styleBlockScan = /<style\b[^>]*>([\s\S]*?)<\/style>/gi;
+  let sm: RegExpExecArray | null;
+  while ((sm = styleBlockScan.exec(out)) !== null) {
+    const css = sm[1];
+    const ruleScan = /([^{}]+)\{([^{}]+)\}/g;
+    let rm: RegExpExecArray | null;
+    while ((rm = ruleScan.exec(css)) !== null) {
+      const selectors = rm[1];
+      const body = rm[2];
+      const fillMatch = body.match(/(?:^|;)\s*fill\s*:\s*([^;!\s]+)/i);
+      if (!fillMatch) continue;
+      const fillVal = fillMatch[1].trim();
+      const clsScan = /\.([a-zA-Z0-9_-]+)/g;
+      let cm: RegExpExecArray | null;
+      while ((cm = clsScan.exec(selectors)) !== null) {
+        cssClassFill.set(cm[1], fillVal);
+      }
+    }
+  }
+
+  // Distinguish full filled-ink outline illustrations (e.g. Dream World Pokémon, hand-inked doodles)
+  // from flat-color illustrations that merely contain small black eyes/pupils (e.g. Noto Emoji)
+  let darkInkArea = 0;
+  let chromaticArea = 0;
+  if (darkInkCount > 0 && darkStrokeCount === 0) {
+    const areaShapeScan = /<(path|ellipse|circle|rect|polygon|polyline)\b([^>]*?)>/gi;
+    while ((m = areaShapeScan.exec(out)) !== null) {
+      const tag = m[1];
+      const attrs = m[2];
+      let fillVal =
+        attrs.match(/\bfill\s*=\s*["']([^"']+)["']/i)?.[1] ||
+        attrs.match(/\bfill\s*:\s*([^;"'\s}]+)/i)?.[1];
+      if (!fillVal && cssClassFill.size > 0) {
+        const clsAttr = attrs.match(/\bclass\s*=\s*["']([^"']+)["']/i)?.[1];
+        if (clsAttr) {
+          for (const cls of clsAttr.trim().split(/\s+/)) {
+            const mapped = cssClassFill.get(cls);
+            if (mapped) {
+              fillVal = mapped;
+              break;
+            }
+          }
+        }
+      }
+      if (!fillVal) continue;
+      const low = fillVal.trim().toLowerCase();
+      if (low === 'none' || low === 'transparent') continue;
+      const area = estimateSvgShapeArea(tag, attrs);
+      if (low.startsWith('url(')) {
+        chromaticArea += area;
+        continue;
+      }
+      const rgb = parseColorStringToRgb(low);
+      if (!rgb) continue;
+      const lum = rgbLuminance(rgb[0], rgb[1], rgb[2]);
+      const sat = rgbSaturation(rgb[0], rgb[1], rgb[2]);
+      if (isDarkInkRgb(rgb[0], rgb[1], rgb[2])) {
+        darkInkArea += area;
+      } else if (lum < 238 && (sat >= 0.12 || lum < 215)) {
+        chromaticArea += area;
+      }
+    }
+  }
+
   const maxDim = Math.max(1, Math.max(rawW, rawH));
-  const hasExistingOutlines = darkInkCount > 0 || darkStrokeCount > 0;
-  const isFilledInkIllustration = darkInkCount > 0 && darkStrokeCount === 0;
-  const fallbackStrokeWidth = Math.max(1, Math.min(4, maxDim / 140)).toFixed(2);
-  const accentStrokeWidth = Math.max(0.85, Math.min(2.2, maxDim / 155)).toFixed(2);
+  const hasStructuralInkOutlines =
+    darkInkCount > 0 &&
+    (darkStrokeCount > 0 || chromaticArea === 0 || darkInkArea >= chromaticArea * 0.12);
+  const hasExistingOutlines = hasStructuralInkOutlines || darkStrokeCount > 0;
+  const isFilledInkIllustration = hasStructuralInkOutlines && darkStrokeCount === 0;
+  const fallbackStrokeWidth = Math.max(0.8, maxDim / 155).toFixed(2);
+  const accentStrokeWidth = Math.max(0.75, maxDim / 180).toFixed(2);
   const canUseSameColorMasks = isFilledInkIllustration && !/<g\b[^>]*\btransform\s*=/i.test(out);
 
   const vbMatch = out.match(/viewBox\s*=\s*["']([^"']+)["']/i);
@@ -1260,6 +1329,33 @@ export function convertColoredSvgToLineArt(svgText: string): {
   const maskDefs: string[] = [];
   let maskCounter = 0;
 
+  // Rewrite fill/stroke declarations inside <style> blocks (e.g. Adobe Illustrator exports)
+  out = out.replace(/<style\b([^>]*)>([\s\S]*?)<\/style>/gi, (_full, sAttrs: string, css: string) => {
+    const nextCss = css.replace(/([^{}]+)\{([^{}]+)\}/g, (_rf, sel: string, body: string) => {
+      let ruleHadColoredFill = false;
+      const hasRealStroke = /(?:^|;)\s*stroke\s*:\s*(?!none\b|transparent\b)/i.test(body);
+      let nextBody = body
+        .replace(/(\bfill\s*:\s*)([^;]+)/gi, (_fm, prefix: string, val: string) => {
+          const { next } = normalizeFillColor(val);
+          const low = val.trim().toLowerCase();
+          if (next === '#FFFFFF' && low !== '#ffffff' && low !== '#fff' && low !== 'white') {
+            ruleHadColoredFill = true;
+          }
+          return `${prefix}${next}`;
+        })
+        .replace(/(\bstroke\s*:\s*)([^;]+)/gi, (_sm, prefix: string, val: string) => {
+          return `${prefix}${normalizeStrokeColor(val)}`;
+        });
+      if (!hasExistingOutlines && ruleHadColoredFill && !hasRealStroke) {
+        nextBody = nextBody.replace(/(?:^|;)\s*stroke\s*:\s*(?:none|transparent)\s*;?/gi, ';');
+        const sep = nextBody.trim().endsWith(';') || !nextBody.trim() ? '' : ';';
+        nextBody += `${sep}stroke:#18181B;stroke-width:${fallbackStrokeWidth};stroke-linejoin:round;stroke-linecap:round;`;
+      }
+      return `${sel}{${nextBody}}`;
+    });
+    return `<style${sAttrs}>${nextCss}</style>`;
+  });
+
   // Rewrite fill/stroke attributes and inline style declarations across vector elements
   out = out.replace(
     /<(g|path|ellipse|circle|rect|polygon|polyline)\b([^>]*?)(\/?)>/gi,
@@ -1304,10 +1400,13 @@ export function convertColoredSvgToLineArt(svgText: string): {
 
       const lowerTag = tag.toLowerCase();
       const isShape = lowerTag !== 'g';
-      const hasStrokeAttr = /\bstroke\s*=/i.test(updated);
+      const hasStrokeAttr =
+        /\bstroke\s*=\s*["'](?!none\b|transparent\b)/i.test(updated) ||
+        /\bstroke\s*:\s*(?!none\b|transparent\b)/i.test(updated);
       if (isShape && !hasStrokeAttr) {
         if (!hasExistingOutlines && hadColoredFill) {
           // Pure flat-color SVG with no outlines at all: outline each converted colored shape
+          updated = updated.replace(/\bstroke\s*:\s*(?:none|transparent)\s*;?/gi, '');
           updated += ` stroke="#18181B" stroke-width="${fallbackStrokeWidth}" stroke-linejoin="round" stroke-linecap="round"`;
         } else if (canUseSameColorMasks && resolvedColorKey) {
           const geomOnly = updated

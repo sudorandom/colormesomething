@@ -867,6 +867,37 @@ describe('Color and deterministic RNG helpers', () => {
     expect(calfConv.svg).toContain('<g id="pk-eye-r"><circle cx="61" cy="38" r="5" fill="#18181B" /></g>');
     expect(calfConv.svg).toMatch(/M61 14[^"]+Z" fill="#FFFFFF"\s+stroke="#18181B"/);
     expect(calfConv.svg).not.toContain('#F4A3B4');
+
+    // Adobe Illustrator <style> class fills (like mega-doodles-pack): rewrite CSS rules cleanly
+    const styleClassSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600">
+      <defs><style>.cls-1{fill:#f7941e;}.cls-2{fill:#231f20;}</style></defs>
+      <rect class="cls-1" x="50" y="50" width="500" height="500" />
+      <rect class="cls-2" x="50" y="50" width="500" height="500" />
+    </svg>`;
+    const styleClassConv = convertColoredSvgToLineArt(styleClassSvg);
+    expect(styleClassConv.converted).toBe(true);
+    expect(styleClassConv.svg).toContain('.cls-1{fill:#FFFFFF;}');
+    expect(styleClassConv.svg).toContain('.cls-2{fill:#18181B;}');
+
+    // Flat-color SVG with small dark eyes (like Noto Emoji): main colored shape still gets outlined
+    const flatEmojiSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+      <circle cx="64" cy="64" r="52" style="fill:#FFC022;" />
+      <circle cx="44" cy="56" r="5" style="fill:#000200;" />
+      <circle cx="84" cy="56" r="5" style="fill:#000200;" />
+    </svg>`;
+    const flatEmojiConv = convertColoredSvgToLineArt(flatEmojiSvg);
+    expect(flatEmojiConv.converted).toBe(true);
+    expect(flatEmojiConv.svg).toMatch(/r="52"[^>]*stroke="#18181B"/);
+
+    // Large viewBox flat SVG (like country-flags): stroke-width scales proportionally beyond 4px
+    const largeVbSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-2100 -1470 4200 2940">
+      <rect x="-2100" y="-1470" width="4200" height="2940" fill="#009b3a" />
+      <circle r="735" fill="#002776" />
+    </svg>`;
+    const largeVbConv = convertColoredSvgToLineArt(largeVbSvg);
+    const swMatch = largeVbConv.svg.match(/stroke-width="([0-9.]+)"/);
+    expect(swMatch).not.toBeNull();
+    expect(parseFloat(swMatch![1])).toBeGreaterThan(20);
   });
 
   it('hollows thick solid-black regions into colorable outlines while leaving thin strokes intact', () => {
