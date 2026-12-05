@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600" viewBox="0 0 600 600">
+  <title>Garden Watering Can</title>
+  <g fill="#FFFFFF" stroke="#18181B" stroke-width="7" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M190 245 C35 160 35 460 190 400 L190 360 C90 410 90 225 190 285 Z"/>
+    <path d="M350 340 L455 220 L480 245 L365 430 Z"/>
+    <path d="M170 245 H365 L380 445 Q270 485 155 445 Z"/>
+    <ellipse cx="267" cy="245" rx="97" ry="25"/>
+    <path d="M435 210 L455 190 L510 245 L490 265 Z"/>
+    <path d="M475 200 L505 225" fill="none"/>
+    <path d="M505 185 L520 170 M525 210 L545 200 M535 240 L555 240" fill="none"/>
+    <path d="M162 400 Q270 430 376 400" fill="none"/>
+  </g>
+</svg>

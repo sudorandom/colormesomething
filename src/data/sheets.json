@@ -21,6 +21,1203 @@
     "adapted": false
   },
   {
+    "id": "mythical-dragon-hatchling",
+    "title": "Dragon Hatching Day",
+    "category": "mythical",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/mythical-dragon-hatchling.svg",
+    "suggestedColors": [
+      "#2B9348",
+      "#9333EA",
+      "#F77F00",
+      "#FFE14D",
+      "#38BDF8",
+      "#EC4899"
+    ],
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/mythical-dragon-hatchling.svg",
+    "adapted": false
+  },
+  {
+    "id": "mythical-eastern-dragon",
+    "title": "Celestial Eastern Dragon",
+    "category": "mythical",
+    "difficulty": "medium",
+    "svgUrl": "/sheets/mythical-eastern-dragon.svg",
+    "suggestedColors": [
+      "#E63946",
+      "#FFE14D",
+      "#2B9348",
+      "#38BDF8",
+      "#F77F00",
+      "#9333EA"
+    ],
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/mythical-eastern-dragon.svg",
+    "adapted": false
+  },
+  {
+    "id": "mythical-wyvern",
+    "title": "Mountain Wyvern",
+    "category": "mythical",
+    "difficulty": "medium",
+    "svgUrl": "/sheets/mythical-wyvern.svg",
+    "suggestedColors": [
+      "#2B9348",
+      "#B4693E",
+      "#F77F00",
+      "#FFE14D",
+      "#2B2D42",
+      "#94A3B8"
+    ],
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/mythical-wyvern.svg",
+    "adapted": false
+  },
+  {
+    "id": "mythical-ice-dragon",
+    "title": "Frost Crystal Dragon",
+    "category": "mythical",
+    "difficulty": "detailed",
+    "svgUrl": "/sheets/mythical-ice-dragon.svg",
+    "suggestedColors": [
+      "#38BDF8",
+      "#2563EB",
+      "#9333EA",
+      "#E0F2FE",
+      "#94A3B8",
+      "#FFFFFF"
+    ],
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/mythical-ice-dragon.svg",
+    "adapted": false
+  },
+  {
+    "id": "mythical-fire-wyrm",
+    "title": "Volcanic Fire Dragon",
+    "category": "mythical",
+    "difficulty": "detailed",
+    "svgUrl": "/sheets/mythical-fire-wyrm.svg",
+    "suggestedColors": [
+      "#E63946",
+      "#F77F00",
+      "#FFE14D",
+      "#B4693E",
+      "#2B2D42",
+      "#9333EA"
+    ],
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/mythical-fire-wyrm.svg",
+    "adapted": false
+  },
+  {
+    "id": "mythical-stained-glass-dragon",
+    "title": "Stained-Glass Heraldic Dragon",
+    "category": "mythical",
+    "difficulty": "detailed",
+    "svgUrl": "/sheets/mythical-stained-glass-dragon.svg",
+    "suggestedColors": [
+      "#E63946",
+      "#2563EB",
+      "#FFE14D",
+      "#9333EA",
+      "#2B9348",
+      "#F77F00"
+    ],
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/mythical-stained-glass-dragon.svg",
+    "adapted": false
+  },
+  {
+    "id": "mythical-origami-dragon",
+    "title": "Origami Paper Dragon",
+    "category": "mythical",
+    "difficulty": "medium",
+    "svgUrl": "/sheets/mythical-origami-dragon.svg",
+    "suggestedColors": [
+      "#38BDF8",
+      "#EC4899",
+      "#FFE14D",
+      "#9333EA",
+      "#2B9348",
+      "#F77F00"
+    ],
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/mythical-origami-dragon.svg",
+    "adapted": false
+  },
+  {
+    "id": "mythical-water-dragon",
+    "title": "Ocean Coral Dragon",
+    "category": "mythical",
+    "difficulty": "medium",
+    "svgUrl": "/sheets/mythical-water-dragon.svg",
+    "suggestedColors": [
+      "#38BDF8",
+      "#2563EB",
+      "#2B9348",
+      "#EC4899",
+      "#FFE14D",
+      "#9333EA"
+    ],
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/mythical-water-dragon.svg",
+    "adapted": false
+  },
+  {
+    "id": "mythical-forest-dragon",
+    "title": "Moss & Leaf Woodland Dragon",
+    "category": "mythical",
+    "difficulty": "detailed",
+    "svgUrl": "/sheets/mythical-forest-dragon.svg",
+    "suggestedColors": [
+      "#2B9348",
+      "#B4693E",
+      "#FFE14D",
+      "#EC4899",
+      "#38BDF8",
+      "#F77F00"
+    ],
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/mythical-forest-dragon.svg",
+    "adapted": false
+  },
+  {
+    "id": "mythical-sleeping-dragon",
+    "title": "Curled-Up Sleeping Dragon",
+    "category": "mythical",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/mythical-sleeping-dragon.svg",
+    "suggestedColors": [
+      "#2B9348",
+      "#9333EA",
+      "#F77F00",
+      "#FFE14D",
+      "#38BDF8",
+      "#EC4899"
+    ],
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/mythical-sleeping-dragon.svg",
+    "adapted": false
+  },
+  {
+    "id": "mythical-flying-dragon",
+    "title": "Dragon on the Breeze",
+    "category": "mythical",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/mythical-flying-dragon.svg",
+    "suggestedColors": [
+      "#2B9348",
+      "#9333EA",
+      "#F77F00",
+      "#FFE14D",
+      "#38BDF8",
+      "#EC4899"
+    ],
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/mythical-flying-dragon.svg",
+    "adapted": false
+  },
+  {
+    "id": "mythical-flower-dragon",
+    "title": "Dragon with a Daisy",
+    "category": "mythical",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/mythical-flower-dragon.svg",
+    "suggestedColors": [
+      "#2B9348",
+      "#9333EA",
+      "#F77F00",
+      "#FFE14D",
+      "#38BDF8",
+      "#EC4899"
+    ],
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/mythical-flower-dragon.svg",
+    "adapted": false
+  },
+  {
+    "id": "mythical-griffin",
+    "title": "Little Griffin",
+    "category": "mythical",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/mythical-griffin.svg",
+    "suggestedColors": [
+      "#9333EA",
+      "#2B9348",
+      "#38BDF8",
+      "#FFE14D",
+      "#F77F00",
+      "#EC4899"
+    ],
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/mythical-griffin.svg",
+    "adapted": false
+  },
+  {
+    "id": "mythical-pegasus",
+    "title": "Cloud-Hopping Pegasus",
+    "category": "mythical",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/mythical-pegasus.svg",
+    "suggestedColors": [
+      "#9333EA",
+      "#2B9348",
+      "#38BDF8",
+      "#FFE14D",
+      "#F77F00",
+      "#EC4899"
+    ],
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/mythical-pegasus.svg",
+    "adapted": false
+  },
+  {
+    "id": "mythical-yeti",
+    "title": "Snowy Mountain Yeti",
+    "category": "mythical",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/mythical-yeti.svg",
+    "suggestedColors": [
+      "#9333EA",
+      "#2B9348",
+      "#38BDF8",
+      "#FFE14D",
+      "#F77F00",
+      "#EC4899"
+    ],
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/mythical-yeti.svg",
+    "adapted": false
+  },
+  {
+    "id": "mythical-cyclops",
+    "title": "One-Eyed Friendly Cyclops",
+    "category": "mythical",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/mythical-cyclops.svg",
+    "suggestedColors": [
+      "#9333EA",
+      "#2B9348",
+      "#38BDF8",
+      "#FFE14D",
+      "#F77F00",
+      "#EC4899"
+    ],
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/mythical-cyclops.svg",
+    "adapted": false
+  },
+  {
+    "id": "mythical-cerberus",
+    "title": "Three-Headed Puppy Cerberus",
+    "category": "mythical",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/mythical-cerberus.svg",
+    "suggestedColors": [
+      "#9333EA",
+      "#2B9348",
+      "#38BDF8",
+      "#FFE14D",
+      "#F77F00",
+      "#EC4899"
+    ],
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/mythical-cerberus.svg",
+    "adapted": false
+  },
+  {
+    "id": "mythical-sea-serpent",
+    "title": "Gentle Sea Serpent",
+    "category": "mythical",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/mythical-sea-serpent.svg",
+    "suggestedColors": [
+      "#9333EA",
+      "#2B9348",
+      "#38BDF8",
+      "#FFE14D",
+      "#F77F00",
+      "#EC4899"
+    ],
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/mythical-sea-serpent.svg",
+    "adapted": false
+  },
+  {
+    "id": "mythical-jackalope",
+    "title": "Meadow Jackalope",
+    "category": "mythical",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/mythical-jackalope.svg",
+    "suggestedColors": [
+      "#9333EA",
+      "#2B9348",
+      "#38BDF8",
+      "#FFE14D",
+      "#F77F00",
+      "#EC4899"
+    ],
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/mythical-jackalope.svg",
+    "adapted": false
+  },
+  {
+    "id": "mythical-gargoyle",
+    "title": "Little Stone Gargoyle",
+    "category": "mythical",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/mythical-gargoyle.svg",
+    "suggestedColors": [
+      "#9333EA",
+      "#2B9348",
+      "#38BDF8",
+      "#FFE14D",
+      "#F77F00",
+      "#EC4899"
+    ],
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/mythical-gargoyle.svg",
+    "adapted": false
+  },
+  {
+    "id": "mythical-three-tailed-fox",
+    "title": "Three-Tailed Magic Fox",
+    "category": "mythical",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/mythical-three-tailed-fox.svg",
+    "suggestedColors": [
+      "#9333EA",
+      "#2B9348",
+      "#38BDF8",
+      "#FFE14D",
+      "#F77F00",
+      "#EC4899"
+    ],
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/mythical-three-tailed-fox.svg",
+    "adapted": false
+  },
+  {
+    "id": "mythical-mushroom-sprite",
+    "title": "Little Mushroom Sprite",
+    "category": "mythical",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/mythical-mushroom-sprite.svg",
+    "suggestedColors": [
+      "#9333EA",
+      "#2B9348",
+      "#38BDF8",
+      "#FFE14D",
+      "#F77F00",
+      "#EC4899"
+    ],
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/mythical-mushroom-sprite.svg",
+    "adapted": false
+  },
+  {
+    "id": "everyday-kettle",
+    "title": "Whistling Tea Kettle",
+    "category": "everyday",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/everyday-kettle.svg",
+    "suggestedColors": [
+      "#E63946",
+      "#F77F00",
+      "#FFE14D",
+      "#2B9348",
+      "#38BDF8",
+      "#9333EA"
+    ],
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/everyday-kettle.svg",
+    "adapted": false
+  },
+  {
+    "id": "everyday-mailbox",
+    "title": "You Have Mail",
+    "category": "everyday",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/everyday-mailbox.svg",
+    "suggestedColors": [
+      "#E63946",
+      "#F77F00",
+      "#FFE14D",
+      "#2B9348",
+      "#38BDF8",
+      "#9333EA"
+    ],
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/everyday-mailbox.svg",
+    "adapted": false
+  },
+  {
+    "id": "everyday-birdhouse",
+    "title": "Backyard Birdhouse",
+    "category": "everyday",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/everyday-birdhouse.svg",
+    "suggestedColors": [
+      "#E63946",
+      "#F77F00",
+      "#FFE14D",
+      "#2B9348",
+      "#38BDF8",
+      "#9333EA"
+    ],
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/everyday-birdhouse.svg",
+    "adapted": false
+  },
+  {
+    "id": "everyday-wheelbarrow",
+    "title": "Little Garden Wheelbarrow",
+    "category": "everyday",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/everyday-wheelbarrow.svg",
+    "suggestedColors": [
+      "#E63946",
+      "#F77F00",
+      "#FFE14D",
+      "#2B9348",
+      "#38BDF8",
+      "#9333EA"
+    ],
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/everyday-wheelbarrow.svg",
+    "adapted": false
+  },
+  {
+    "id": "everyday-garden-trowel",
+    "title": "Garden Trowel",
+    "category": "everyday",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/everyday-garden-trowel.svg",
+    "suggestedColors": [
+      "#E63946",
+      "#F77F00",
+      "#FFE14D",
+      "#2B9348",
+      "#38BDF8",
+      "#9333EA"
+    ],
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/everyday-garden-trowel.svg",
+    "adapted": false
+  },
+  {
+    "id": "everyday-toolbox",
+    "title": "Handy Helper Toolbox",
+    "category": "everyday",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/everyday-toolbox.svg",
+    "suggestedColors": [
+      "#E63946",
+      "#F77F00",
+      "#FFE14D",
+      "#2B9348",
+      "#38BDF8",
+      "#9333EA"
+    ],
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/everyday-toolbox.svg",
+    "adapted": false
+  },
+  {
+    "id": "everyday-kite",
+    "title": "Breezy Day Kite",
+    "category": "everyday",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/everyday-kite.svg",
+    "suggestedColors": [
+      "#E63946",
+      "#F77F00",
+      "#FFE14D",
+      "#2B9348",
+      "#38BDF8",
+      "#9333EA"
+    ],
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/everyday-kite.svg",
+    "adapted": false
+  },
+  {
+    "id": "everyday-umbrella",
+    "title": "Rainy Day Umbrella",
+    "category": "everyday",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/everyday-umbrella.svg",
+    "suggestedColors": [
+      "#E63946",
+      "#F77F00",
+      "#FFE14D",
+      "#2B9348",
+      "#38BDF8",
+      "#9333EA"
+    ],
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/everyday-umbrella.svg",
+    "adapted": false
+  },
+  {
+    "id": "everyday-baseball-cap",
+    "title": "Sunny Baseball Cap",
+    "category": "everyday",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/everyday-baseball-cap.svg",
+    "suggestedColors": [
+      "#E63946",
+      "#F77F00",
+      "#FFE14D",
+      "#2B9348",
+      "#38BDF8",
+      "#9333EA"
+    ],
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/everyday-baseball-cap.svg",
+    "adapted": false
+  },
+  {
+    "id": "everyday-sneaker",
+    "title": "Favorite Sneaker",
+    "category": "everyday",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/everyday-sneaker.svg",
+    "suggestedColors": [
+      "#E63946",
+      "#F77F00",
+      "#FFE14D",
+      "#2B9348",
+      "#38BDF8",
+      "#9333EA"
+    ],
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/everyday-sneaker.svg",
+    "adapted": false
+  },
+  {
+    "id": "everyday-roller-skate",
+    "title": "Roller Skate Fun",
+    "category": "everyday",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/everyday-roller-skate.svg",
+    "suggestedColors": [
+      "#E63946",
+      "#F77F00",
+      "#FFE14D",
+      "#2B9348",
+      "#38BDF8",
+      "#9333EA"
+    ],
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/everyday-roller-skate.svg",
+    "adapted": false
+  },
+  {
+    "id": "everyday-tambourine",
+    "title": "Shake a Tambourine",
+    "category": "everyday",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/everyday-tambourine.svg",
+    "suggestedColors": [
+      "#E63946",
+      "#F77F00",
+      "#FFE14D",
+      "#2B9348",
+      "#38BDF8",
+      "#9333EA"
+    ],
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/everyday-tambourine.svg",
+    "adapted": false
+  },
+  {
+    "id": "everyday-hand-fan",
+    "title": "Summer Folding Fan",
+    "category": "everyday",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/everyday-hand-fan.svg",
+    "suggestedColors": [
+      "#E63946",
+      "#F77F00",
+      "#FFE14D",
+      "#2B9348",
+      "#38BDF8",
+      "#9333EA"
+    ],
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/everyday-hand-fan.svg",
+    "adapted": false
+  },
+  {
+    "id": "everyday-radio",
+    "title": "Tune-In Radio",
+    "category": "everyday",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/everyday-radio.svg",
+    "suggestedColors": [
+      "#E63946",
+      "#F77F00",
+      "#FFE14D",
+      "#2B9348",
+      "#38BDF8",
+      "#9333EA"
+    ],
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/everyday-radio.svg",
+    "adapted": false
+  },
+  {
+    "id": "everyday-hourglass",
+    "title": "Sandy Hourglass",
+    "category": "everyday",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/everyday-hourglass.svg",
+    "suggestedColors": [
+      "#E63946",
+      "#F77F00",
+      "#FFE14D",
+      "#2B9348",
+      "#38BDF8",
+      "#9333EA"
+    ],
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/everyday-hourglass.svg",
+    "adapted": false
+  },
+  {
+    "id": "everyday-magnifying-glass",
+    "title": "Little Explorer Magnifying Glass",
+    "category": "everyday",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/everyday-magnifying-glass.svg",
+    "suggestedColors": [
+      "#E63946",
+      "#F77F00",
+      "#FFE14D",
+      "#2B9348",
+      "#38BDF8",
+      "#9333EA"
+    ],
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/everyday-magnifying-glass.svg",
+    "adapted": false
+  },
+  {
+    "id": "everyday-binoculars",
+    "title": "Birdwatching Binoculars",
+    "category": "everyday",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/everyday-binoculars.svg",
+    "suggestedColors": [
+      "#E63946",
+      "#F77F00",
+      "#FFE14D",
+      "#2B9348",
+      "#38BDF8",
+      "#9333EA"
+    ],
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/everyday-binoculars.svg",
+    "adapted": false
+  },
+  {
+    "id": "everyday-paint-roller",
+    "title": "Fresh-Coat Paint Roller",
+    "category": "everyday",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/everyday-paint-roller.svg",
+    "suggestedColors": [
+      "#E63946",
+      "#F77F00",
+      "#FFE14D",
+      "#2B9348",
+      "#38BDF8",
+      "#9333EA"
+    ],
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/everyday-paint-roller.svg",
+    "adapted": false
+  },
+  {
+    "id": "everyday-flashlight",
+    "title": "Adventure Flashlight",
+    "category": "everyday",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/everyday-flashlight.svg",
+    "suggestedColors": [
+      "#E63946",
+      "#F77F00",
+      "#FFE14D",
+      "#2B9348",
+      "#38BDF8",
+      "#9333EA"
+    ],
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/everyday-flashlight.svg",
+    "adapted": false
+  },
+  {
+    "id": "everyday-key",
+    "title": "My Very Own Key",
+    "category": "everyday",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/everyday-key.svg",
+    "suggestedColors": [
+      "#E63946",
+      "#F77F00",
+      "#FFE14D",
+      "#2B9348",
+      "#38BDF8",
+      "#9333EA"
+    ],
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/everyday-key.svg",
+    "adapted": false
+  },
+  {
+    "id": "everyday-lunchbox",
+    "title": "Picnic Lunchbox",
+    "category": "everyday",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/everyday-lunchbox.svg",
+    "suggestedColors": [
+      "#E63946",
+      "#F77F00",
+      "#FFE14D",
+      "#2B9348",
+      "#38BDF8",
+      "#9333EA"
+    ],
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/everyday-lunchbox.svg",
+    "adapted": false
+  },
+  {
+    "id": "everyday-tape-measure",
+    "title": "Handy Tape Measure",
+    "category": "everyday",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/everyday-tape-measure.svg",
+    "suggestedColors": [
+      "#E63946",
+      "#F77F00",
+      "#FFE14D",
+      "#2B9348",
+      "#38BDF8",
+      "#9333EA"
+    ],
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/everyday-tape-measure.svg",
+    "adapted": false
+  },
+  {
+    "id": "everyday-stapler",
+    "title": "School Desk Stapler",
+    "category": "everyday",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/everyday-stapler.svg",
+    "suggestedColors": [
+      "#E63946",
+      "#F77F00",
+      "#FFE14D",
+      "#2B9348",
+      "#38BDF8",
+      "#9333EA"
+    ],
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/everyday-stapler.svg",
+    "adapted": false
+  },
+  {
+    "id": "everyday-camera",
+    "title": "Snapshot Camera",
+    "category": "everyday",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/everyday-camera.svg",
+    "suggestedColors": [
+      "#E63946",
+      "#F77F00",
+      "#FFE14D",
+      "#2B9348",
+      "#38BDF8",
+      "#9333EA"
+    ],
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/everyday-camera.svg",
+    "adapted": false
+  },
+  {
+    "id": "everyday-backpack",
+    "title": "Ready-to-Go Backpack",
+    "category": "everyday",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/everyday-backpack.svg",
+    "suggestedColors": [
+      "#E63946",
+      "#F77F00",
+      "#FFE14D",
+      "#2B9348",
+      "#38BDF8",
+      "#9333EA"
+    ],
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/everyday-backpack.svg",
+    "adapted": false
+  },
+  {
+    "id": "everyday-rain-boots",
+    "title": "Puddle-Jumping Rain Boots",
+    "category": "everyday",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/everyday-rain-boots.svg",
+    "suggestedColors": [
+      "#E63946",
+      "#F77F00",
+      "#FFE14D",
+      "#2B9348",
+      "#38BDF8",
+      "#9333EA"
+    ],
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/everyday-rain-boots.svg",
+    "adapted": false
+  },
+  {
+    "id": "everyday-watering-can",
+    "title": "Garden Watering Can",
+    "category": "everyday",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/everyday-watering-can.svg",
+    "suggestedColors": [
+      "#E63946",
+      "#F77F00",
+      "#FFE14D",
+      "#2B9348",
+      "#38BDF8",
+      "#9333EA"
+    ],
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/everyday-watering-can.svg",
+    "adapted": false
+  },
+  {
+    "id": "everyday-sewing-machine",
+    "title": "My First Sewing Machine",
+    "category": "everyday",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/everyday-sewing-machine.svg",
+    "suggestedColors": [
+      "#E63946",
+      "#F77F00",
+      "#FFE14D",
+      "#2B9348",
+      "#38BDF8",
+      "#9333EA"
+    ],
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/everyday-sewing-machine.svg",
+    "adapted": false
+  },
+  {
+    "id": "everyday-xylophone",
+    "title": "Rainbow Xylophone",
+    "category": "everyday",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/everyday-xylophone.svg",
+    "suggestedColors": [
+      "#E63946",
+      "#F77F00",
+      "#FFE14D",
+      "#2B9348",
+      "#38BDF8",
+      "#9333EA"
+    ],
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/everyday-xylophone.svg",
+    "adapted": false
+  },
+  {
+    "id": "everyday-badminton",
+    "title": "Badminton Racket & Shuttlecock",
+    "category": "everyday",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/everyday-badminton.svg",
+    "suggestedColors": [
+      "#E63946",
+      "#F77F00",
+      "#FFE14D",
+      "#2B9348",
+      "#38BDF8",
+      "#9333EA"
+    ],
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/everyday-badminton.svg",
+    "adapted": false
+  },
+  {
+    "id": "everyday-bowling",
+    "title": "Bowling Ball & Pin",
+    "category": "everyday",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/everyday-bowling.svg",
+    "suggestedColors": [
+      "#E63946",
+      "#F77F00",
+      "#FFE14D",
+      "#2B9348",
+      "#38BDF8",
+      "#9333EA"
+    ],
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/everyday-bowling.svg",
+    "adapted": false
+  },
+  {
+    "id": "everyday-toothbrush",
+    "title": "Brush-Time Toothbrush & Paste",
+    "category": "everyday",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/everyday-toothbrush.svg",
+    "suggestedColors": [
+      "#E63946",
+      "#F77F00",
+      "#FFE14D",
+      "#2B9348",
+      "#38BDF8",
+      "#9333EA"
+    ],
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/everyday-toothbrush.svg",
+    "adapted": false
+  },
+  {
+    "id": "everyday-alarm-clock",
+    "title": "Rise-and-Shine Alarm Clock",
+    "category": "everyday",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/everyday-alarm-clock.svg",
+    "suggestedColors": [
+      "#E63946",
+      "#F77F00",
+      "#FFE14D",
+      "#2B9348",
+      "#38BDF8",
+      "#9333EA"
+    ],
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/everyday-alarm-clock.svg",
+    "adapted": false
+  },
+  {
+    "id": "everyday-desk-lamp",
+    "title": "Cozy Reading Lamp",
+    "category": "everyday",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/everyday-desk-lamp.svg",
+    "suggestedColors": [
+      "#E63946",
+      "#F77F00",
+      "#FFE14D",
+      "#2B9348",
+      "#38BDF8",
+      "#9333EA"
+    ],
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/everyday-desk-lamp.svg",
+    "adapted": false
+  },
+  {
+    "id": "everyday-headphones",
+    "title": "Favorite Music Headphones",
+    "category": "everyday",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/everyday-headphones.svg",
+    "suggestedColors": [
+      "#E63946",
+      "#F77F00",
+      "#FFE14D",
+      "#2B9348",
+      "#38BDF8",
+      "#9333EA"
+    ],
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/everyday-headphones.svg",
+    "adapted": false
+  },
+  {
     "id": "nature-stained-glass-sunflower",
     "title": "Stained-Glass Sunflower Window",
     "category": "nature",
@@ -1431,7 +2628,7 @@
   {
     "id": "vehicles-great-lakes-ship",
     "title": "Great Lakes Freighter Ship",
-    "category": "vehicles",
+    "category": "everyday",
     "difficulty": "detailed",
     "svgUrl": "/sheets/vehicles-great-lakes-ship.svg",
     "suggestedColors": [
@@ -1761,7 +2958,7 @@
   {
     "id": "vehicles-double-decker",
     "title": "Red Double-Decker Bus",
-    "category": "vehicles",
+    "category": "everyday",
     "difficulty": "easy",
     "svgUrl": "/sheets/vehicles-double-decker.svg",
     "suggestedColors": [
@@ -1782,7 +2979,7 @@
   {
     "id": "vehicles-vintage-steamboat",
     "title": "Vintage River Steamboat",
-    "category": "vehicles",
+    "category": "everyday",
     "difficulty": "easy",
     "svgUrl": "/sheets/vehicles-vintage-steamboat.svg",
     "suggestedColors": [
@@ -1803,7 +3000,7 @@
   {
     "id": "vehicles-city-tram",
     "title": "Classic City Tram",
-    "category": "vehicles",
+    "category": "everyday",
     "difficulty": "easy",
     "svgUrl": "/sheets/vehicles-city-tram.svg",
     "suggestedColors": [
@@ -1824,7 +3021,7 @@
   {
     "id": "vehicles-construction-crane",
     "title": "Tall Construction Crane",
-    "category": "vehicles",
+    "category": "everyday",
     "difficulty": "easy",
     "svgUrl": "/sheets/vehicles-construction-crane.svg",
     "suggestedColors": [
@@ -1845,7 +3042,7 @@
   {
     "id": "vehicles-dump-truck",
     "title": "Heavy Dump Truck",
-    "category": "vehicles",
+    "category": "everyday",
     "difficulty": "easy",
     "svgUrl": "/sheets/vehicles-dump-truck.svg",
     "suggestedColors": [
@@ -1866,28 +3063,28 @@
   {
     "id": "vehicles-classic-bicycle",
     "title": "Sunny Bicycle",
-    "category": "vehicles",
+    "category": "everyday",
     "difficulty": "easy",
     "svgUrl": "/sheets/vehicles-classic-bicycle.svg",
     "suggestedColors": [
-      "#4B4453",
-      "#CEE8D2",
-      "#5BB36A",
       "#E63946",
-      "#F77F00",
-      "#FFE14D"
+      "#38BDF8",
+      "#FFE14D",
+      "#2B9348",
+      "#B4693E",
+      "#2B2D42"
     ],
-    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
-    "author": "Pastelki / tobob",
-    "license": "MIT",
-    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
-    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/pojazdy/bicycle.svg",
-    "adapted": true
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/vehicles-classic-bicycle.svg",
+    "adapted": false
   },
   {
     "id": "vehicles-puppy-sailboat",
     "title": "Puppy in a Sailboat",
-    "category": "vehicles",
+    "category": "everyday",
     "difficulty": "easy",
     "svgUrl": "/sheets/vehicles-puppy-sailboat.svg",
     "suggestedColors": [
@@ -1908,7 +3105,7 @@
   {
     "id": "vehicles-farm-wagon",
     "title": "Harvest Hay Wagon",
-    "category": "vehicles",
+    "category": "everyday",
     "difficulty": "easy",
     "svgUrl": "/sheets/vehicles-farm-wagon.svg",
     "suggestedColors": [
@@ -1948,27 +3145,6 @@
     "adapted": true
   },
   {
-    "id": "space-big-dipper",
-    "title": "Big Dipper Constellation",
-    "category": "space",
-    "difficulty": "easy",
-    "svgUrl": "/sheets/space-big-dipper.svg",
-    "suggestedColors": [
-      "#4A90D9",
-      "#F6C945",
-      "#E63946",
-      "#F77F00",
-      "#FFE14D",
-      "#2B9348"
-    ],
-    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
-    "author": "Pastelki / tobob",
-    "license": "MIT",
-    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
-    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/kosmos/gwiazdozbior-wielkiego-wozu.svg",
-    "adapted": true
-  },
-  {
     "id": "space-planet-earth",
     "title": "Spinning Planet Earth",
     "category": "space",
@@ -1982,12 +3158,12 @@
       "#FFE14D",
       "#2B9348"
     ],
-    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
-    "author": "Pastelki / tobob",
-    "license": "MIT",
-    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
-    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/kosmos/ziemia-z-osia.svg",
-    "adapted": true
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/space-planet-earth.svg",
+    "adapted": false
   },
   {
     "id": "space-astronaut-helmet",
@@ -2024,12 +3200,12 @@
       "#2B9348",
       "#2563EB"
     ],
-    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
-    "author": "Pastelki / tobob",
-    "license": "MIT",
-    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
-    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/jedzenie/rogalik.svg",
-    "adapted": true
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/food-flaky-croissant.svg",
+    "adapted": false
   },
   {
     "id": "food-dumplings-pierogi",
@@ -2045,12 +3221,12 @@
       "#2B9348",
       "#2563EB"
     ],
-    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
-    "author": "Pastelki / tobob",
-    "license": "MIT",
-    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
-    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/jedzenie/pierogi.svg",
-    "adapted": true
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/food-dumplings-pierogi.svg",
+    "adapted": false
   },
   {
     "id": "food-club-sandwich",
@@ -2087,12 +3263,12 @@
       "#E63946",
       "#F77F00"
     ],
-    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
-    "author": "Pastelki / tobob",
-    "license": "MIT",
-    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
-    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/dinozaury/smok.svg",
-    "adapted": true
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/mythical-storybook-dragon.svg",
+    "adapted": false
   },
   {
     "id": "mythical-woodland-gnome",
@@ -2108,12 +3284,12 @@
       "#E63946",
       "#F77F00"
     ],
-    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
-    "author": "Pastelki / tobob",
-    "license": "MIT",
-    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
-    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/swieta/krasnoludek.svg",
-    "adapted": true
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/mythical-woodland-gnome.svg",
+    "adapted": false
   },
   {
     "id": "mythical-magic-carousel",
@@ -2433,7 +3609,7 @@
   {
     "id": "vehicles-stained-glass-sailboat",
     "title": "Stained-Glass Sunset Sailboat",
-    "category": "vehicles",
+    "category": "everyday",
     "difficulty": "medium",
     "svgUrl": "/sheets/vehicles-stained-glass-sailboat.svg",
     "suggestedColors": [
@@ -2454,7 +3630,7 @@
   {
     "id": "vehicles-artdeco-zephyr",
     "title": "Art Deco Streamliner Train",
-    "category": "vehicles",
+    "category": "everyday",
     "difficulty": "medium",
     "svgUrl": "/sheets/vehicles-artdeco-zephyr.svg",
     "suggestedColors": [
@@ -2974,6 +4150,216 @@
     "license": "CC0-1.0",
     "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
     "sourceUrl": "https://colormesomething.com/sheets/space-solar-system.svg",
+    "adapted": false
+  },
+  {
+    "id": "people-astronaut",
+    "title": "Friendly Astronaut",
+    "category": "people",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/people-astronaut.svg",
+    "suggestedColors": [
+      "#38BDF8",
+      "#2563EB",
+      "#E63946",
+      "#FFE14D",
+      "#FDBA74",
+      "#94A3B8"
+    ],
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/people-astronaut.svg",
+    "adapted": false
+  },
+  {
+    "id": "people-soccer-player",
+    "title": "Soccer Player",
+    "category": "people",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/people-soccer-player.svg",
+    "suggestedColors": [
+      "#2B9348",
+      "#2563EB",
+      "#FFE14D",
+      "#E63946",
+      "#FDBA74",
+      "#2B2D42"
+    ],
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/people-soccer-player.svg",
+    "adapted": false
+  },
+  {
+    "id": "people-guitar-player",
+    "title": "Guitar Player",
+    "category": "people",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/people-guitar-player.svg",
+    "suggestedColors": [
+      "#F77F00",
+      "#B4693E",
+      "#38BDF8",
+      "#9333EA",
+      "#FDBA74",
+      "#FFE14D"
+    ],
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/people-guitar-player.svg",
+    "adapted": false
+  },
+  {
+    "id": "people-gardener",
+    "title": "Happy Gardener",
+    "category": "people",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/people-gardener.svg",
+    "suggestedColors": [
+      "#2B9348",
+      "#FFE14D",
+      "#38BDF8",
+      "#EC4899",
+      "#FDBA74",
+      "#B4693E"
+    ],
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/people-gardener.svg",
+    "adapted": false
+  },
+  {
+    "id": "people-pirate",
+    "title": "Friendly Pirate",
+    "category": "people",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/people-pirate.svg",
+    "suggestedColors": [
+      "#E63946",
+      "#2B2D42",
+      "#FFE14D",
+      "#B4693E",
+      "#38BDF8",
+      "#FDBA74"
+    ],
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/people-pirate.svg",
+    "adapted": false
+  },
+  {
+    "id": "people-superhero",
+    "title": "Little Superhero",
+    "category": "people",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/people-superhero.svg",
+    "suggestedColors": [
+      "#E63946",
+      "#2563EB",
+      "#FFE14D",
+      "#38BDF8",
+      "#FDBA74",
+      "#9333EA"
+    ],
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/people-superhero.svg",
+    "adapted": false
+  },
+  {
+    "id": "people-dancer",
+    "title": "Joyful Dancer",
+    "category": "people",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/people-dancer.svg",
+    "suggestedColors": [
+      "#EC4899",
+      "#9333EA",
+      "#FFE14D",
+      "#38BDF8",
+      "#FDBA74",
+      "#B4693E"
+    ],
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/people-dancer.svg",
+    "adapted": false
+  },
+  {
+    "id": "people-photographer",
+    "title": "Nature Photographer",
+    "category": "people",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/people-photographer.svg",
+    "suggestedColors": [
+      "#2B9348",
+      "#B4693E",
+      "#38BDF8",
+      "#2B2D42",
+      "#FDBA74",
+      "#FFE14D"
+    ],
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/people-photographer.svg",
+    "adapted": false
+  },
+  {
+    "id": "people-pilot",
+    "title": "Airplane Pilot",
+    "category": "people",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/people-pilot.svg",
+    "suggestedColors": [
+      "#B4693E",
+      "#38BDF8",
+      "#E63946",
+      "#FFE14D",
+      "#FDBA74",
+      "#2563EB"
+    ],
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/people-pilot.svg",
+    "adapted": false
+  },
+  {
+    "id": "people-skier",
+    "title": "Snowy Skier",
+    "category": "people",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/people-skier.svg",
+    "suggestedColors": [
+      "#38BDF8",
+      "#E63946",
+      "#FFE14D",
+      "#2563EB",
+      "#FDBA74",
+      "#9333EA"
+    ],
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/people-skier.svg",
     "adapted": false
   },
   {
@@ -3662,12 +5048,12 @@
       "#F77F00",
       "#FFE14D"
     ],
-    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
-    "author": "Pastelki / tobob",
-    "license": "MIT",
-    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
-    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/swieta/renifer.svg",
-    "adapted": true
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/christmas-reindeer.svg",
+    "adapted": false
   },
   {
     "id": "jolly-santa",
@@ -3683,12 +5069,12 @@
       "#F2A08A",
       "#F9C69C"
     ],
-    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
-    "author": "Pastelki / tobob",
-    "license": "MIT",
-    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
-    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/swieta/mikolaj.svg",
-    "adapted": true
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/jolly-santa.svg",
+    "adapted": false
   },
   {
     "id": "skating-snowman",
@@ -3830,12 +5216,12 @@
       "#38BDF8",
       "#2563EB"
     ],
-    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
-    "author": "Pastelki / tobob",
-    "license": "MIT",
-    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
-    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/sport/sanki.svg",
-    "adapted": true
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/winter-sled.svg",
+    "adapted": false
   },
   {
     "id": "winter-snowflake",
@@ -3851,12 +5237,12 @@
       "#2B9348",
       "#38BDF8"
     ],
-    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
-    "author": "Pastelki / tobob",
-    "license": "MIT",
-    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
-    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/natura/snowflake.svg",
-    "adapted": true
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/winter-snowflake.svg",
+    "adapted": false
   },
   {
     "id": "hedgehog",
@@ -3872,12 +5258,12 @@
       "#F77F00",
       "#FFE14D"
     ],
-    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
-    "author": "Pastelki / tobob",
-    "license": "MIT",
-    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
-    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/zwierzeta/hedgehog.svg",
-    "adapted": true
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/hedgehog.svg",
+    "adapted": false
   },
   {
     "id": "fox",
@@ -3893,12 +5279,12 @@
       "#6B5A5E",
       "#E63946"
     ],
-    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
-    "author": "Pastelki / tobob",
-    "license": "MIT",
-    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
-    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/zwierzeta/fox.svg",
-    "adapted": true
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/fox.svg",
+    "adapted": false
   },
   {
     "id": "panda",
@@ -3914,12 +5300,12 @@
       "#F77F00",
       "#FFE14D"
     ],
-    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
-    "author": "Pastelki / tobob",
-    "license": "MIT",
-    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
-    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/zwierzeta/panda.svg",
-    "adapted": true
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/panda.svg",
+    "adapted": false
   },
   {
     "id": "koala",
@@ -3935,12 +5321,12 @@
       "#E63946",
       "#F77F00"
     ],
-    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
-    "author": "Pastelki / tobob",
-    "license": "MIT",
-    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
-    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/zwierzeta/koala.svg",
-    "adapted": true
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/koala.svg",
+    "adapted": false
   },
   {
     "id": "capybara",
@@ -3956,12 +5342,12 @@
       "#FFE14D",
       "#2B9348"
     ],
-    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
-    "author": "Pastelki / tobob",
-    "license": "MIT",
-    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
-    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/zwierzeta/kapibara-2.svg",
-    "adapted": true
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/capybara.svg",
+    "adapted": false
   },
   {
     "id": "lion",
@@ -3977,12 +5363,12 @@
       "#E63946",
       "#F77F00"
     ],
-    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
-    "author": "Pastelki / tobob",
-    "license": "MIT",
-    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
-    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/zwierzeta/lew.svg",
-    "adapted": true
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/lion.svg",
+    "adapted": false
   },
   {
     "id": "elephant",
@@ -3998,12 +5384,12 @@
       "#FFE14D",
       "#2B9348"
     ],
-    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
-    "author": "Pastelki / tobob",
-    "license": "MIT",
-    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
-    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/zwierzeta/slon.svg",
-    "adapted": true
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/elephant.svg",
+    "adapted": false
   },
   {
     "id": "giraffe",
@@ -4019,12 +5405,12 @@
       "#E63946",
       "#F77F00"
     ],
-    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
-    "author": "Pastelki / tobob",
-    "license": "MIT",
-    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
-    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/zwierzeta/giraffe.svg",
-    "adapted": true
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/giraffe.svg",
+    "adapted": false
   },
   {
     "id": "penguin-bow",
@@ -4040,12 +5426,12 @@
       "#E8789A",
       "#E63946"
     ],
-    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
-    "author": "Pastelki / tobob",
-    "license": "MIT",
-    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
-    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/zwierzeta/pingwinek-z-kokardka.svg",
-    "adapted": true
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/penguin-bow.svg",
+    "adapted": false
   },
   {
     "id": "kitten",
@@ -4061,12 +5447,12 @@
       "#F77F00",
       "#FFE14D"
     ],
-    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
-    "author": "Pastelki / tobob",
-    "license": "MIT",
-    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
-    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/maluchy/kitten.svg",
-    "adapted": true
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/kitten.svg",
+    "adapted": false
   },
   {
     "id": "puppy-ball",
@@ -4082,12 +5468,12 @@
       "#FFF8EC",
       "#F77F00"
     ],
-    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
-    "author": "Pastelki / tobob",
-    "license": "MIT",
-    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
-    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/maluchy/maly-pies-szczeniak-z-pilka.svg",
-    "adapted": true
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/puppy-ball.svg",
+    "adapted": false
   },
   {
     "id": "kangaroo-joey",
@@ -4103,12 +5489,12 @@
       "#F77F00",
       "#FFE14D"
     ],
-    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
-    "author": "Pastelki / tobob",
-    "license": "MIT",
-    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
-    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/maluchy/kangurek-z-mama.svg",
-    "adapted": true
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/kangaroo-joey.svg",
+    "adapted": false
   },
   {
     "id": "zebra",
@@ -4124,12 +5510,12 @@
       "#E63946",
       "#F77F00"
     ],
-    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
-    "author": "Pastelki / tobob",
-    "license": "MIT",
-    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
-    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/zwierzeta/zebra-2.svg",
-    "adapted": true
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/zebra.svg",
+    "adapted": false
   },
   {
     "id": "flamingo",
@@ -4166,12 +5552,12 @@
       "#F77F00",
       "#FFE14D"
     ],
-    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
-    "author": "Pastelki / tobob",
-    "license": "MIT",
-    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
-    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/dinozaury/dinozaur-z-dluga-szyja.svg",
-    "adapted": true
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/long-neck-dino.svg",
+    "adapted": false
   },
   {
     "id": "baby-dino-egg",
@@ -4187,12 +5573,12 @@
       "#E63946",
       "#F77F00"
     ],
-    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
-    "author": "Pastelki / tobob",
-    "license": "MIT",
-    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
-    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/dinozaury/dinozaurek-w-skorupce.svg",
-    "adapted": true
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/baby-dino-egg.svg",
+    "adapted": false
   },
   {
     "id": "dino-balloon",
@@ -4208,12 +5594,12 @@
       "#F77F00",
       "#FFE14D"
     ],
-    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
-    "author": "Pastelki / tobob",
-    "license": "MIT",
-    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
-    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/dinozaury/dinozaurek-z-balonikiem.svg",
-    "adapted": true
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/dino-balloon.svg",
+    "adapted": false
   },
   {
     "id": "dino-flower",
@@ -4229,12 +5615,12 @@
       "#F77F00",
       "#2B9348"
     ],
-    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
-    "author": "Pastelki / tobob",
-    "license": "MIT",
-    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
-    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/dinozaury/dinozaurek-z-kwiatkiem.svg",
-    "adapted": true
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/dino-flower.svg",
+    "adapted": false
   },
   {
     "id": "t-rex",
@@ -4250,12 +5636,12 @@
       "#FFE14D",
       "#2B9348"
     ],
-    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
-    "author": "Pastelki / tobob",
-    "license": "MIT",
-    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
-    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/dinozaury/tyranozaur.svg",
-    "adapted": true
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/t-rex.svg",
+    "adapted": false
   },
   {
     "id": "triceratops",
@@ -4271,12 +5657,12 @@
       "#F77F00",
       "#FFE14D"
     ],
-    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
-    "author": "Pastelki / tobob",
-    "license": "MIT",
-    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
-    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/dinozaury/triceratops.svg",
-    "adapted": true
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/triceratops.svg",
+    "adapted": false
   },
   {
     "id": "stegosaurus",
@@ -4292,12 +5678,12 @@
       "#F77F00",
       "#FFE14D"
     ],
-    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
-    "author": "Pastelki / tobob",
-    "license": "MIT",
-    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
-    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/dinozaury/stegozaur.svg",
-    "adapted": true
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/stegosaurus.svg",
+    "adapted": false
   },
   {
     "id": "ankylosaurus",
@@ -4313,12 +5699,12 @@
       "#E63946",
       "#F77F00"
     ],
-    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
-    "author": "Pastelki / tobob",
-    "license": "MIT",
-    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
-    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/dinozaury/ankylozaur.svg",
-    "adapted": true
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/ankylosaurus.svg",
+    "adapted": false
   },
   {
     "id": "pterodactyl",
@@ -4334,12 +5720,12 @@
       "#E63946",
       "#F77F00"
     ],
-    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
-    "author": "Pastelki / tobob",
-    "license": "MIT",
-    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
-    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/dinozaury/maly-pterodaktyl.svg",
-    "adapted": true
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/pterodactyl.svg",
+    "adapted": false
   },
   {
     "id": "parasaurolophus",
@@ -4355,12 +5741,12 @@
       "#FFE14D",
       "#2B9348"
     ],
-    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
-    "author": "Pastelki / tobob",
-    "license": "MIT",
-    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
-    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/dinozaury/parazaurolof.svg",
-    "adapted": true
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/parasaurolophus.svg",
+    "adapted": false
   },
   {
     "id": "sea-turtle",
@@ -4376,12 +5762,12 @@
       "#E63946",
       "#F77F00"
     ],
-    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
-    "author": "Pastelki / tobob",
-    "license": "MIT",
-    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
-    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/morze/zolw-morski.svg",
-    "adapted": true
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/sea-turtle.svg",
+    "adapted": false
   },
   {
     "id": "dolphin",
@@ -4397,12 +5783,12 @@
       "#F77F00",
       "#FFE14D"
     ],
-    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
-    "author": "Pastelki / tobob",
-    "license": "MIT",
-    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
-    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/zwierzeta/delfin.svg",
-    "adapted": true
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/dolphin.svg",
+    "adapted": false
   },
   {
     "id": "whale",
@@ -4418,12 +5804,12 @@
       "#F77F00",
       "#FFE14D"
     ],
-    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
-    "author": "Pastelki / tobob",
-    "license": "MIT",
-    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
-    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/zwierzeta/whale.svg",
-    "adapted": true
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/whale.svg",
+    "adapted": false
   },
   {
     "id": "narwhal",
@@ -4439,12 +5825,12 @@
       "#E63946",
       "#F77F00"
     ],
-    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
-    "author": "Pastelki / tobob",
-    "license": "MIT",
-    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
-    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/morze/narwal.svg",
-    "adapted": true
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/narwhal.svg",
+    "adapted": false
   },
   {
     "id": "seahorse",
@@ -4460,12 +5846,12 @@
       "#F77F00",
       "#FFE14D"
     ],
-    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
-    "author": "Pastelki / tobob",
-    "license": "MIT",
-    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
-    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/morze/konik-morski.svg",
-    "adapted": true
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/seahorse.svg",
+    "adapted": false
   },
   {
     "id": "friendly-shark",
@@ -4481,17 +5867,17 @@
       "#F77F00",
       "#FFE14D"
     ],
-    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
-    "author": "Pastelki / tobob",
-    "license": "MIT",
-    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
-    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/morze/rekin.svg",
-    "adapted": true
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/friendly-shark.svg",
+    "adapted": false
   },
   {
     "id": "submarine",
     "title": "Yellow Submarine",
-    "category": "vehicles",
+    "category": "everyday",
     "difficulty": "easy",
     "svgUrl": "/sheets/submarine.svg",
     "suggestedColors": [
@@ -4523,12 +5909,12 @@
       "#2B9348",
       "#38BDF8"
     ],
-    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
-    "author": "Pastelki / tobob",
-    "license": "MIT",
-    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
-    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/morze/rak-pustelnik.svg",
-    "adapted": true
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/hermit-crab.svg",
+    "adapted": false
   },
   {
     "id": "space-rocket",
@@ -4618,7 +6004,7 @@
     "id": "moon-rover",
     "title": "Moon Rover",
     "category": "space",
-    "difficulty": "easy",
+    "difficulty": "medium",
     "svgUrl": "/sheets/moon-rover.svg",
     "suggestedColors": [
       "#D3D5D9",
@@ -4628,12 +6014,12 @@
       "#E63946",
       "#F77F00"
     ],
-    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
-    "author": "Pastelki / tobob",
-    "license": "MIT",
-    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
-    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/kosmos/ksiezycowy-lazik.svg",
-    "adapted": true
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/moon-rover.svg",
+    "adapted": false
   },
   {
     "id": "flying-saucer",
@@ -4701,7 +6087,7 @@
   {
     "id": "steam-train",
     "title": "Steam Train",
-    "category": "vehicles",
+    "category": "everyday",
     "difficulty": "medium",
     "svgUrl": "/sheets/steam-train.svg",
     "suggestedColors": [
@@ -4722,7 +6108,7 @@
   {
     "id": "fire-truck",
     "title": "Fire Truck",
-    "category": "vehicles",
+    "category": "everyday",
     "difficulty": "medium",
     "svgUrl": "/sheets/fire-truck.svg",
     "suggestedColors": [
@@ -4743,7 +6129,7 @@
   {
     "id": "hot-air-balloon",
     "title": "Hot Air Balloon",
-    "category": "vehicles",
+    "category": "everyday",
     "difficulty": "easy",
     "svgUrl": "/sheets/hot-air-balloon.svg",
     "suggestedColors": [
@@ -4764,7 +6150,7 @@
   {
     "id": "ice-cream-truck",
     "title": "Ice Cream Truck",
-    "category": "vehicles",
+    "category": "everyday",
     "difficulty": "medium",
     "svgUrl": "/sheets/ice-cream-truck.svg",
     "suggestedColors": [
@@ -4785,7 +6171,7 @@
   {
     "id": "excavator",
     "title": "Big Excavator",
-    "category": "vehicles",
+    "category": "everyday",
     "difficulty": "medium",
     "svgUrl": "/sheets/excavator.svg",
     "suggestedColors": [
@@ -4806,7 +6192,7 @@
   {
     "id": "police-car",
     "title": "Police Car",
-    "category": "vehicles",
+    "category": "everyday",
     "difficulty": "easy",
     "svgUrl": "/sheets/police-car.svg",
     "suggestedColors": [
@@ -4827,7 +6213,7 @@
   {
     "id": "tractor",
     "title": "Farm Tractor",
-    "category": "vehicles",
+    "category": "everyday",
     "difficulty": "easy",
     "svgUrl": "/sheets/tractor.svg",
     "suggestedColors": [
@@ -4848,7 +6234,7 @@
   {
     "id": "helicopter",
     "title": "Rescue Helicopter",
-    "category": "vehicles",
+    "category": "everyday",
     "difficulty": "easy",
     "svgUrl": "/sheets/helicopter.svg",
     "suggestedColors": [
@@ -4859,12 +6245,12 @@
       "#F77F00",
       "#2B9348"
     ],
-    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
-    "author": "Pastelki / tobob",
-    "license": "MIT",
-    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
-    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/pojazdy/helikopter.svg",
-    "adapted": true
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/helicopter.svg",
+    "adapted": false
   },
   {
     "id": "pastel-unicorn",
@@ -4985,12 +6371,12 @@
       "#F77F00",
       "#FFE14D"
     ],
-    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
-    "author": "Pastelki / tobob",
-    "license": "MIT",
-    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
-    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/owady/slimak-w-muszli-na-lisciu.svg",
-    "adapted": true
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/snail-leaf.svg",
+    "adapted": false
   },
   {
     "id": "ice-cream-cone",
@@ -5386,7 +6772,7 @@
     "id": "magical-pony",
     "title": "Magical Pony",
     "category": "mythical",
-    "difficulty": "detailed",
+    "difficulty": "easy",
     "svgUrl": "/sheets/magical-pony.svg",
     "suggestedColors": [
       "#F497DA",
@@ -5396,12 +6782,11 @@
       "#FF758F",
       "#FFFFFF"
     ],
-    "sourceName": "Vector Coloring Pages (pavelkukov/coloring-pages)",
-    "author": "Public domain",
-    "license": "Public Domain / CC-BY-SA-4.0",
-    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
-    "sourceUrl": "https://github.com/pavelkukov/coloring-pages/blob/master/images/little_pony.svg",
-    "originalSource": "https://www.flickr.com/photos/76801207@N04/7043305357",
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/magical-pony.svg",
     "adapted": false
   },
   {
@@ -5605,7 +6990,7 @@
   {
     "id": "airplane-a",
     "title": "A is for Airplane",
-    "category": "vehicles",
+    "category": "everyday",
     "difficulty": "medium",
     "svgUrl": "/sheets/airplane-a.svg",
     "suggestedColors": [
@@ -5901,12 +7286,12 @@
       "#FFE14D",
       "#2B9348"
     ],
-    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
-    "author": "Pastelki / tobob",
-    "license": "MIT",
-    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
-    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/jedzenie/banana.svg",
-    "adapted": true
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/food-sunny-banana.svg",
+    "adapted": false
   },
   {
     "id": "food-twin-cherries",
@@ -6447,12 +7832,12 @@
       "#E5534B",
       "#E63946"
     ],
-    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
-    "author": "Pastelki / tobob",
-    "license": "MIT",
-    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
-    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/zwierzeta/tygrys.svg",
-    "adapted": true
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/nature-striped-tiger.svg",
+    "adapted": false
   },
   {
     "id": "nature-happy-hippo",
@@ -6468,12 +7853,12 @@
       "#E63946",
       "#F77F00"
     ],
-    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
-    "author": "Pastelki / tobob",
-    "license": "MIT",
-    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
-    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/zwierzeta/hipopotam.svg",
-    "adapted": true
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/nature-happy-hippo.svg",
+    "adapted": false
   },
   {
     "id": "nature-savanna-rhino",
@@ -6489,12 +7874,12 @@
       "#E63946",
       "#F77F00"
     ],
-    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
-    "author": "Pastelki / tobob",
-    "license": "MIT",
-    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
-    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/zwierzeta/nosorozec.svg",
-    "adapted": true
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/nature-savanna-rhino.svg",
+    "adapted": false
   },
   {
     "id": "nature-tropical-parrot",
@@ -6510,12 +7895,12 @@
       "#F9D97D",
       "#E63946"
     ],
-    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
-    "author": "Pastelki / tobob",
-    "license": "MIT",
-    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
-    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/zwierzeta/parrot.svg",
-    "adapted": true
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/nature-tropical-parrot.svg",
+    "adapted": false
   },
   {
     "id": "nature-graceful-swan",
@@ -6531,12 +7916,12 @@
       "#FFE14D",
       "#2B9348"
     ],
-    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
-    "author": "Pastelki / tobob",
-    "license": "MIT",
-    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
-    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/zwierzeta/labedz.svg",
-    "adapted": true
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/nature-graceful-swan.svg",
+    "adapted": false
   },
   {
     "id": "nature-coastal-pelican",
@@ -6552,12 +7937,12 @@
       "#E63946",
       "#F77F00"
     ],
-    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
-    "author": "Pastelki / tobob",
-    "license": "MIT",
-    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
-    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/zwierzeta/pelikan.svg",
-    "adapted": true
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/nature-coastal-pelican.svg",
+    "adapted": false
   },
   {
     "id": "nature-river-beaver",
@@ -6573,12 +7958,12 @@
       "#E63946",
       "#F77F00"
     ],
-    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
-    "author": "Pastelki / tobob",
-    "license": "MIT",
-    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
-    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/zwierzeta/bobr.svg",
-    "adapted": true
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/nature-river-beaver.svg",
+    "adapted": false
   },
   {
     "id": "nature-forest-woodpecker",
@@ -6594,12 +7979,12 @@
       "#6B6B73",
       "#E5534B"
     ],
-    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
-    "author": "Pastelki / tobob",
-    "license": "MIT",
-    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
-    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/zwierzeta/dzieciol.svg",
-    "adapted": true
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/nature-forest-woodpecker.svg",
+    "adapted": false
   },
   {
     "id": "nature-white-stork",
@@ -6615,12 +8000,12 @@
       "#FFE14D",
       "#2B9348"
     ],
-    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
-    "author": "Pastelki / tobob",
-    "license": "MIT",
-    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
-    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/zwierzeta/bocian-bialy.svg",
-    "adapted": true
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/nature-white-stork.svg",
+    "adapted": false
   },
   {
     "id": "nature-meadow-deer",
@@ -6636,12 +8021,12 @@
       "#F77F00",
       "#FFE14D"
     ],
-    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
-    "author": "Pastelki / tobob",
-    "license": "MIT",
-    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
-    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/zwierzeta/sarna.svg",
-    "adapted": true
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/nature-meadow-deer.svg",
+    "adapted": false
   },
   {
     "id": "nature-arctic-fox",
@@ -6657,12 +8042,12 @@
       "#2B9348",
       "#2563EB"
     ],
-    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
-    "author": "Pastelki / tobob",
-    "license": "MIT",
-    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
-    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/zwierzeta/lis-polarny-zima.svg",
-    "adapted": true
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/nature-arctic-fox.svg",
+    "adapted": false
   },
   {
     "id": "nature-playful-monkey",
@@ -6678,12 +8063,12 @@
       "#E63946",
       "#F77F00"
     ],
-    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
-    "author": "Pastelki / tobob",
-    "license": "MIT",
-    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
-    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/zwierzeta/malpka.svg",
-    "adapted": true
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/nature-playful-monkey.svg",
+    "adapted": false
   },
   {
     "id": "nature-little-duckling",
@@ -6699,12 +8084,12 @@
       "#F77F00",
       "#FFE14D"
     ],
-    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
-    "author": "Pastelki / tobob",
-    "license": "MIT",
-    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
-    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/maluchy/duckling.svg",
-    "adapted": true
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/nature-little-duckling.svg",
+    "adapted": false
   },
   {
     "id": "nature-fluffy-lamb",
@@ -6720,12 +8105,12 @@
       "#FFE14D",
       "#2B9348"
     ],
-    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
-    "author": "Pastelki / tobob",
-    "license": "MIT",
-    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
-    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/maluchy/lamb.svg",
-    "adapted": true
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/nature-fluffy-lamb.svg",
+    "adapted": false
   },
   {
     "id": "nature-sea-otter",
@@ -6741,12 +8126,12 @@
       "#F77F00",
       "#FFE14D"
     ],
-    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
-    "author": "Pastelki / tobob",
-    "license": "MIT",
-    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
-    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/morze/wydra-morska.svg",
-    "adapted": true
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/nature-sea-otter.svg",
+    "adapted": false
   },
   {
     "id": "nature-ocean-starfish",
@@ -6762,12 +8147,12 @@
       "#FFE14D",
       "#2B9348"
     ],
-    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
-    "author": "Pastelki / tobob",
-    "license": "MIT",
-    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
-    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/morze/rozgwiazda.svg",
-    "adapted": true
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/nature-ocean-starfish.svg",
+    "adapted": false
   },
   {
     "id": "nature-whale-shark",
@@ -6783,12 +8168,12 @@
       "#F77F00",
       "#FFE14D"
     ],
-    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
-    "author": "Pastelki / tobob",
-    "license": "MIT",
-    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
-    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/morze/rekin-wielorybi.svg",
-    "adapted": true
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/nature-whale-shark.svg",
+    "adapted": false
   },
   {
     "id": "nature-cool-squid",
@@ -6804,12 +8189,12 @@
       "#F77F00",
       "#FFE14D"
     ],
-    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
-    "author": "Pastelki / tobob",
-    "license": "MIT",
-    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
-    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/morze/kalamarnica.svg",
-    "adapted": true
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/nature-cool-squid.svg",
+    "adapted": false
   },
   {
     "id": "nature-sea-lion",
@@ -6825,12 +8210,12 @@
       "#E63946",
       "#F77F00"
     ],
-    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
-    "author": "Pastelki / tobob",
-    "license": "MIT",
-    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
-    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/morze/lew-morski.svg",
-    "adapted": true
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/nature-sea-lion.svg",
+    "adapted": false
   },
   {
     "id": "nature-pond-dragonfly",
@@ -6846,12 +8231,12 @@
       "#F77F00",
       "#FFE14D"
     ],
-    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
-    "author": "Pastelki / tobob",
-    "license": "MIT",
-    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
-    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/owady/wazka.svg",
-    "adapted": true
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/nature-pond-dragonfly.svg",
+    "adapted": false
   },
   {
     "id": "nature-glowing-firefly",
@@ -6867,12 +8252,12 @@
       "#FBE9A6",
       "#E63946"
     ],
-    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
-    "author": "Pastelki / tobob",
-    "license": "MIT",
-    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
-    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/owady/swietlik.svg",
-    "adapted": true
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/nature-glowing-firefly.svg",
+    "adapted": false
   },
   {
     "id": "nature-fuzzy-bumblebee",
@@ -6888,12 +8273,12 @@
       "#E63946",
       "#F77F00"
     ],
-    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
-    "author": "Pastelki / tobob",
-    "license": "MIT",
-    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
-    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/owady/trzmiel.svg",
-    "adapted": true
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/nature-fuzzy-bumblebee.svg",
+    "adapted": false
   },
   {
     "id": "nature-leaf-caterpillar",
@@ -6909,12 +8294,12 @@
       "#FFE14D",
       "#2B9348"
     ],
-    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
-    "author": "Pastelki / tobob",
-    "license": "MIT",
-    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
-    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/owady/gasienica-na-galazce.svg",
-    "adapted": true
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/nature-leaf-caterpillar.svg",
+    "adapted": false
   },
   {
     "id": "nature-meadow-grasshopper",
@@ -6930,12 +8315,12 @@
       "#E63946",
       "#F77F00"
     ],
-    "sourceName": "Pastelki Assets (tobob/pastelki-assets)",
-    "author": "Pastelki / tobob",
-    "license": "MIT",
-    "licenseUrl": "https://github.com/tobob/pastelki-assets/blob/main/LICENSE",
-    "sourceUrl": "https://github.com/tobob/pastelki-assets/blob/main/svg/owady/konik-polny.svg",
-    "adapted": true
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/nature-meadow-grasshopper.svg",
+    "adapted": false
   },
   {
     "id": "nature-garden-rose",

@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600" viewBox="0 0 600 600">
+  <title>Handy Tape Measure</title>
+  <g fill="#FFFFFF" stroke="#18181B" stroke-width="7" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M320 330 L510 400 L495 445 L305 375 Z"/>
+    <path d="M365 347 L356 371 M405 361 L392 396 M445 376 L436 400 M480 389 L467 424" fill="none"/>
+    <path d="M510 400 L530 407 L508 470 L488 463 Z"/>
+    <rect x="95" y="170" width="260" height="250" rx="55"/>
+    <rect x="125" y="220" width="200" height="160" rx="35"/>
+    <path d="M165 170 V205 H265 V170"/>
+    <rect x="185" y="265" width="80" height="65" rx="12"/>
+  </g>
+</svg>

@@ -1,1 +1,36 @@
-<svg width="120" height="120" viewBox="-10 -10 120 120" xmlns="http://www.w3.org/2000/svg"><g stroke="#18181B" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.68"><g id="pk-tail"><path d="M78 56 Q90 56 94 66" fill="none" stroke-width="13.05" /><path d="M78 56 Q90 56 94 66" fill="none" stroke="#FFFFFF" stroke-width="9.95" /></g><g fill="#FFFFFF"><path d="M29 52 C27 40 32 28 38 28 C44 28 49 40 47 52 Z" /><path d="M46 52 C44 34 50 14 57 14 C64 14 70 34 68 52 Z" /><path d="M66 52 C64 40 69 26 75 26 C81 26 86 40 84 52 Z" /></g><rect id="pk-leg-r" x="58" y="64" width="14" height="24" rx="7" fill="#FFFFFF" /><rect id="pk-leg-l" x="32" y="64" width="14" height="24" rx="7" fill="#FFFFFF" /><ellipse cx="55" cy="54" rx="29" ry="19" fill="#FFFFFF" /><rect x="68" y="64" width="14" height="24" rx="7" fill="#FFFFFF" /><rect x="42" y="64" width="14" height="24" rx="7" fill="#FFFFFF" /><g id="pk-head"><ellipse cx="19" cy="62" rx="13" ry="10" fill="#FFFFFF" /><g id="pk-eye-l"><circle cx="15" cy="61" r="3.4" fill="#18181B" stroke="none" /><circle cx="16.2" cy="59.8" r="1.1" fill="#FFFFFF" stroke="none" /></g><g id="pk-eye-r"><circle cx="25" cy="61" r="3.4" fill="#18181B" stroke="none" /><circle cx="26.2" cy="59.8" r="1.1" fill="#FFFFFF" stroke="none" /></g><path id="pk-mouth" d="M16 67 Q20 70.5 24 67" fill="none" stroke-width="1.05" /></g></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" width="600" height="600">
+  <g fill="#FFFFFF" stroke="#18181B" stroke-width="7.5" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Back row of dorsal plates -->
+    <path d="M188 286 L176 234 L214 248 L224 278 Z"/>
+    <path d="M244 252 L252 178 L294 198 L286 244 Z"/>
+    <path d="M312 244 L334 182 L368 212 L348 252 Z"/>
+    <path d="M376 266 L406 224 L424 256 L396 284 Z"/>
+    <!-- Front row of bold diamond plates -->
+    <path d="M162 308 L142 252 L182 262 L198 294 Z"/>
+    <path d="M210 272 L208 188 L254 206 L256 256 Z"/>
+    <path d="M274 246 L296 154 L340 190 L322 248 Z"/>
+    <path d="M342 252 L378 190 L406 232 L376 274 Z"/>
+    <path d="M402 288 L434 252 L448 286 L422 308 Z"/>
+    <!-- Tail spikes (thagomizer) -->
+    <path d="M104 342 L60 310 L118 330 Z"/>
+    <path d="M92 356 L46 346 L96 368 Z"/>
+    <!-- Far legs -->
+    <path d="M254 398 L258 476 C258 488 296 488 296 476 L294 396 Z"/>
+    <path d="M366 404 L370 476 C370 488 408 488 408 476 L404 404 Z"/>
+    <!-- Main arched body, tapering tail, low neck & small head -->
+    <path d="M74 360 C118 334 156 306 196 274 C248 232 332 230 390 276 C418 298 438 326 462 332 C486 322 522 328 532 354 C540 374 522 394 494 394 C468 394 452 384 434 384 C412 414 366 426 300 426 C234 426 184 410 148 392 C116 378 90 374 74 360 Z"/>
+    <!-- Cute spots on flank -->
+    <ellipse cx="288" cy="316" rx="18" ry="13" transform="rotate(-8 288 316)"/>
+    <circle cx="338" cy="326" r="12"/>
+    <circle cx="244" cy="336" r="11"/>
+    <!-- Near legs -->
+    <path d="M204 374 C202 412 206 448 208 484 C208 498 256 498 256 484 L260 390"/>
+    <path d="M332 386 C332 422 336 454 338 484 C338 498 384 498 384 484 L382 392"/>
+    <path d="M222 478 V494 M240 478 V494 M352 478 V494 M368 478 V494" fill="none"/>
+    <!-- Eye, smile, nostril -->
+    <circle cx="486" cy="354" r="10" fill="#18181B"/>
+    <circle cx="489" cy="350" r="3.5" fill="#FFFFFF" stroke="none"/>
+    <circle cx="518" cy="356" r="3.5" fill="#18181B"/>
+    <path d="M482 378 C498 384 516 380 526 372" fill="none"/>
+  </g>
+</svg>

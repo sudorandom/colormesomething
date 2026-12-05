@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600" viewBox="0 0 600 600">
+  <title>Rise-and-Shine Alarm Clock</title>
+  <g fill="#FFFFFF" stroke="#18181B" stroke-width="7" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M185 430 L155 490 H210 L230 455 M370 455 L390 490 H445 L415 430"/>
+    <path d="M180 190 L150 160 M420 190 L450 160"/>
+    <path d="M100 150 Q140 65 215 110 L185 175 Z M385 110 Q460 65 500 150 L415 175 Z"/>
+    <path d="M280 150 V115 H320 V150"/>
+    <circle cx="300" cy="310" r="170"/>
+    <circle cx="300" cy="310" r="135"/>
+    <path d="M300 195 V220 M300 400 V425 M185 310 H210 M390 310 H415 M300 235 V310 L355 345" fill="none"/>
+    <circle cx="300" cy="310" r="12"/>
+  </g>
+</svg>

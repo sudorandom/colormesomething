@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600" viewBox="0 0 600 600">
+  <title>Birdwatching Binoculars</title>
+  <g fill="#FFFFFF" stroke="#18181B" stroke-width="7" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="220" y="235" width="160" height="125" rx="25"/>
+    <path d="M130 190 H235 L250 425 H100 Z M365 190 H470 L500 425 H350 Z"/>
+    <rect x="140" y="145" width="85" height="50" rx="12"/>
+    <rect x="375" y="145" width="85" height="50" rx="12"/>
+    <ellipse cx="175" cy="425" rx="75" ry="50"/>
+    <ellipse cx="425" cy="425" rx="75" ry="50"/>
+    <ellipse cx="175" cy="425" rx="48" ry="28"/>
+    <ellipse cx="425" cy="425" rx="48" ry="28"/>
+    <rect x="278" y="225" width="44" height="100" rx="12"/>
+  </g>
+</svg>

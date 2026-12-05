@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600" viewBox="0 0 600 600">
+  <title>Little Garden Wheelbarrow</title>
+  <g fill="#FFFFFF" stroke="#18181B" stroke-width="7" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M195 345 L145 430 M300 345 L340 455 H375 L355 345 M355 310 L490 235" fill="none"/>
+    <path d="M100 220 H425 L365 345 H175 Z"/>
+    <path d="M100 220 H425 V245 H100 Z"/>
+    <circle cx="145" cy="445" r="60"/>
+    <circle cx="145" cy="445" r="23"/>
+    <path d="M470 230 L505 210 Q520 205 525 218 Q530 230 515 238 L480 258 Z"/>
+  </g>
+</svg>

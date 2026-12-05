@@ -1,1 +1,25 @@
-<svg width="120" height="120" viewBox="-10 -10 120 120" xmlns="http://www.w3.org/2000/svg"><path d="M6 96 Q50 92 94 96" fill="none" stroke="#18181B" stroke-width="1.26" stroke-linecap="round" /><path d="M50 50 L39.62 72.74 L51 95" fill="none" stroke="#18181B" stroke-width="5.85" stroke-linecap="round" stroke-linejoin="round" /><path d="M50 50 L39.62 72.74 L51 95" fill="none" stroke="#FFFFFF" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round" /><path d="M48 95 L57 95" fill="none" stroke="#18181B" stroke-width="2.1" stroke-linecap="round" /><path d="M48 95 L57 95" fill="none" stroke="#18181B" stroke-width="1" stroke-linecap="round" /><g transform="translate(0 0)"><path d="M34 40 L16 46 L22 50 L36 48 Z" fill="#FFFFFF" stroke="#18181B" stroke-width="1.26" stroke-linecap="round" stroke-linejoin="round" /><path d="M28 38 Q36 28 52 30 Q66 30 70 36 Q70 48 58 52 Q40 54 30 48 Q24 44 28 38 Z" fill="#FFFFFF" stroke="#18181B" stroke-width="1.68" stroke-linecap="round" stroke-linejoin="round" /><path d="M30 44 Q40 50 56 48 Q48 40 32 40 Z" fill="#FFFFFF" stroke="#18181B" stroke-width="1.26" stroke-linecap="round" stroke-linejoin="round" /></g><path d="M64 36 Q68 28 73 17" fill="none" stroke="#18181B" stroke-width="10.8" stroke-linecap="round" /><path d="M64 36 Q68 28 73 17" fill="none" stroke="#FFFFFF" stroke-width="7.7" stroke-linecap="round" /><path d="M76 10 L98 19.4 L76.4 16.6 Z" fill="#FFFFFF" stroke="#18181B" stroke-width="1" stroke-linejoin="round" /><circle cx="74" cy="13" r="5.2" fill="#FFFFFF" stroke="#18181B" stroke-width="1.26" stroke-linecap="round" stroke-linejoin="round" /><circle cx="75.2" cy="12.2" r="1.7" fill="#18181B" /><path d="M50 50 L39.62 72.74 L51 95" fill="none" stroke="#18181B" stroke-width="5.85" stroke-linecap="round" stroke-linejoin="round" /><path d="M50 50 L39.62 72.74 L51 95" fill="none" stroke="#FFFFFF" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round" /><path d="M48 95 L57 95" fill="none" stroke="#18181B" stroke-width="2.1" stroke-linecap="round" /><path d="M48 95 L57 95" fill="none" stroke="#18181B" stroke-width="1" stroke-linecap="round" /></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" width="600" height="600">
+  <g fill="#FFFFFF" stroke="#18181B" stroke-width="7.5" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Far wading leg (bent slightly in classic stork stance) -->
+    <path d="M274 348 L296 426 L264 494 L242 504 M264 494 L290 504" fill="none"/>
+    <!-- Near straight wading leg -->
+    <path d="M236 350 L236 498 L208 506 M236 498 L266 506 M236 498 L236 510" fill="none"/>
+    <!-- Meadow reeds at base -->
+    <path d="M126 510 C130 462 122 426 108 396 M142 510 C152 468 164 442 178 424 M418 510 C414 468 426 436 442 414 M436 510 C448 476 462 458 478 446" fill="none" stroke-width="5.5"/>
+    <!-- Tail feathers -->
+    <path d="M148 310 L90 338 L114 350 L102 368 L166 346 Z"/>
+    <!-- Graceful stork body & slender S-curved neck -->
+    <path d="M142 308 C156 244 226 220 296 238 C326 208 338 164 342 128 C346 98 386 88 408 112 C422 126 418 152 400 162 C386 186 380 228 370 278 C356 336 306 364 236 360 C178 358 136 340 142 308 Z"/>
+    <!-- Long straight tapered stork bill -->
+    <path d="M408 124 L526 146 L404 152 Z"/>
+    <path d="M408 138 L522 146" fill="none"/>
+    <!-- Eye -->
+    <circle cx="384" cy="126" r="10" fill="#18181B"/>
+    <circle cx="388" cy="122" r="3.5" fill="#FFFFFF" stroke="none"/>
+    <!-- Layered feathered wing -->
+    <path d="M312 260 C252 246 176 266 148 316 C188 340 264 348 318 320 C340 308 338 266 312 260 Z"/>
+    <path d="M196 286 C238 286 278 280 310 272 M180 314 C228 318 274 312 312 298" fill="none"/>
+    <!-- Ground line -->
+    <path d="M92 510 H492" fill="none"/>
+  </g>
+</svg>

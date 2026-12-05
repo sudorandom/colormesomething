@@ -1,1 +1,31 @@
-<svg width="120" height="120" viewBox="-10 -10 120 120" xmlns="http://www.w3.org/2000/svg"><g id="pk-leg-l"><path d="M38 86 V92" stroke="#18181B" stroke-width="2.4" stroke-linecap="round" /></g><g id="pk-leg-r"><path d="M62 86 V92" stroke="#18181B" stroke-width="2.4" stroke-linecap="round" /></g><g id="pk-leg-l-2"><path d="M38 86 V92" stroke="#18181B" stroke-width="1.68" stroke-linecap="round" /></g><g id="pk-leg-r-2"><path d="M62 86 V92" stroke="#18181B" stroke-width="1.68" stroke-linecap="round" /></g><circle cx="30" cy="70" r="10" fill="#FFFFFF" stroke="#18181B" stroke-width="1.68" stroke-linecap="round" stroke-linejoin="round" /><circle cx="42" cy="64" r="10" fill="#FFFFFF" stroke="#18181B" stroke-width="1.68" stroke-linecap="round" stroke-linejoin="round" /><circle cx="58" cy="64" r="10" fill="#FFFFFF" stroke="#18181B" stroke-width="1.68" stroke-linecap="round" stroke-linejoin="round" /><circle cx="70" cy="70" r="10" fill="#FFFFFF" stroke="#18181B" stroke-width="1.68" stroke-linecap="round" stroke-linejoin="round" /><circle cx="64" cy="82" r="9" fill="#FFFFFF" stroke="#18181B" stroke-width="1.68" stroke-linecap="round" stroke-linejoin="round" /><circle cx="36" cy="82" r="9" fill="#FFFFFF" stroke="#18181B" stroke-width="1.68" stroke-linecap="round" stroke-linejoin="round" /><circle cx="50" cy="84" r="9" fill="#FFFFFF" stroke="#18181B" stroke-width="1.68" stroke-linecap="round" stroke-linejoin="round" /><circle cx="30" cy="70" r="8" fill="#FFFFFF" /><circle cx="42" cy="64" r="8" fill="#FFFFFF" /><circle cx="58" cy="64" r="8" fill="#FFFFFF" /><circle cx="70" cy="70" r="8" fill="#FFFFFF" /><circle cx="64" cy="82" r="7" fill="#FFFFFF" /><circle cx="36" cy="82" r="7" fill="#FFFFFF" /><circle cx="50" cy="84" r="7" fill="#FFFFFF" /><ellipse cx="50" cy="74" rx="20" ry="9" fill="#FFFFFF" /><g id="pk-head"><ellipse cx="20" cy="40" rx="12" ry="6" fill="#FFFFFF" stroke="#18181B" stroke-width="1.68" stroke-linecap="round" stroke-linejoin="round" transform="rotate(20 20 40)" /><ellipse cx="80" cy="40" rx="12" ry="6" fill="#FFFFFF" stroke="#18181B" stroke-width="1.68" stroke-linecap="round" stroke-linejoin="round" transform="rotate(-20 80 40)" /><ellipse cx="50" cy="44" rx="24" ry="22" fill="#FFFFFF" stroke="#18181B" stroke-width="1.68" stroke-linecap="round" stroke-linejoin="round" /><circle cx="34" cy="26" r="9" fill="#FFFFFF" stroke="#18181B" stroke-width="1.68" stroke-linecap="round" stroke-linejoin="round" /><circle cx="44" cy="20" r="10" fill="#FFFFFF" stroke="#18181B" stroke-width="1.68" stroke-linecap="round" stroke-linejoin="round" /><circle cx="56" cy="20" r="10" fill="#FFFFFF" stroke="#18181B" stroke-width="1.68" stroke-linecap="round" stroke-linejoin="round" /><circle cx="66" cy="26" r="9" fill="#FFFFFF" stroke="#18181B" stroke-width="1.68" stroke-linecap="round" stroke-linejoin="round" /><circle cx="34" cy="26" r="7" fill="#FFFFFF" /><circle cx="44" cy="20" r="8" fill="#FFFFFF" /><circle cx="56" cy="20" r="8" fill="#FFFFFF" /><circle cx="66" cy="26" r="7" fill="#FFFFFF" /><ellipse cx="50" cy="27" rx="18" ry="6" fill="#FFFFFF" /><path d="M36 22 C38 18 41 16 44 15" fill="none" stroke="#18181B" stroke-width="1.26" stroke-linecap="round" /><g id="pk-eye-l"><circle cx="41" cy="43" r="4.6" fill="#18181B" /></g><g id="pk-eye-r"><circle cx="59" cy="43" r="4.6" fill="#18181B" /></g><g id="pk-eye-l-2"><circle cx="42.61" cy="41.39" r="1.472" fill="#FFFFFF" /></g><g id="pk-eye-r-2"><circle cx="60.61" cy="41.39" r="1.472" fill="#FFFFFF" /></g><g id="pk-mouth"><path d="M45.5 53 Q50 56.84 54.5 53" stroke="#18181B" stroke-width="1.26" stroke-linecap="round" stroke-linejoin="round" fill="none" /></g></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" width="600" height="600">
+  <g fill="#FFFFFF" stroke="#18181B" stroke-width="7.5" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Far slender legs with hooves -->
+    <path d="M226 392 L228 486 C228 498 258 498 258 486 L258 392 Z"/>
+    <path d="M352 392 L354 486 C354 498 384 498 384 486 L384 392 Z"/>
+    <path d="M228 474 H258 M354 474 H384" fill="none"/>
+    <!-- Near slender legs with hooves -->
+    <path d="M188 396 L190 494 C190 506 222 506 222 494 L224 396 Z"/>
+    <path d="M314 396 L316 494 C316 506 348 506 348 494 L350 396 Z"/>
+    <path d="M190 480 H222 M316 480 H348" fill="none"/>
+    <!-- Fluffy cotton tail -->
+    <circle cx="122" cy="322" r="28"/>
+    <!-- Fluffy cloud-like woolly body -->
+    <path d="M158 292 C136 276 144 236 176 232 C188 200 232 190 258 210 C282 186 332 188 352 216 C388 206 426 234 420 272 C448 290 444 342 414 358 C422 394 388 424 352 414 C336 438 290 442 268 418 C242 440 198 432 188 402 C152 406 130 374 146 344 C128 326 134 298 158 292 Z"/>
+    <!-- Soft inner wool curl accents -->
+    <path d="M214 304 Q226 290 242 302 M276 342 Q290 328 304 342 M234 364 Q248 352 260 364" fill="none"/>
+    <!-- Floppy cute ears -->
+    <path d="M362 218 C326 218 308 242 320 264 C334 276 360 262 370 242 Z"/>
+    <path d="M474 218 C510 218 528 242 516 264 C502 276 476 262 466 242 Z"/>
+    <!-- Sweet lamb face -->
+    <ellipse cx="418" cy="256" rx="64" ry="70"/>
+    <!-- Fluffy wool crown on top of lamb head -->
+    <path d="M362 212 C354 190 376 172 396 182 C406 164 434 164 444 182 C464 172 486 190 478 212 C462 222 444 218 432 210 C422 220 406 220 398 210 C386 218 372 220 362 212 Z"/>
+    <!-- Eyes, little Y nose, sweet smile -->
+    <circle cx="392" cy="252" r="11" fill="#18181B"/>
+    <circle cx="396" cy="247" r="3.5" fill="#FFFFFF" stroke="none"/>
+    <circle cx="444" cy="252" r="11" fill="#18181B"/>
+    <circle cx="448" cy="247" r="3.5" fill="#FFFFFF" stroke="none"/>
+    <path d="M408 282 L418 292 L428 282 M418 292 V302 M404 302 Q418 314 432 302" fill="none"/>
+  </g>
+</svg>

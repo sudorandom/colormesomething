@@ -1,1 +1,33 @@
-<svg width="120" height="120" viewBox="-10 -10 120 120" xmlns="http://www.w3.org/2000/svg"><g stroke="#18181B" stroke-linecap="round" stroke-linejoin="round"><g fill="none"><path d="M66 72 L66 56" stroke-width="7.55" /><path d="M66 72 L66 56" stroke="#FFFFFF" stroke-width="4.45" /><path d="M77 72 L77 56" stroke-width="7.55" /><path d="M77 72 L77 56" stroke="#FFFFFF" stroke-width="4.45" /><g id="pk-arm-r"><path d="M83 77 L89 67" stroke-width="10.05" /><path d="M83 77 L89 67" stroke="#FFFFFF" stroke-width="6.95" /></g><g id="pk-leg-l"><path d="M40 84 L38 91 M54 86 L54 92 M68 85 L70 91" stroke-width="7.55" /><path d="M40 84 L38 91 M54 86 L54 92 M68 85 L70 91" stroke="#FFFFFF" stroke-width="4.45" /></g></g><g id="pk-arm-r-2"><path d="M83 62 C83 50 89 46 90.5 46 C92 46 97 50 96 62 C95 68 84 68 83 62 Z" fill="#FFFFFF" stroke-width="1.26" /><path d="M90 49 L90 56" fill="none" stroke-width="1.05" /></g><ellipse cx="58" cy="79" rx="28" ry="11" fill="#FFFFFF" stroke-width="1.68" /><circle cx="32" cy="46" r="25" fill="#FFFFFF" stroke-width="1.68" /><path d="M32 48 Q27 48 27 43 Q27 37 34 37 Q43 37 43 46 Q43 55 32 55 Q21 55 21 44 Q21 30 34 30 Q50 30 50 46" fill="none" stroke="#18181B" stroke-width="1.47" /></g><g fill="#18181B"><g id="pk-eye-l"><circle cx="66" cy="54" r="4.4" /></g><g id="pk-eye-r"><circle cx="77" cy="54" r="4.4" /></g></g><g fill="#FFFFFF"><g id="pk-eye-l-2"><circle cx="67.54" cy="52.46" r="1.4" /></g><g id="pk-eye-r-2"><circle cx="78.54" cy="52.46" r="1.4" /></g></g><g id="pk-mouth"><path d="M72 81 Q76 85.8 80 81" fill="none" stroke="#18181B" stroke-width="1.26" stroke-linecap="round" /></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" width="600" height="600">
+  <g fill="#FFFFFF" stroke="#18181B" stroke-width="7.5" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Far walking legs -->
+    <path d="M312 424 L336 474 L366 484 L350 456 L326 416 Z"/>
+    <path d="M352 418 L384 466 L418 474 L398 446 L368 408 Z"/>
+    <!-- Banded spiral conch/turban shell -->
+    <path d="M74 344 C82 268 134 202 216 178 C298 154 374 198 386 286 C392 332 366 376 320 402 C258 436 164 434 106 392 C82 376 72 360 74 344 Z"/>
+    <!-- Shell spiral bands & whorls -->
+    <path d="M126 396 C108 336 138 256 206 218 C252 192 308 194 348 228" fill="none"/>
+    <path d="M188 418 C166 352 198 278 264 246 C308 224 356 234 382 268" fill="none"/>
+    <path d="M106 300 C128 294 156 308 176 334 M162 246 C188 242 220 260 242 292 M238 202 C272 204 306 226 324 260" fill="none" stroke-width="6"/>
+    <!-- Cute hermit crab body peeking out of shell opening -->
+    <path d="M294 344 C312 296 368 286 416 312 C448 330 462 368 448 404 C432 436 378 446 326 432 C294 422 282 376 294 344 Z"/>
+    <!-- Eyestalks & big cute eyes -->
+    <path d="M366 308 L354 252 M414 316 L432 260" fill="none" stroke-width="8"/>
+    <circle cx="352" cy="242" r="22"/>
+    <circle cx="356" cy="242" r="10" fill="#18181B"/>
+    <circle cx="360" cy="238" r="3.5" fill="#FFFFFF" stroke="none"/>
+    <circle cx="434" cy="248" r="22"/>
+    <circle cx="438" cy="248" r="10" fill="#18181B"/>
+    <circle cx="442" cy="244" r="3.5" fill="#FFFFFF" stroke="none"/>
+    <!-- Cheerful smile -->
+    <path d="M362 366 C384 384 416 382 432 364" fill="none"/>
+    <!-- Big cute front pincer claws -->
+    <path d="M430 356 C458 324 504 316 522 342 C532 356 524 374 506 376 L486 364 L506 390 C492 406 462 406 442 384 Z"/>
+    <path d="M356 416 C376 446 414 468 446 462 C472 456 482 434 466 416 L444 432 L450 408 C430 402 406 414 396 432 L374 412 Z"/>
+    <!-- Near crab walking legs -->
+    <path d="M304 420 L272 478 L296 492 L322 446 L332 426 Z"/>
+    <path d="M338 430 L324 486 L350 496 L362 452 L364 432 Z"/>
+    <!-- Sand line -->
+    <path d="M96 498 Q220 484 344 498 T516 498" fill="none"/>
+  </g>
+</svg>

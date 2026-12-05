@@ -1,1 +1,30 @@
-<svg width="120" height="120" viewBox="-10 -10 120 120" xmlns="http://www.w3.org/2000/svg"><defs><clipPath id="dz-h"><circle cx="46" cy="27" r="17" /></clipPath><clipPath id="dz-b"><ellipse cx="52" cy="55" rx="21" ry="24" /></clipPath></defs><g stroke="#18181B" stroke-width="1.68" stroke-linecap="round" stroke-linejoin="round"><path d="M22 74 L22 88 Q22 94 50 94 Q78 94 78 88 L78 74 Z" fill="#FFFFFF" /><ellipse cx="50" cy="74" rx="28" ry="8" fill="#FFFFFF" /><ellipse cx="50" cy="74" rx="14" ry="3.5" fill="none" stroke="#18181B" stroke-width="1.05" /><g id="pk-tail"><path d="M60 54 Q84 60 82 76 Q66 78 52 68 Z" fill="#FFFFFF" /></g><g id="pk-leg-l"><ellipse cx="44" cy="80" rx="6" ry="3" fill="#FFFFFF" stroke-width="1.26" /></g><g id="pk-leg-r"><ellipse cx="60" cy="80" rx="6" ry="3" fill="#FFFFFF" stroke-width="1.26" /></g><ellipse cx="52" cy="55" rx="21" ry="24" fill="#FFFFFF" /><ellipse cx="42" cy="58" rx="13" ry="19" fill="#FFFFFF" stroke="#18181B" clip-path="url(#dz-b)"  stroke-width="1.26" stroke-linecap="round" stroke-linejoin="round"/><ellipse cx="52" cy="55" rx="21" ry="24" fill="none" /><g id="pk-arm-r"><path d="M58 40 Q76 44 72 66 Q64 70 56 60 Q52 50 58 40 Z" fill="#FFFFFF" /></g><g id="pk-head"><g id="pk-mouth"><path d="M32 24 L10 30 L32 36 Z" fill="#FFFFFF" stroke-width="1.26" /></g><circle cx="46" cy="27" r="17" fill="#FFFFFF" /><path d="M20 4 L80 4 L80 19 Q64 12 44 17 Q34 20 30 10 Z" fill="#FFFFFF" clip-path="url(#dz-h)" stroke="#18181B"  stroke-width="1.26" stroke-linecap="round" stroke-linejoin="round"/><circle cx="46" cy="27" r="17" fill="none" /><g id="pk-eye-l"><circle cx="39" cy="31" r="3.8" fill="#18181B" stroke="none" /><circle cx="40.3" cy="29.7" r="1.2" fill="#FFFFFF" stroke="none" /></g></g></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" width="600" height="600">
+  <g fill="#FFFFFF" stroke="#18181B" stroke-width="7.5" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Vertical tree trunk on left with small leafy twig -->
+    <path d="M104 82 C116 210 116 390 102 522 L212 522 C202 390 202 210 214 82 Z"/>
+    <path d="M138 146 V226 M168 346 V452 M136 410 V490" fill="none" stroke-width="5"/>
+    <path d="M108 214 C78 198 62 174 62 152" fill="none"/>
+    <path d="M64 156 C44 134 52 106 76 110 C86 130 82 148 64 156 Z"/>
+    <path d="M210 150 C238 134 260 112 266 90" fill="none"/>
+    <path d="M264 94 C288 86 302 108 288 124 C270 124 260 110 264 94 Z"/>
+    <!-- Stiff tail feathers braced against tree bark -->
+    <path d="M294 384 L218 486 L246 496 L282 444 L268 504 L296 502 L334 394 Z"/>
+    <!-- Clinging feet gripping trunk -->
+    <path d="M254 328 L206 320 M254 338 L206 346 M262 364 L208 368" fill="none"/>
+    <!-- Sharp tapping woodpecker beak -->
+    <path d="M290 176 L214 190 L290 208 Z"/>
+    <!-- Woodpecker body & head -->
+    <path d="M292 162 C304 120 354 114 382 146 C400 166 400 198 386 226 C408 268 412 332 374 382 C346 416 296 416 270 384 C244 352 246 286 276 232 C280 208 284 186 292 162 Z"/>
+    <!-- Iconic swept-back woodpecker crown crest -->
+    <path d="M312 134 C338 100 386 98 414 122 C396 134 388 144 384 156 C364 136 336 128 312 134 Z"/>
+    <!-- Classic cheek stripe & eye -->
+    <path d="M286 206 C318 210 356 202 384 180" fill="none"/>
+    <circle cx="326" cy="172" r="11" fill="#18181B"/>
+    <circle cx="330" cy="168" r="3.5" fill="#FFFFFF" stroke="none"/>
+    <!-- Layered spotted woodpecker wing -->
+    <path d="M342 238 C394 252 434 316 418 396 C384 394 344 374 324 334 C308 302 316 254 342 238 Z"/>
+    <ellipse cx="364" cy="282" rx="14" ry="8" transform="rotate(24 364 282)"/>
+    <ellipse cx="378" cy="316" rx="14" ry="8" transform="rotate(24 378 316)"/>
+    <ellipse cx="388" cy="350" rx="14" ry="8" transform="rotate(24 388 350)"/>
+  </g>
+</svg>

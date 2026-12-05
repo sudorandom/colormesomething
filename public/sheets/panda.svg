@@ -1,1 +1,46 @@
-<svg width="120" height="120" viewBox="-10 -10 120 120" xmlns="http://www.w3.org/2000/svg"><g stroke="#18181B" stroke-width="1.68" stroke-linecap="round" stroke-linejoin="round"><g id="pk-head-2"><circle cx="25" cy="17" r="9" fill="#FFFFFF" /><circle cx="75" cy="17" r="9" fill="#FFFFFF" /></g><g id="pk-leg-l"><ellipse cx="30" cy="84" rx="12" ry="7" fill="#FFFFFF" /></g><g id="pk-leg-r"><ellipse cx="70" cy="84" rx="12" ry="7" fill="#FFFFFF" /></g><ellipse cx="50" cy="68" rx="28" ry="20" fill="#FFFFFF" /><g id="pk-arm-l"><ellipse cx="20" cy="64" rx="8" ry="12" transform="rotate(20 20 64)" fill="#FFFFFF" /></g><g id="pk-arm-r"><ellipse cx="80" cy="64" rx="8" ry="12" transform="rotate(-20 80 64)" fill="#FFFFFF" /></g></g><g id="pk-head"><g stroke="#18181B" stroke-width="1.68" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="50" cy="37" rx="32" ry="26" fill="#FFFFFF" /></g><ellipse cx="50" cy="76" rx="14" ry="7" fill="#FFFFFF"  stroke="#18181B" stroke-width="1.26" stroke-linecap="round" stroke-linejoin="round"/><g id="pk-eye-l"><ellipse cx="37" cy="40" rx="8" ry="10" transform="rotate(25 37 40)" fill="#FFFFFF"  stroke="#18181B" stroke-width="1.26" stroke-linecap="round" stroke-linejoin="round"/></g><g id="pk-eye-r"><ellipse cx="63" cy="40" rx="8" ry="10" transform="rotate(-25 63 40)" fill="#FFFFFF"  stroke="#18181B" stroke-width="1.26" stroke-linecap="round" stroke-linejoin="round"/></g><g id="pk-eye-l-2"><circle cx="38" cy="40" r="4.6" fill="#FFFFFF" /></g><g id="pk-eye-r-2"><circle cx="62" cy="40" r="4.6" fill="#FFFFFF" /></g><g id="pk-eye-l-3"><circle cx="38" cy="40" r="3.4" fill="#18181B" /></g><g id="pk-eye-r-3"><circle cx="62" cy="40" r="3.4" fill="#18181B" /></g><g id="pk-eye-l-4"><circle cx="39.2" cy="38.8" r="1.1" fill="#FFFFFF" /></g><g id="pk-eye-r-4"><circle cx="63.2" cy="38.8" r="1.1" fill="#FFFFFF" /></g><ellipse cx="50" cy="47" rx="4.5" ry="3.2" fill="#18181B" stroke="#18181B" stroke-width="1" stroke-linejoin="round" /><g id="pk-mouth"><path d="M45 52 Q50 57 55 52" fill="none" stroke="#18181B" stroke-width="1.26" stroke-linecap="round" /></g></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" width="600" height="600">
+  <g fill="#FFFFFF" stroke="#18181B" stroke-width="7.5" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Bamboo stalk held on right -->
+    <path d="M448 118 L420 492 L440 494 L468 120 Z"/>
+    <path d="M444 196 L464 198 M438 274 L458 276 M432 352 L452 354 M426 426 L446 428" fill="none"/>
+    <path d="M466 154 C498 134 532 142 536 168 C514 182 484 180 464 166 Z"/>
+    <path d="M458 228 C492 214 522 228 524 252 C500 264 474 256 456 240 Z"/>
+    <path d="M446 168 C418 148 394 156 392 178 C410 190 432 186 446 176 Z"/>
+    <!-- Ears (unfilled white for coloring) -->
+    <circle cx="192" cy="146" r="40"/>
+    <circle cx="376" cy="146" r="40"/>
+    <!-- Chubby sitting body -->
+    <path d="M168 334 C150 404 168 486 284 486 C400 486 418 404 400 334 C386 286 346 276 284 276 C222 276 182 286 168 334 Z"/>
+    <!-- Shoulder color-block band -->
+    <path d="M180 318 C222 338 346 338 388 318" fill="none"/>
+    <!-- Round belly patch -->
+    <ellipse cx="284" cy="406" rx="72" ry="56"/>
+    <!-- Arms -->
+    <path d="M178 314 C138 340 132 388 164 404 C188 416 216 392 214 362"/>
+    <path d="M388 314 C424 334 454 358 452 384 C450 406 422 414 402 396 C388 382 380 364 378 348"/>
+    <!-- Seated hind paws with paw pads -->
+    <ellipse cx="194" cy="472" rx="48" ry="38" transform="rotate(-14 194 472)"/>
+    <ellipse cx="374" cy="472" rx="48" ry="38" transform="rotate(14 374 472)"/>
+    <ellipse cx="194" cy="478" rx="18" ry="14"/>
+    <circle cx="176" cy="456" r="6"/>
+    <circle cx="194" cy="450" r="6"/>
+    <circle cx="212" cy="456" r="6"/>
+    <ellipse cx="374" cy="478" rx="18" ry="14"/>
+    <circle cx="356" cy="456" r="6"/>
+    <circle cx="374" cy="450" r="6"/>
+    <circle cx="392" cy="456" r="6"/>
+    <!-- Head -->
+    <ellipse cx="284" cy="224" rx="112" ry="96"/>
+    <!-- Classic panda eye patches (unfilled white outlines!) -->
+    <ellipse cx="236" cy="218" rx="28" ry="34" transform="rotate(16 236 218)"/>
+    <ellipse cx="332" cy="218" rx="28" ry="34" transform="rotate(-16 332 218)"/>
+    <!-- Eyes -->
+    <circle cx="240" cy="216" r="12" fill="#18181B"/>
+    <circle cx="244" cy="211" r="4" fill="#FFFFFF" stroke="none"/>
+    <circle cx="328" cy="216" r="12" fill="#18181B"/>
+    <circle cx="332" cy="211" r="4" fill="#FFFFFF" stroke="none"/>
+    <!-- Nose & happy mouth -->
+    <path d="M268 250 C268 240 300 240 300 250 C300 262 284 268 284 268 C284 268 268 262 268 250 Z"/>
+    <path d="M284 268 V278 M262 276 Q273 290 284 278 Q295 290 306 276" fill="none"/>
+  </g>
+</svg>

@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600" viewBox="0 0 600 600">
+  <title>My First Sewing Machine</title>
+  <g fill="#FFFFFF" stroke="#18181B" stroke-width="7" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="100" y="440" width="400" height="55" rx="18"/>
+    <path d="M155 190 Q155 155 190 155 H405 Q450 155 450 205 V440 H345 V285 H240 V335 H155 Z"/>
+    <circle cx="437" cy="240" r="42"/>
+    <circle cx="437" cy="240" r="19"/>
+    <rect x="270" y="105" width="65" height="50" rx="6"/>
+    <path d="M270 120 H335 M270 140 H335 M195 335 V400 M170 410 H230"/>
+    <path d="M125 440 L160 415 H300 L280 470 H125 Z"/>
+    <circle cx="295" cy="220" r="24"/>
+  </g>
+</svg>

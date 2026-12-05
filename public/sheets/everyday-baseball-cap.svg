@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600" viewBox="0 0 600 600">
+  <title>Sunny Baseball Cap</title>
+  <g fill="#FFFFFF" stroke="#18181B" stroke-width="7" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M130 350 C115 135 435 115 440 350 Z"/>
+    <path d="M130 350 Q290 315 440 350 L520 385 Q545 405 515 420 Q420 460 300 385 Q215 375 130 385 Z"/>
+    <path d="M285 183 Q335 230 325 332" fill="none"/>
+    <ellipse cx="285" cy="180" rx="22" ry="12"/>
+    <circle cx="220" cy="275" r="35"/>
+  </g>
+</svg>

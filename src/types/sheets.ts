@@ -18,8 +18,8 @@ export type BuiltInCategory =
   | 'food'
   | 'space'
   | 'people'
+  | 'everyday'
   | 'mythical'
-  | 'vehicles'
   | 'open-archive'
   | 'pastelki';
 
@@ -69,8 +69,8 @@ export const SHEET_CATEGORIES: { id: BuiltInCategory; label: string }[] = [
   { id: 'food', label: 'Food' },
   { id: 'space', label: 'Space' },
   { id: 'people', label: 'People' },
+  { id: 'everyday', label: 'Everyday' },
   { id: 'mythical', label: 'Mythical' },
-  { id: 'vehicles', label: 'Vehicles' },
   { id: 'open-archive', label: 'Open Archive' },
   { id: 'pastelki', label: 'Pastelki' },
 ];

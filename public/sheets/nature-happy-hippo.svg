@@ -1,1 +1,36 @@
-<svg width="120" height="120" viewBox="-10 -10 120 120" xmlns="http://www.w3.org/2000/svg"><g stroke="#18181B" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.68"><g id="pk-tail"><path d="M88 56 Q96 54 95 64" fill="none" /></g><g id="pk-leg-r"><rect x="46" y="68" width="16" height="22" rx="7" fill="#FFFFFF" /><rect x="72" y="68" width="16" height="22" rx="7" fill="#FFFFFF" /></g><ellipse cx="64" cy="62" rx="28" ry="20" fill="#FFFFFF" /><g id="pk-leg-l"><rect x="12" y="68" width="16" height="22" rx="7" fill="#FFFFFF" /><rect x="32" y="68" width="16" height="22" rx="7" fill="#FFFFFF" /></g><g id="pk-head-2"><ellipse cx="18" cy="26" rx="7" ry="8" fill="#FFFFFF" /><ellipse cx="54" cy="26" rx="7" ry="8" fill="#FFFFFF" /></g></g><ellipse cx="68" cy="70" rx="14" ry="6" fill="#FFFFFF"  stroke="#18181B" stroke-width="1.26" stroke-linecap="round" stroke-linejoin="round"/><g id="pk-head"><ellipse cx="18" cy="27" rx="3" ry="4" fill="#FFFFFF"  stroke="#18181B" stroke-width="1.26" stroke-linecap="round" stroke-linejoin="round"/><ellipse cx="54" cy="27" rx="3" ry="4" fill="#FFFFFF"  stroke="#18181B" stroke-width="1.26" stroke-linecap="round" stroke-linejoin="round"/><path d="M6 50 C6 28 20 20 36 20 C52 20 66 28 66 50 C66 70 54 78 36 78 C18 78 6 70 6 50 Z" fill="#FFFFFF" stroke="#18181B" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.68" /><ellipse cx="36" cy="62" rx="24" ry="13" fill="#FFFFFF" stroke="#18181B" stroke-linecap="round" stroke-width="1.26" /><ellipse cx="28" cy="58" rx="2.2" ry="2.8" fill="#18181B" /><ellipse cx="44" cy="58" rx="2.2" ry="2.8" fill="#18181B" /><g id="pk-eye-l"><circle cx="27" cy="44" r="3.4" fill="#18181B" /><circle cx="28.2" cy="42.8" r="1.1" fill="#FFFFFF" /></g><g id="pk-eye-r"><circle cx="45" cy="44" r="3.4" fill="#18181B" /><circle cx="46.2" cy="42.8" r="1.1" fill="#FFFFFF" /></g><g id="pk-mouth"><path d="M32 67 Q36 71.8 40 67" fill="none" stroke="#18181B" stroke-width="1.26" stroke-linecap="round" /></g></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" width="600" height="600">
+  <g fill="#FFFFFF" stroke="#18181B" stroke-width="7.5" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Far legs -->
+    <path d="M196 402 L200 478 C200 492 246 492 246 478 L244 402 Z"/>
+    <path d="M320 402 L324 478 C324 492 370 492 370 478 L368 402 Z"/>
+    <!-- Little swishing tail -->
+    <path d="M116 332 C94 342 86 364 96 382 C108 378 114 364 118 352 Z"/>
+    <!-- Plump hippo body -->
+    <path d="M116 330 C112 242 184 208 280 214 C354 218 402 260 404 330 C406 396 362 436 268 436 C174 436 120 398 116 330 Z"/>
+    <!-- Near chunky legs -->
+    <path d="M144 368 C140 412 146 452 150 486 C150 502 206 502 206 486 L208 398"/>
+    <path d="M276 376 C276 416 280 454 282 486 C282 502 338 502 338 486 L338 392"/>
+    <path d="M162 494 C162 482 176 482 176 494 M182 494 C182 482 196 482 196 494 M294 494 C294 482 308 482 308 494 M314 494 C314 482 328 482 328 494" fill="none"/>
+    <!-- Cute small round ears -->
+    <ellipse cx="354" cy="186" rx="18" ry="22" transform="rotate(-18 354 186)"/>
+    <ellipse cx="434" cy="184" rx="18" ry="22" transform="rotate(16 434 184)"/>
+    <!-- Head -->
+    <path d="M326 244 C334 190 382 170 434 190 C464 202 478 228 476 254 C462 310 412 334 358 320 C332 314 320 282 326 244 Z"/>
+    <!-- Big adorable rounded hippo snout -->
+    <path d="M396 252 C426 232 496 232 522 266 C540 290 536 338 504 356 C468 376 408 372 384 344 C366 322 370 272 396 252 Z"/>
+    <!-- Big cute nostrils -->
+    <ellipse cx="438" cy="284" rx="11" ry="15" transform="rotate(-14 438 284)"/>
+    <ellipse cx="492" cy="284" rx="11" ry="15" transform="rotate(14 492 284)"/>
+    <!-- Happy smile & two cute square hippo teeth -->
+    <path d="M402 332 C434 352 486 352 514 330" fill="none"/>
+    <rect x="424" y="340" width="18" height="18" rx="4"/>
+    <rect x="478" y="340" width="18" height="18" rx="4"/>
+    <!-- Eyes -->
+    <circle cx="386" cy="228" r="12" fill="#18181B"/>
+    <circle cx="390" cy="223" r="4" fill="#FFFFFF" stroke="none"/>
+    <circle cx="440" cy="224" r="11" fill="#18181B"/>
+    <circle cx="444" cy="219" r="3.5" fill="#FFFFFF" stroke="none"/>
+    <!-- Gentle water ripple -->
+    <path d="M108 524 Q170 510 232 524 T356 524 T468 524" fill="none"/>
+  </g>
+</svg>

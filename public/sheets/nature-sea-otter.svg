@@ -1,1 +1,34 @@
-<svg width="120" height="120" viewBox="-10 -10 120 120" xmlns="http://www.w3.org/2000/svg"><g stroke-linecap="round" stroke-linejoin="round"><g id="pk-tail"><path d="M72 63 Q82 64 88 57" fill="none" stroke="#18181B" stroke-width="16.05" /><path d="M72 63 Q82 64 88 57" fill="none" stroke="#FFFFFF" stroke-width="12.95" /></g><ellipse cx="55" cy="63" rx="33" ry="17" fill="#FFFFFF" stroke="#18181B" stroke-width="1.68" /><g id="pk-arm-l"><ellipse cx="53" cy="62" rx="5.5" ry="5" fill="#FFFFFF" stroke="#18181B" stroke-width="1.26" /></g><g id="pk-arm-r"><ellipse cx="67" cy="62" rx="5.5" ry="5" fill="#FFFFFF" stroke="#18181B" stroke-width="1.26" /></g><g id="pk-head"><circle cx="14" cy="38" r="6" fill="#FFFFFF" stroke="#18181B" stroke-width="1.26" /><circle cx="36" cy="38" r="6" fill="#FFFFFF" stroke="#18181B" stroke-width="1.26" /><circle cx="25" cy="48" r="19" fill="#FFFFFF" stroke="#18181B" stroke-width="1.68" /><ellipse cx="25" cy="55" rx="10" ry="7.5" fill="#FFFFFF" /><g id="pk-eye-l"><circle cx="17" cy="47" r="3.8" fill="#18181B" /><circle cx="18.3" cy="45.7" r="1.2" fill="#FFFFFF" /></g><g id="pk-eye-r"><circle cx="33" cy="47" r="3.8" fill="#18181B" /><circle cx="34.3" cy="45.7" r="1.2" fill="#FFFFFF" /></g><ellipse cx="25" cy="52" rx="3.2" ry="2.2" fill="#18181B" /><path id="pk-mouth" d="M21 57 Q25 61 29 57" fill="none" stroke="#18181B" stroke-width="1.26" /></g></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" width="600" height="600">
+  <g fill="#FFFFFF" stroke="#18181B" stroke-width="7.5" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Floating otter tail & hind webbed paws on left -->
+    <path d="M148 342 C104 334 72 346 68 372 C64 396 102 408 156 398 Z"/>
+    <path d="M168 318 C144 294 122 302 124 328 C126 350 150 364 178 362 Z"/>
+    <path d="M204 304 C188 274 166 276 164 304 C162 326 184 344 210 346 Z"/>
+    <!-- Cozy otter body floating on its back -->
+    <path d="M148 368 C154 316 214 296 300 300 C376 304 426 322 434 368 C440 412 390 436 294 436 C198 436 144 414 148 368 Z"/>
+    <!-- Cute striped scallop seashell held on tummy! -->
+    <path d="M294 316 C262 308 242 280 254 256 C270 236 318 236 334 256 C346 280 326 308 294 316 Z"/>
+    <path d="M294 314 V244 M294 314 L268 252 M294 314 L320 252" fill="none" stroke-width="5.5"/>
+    <!-- Front otter paws hugging the seashell -->
+    <ellipse cx="256" cy="306" rx="26" ry="20" transform="rotate(-18 256 306)"/>
+    <ellipse cx="332" cy="306" rx="26" ry="20" transform="rotate(18 332 306)"/>
+    <!-- Round otter ears -->
+    <circle cx="384" cy="242" r="20"/>
+    <circle cx="484" cy="242" r="20"/>
+    <!-- Smiling sea otter head resting on back -->
+    <ellipse cx="434" cy="296" rx="74" ry="64"/>
+    <!-- Lighter muzzle mask -->
+    <ellipse cx="434" cy="314" rx="44" ry="30"/>
+    <!-- Cute diamond nose, eyes, happy smile, whiskers -->
+    <path d="M420 296 C420 288 448 288 448 296 C448 306 434 314 434 314 C434 314 420 306 420 296 Z" fill="#18181B"/>
+    <path d="M434 314 V322 M414 322 Q424 334 434 322 Q444 334 454 322" fill="none"/>
+    <circle cx="404" cy="276" r="10" fill="#18181B"/>
+    <circle cx="408" cy="272" r="3.5" fill="#FFFFFF" stroke="none"/>
+    <circle cx="464" cy="276" r="10" fill="#18181B"/>
+    <circle cx="468" cy="272" r="3.5" fill="#FFFFFF" stroke="none"/>
+    <path d="M366 312 L396 314 M368 328 L398 324 M502 312 L472 314 M500 328 L470 324" fill="none" stroke-width="5.5"/>
+    <!-- Gentle floating ocean waves -->
+    <path d="M64 426 Q126 404 188 426 T312 426 T436 426 T538 426" fill="none"/>
+    <path d="M112 464 Q176 446 240 464 T368 464 T492 464" fill="none"/>
+  </g>
+</svg>

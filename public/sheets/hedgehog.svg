@@ -1,1 +1,29 @@
-<svg width="120" height="120" viewBox="-10 -10 120 120" xmlns="http://www.w3.org/2000/svg"><g id="pk-leg-l"><ellipse cx="44" cy="84" rx="7" ry="5" fill="#FFFFFF" stroke="#18181B" stroke-width="1.68" stroke-linecap="round" stroke-linejoin="round" /></g><g id="pk-leg-r"><ellipse cx="70" cy="84" rx="7" ry="5" fill="#FFFFFF" stroke="#18181B" stroke-width="1.68" stroke-linecap="round" stroke-linejoin="round" /></g><path d="M29.1 50.8 L24.1 44.7 L32.5 43.6 L29.6 36.6 L38.1 37.6 L37.5 30.1 L45.3 33.1 L47.1 25.8 L53.7 30.5 L57.7 23.9 L62.5 30.1 L68.4 24.6 L71.2 31.8 L78.6 28.0 L79.0 35.5 L87.3 33.6 L85.3 40.9 L93.9 41.0 L89.7 47.6 L97.9 49.8 L91.8 55.1 L99.0 59.2 L91.5 62.9 L86 80 L40 82 Z" fill="#FFFFFF" stroke="#18181B" stroke-width="1.47" stroke-linecap="round" stroke-linejoin="round" /><path d="M58 40 C66 37 74 38 80 42 M66 54 C72 52 78 54 82 58" fill="none" stroke="#18181B" stroke-width="1.47" stroke-linecap="round" /><g id="pk-head"><g transform="translate(8 12) scale(0.86)"><path d="M52 44 C40 38 26 44 18 56 C12 60 6 62 6 66 C6 70 12 72 18 72 C28 82 44 84 56 78 C64 68 62 52 52 44 Z" fill="#FFFFFF" stroke="#18181B" stroke-width="1.68" stroke-linecap="round" stroke-linejoin="round" /><circle cx="8" cy="66" r="3.8" fill="#18181B" /><g id="pk-eye-l"><circle cx="30" cy="55" r="3.6" fill="#18181B" /><circle cx="30" cy="55" r="3.6" fill="#18181B" /><circle cx="31.26" cy="53.74" r="1.1520000000000001" fill="#FFFFFF" /><circle cx="31.26" cy="53.74" r="1.1520000000000001" fill="#FFFFFF" /></g><g id="pk-mouth"><path d="M18 70 Q22 74.8 26 70" stroke="#18181B" stroke-width="1.26" stroke-linecap="round" stroke-linejoin="round" fill="none" /></g></g></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" width="600" height="600">
+  <g fill="#FFFFFF" stroke="#18181B" stroke-width="7.5" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Far paws -->
+    <ellipse cx="236" cy="436" rx="22" ry="15"/>
+    <ellipse cx="364" cy="436" rx="22" ry="15"/>
+    <!-- Spiky quill coat -->
+    <path d="M352 246 L336 206 L300 222 L274 182 L242 208 L206 182 L188 220 L144 206 L142 248 L100 250 L114 290 L76 312 L106 346 L86 382 L130 398 C166 430 232 440 310 436 C362 434 402 414 416 386 Z"/>
+    <!-- Inner quill texture scallops -->
+    <path d="M276 250 L256 274 L286 272 M214 268 L194 294 L224 292 M162 308 L144 334 L174 330 M248 318 L228 342 L258 340 M196 358 L178 380 L206 378" fill="none"/>
+    <!-- Cute round face & belly -->
+    <path d="M294 310 C310 254 358 238 408 264 C446 284 484 316 510 342 C518 350 512 366 498 372 C466 386 438 404 408 424 C368 440 318 440 282 426 C268 388 280 344 294 310 Z"/>
+    <!-- Rounded ear -->
+    <path d="M332 272 C318 242 350 224 368 248 C376 260 370 278 354 282 Z"/>
+    <path d="M342 268 C338 256 350 248 358 258" fill="none"/>
+    <!-- Near paws -->
+    <ellipse cx="192" cy="436" rx="26" ry="17"/>
+    <ellipse cx="326" cy="442" rx="26" ry="17"/>
+    <path d="M204 432 V448 M338 438 V454" fill="none"/>
+    <!-- Shiny nose tip, eye, cheek smile -->
+    <circle cx="508" cy="346" r="14" fill="#18181B"/>
+    <circle cx="511" cy="341" r="4" fill="#FFFFFF" stroke="none"/>
+    <circle cx="406" cy="322" r="13" fill="#18181B"/>
+    <circle cx="410" cy="317" r="4.5" fill="#FFFFFF" stroke="none"/>
+    <path d="M438 366 C454 374 472 370 482 358" fill="none"/>
+    <!-- Cute little leaf perched on quills -->
+    <path d="M226 180 C236 136 280 122 300 146 C288 174 256 190 226 180 Z"/>
+    <path d="M230 178 Q262 160 286 150" fill="none"/>
+  </g>
+</svg>

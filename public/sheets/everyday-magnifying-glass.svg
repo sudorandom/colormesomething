@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600" viewBox="0 0 600 600">
+  <title>Little Explorer Magnifying Glass</title>
+  <g fill="#FFFFFF" stroke="#18181B" stroke-width="7" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M340 340 L475 475 Q495 500 470 520 Q450 535 430 510 L305 375 Z"/>
+    <circle cx="265" cy="260" r="155"/>
+    <circle cx="265" cy="260" r="120"/>
+    <path d="M190 240 Q205 185 255 185" fill="none"/>
+  </g>
+</svg>

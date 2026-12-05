@@ -1,1 +1,34 @@
-<svg width="120" height="120" viewBox="-10 -10 120 120" xmlns="http://www.w3.org/2000/svg"><g stroke-linecap="round" stroke-linejoin="round" fill="none"><g id="pk-tail"><path d="M60 78 Q95 90 91 64 Q89 48 80 52 Q75 57 81 61" stroke="#18181B" stroke-width="10.05" /><path d="M60 78 Q95 90 91 64 Q89 48 80 52 Q75 57 81 61" stroke="#FFFFFF" stroke-width="6.95" /></g><g id="pk-leg-l"><path d="M41 74 L37 83" stroke="#18181B" stroke-width="15.05" /><path d="M41 74 L37 83" stroke="#FFFFFF" stroke-width="11.95" /><ellipse cx="34" cy="86" rx="9" ry="4" fill="#FFFFFF" stroke="#18181B" stroke-width="1.26" /></g><g id="pk-leg-r"><path d="M55 74 L59 83" stroke="#18181B" stroke-width="15.05" /><path d="M55 74 L59 83" stroke="#FFFFFF" stroke-width="11.95" /><ellipse cx="62" cy="86" rx="9" ry="4" fill="#FFFFFF" stroke="#18181B" stroke-width="1.26" /></g><ellipse cx="48" cy="65" rx="17" ry="16" fill="#FFFFFF" stroke="#18181B" stroke-width="1.68" /><ellipse cx="48" cy="67" rx="10" ry="10.5" fill="#FFFFFF" /><g id="pk-arm-l"><path d="M35 57 Q22 62 22 78" stroke="#18181B" stroke-width="15.05" /><path d="M35 57 Q22 62 22 78" stroke="#FFFFFF" stroke-width="11.95" /><circle cx="22" cy="79" r="6" fill="#FFFFFF" stroke="#18181B" stroke-width="1.26" /></g><g id="pk-arm-r"><path d="M61 57 Q74 62 74 78" stroke="#18181B" stroke-width="15.05" /><path d="M61 57 Q74 62 74 78" stroke="#FFFFFF" stroke-width="11.95" /><circle cx="74" cy="79" r="6" fill="#FFFFFF" stroke="#18181B" stroke-width="1.26" /></g><g id="pk-head"><circle cx="27" cy="33" r="8" fill="#FFFFFF" stroke="#18181B" stroke-width="1.68" /><circle cx="69" cy="33" r="8" fill="#FFFFFF" stroke="#18181B" stroke-width="1.68" /><circle cx="27" cy="33" r="3.5" fill="#FFFFFF" /><circle cx="69" cy="33" r="3.5" fill="#FFFFFF" /><circle cx="48" cy="31" r="21" fill="#FFFFFF" stroke="#18181B" stroke-width="1.68" /><path d="M48 26 Q41 20 36 26 Q32 38 38 46 Q48 52 58 46 Q64 38 60 26 Q55 20 48 26 Z" fill="#FFFFFF"  stroke="#18181B" stroke-width="1.26" stroke-linecap="round" stroke-linejoin="round"/><g id="pk-eye-l"><circle cx="41" cy="35" r="3.8" fill="#18181B" /><circle cx="42.3" cy="33.7" r="1.2" fill="#FFFFFF" /></g><g id="pk-eye-r"><circle cx="55" cy="35" r="3.8" fill="#18181B" /><circle cx="56.3" cy="33.7" r="1.2" fill="#FFFFFF" /></g><g id="pk-mouth"><path d="M44 43 Q48 47 52 43" stroke="#18181B" stroke-width="1.26" /></g></g></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" width="600" height="600">
+  <g fill="#FFFFFF" stroke="#18181B" stroke-width="7.5" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Playful curly spiral tail -->
+    <path d="M356 426 C428 426 488 386 492 324 C496 276 462 246 426 254 C396 260 384 292 402 314 C416 330 442 324 446 306 C448 294 438 286 428 290" fill="none" stroke-width="22" stroke="#18181B"/>
+    <path d="M356 426 C428 426 488 386 492 324 C496 276 462 246 426 254 C396 260 384 292 402 314 C416 330 442 324 446 306 C448 294 438 286 428 290" fill="none" stroke-width="8.5" stroke="#FFFFFF"/>
+    <!-- Waving left arm & resting right arm -->
+    <path d="M214 338 C156 332 114 298 104 252 C92 238 104 216 124 224 C138 230 138 248 136 258 C148 286 180 306 226 310 Z"/>
+    <path d="M346 332 C382 356 396 394 378 418 C362 436 336 422 342 400 C346 382 342 366 332 356 Z"/>
+    <!-- Legs & monkey feet -->
+    <path d="M228 440 L220 494 C202 496 196 516 216 518 L260 518 C272 518 272 498 258 494 L264 446 Z"/>
+    <path d="M332 440 L340 494 C358 496 364 516 344 518 L300 518 C288 518 288 498 302 494 L296 446 Z"/>
+    <!-- Cute torso & belly patch -->
+    <ellipse cx="280" cy="382" rx="78" ry="86"/>
+    <ellipse cx="280" cy="390" rx="50" ry="56"/>
+    <!-- Big round monkey ears -->
+    <circle cx="174" cy="204" r="34"/>
+    <circle cx="174" cy="204" r="18"/>
+    <circle cx="386" cy="204" r="34"/>
+    <circle cx="386" cy="204" r="18"/>
+    <!-- Head & cute top hair curl -->
+    <circle cx="280" cy="206" r="98"/>
+    <path d="M266 112 C264 86 286 82 288 106 C300 88 318 98 304 114" fill="#FFFFFF"/>
+    <!-- Classic heart-shaped monkey face mask -->
+    <path d="M280 166 C262 138 206 144 206 196 C206 214 214 226 222 234 C208 252 222 292 280 292 C338 292 352 252 338 234 C346 226 354 214 354 196 C354 144 298 138 280 166 Z"/>
+    <!-- Eyes, tiny nostrils, big happy smile -->
+    <circle cx="246" cy="200" r="12" fill="#18181B"/>
+    <circle cx="250" cy="195" r="4" fill="#FFFFFF" stroke="none"/>
+    <circle cx="314" cy="200" r="12" fill="#18181B"/>
+    <circle cx="318" cy="195" r="4" fill="#FFFFFF" stroke="none"/>
+    <circle cx="272" cy="230" r="3.5" fill="#18181B"/>
+    <circle cx="288" cy="230" r="3.5" fill="#18181B"/>
+    <path d="M244 252 C262 274 298 274 316 252" fill="none"/>
+  </g>
+</svg>

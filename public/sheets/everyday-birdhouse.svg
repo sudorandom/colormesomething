@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600" viewBox="0 0 600 600">
+  <title>Backyard Birdhouse</title>
+  <g fill="#FFFFFF" stroke="#18181B" stroke-width="7" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M165 260 L300 145 L435 260 V465 H165 Z"/>
+    <path d="M110 255 L300 95 L490 255 L465 285 L300 145 L135 285 Z"/>
+    <circle cx="300" cy="295" r="55"/>
+    <rect x="255" y="385" width="90" height="22" rx="10"/>
+    <path d="M145 465 H455 V495 H145 Z"/>
+  </g>
+</svg>

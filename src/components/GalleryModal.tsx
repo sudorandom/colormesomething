@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
-  Car,
+  Headphones,
   Download,
   FilePlus2,
   FolderHeart,
@@ -97,10 +97,10 @@ const CategoryIcon: React.FC<{ id: SheetCategory; isRemoteCustom?: boolean }> = 
       return <Rocket size={14} aria-hidden="true" />;
     case 'people':
       return <Users size={14} aria-hidden="true" />;
+    case 'everyday':
+      return <Headphones size={14} aria-hidden="true" />;
     case 'mythical':
       return <WandSparkles size={14} aria-hidden="true" />;
-    case 'vehicles':
-      return <Car size={14} aria-hidden="true" />;
     case 'pokemon':
       return INCLUDE_POKEMON ? <PokeballIcon size={14} /> : <Shapes size={14} aria-hidden="true" />;
     case 'shapes':

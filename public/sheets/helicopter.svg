@@ -1,1 +1,39 @@
-<svg width="120" height="120" viewBox="-10 -10 120 120" xmlns="http://www.w3.org/2000/svg"><g stroke="#18181B" stroke-linecap="round" stroke-linejoin="round"><path d="M38 70 L36 82 M62 70 L64 82 M26 83 H74 C78 83 78 82 76 80" fill="none" stroke-width="1.68" /><path d="M60 52 L86 40 H92 V52 L86 56 L64 64 Z" fill="#FFFFFF" stroke-width="1.68" /><path d="M50 26 V34" fill="none" stroke-width="1.68" /><rect x="10" y="20" width="80" height="9" rx="4.5" fill="#FFFFFF" stroke-width="1.68" /><circle cx="88" cy="58" r="6" fill="#FFFFFF" stroke-width="1.26" /><ellipse cx="46" cy="54" rx="30" ry="20" fill="#FFFFFF" stroke-width="1.68" /><path d="M22 56 C22 44 32 36 44 36 V56 Z" fill="#FFFFFF" stroke-width="1.26" /><rect x="50" y="42" width="17" height="13" rx="3" fill="#FFFFFF" stroke-width="1.26" /><path d="M36 66 H62" fill="none" stroke="#18181B" stroke-width="1.26" /><ellipse cx="50" cy="34" rx="6" ry="3" fill="#FFFFFF" stroke-width="1.26" /></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" width="600" height="600">
+  <g fill="#FFFFFF" stroke="#18181B" stroke-width="7.5" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Two simple fluffy clouds well clear of helicopter -->
+    <path d="M84 114 C72 114 68 100 78 92 C80 76 102 70 116 80 C128 70 150 76 152 92 C164 96 164 114 148 114 Z"/>
+    <path d="M444 522 C432 522 428 508 438 500 C440 484 462 478 476 488 C488 478 510 484 512 500 C524 504 524 522 508 522 Z"/>
+    <!-- Landing skids & twin support struts -->
+    <path d="M276 382 L262 450 M378 382 L392 450" fill="none" stroke-width="9"/>
+    <path d="M214 450 L446 450 C472 450 486 438 492 424" fill="none" stroke-width="11"/>
+    <!-- Rotor mast & turbine housing -->
+    <path d="M278 242 C286 214 314 206 348 210 C372 212 386 226 392 242 Z"/>
+    <rect x="316" y="176" width="24" height="36" rx="6"/>
+    <!-- Main wide helicopter rotor blades & central hub -->
+    <path d="M74 174 C74 162 94 158 124 158 L316 162 L316 186 L124 186 C94 186 74 184 74 174 Z"/>
+    <path d="M538 174 C538 162 518 158 488 158 L340 162 L340 186 L488 186 C518 186 538 184 538 174 Z"/>
+    <ellipse cx="328" cy="172" rx="22" ry="14"/>
+    <!-- Motion lines above rotor -->
+    <path d="M184 140 H264 M394 140 H474" fill="none" stroke-width="5.5"/>
+    <!-- Clean vertical tail fin (upper & lower) -->
+    <path d="M84 222 L120 222 L144 274 L106 278 Z"/>
+    <path d="M108 294 L138 292 L124 328 L98 328 Z"/>
+    <!-- Clean tapered tail boom connecting smoothly into fuselage -->
+    <path d="M242 272 L106 272 L106 296 L236 318 Z"/>
+    <!-- Aerodynamic rescue helicopter fuselage -->
+    <path d="M220 334 C220 264 268 234 348 236 C414 238 470 264 500 316 C518 346 512 382 478 394 C436 408 358 410 294 404 C246 400 220 372 220 334 Z"/>
+    <!-- Rescue fuselage stripe -->
+    <path d="M226 356 C302 368 418 370 504 354" fill="none"/>
+    <!-- Big panoramic cockpit bubble windshield -->
+    <path d="M388 250 C432 256 470 280 490 322 C462 332 424 334 388 332 Z"/>
+    <!-- Cabin window & rescue cross emblem below window -->
+    <rect x="262" y="262" width="106" height="58" rx="14"/>
+    <path d="M304 274 H324 V284 H334 V300 H324 V310 H304 V300 H294 V284 H304 Z"/>
+    <!-- Small searchlight under nose -->
+    <path d="M468 396 L486 410 L500 402 L488 388 Z"/>
+    <!-- Spinning tail rotor hub & blades -->
+    <circle cx="96" cy="284" r="34" stroke-dasharray="10 10" stroke-width="5"/>
+    <path d="M96 254 V314 M66 284 H126" fill="none" stroke-width="7"/>
+    <circle cx="96" cy="284" r="10"/>
+  </g>
+</svg>

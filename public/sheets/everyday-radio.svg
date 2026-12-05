@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600" viewBox="0 0 600 600">
+  <title>Tune-In Radio</title>
+  <g fill="#FFFFFF" stroke="#18181B" stroke-width="7" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M375 225 L470 75 L485 85 L395 225 Z"/>
+    <path d="M180 220 V160 H360 V220 H330 V190 H210 V220 Z"/>
+    <rect x="85" y="220" width="430" height="260" rx="35"/>
+    <circle cx="220" cy="350" r="95"/>
+    <circle cx="220" cy="350" r="60"/>
+    <rect x="345" y="270" width="130" height="55" rx="8"/>
+    <path d="M370 285 V310 M400 285 V310 M430 285 V310 M455 285 V310" fill="none"/>
+    <circle cx="370" cy="395" r="26"/>
+    <circle cx="450" cy="395" r="26"/>
+  </g>
+</svg>

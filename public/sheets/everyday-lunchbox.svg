@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600" viewBox="0 0 600 600">
+  <title>Picnic Lunchbox</title>
+  <g fill="#FFFFFF" stroke="#18181B" stroke-width="7" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M220 200 V155 Q220 120 255 120 H345 Q380 120 380 155 V200 H345 V160 H255 V200 Z"/>
+    <rect x="110" y="200" width="380" height="280" rx="40"/>
+    <path d="M110 280 H490"/>
+    <rect x="265" y="255" width="70" height="65" rx="12"/>
+    <path d="M300 340 L317 375 L355 380 L328 407 L335 445 L300 427 L265 445 L272 407 L245 380 L283 375 Z"/>
+  </g>
+</svg>

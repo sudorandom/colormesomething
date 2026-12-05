@@ -1,1 +1,31 @@
-<svg width="120" height="120" viewBox="-10 -10 120 120" xmlns="http://www.w3.org/2000/svg"><g id="pk-tail"><path d="M34 84 C14 88 4 76 8 62 C11 52 22 50 26 60 C29 68 26 76 40 78 Z" fill="#FFFFFF" stroke="#18181B" stroke-width="1.68" stroke-linecap="round" stroke-linejoin="round" /></g><path d="M30 86 Q26 60 44 50 Q58 44 66 54 Q72 66 70 86 Z" fill="#FFFFFF" stroke="#18181B" stroke-width="1.68" stroke-linecap="round" stroke-linejoin="round" /><path d="M58 54 Q68 62 66 84 L54 84 Q56 66 58 54 Z" fill="#FFFFFF" /><path d="M30 86 Q26 60 44 50 Q58 44 66 54 Q72 66 70 86 Z" fill="none" stroke="#18181B" stroke-width="1.68" stroke-linecap="round" stroke-linejoin="round" /><path d="M34 62 Q32 66 35 68 M40 72 Q38 76 41 78 M64 60 Q67 63 65 66" fill="none" stroke="#18181B" stroke-width="1.01" stroke-linecap="round" /><g id="pk-leg-l"><path d="M50 68 L50 85 Q50 89 55 89 Q59 89 59 86 Q59 84 57 83 L57 68 Z" fill="#FFFFFF" stroke="#18181B" stroke-width="1.26" stroke-linecap="round" stroke-linejoin="round" /></g><g id="pk-leg-r"><path d="M60 68 L60 85 Q60 89 65 89 Q69 89 69 86 Q69 84 67 83 L67 68 Z" fill="#FFFFFF" stroke="#18181B" stroke-width="1.26" stroke-linecap="round" stroke-linejoin="round" /></g><g id="pk-head"><path d="M54 30 Q54 18 62 20 Q66 24 64 32 Z" fill="#FFFFFF" stroke="#18181B" stroke-width="1.26" stroke-linecap="round" stroke-linejoin="round" /><path d="M68 30 Q70 18 78 22 Q80 28 75 33 Z" fill="#FFFFFF" stroke="#18181B" stroke-width="1.26" stroke-linecap="round" stroke-linejoin="round" /><path d="M58 24 Q60 22 61 27 M71 25 Q75 23 74 29" fill="none" stroke="#18181B" stroke-width="1.01" stroke-linecap="round" /><path d="M50 42 Q50 28 64 27 Q76 27 80 36 L92 42 Q93 46 88 47 L76 49 Q66 54 56 51 Q50 48 50 42 Z" fill="#FFFFFF" stroke="#18181B" stroke-width="1.68" stroke-linecap="round" stroke-linejoin="round" /><path d="M66 48 Q78 50 88 47 L76 49 Q70 52 66 48 Z" fill="#FFFFFF" /><circle cx="91" cy="43" r="2.6" fill="#18181B" /><g id="pk-mouth"><path d="M80 48 Q84 50 88 48" fill="none" stroke="#18181B" stroke-width="1.01" stroke-linecap="round" /></g><g id="pk-eye-r"><circle cx="71" cy="36" r="3.4" fill="#18181B" /><circle cx="72.2" cy="34.8" r="1.1333333333333333" fill="#FFFFFF" /></g></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" width="600" height="600">
+  <g fill="#FFFFFF" stroke="#18181B" stroke-width="7.5" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Tiny simple winter snowflakes -->
+    <path d="M114 146 V178 M98 162 H130 M103 151 L125 173 M125 151 L103 173" fill="none" stroke-width="5"/>
+    <path d="M482 126 V154 M468 140 H496 M472 130 L492 150 M492 130 L472 150" fill="none" stroke-width="5"/>
+    <!-- Sitting fluffy body -->
+    <path d="M216 306 C188 358 188 438 228 478 L368 478 C406 438 402 356 370 306 Z"/>
+    <!-- Fluffy winter chest ruff -->
+    <path d="M238 308 C246 346 266 376 292 386 C318 376 338 346 346 308 Z"/>
+    <!-- Front legs & paws -->
+    <path d="M242 362 L238 474 C224 476 220 494 236 496 L278 496 C290 496 290 478 280 474 L282 376"/>
+    <path d="M342 362 L346 474 C360 476 364 494 348 496 L306 496 C294 496 294 478 304 474 L302 376"/>
+    <!-- Huge plush curving arctic fox tail sweeping right -->
+    <path d="M362 468 C438 478 518 432 518 348 C518 294 484 260 448 258 C460 288 452 324 426 352 C402 378 376 394 350 404 C346 428 350 454 362 468 Z"/>
+    <path d="M446 286 L466 302 L486 286 L496 308" fill="none"/>
+    <!-- Fluffy rounded-pointed arctic fox ears -->
+    <path d="M214 198 C194 146 206 106 232 108 C258 112 276 144 276 176 Z"/>
+    <path d="M222 184 C214 154 220 132 234 132 C248 134 256 154 256 174" fill="none"/>
+    <path d="M370 198 C390 146 378 106 352 108 C326 112 308 144 308 176 Z"/>
+    <path d="M362 184 C370 154 364 132 350 132 C336 134 328 154 328 174" fill="none"/>
+    <!-- Fluffy cheeked fox head -->
+    <path d="M292 162 C234 162 198 202 204 244 C186 254 190 278 216 286 C238 308 266 318 292 318 C318 318 346 308 368 286 C394 278 398 254 380 244 C386 202 350 162 292 162 Z"/>
+    <!-- Sweet eyes, little nose, smile -->
+    <circle cx="252" cy="238" r="12" fill="#18181B"/>
+    <circle cx="256" cy="233" r="4" fill="#FFFFFF" stroke="none"/>
+    <circle cx="332" cy="238" r="12" fill="#18181B"/>
+    <circle cx="336" cy="233" r="4" fill="#FFFFFF" stroke="none"/>
+    <path d="M278 268 C278 260 306 260 306 268 C306 276 292 284 292 284 C292 284 278 276 278 268 Z" fill="#18181B"/>
+    <path d="M292 284 V292 M272 290 Q282 302 292 292 Q302 302 312 290" fill="none"/>
+  </g>
+</svg>

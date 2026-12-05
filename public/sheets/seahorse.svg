@@ -1,1 +1,23 @@
-<svg width="120" height="120" viewBox="-10 -10 120 120" xmlns="http://www.w3.org/2000/svg"><defs><clipPath id="kmB"><path d="M43 34 C31 44 27 58 36 68 C43 76 55 76 60 70 C68 62 67 52 63 46 C61 40 65 36 63 30 Z" /></clipPath></defs><g stroke="#18181B" stroke-linecap="round" stroke-linejoin="round"><g id="pk-arm-r"><path d="M63 50 C71 50 79 48 83 40 C87 52 81 64 65 64 Z" fill="#FFFFFF" stroke-width="1.68" /></g><path d="M45 14 Q47 5 52 10 Q56 3 59 11 Q65 7 63 16 Z" fill="#FFFFFF" stroke-width="1.68" /><path d="M62 30 Q70 33 66 40 Q73 44 66 49 L61 44 Z" fill="#FFFFFF" stroke-width="1.68" /><g id="pk-tail"><path d="M53 72 C51 92 79 94 83 80 C85 68 71 66 69 76" fill="none" stroke-width="13.05" /><path d="M53 72 C51 92 79 94 83 80 C85 68 71 66 69 76" fill="none" stroke="#FFFFFF" stroke-width="9.95" /></g><g id="pk-mouth"><path d="M26 36 L40 29" fill="none" stroke-width="12.05" /><path d="M26 36 L40 29" fill="none" stroke="#FFFFFF" stroke-width="8.95" /><circle cx="25" cy="36.5" r="4.6" fill="#FFFFFF" stroke-width="1.47" /></g><path d="M43 34 C31 44 27 58 36 68 C43 76 55 76 60 70 C68 62 67 52 63 46 C61 40 65 36 63 30 Z" fill="#FFFFFF" stroke-width="1.68" /><g clip-path="url(#kmB)" stroke="none"><path d="M23 44 C37 50 43 60 47 84 L23 84 Z" fill="#FFFFFF"  stroke="#18181B" stroke-width="1.26" stroke-linecap="round" stroke-linejoin="round"/></g><path d="M34 58 Q38 60 41 58 M36 66 Q40 68 43 66" fill="none" stroke="#18181B" stroke-width="1.26" /><g id="pk-head"><circle cx="51" cy="24" r="13" fill="#FFFFFF" stroke-width="1.68" /></g></g><g id="pk-head-2"><g id="pk-eye-l"><circle cx="49" cy="28" r="3.8" fill="#18181B" /><circle cx="50.4" cy="26.6" r="1.2" fill="#FFFFFF" /></g></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" width="600" height="600">
+  <g fill="#FFFFFF" stroke="#18181B" stroke-width="7.5" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Bubbles -->
+    <circle cx="446" cy="144" r="14"/>
+    <circle cx="476" cy="186" r="9"/>
+    <circle cx="422" cy="112" r="8"/>
+    <!-- Delicate scalloped dorsal fin on back -->
+    <path d="M232 288 C184 268 158 290 170 318 C154 334 166 362 192 362 C192 380 214 388 238 370 Z"/>
+    <path d="M180 314 L228 318 M184 344 L232 342" fill="none" stroke-width="5.5"/>
+    <!-- Crown crest ridges along back of head & neck -->
+    <path d="M254 128 C258 98 286 90 296 116 C314 96 340 106 336 134 C354 126 368 144 354 162"/>
+    <path d="M244 190 C222 186 218 206 236 216 C214 224 214 246 234 252"/>
+    <!-- Graceful seahorse head, tubular snout, arched belly & curled spiral tail -->
+    <path d="M276 126 C322 114 366 138 374 176 L432 184 C446 186 446 214 430 216 L364 212 C348 228 332 242 332 260 C366 286 380 342 354 388 C334 422 302 442 294 468 C290 486 306 498 320 490 C332 482 332 466 320 462 C334 446 362 456 362 482 C362 516 326 534 290 524 C252 514 238 476 254 438 C264 414 254 392 242 370 C218 328 224 274 254 238 C236 202 238 140 276 126 Z"/>
+    <!-- Segmented belly ridges -->
+    <path d="M312 276 C332 308 332 356 306 394 C284 426 266 448 264 472" fill="none"/>
+    <path d="M326 306 H364 M328 336 H368 M322 366 H360 M308 394 H342 M292 420 H320" fill="none" stroke-width="5.5"/>
+    <!-- Cute cheek fin & expressive eye -->
+    <path d="M284 184 C264 172 252 190 264 206 C276 214 290 202 284 184 Z"/>
+    <circle cx="332" cy="170" r="12" fill="#18181B"/>
+    <circle cx="336" cy="165" r="4" fill="#FFFFFF" stroke="none"/>
+  </g>
+</svg>

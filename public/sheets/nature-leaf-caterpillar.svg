@@ -1,1 +1,35 @@
-<svg width="120" height="120" viewBox="-10 -10 120 120" xmlns="http://www.w3.org/2000/svg"><g stroke-linecap="round" stroke-linejoin="round"><g id="pk-twig"><path d="M8 74 Q50 68 92 74" fill="none" stroke="#18181B" stroke-width="12.05" /><path d="M8 74 Q50 68 92 74" fill="none" stroke="#FFFFFF" stroke-width="8.95" /></g><g id="pk-legs" fill="#FFFFFF" stroke="#18181B" stroke-width="1.26"><ellipse cx="18" cy="68" rx="4" ry="3.5" /><ellipse cx="31" cy="65" rx="4" ry="3.5" /><ellipse cx="44" cy="64" rx="4" ry="3.5" /><ellipse cx="57" cy="65" rx="4" ry="3.5" /></g><g fill="#FFFFFF" stroke="#18181B" stroke-width="1.68"><circle cx="18" cy="56" r="10" /><circle cx="31" cy="50" r="10.5" /><circle cx="44" cy="48" r="11" /><circle cx="57" cy="50" r="11" /></g><g id="pk-head"><path d="M70 30 L67 23 M82 30 L85 23" fill="none" stroke="#18181B" stroke-width="1.26" /><circle cx="76" cy="48" r="17" fill="#FFFFFF" stroke="#18181B" stroke-width="1.68" /><g id="pk-eye-l"><circle cx="69" cy="50" r="4" fill="#18181B" /><circle cx="70.4" cy="48.6" r="1.3" fill="#FFFFFF" /></g><g id="pk-eye-r"><circle cx="83" cy="50" r="4" fill="#18181B" /><circle cx="84.4" cy="48.6" r="1.3" fill="#FFFFFF" /></g><path id="pk-mouth" d="M72 57 Q76 61.5 80 57" fill="none" stroke="#18181B" stroke-width="1.26" /></g></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" width="600" height="600">
+  <g fill="#FFFFFF" stroke="#18181B" stroke-width="7.5" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Big garden leaf with a cute bite mark! -->
+    <path d="M62 430 C130 374 376 358 538 416 C512 442 496 454 476 462 C464 446 442 448 438 468 C332 496 178 494 94 448 L62 452 Z"/>
+    <path d="M76 438 C210 426 364 422 518 416 M202 430 L236 466 M324 424 L362 464" fill="none" stroke-width="5.5"/>
+    <!-- Little caterpillar feet along bottom of segments -->
+    <ellipse cx="146" cy="408" rx="14" ry="10"/>
+    <ellipse cx="210" cy="388" rx="14" ry="10"/>
+    <ellipse cx="282" cy="364" rx="14" ry="10"/>
+    <ellipse cx="352" cy="384" rx="14" ry="10"/>
+    <!-- Segmented arching caterpillar body (back to front) -->
+    <circle cx="136" cy="368" r="38"/>
+    <circle cx="192" cy="336" r="46"/>
+    <circle cx="256" cy="300" r="50"/>
+    <circle cx="322" cy="322" r="48"/>
+    <circle cx="384" cy="346" r="46"/>
+    <!-- Cute decorative spots on segments -->
+    <circle cx="134" cy="356" r="10"/>
+    <circle cx="188" cy="320" r="12"/>
+    <circle cx="256" cy="282" r="13"/>
+    <circle cx="326" cy="304" r="12"/>
+    <!-- Cute curved antennae -->
+    <path d="M430 226 C424 184 442 162 460 166 M470 232 C486 194 510 182 522 194" fill="none"/>
+    <circle cx="462" cy="168" r="9"/>
+    <circle cx="524" cy="196" r="9"/>
+    <!-- Big smiling curious caterpillar head -->
+    <circle cx="448" cy="288" r="68"/>
+    <circle cx="434" cy="274" r="13" fill="#18181B"/>
+    <circle cx="438" cy="269" r="4.5" fill="#FFFFFF" stroke="none"/>
+    <circle cx="484" cy="278" r="13" fill="#18181B"/>
+    <circle cx="488" cy="273" r="4.5" fill="#FFFFFF" stroke="none"/>
+    <path d="M432 316 Q458 338 484 316" fill="none"/>
+    <ellipse cx="414" cy="304" rx="12" ry="7"/>
+  </g>
+</svg>

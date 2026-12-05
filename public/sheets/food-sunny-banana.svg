@@ -1,1 +1,23 @@
-<svg width="120" height="120" viewBox="-10 -10 120 120" xmlns="http://www.w3.org/2000/svg"><path d="M24 22 C14 46 22 76 46 86 C62 92 80 88 90 78 C86 72 80 72 74 74 C56 78 40 66 36 44 C34 34 34 28 34 22 Z" fill="#FFFFFF" stroke="#18181B" stroke-width="1.68" stroke-linecap="round" stroke-linejoin="round" /><path d="M24 22 L26 12 L34 12 L34 22 Z" fill="#FFFFFF" stroke="#18181B" stroke-width="1.68" stroke-linecap="round" stroke-linejoin="round" /><path d="M88 78 L92 80" stroke="#18181B" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" /></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" width="600" height="600">
+  <g fill="#FFFFFF" stroke="#18181B" stroke-width="7.5" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Tropical banana leaf curving gracefully behind the stem -->
+    <path d="M318 206 C272 132 174 96 108 118 C116 186 192 246 312 232 Z"/>
+    <path d="M128 134 C184 166 244 194 300 212" fill="none" stroke-width="5.5"/>
+    <!-- Back banana (right curve, tip peeking cleanly at bottom right) -->
+    <path d="M396 168 C452 222 486 306 462 384 C442 444 384 484 314 486 C308 474 316 456 330 450 C384 434 414 388 418 326 C422 272 406 220 378 182 Z"/>
+    <path d="M436 256 C446 316 428 386 382 430" fill="none" stroke-width="5.5"/>
+    <!-- Middle banana -->
+    <path d="M364 170 C408 238 424 328 384 402 C348 468 268 504 182 494 C174 480 182 460 200 454 C266 440 316 398 336 336 C354 280 350 222 334 180 Z"/>
+    <path d="M376 270 C374 334 340 400 282 440" fill="none" stroke-width="5.5"/>
+    <!-- Front hero banana -->
+    <path d="M324 174 C354 252 350 344 294 412 C244 472 156 494 82 466 C78 450 92 432 112 428 C180 422 238 386 268 326 C296 272 302 218 296 180 Z"/>
+    <path d="M314 270 C302 334 260 392 196 426" fill="none" stroke-width="5.5"/>
+    <!-- Clean blossom tips on the 3 banana ends -->
+    <ellipse cx="84" cy="454" rx="7" ry="12" transform="rotate(-12 84 454)"/>
+    <ellipse cx="186" cy="480" rx="7" ry="12" transform="rotate(-16 186 480)"/>
+    <ellipse cx="318" cy="472" rx="7" ry="11" transform="rotate(-18 318 472)"/>
+    <!-- Crisp woody banana crown & stalk -->
+    <path d="M294 184 C308 156 324 126 338 96 C348 86 376 90 380 104 C376 130 384 152 404 172 C376 186 324 192 294 184 Z"/>
+    <path d="M352 112 C346 134 338 158 332 180 M368 122 C366 142 366 160 368 180" fill="none" stroke-width="5.5"/>
+  </g>
+</svg>

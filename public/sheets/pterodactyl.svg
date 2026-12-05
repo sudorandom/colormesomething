@@ -1,1 +1,30 @@
-<svg width="120" height="120" viewBox="-10 -10 120 120" xmlns="http://www.w3.org/2000/svg"><g stroke="#18181B" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.68"><g id="pk-arm-l"><path d="M42 58 Q22 52 6 34 Q8 54 15 60 Q18 68 27 70 Q31 80 42 80 Z" fill="#FFFFFF" /><path d="M40 58 Q22 50 8 36" fill="none" stroke="#18181B" stroke-width="1.47" /></g><g id="pk-arm-r"><path d="M58 58 Q78 52 94 34 Q92 54 85 60 Q82 68 73 70 Q69 80 58 80 Z" fill="#FFFFFF" /><path d="M60 58 Q78 50 92 36" fill="none" stroke="#18181B" stroke-width="1.47" /></g><g id="pk-leg-l"><ellipse cx="43" cy="89" rx="6.5" ry="3.5" fill="#FFFFFF" stroke-width="1.26" /></g><g id="pk-leg-r"><ellipse cx="57" cy="89" rx="6.5" ry="3.5" fill="#FFFFFF" stroke-width="1.26" /></g><ellipse cx="50" cy="69" rx="14" ry="18" fill="#FFFFFF" /></g><ellipse cx="50" cy="73" rx="8" ry="11" fill="#FFFFFF"  stroke="#18181B" stroke-width="1.26" stroke-linecap="round" stroke-linejoin="round"/><g id="pk-head" stroke="#18181B" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.68"><path d="M60 24 Q72 12 84 20 Q76 28 66 38 Z" fill="#FFFFFF" /><path id="pk-mouth" d="M44 30 Q30 30 20 38 Q30 46 44 44 Z" fill="#FFFFFF" /><circle cx="54" cy="34" r="15" fill="#FFFFFF" /><g id="pk-eye-l"><circle cx="50" cy="37" r="3.8" stroke="none" fill="#18181B" /><circle cx="51.33" cy="35.67" r="1.2" stroke="none" fill="#FFFFFF" /></g><g id="pk-eye-r"><circle cx="62" cy="37" r="3.8" stroke="none" fill="#18181B" /><circle cx="63.33" cy="35.67" r="1.2" stroke="none" fill="#FFFFFF" /></g></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" width="600" height="600">
+  <g fill="#FFFFFF" stroke="#18181B" stroke-width="7.5" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Simple fluffy clouds -->
+    <path d="M74 448 C62 448 56 432 68 422 C70 404 94 398 108 408 C122 396 148 404 150 422 C164 426 164 448 146 448 Z"/>
+    <path d="M412 114 C400 114 396 100 406 92 C408 76 430 70 444 80 C456 70 478 76 480 92 C492 96 492 114 476 114 Z"/>
+    <!-- Far wing -->
+    <path d="M320 264 C354 188 424 146 534 154 C498 202 474 238 456 278 C432 262 406 270 390 290 C368 278 346 286 332 304 Z"/>
+    <path d="M396 184 L456 278 M396 184 L390 290" fill="none"/>
+    <!-- Small hind feet -->
+    <path d="M242 350 L216 384 L204 378 L216 396 L232 392 L256 362 Z"/>
+    <path d="M270 364 L250 404 L238 400 L252 416 L268 410 L288 372 Z"/>
+    <!-- Torso & neck -->
+    <path d="M236 332 C242 292 270 256 312 246 C346 238 370 258 366 292 C360 338 320 374 268 376 C246 376 232 356 236 332 Z"/>
+    <!-- Belly patch -->
+    <path d="M272 362 C308 358 342 332 350 296 C330 304 294 328 272 362 Z"/>
+    <!-- Near sweeping wing -->
+    <path d="M294 276 C246 198 168 152 62 168 C94 218 118 258 134 304 C162 288 188 296 206 318 C230 304 256 312 272 332 Z"/>
+    <path d="M202 200 L134 304 M202 200 L206 318" fill="none"/>
+    <!-- Wing thumb claw -->
+    <path d="M202 198 L194 176 L216 188 Z"/>
+    <!-- Head with long backward crest & smiling beak -->
+    <path d="M312 214 C272 194 226 170 184 152 C216 188 254 220 296 244 C302 264 320 278 348 278 C392 278 456 266 516 242 C464 220 412 206 364 202 C344 200 326 204 312 214 Z"/>
+    <!-- Beak smile line & nostril -->
+    <path d="M362 254 C408 258 456 254 504 242" fill="none"/>
+    <ellipse cx="404" cy="224" rx="7" ry="4" transform="rotate(8 404 224)" fill="#18181B"/>
+    <!-- Eye -->
+    <circle cx="348" cy="232" r="12" fill="#18181B"/>
+    <circle cx="352" cy="228" r="4" fill="#FFFFFF" stroke="none"/>
+  </g>
+</svg>

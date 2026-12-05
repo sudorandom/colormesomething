@@ -20,7 +20,7 @@ A calm, ad-free coloring and learn-to-draw studio built with Vite, React, TypeSc
 - **Replay Every Stroke**: Every fill and stroke is saved as compact event-sourced Protobuf history with a live visual filmstrip scrubber and non-destructive **Restore Here** branching.
 - **Editable PNGs & Self-Contained Saves**: Exported PNGs embed the full Protobuf stroke history and base line art right inside the image file so you can drag them back in anytime, print in one click, or back up your entire book to a ZIP archive.
 - **Offline-First & Dark Mode**: All bundled coloring pages and self-hosted fonts work completely offline with Auto, Light, and Dark appearance modes.
-- **1,000+ Pages & Your Own Photos**: Browse curated collections across Holidays, Nature, Food, Space, People, Mythical, Vehicles, Shapes, Open Archive, and Pastelki, start from a Blank Page, or import your own photos, SVGs, or custom GitHub packs. See [`CREDITS.md`](CREDITS.md) for third-party attributions.
+- **1,000+ Pages & Your Own Photos**: Browse curated collections across Holidays, Nature, Food, Space, People, Everyday, Mythical, Shapes, Open Archive, and Pastelki, start from a Blank Page, or import your own photos, SVGs, or custom GitHub packs. See [`CREDITS.md`](CREDITS.md) for third-party attributions.
 
 ## Development
 

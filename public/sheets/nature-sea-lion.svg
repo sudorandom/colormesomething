@@ -1,1 +1,27 @@
-<svg width="120" height="120" viewBox="-10 -10 120 120" xmlns="http://www.w3.org/2000/svg"><defs><clipPath id="lm-c"><circle cx="76" cy="16" r="11" /></clipPath></defs><g id="lm-ball"><circle cx="76" cy="16" r="11" fill="#FFFFFF"  stroke="#18181B" stroke-width="1.26" stroke-linecap="round" stroke-linejoin="round"/><g clip-path="url(#lm-c)"><rect x="60" y="12" width="32" height="8" fill="#FFFFFF" transform="rotate(-40 76 16)"  stroke="#18181B" stroke-width="1.26" stroke-linecap="round" stroke-linejoin="round"/></g><circle cx="76" cy="16" r="11" fill="none" stroke="#18181B" stroke-width="1.68" /></g><g id="pk-tail" fill="#FFFFFF" stroke="#18181B" stroke-width="1.68" stroke-linecap="round" stroke-linejoin="round"><path d="M22 76 Q8 70 8 80 Q10 88 24 86 Z" /><path d="M18 82 Q8 90 14 94 Q24 94 30 86 Z" /></g><path id="pk-body" d="M76 42 Q80 34 76 30 Q72 26 66 27 Q54 26 52 40 Q48 52 38 62 Q28 72 18 82 Q30 94 50 88 Q72 82 70 62 Q68 52 76 42 Z" fill="#FFFFFF" stroke="#18181B" stroke-width="1.68" stroke-linecap="round" stroke-linejoin="round" /><g id="pk-arm-r"><path d="M62 58 Q74 64 80 76 Q74 82 66 76 Q58 70 56 62 Q58 56 62 58 Z" fill="#FFFFFF" stroke="#18181B" stroke-width="1.68" stroke-linecap="round" stroke-linejoin="round" /></g><g id="pk-head"><g id="pk-eye-r"><circle cx="62" cy="38" r="3.6" fill="#18181B" /><circle cx="63.3" cy="36.7" r="1.2" fill="#FFFFFF" /></g><circle cx="79" cy="31" r="3" fill="#18181B" /><path id="pk-mouth" d="M66 46 Q72 48 76 44" fill="none" stroke="#18181B" stroke-width="1.26" stroke-linecap="round" /><path d="M76 39 L88 36 M76 42 L88 44" fill="none" stroke="#18181B" stroke-width="1.05" stroke-linecap="round" /></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" width="600" height="600">
+  <g fill="#FFFFFF" stroke="#18181B" stroke-width="7.5" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Classic striped beach ball balanced on nose! -->
+    <circle cx="388" cy="144" r="56"/>
+    <path d="M388 88 C362 114 362 174 388 200 M388 88 C414 114 414 174 388 200" fill="none"/>
+    <circle cx="388" cy="144" r="14"/>
+    <!-- Far front flipper -->
+    <path d="M342 422 C376 450 408 462 422 450 C428 438 408 412 372 396 Z"/>
+    <!-- Hind tail flippers curling cleanly left -->
+    <path d="M168 456 C126 446 98 462 104 484 C112 504 148 504 186 492 Z"/>
+    <path d="M190 474 C158 486 144 508 164 518 C184 526 218 510 236 492 Z"/>
+    <!-- Sleek upright arched sea lion body & proud uplifted head -->
+    <path d="M168 468 C178 418 228 380 264 334 C284 308 294 268 308 238 C322 206 364 198 388 214 C408 228 412 252 396 268 C382 282 374 294 374 316 C374 378 368 456 312 486 C268 510 202 504 168 468 Z"/>
+    <!-- Near front flipper -->
+    <path d="M308 398 C332 444 362 484 338 500 C312 512 268 476 254 422 C248 402 292 384 308 398 Z"/>
+    <!-- Cute tiny sea-lion ear flap -->
+    <path d="M306 244 C292 240 290 256 302 260"/>
+    <!-- Cute shiny nose, happy eye, smile, whiskers -->
+    <ellipse cx="388" cy="208" rx="11" ry="8" fill="#18181B"/>
+    <circle cx="348" cy="240" r="11" fill="#18181B"/>
+    <circle cx="352" cy="236" r="3.5" fill="#FFFFFF" stroke="none"/>
+    <path d="M366 268 C382 272 396 266 402 256" fill="none"/>
+    <path d="M398 228 L428 222 M400 242 L430 244 M350 266 L326 276" fill="none" stroke-width="5.5"/>
+    <!-- Simple coastal ground ripple -->
+    <path d="M92 522 H446" fill="none"/>
+  </g>
+</svg>

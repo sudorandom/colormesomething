@@ -1,1 +1,32 @@
-<svg width="120" height="120" viewBox="-10 -10 120 120" xmlns="http://www.w3.org/2000/svg"><g stroke="#18181B" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.68"><g id="pk-tail"><ellipse cx="90" cy="54" rx="3.5" ry="3" fill="#FFFFFF" /></g><g id="pk-leg-r"><rect x="61" y="56" width="11" height="23" rx="5.5" fill="#FFFFFF" /><rect x="76" y="56" width="11" height="23" rx="5.5" fill="#FFFFFF" /></g><g id="pk-leg-l"><rect x="25" y="56" width="11" height="23" rx="5.5" fill="#FFFFFF" /><rect x="40" y="56" width="11" height="23" rx="5.5" fill="#FFFFFF" /></g><path d="M30 38 Q50 28 74 32 Q92 36 91 54 Q90 68 76 68 L34 68 Q22 66 22 54 Z" fill="#FFFFFF" /><g id="pk-head"><ellipse cx="32" cy="30" rx="4.2" ry="4" fill="#FFFFFF" /><ellipse cx="43" cy="30" rx="4.2" ry="4" fill="#FFFFFF" /><path d="M26 34 Q44 28 48 44 Q50 58 40 60 L16 60 Q8 58 8 48 Q10 36 26 34 Z" fill="#FFFFFF" /><ellipse cx="12" cy="47" rx="3.8" ry="3" fill="#18181B" stroke="none" /><g id="pk-eye-l"><circle cx="30" cy="44" r="3.8" fill="#18181B" stroke="none" /><circle cx="31.3" cy="42.7" r="1.2" fill="#FFFFFF" stroke="none" /></g><path id="pk-mouth" d="M18 53.5 Q22 57 26 53.5" fill="none" stroke-width="1.26" /></g></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" width="600" height="600">
+  <g fill="#FFFFFF" stroke="#18181B" stroke-width="7.5" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Far legs -->
+    <path d="M204 416 L208 486 C208 498 244 498 244 486 L244 416 Z"/>
+    <path d="M336 416 L340 486 C340 498 376 498 376 486 L376 416 Z"/>
+    <!-- Far ear -->
+    <ellipse cx="386" cy="200" rx="18" ry="14" transform="rotate(-24 386 200)"/>
+    <!-- Chunky barrel body -->
+    <path d="M114 342 C110 264 176 232 276 238 C346 242 396 276 404 338 C412 398 368 442 268 442 C172 442 118 412 114 342 Z"/>
+    <!-- Near legs -->
+    <path d="M150 382 C148 424 154 462 158 490 C158 504 202 504 202 490 L204 402"/>
+    <path d="M294 396 C294 434 298 466 300 490 C300 504 344 504 344 490 L344 402"/>
+    <path d="M172 486 V500 M188 486 V500 M314 486 V500 M330 486 V500" fill="none"/>
+    <!-- Iconic boxy flat-topped capybara head -->
+    <path d="M326 248 C344 198 398 188 456 206 C498 218 524 250 518 292 C512 328 476 346 426 342 C384 338 352 326 332 308"/>
+    <!-- Near small rounded ear -->
+    <path d="M352 214 C338 190 364 172 380 192 C386 202 380 218 366 220 Z"/>
+    <!-- Calm chill relaxed eye -->
+    <path d="M400 248 Q420 256 440 246" fill="none"/>
+    <path d="M402 232 Q420 226 438 232" fill="none"/>
+    <!-- Snout & calm smile -->
+    <circle cx="498" cy="264" r="5" fill="#18181B"/>
+    <path d="M454 304 C476 312 498 308 512 296" fill="none"/>
+    <path d="M482 308 L480 322" fill="none"/>
+    <!-- Cute tangerine balanced on top of head! -->
+    <circle cx="436" cy="166" r="34"/>
+    <path d="M436 132 L438 114" fill="none"/>
+    <path d="M438 122 C458 104 484 110 486 128 C468 138 448 134 438 122 Z"/>
+    <!-- Cute subtle ripple / grass lines -->
+    <path d="M96 504 H422" fill="none" stroke-dasharray="1 18" opacity="0"/>
+  </g>
+</svg>

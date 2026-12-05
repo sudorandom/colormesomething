@@ -1,1 +1,33 @@
-<svg width="120" height="120" viewBox="-10 -10 120 120" xmlns="http://www.w3.org/2000/svg"><g stroke="#18181B" stroke-linecap="round" stroke-linejoin="round"><g id="pk-leg-l" fill="none"><path d="M50 62 L48 80" stroke-width="8.55" /><path d="M50 62 L48 80" stroke="#FFFFFF" stroke-width="5.45" /><ellipse cx="50" cy="83" rx="6" ry="3.5" fill="#FFFFFF" stroke-width="1.26" /></g><g id="pk-leg-r" fill="none"><path d="M64 62 L66 80" stroke-width="8.55" /><path d="M64 62 L66 80" stroke="#FFFFFF" stroke-width="5.45" /><ellipse cx="67" cy="83" rx="6" ry="3.5" fill="#FFFFFF" stroke-width="1.26" /></g><path d="M14 38 L14 80" fill="none" stroke-width="8.55" /><path d="M14 38 L14 80" fill="none" stroke="#FFFFFF" stroke-width="5.45" /><ellipse cx="16" cy="84" rx="8" ry="3.5" fill="#FFFFFF" stroke-width="1.26" /><path d="M22 58 Q24 46 38 46 L68 50 L68 66 Q50 72 30 68 Q24 66 22 58 Z" fill="#FFFFFF" stroke-width="1.68" /><path d="M46 58 Q36 28 16 30 Q6 34 12 46 Q26 68 46 64 Z" fill="#FFFFFF" stroke-width="1.68" /><g id="pk-head"><path d="M70 42 Q68 32 66 26 M80 42 Q82 32 86 26" fill="none" stroke-width="1.68" /><circle cx="66" cy="26" r="3.5" fill="#FFFFFF" stroke-width="1.26" /><circle cx="86" cy="26" r="3.5" fill="#FFFFFF" stroke-width="1.26" /><circle cx="74" cy="54" r="14" fill="#FFFFFF" stroke-width="1.68" /><g id="pk-eye-l"><circle cx="69" cy="57" r="3.8" fill="#18181B" stroke="none" /><circle cx="70.3" cy="55.7" r="1.2" fill="#FFFFFF" stroke="none" /></g><g id="pk-eye-r"><circle cx="79" cy="57" r="3.8" fill="#18181B" stroke="none" /><circle cx="80.3" cy="55.7" r="1.2" fill="#FFFFFF" stroke="none" /></g><path id="pk-mouth" d="M71 63 Q74 66 77 63" fill="none" stroke-width="1.26" /></g></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" width="600" height="600">
+  <g fill="#FFFFFF" stroke="#18181B" stroke-width="7.5" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Long curved grass blade perch -->
+    <path d="M68 486 C192 436 392 426 534 468 C392 456 200 468 74 512 Z"/>
+    <!-- Far tall bent jumping hind leg -->
+    <path d="M276 346 L204 234 C196 222 176 228 184 244 L238 352 M194 236 L142 442 L116 446" fill="none"/>
+    <!-- Far front/middle legs -->
+    <path d="M362 360 L374 422 L396 436 M412 356 L442 426 L468 438" fill="none"/>
+    <!-- Segmented slender grasshopper abdomen -->
+    <path d="M120 388 C164 352 246 322 336 312 L344 374 C264 388 182 400 120 388 Z"/>
+    <path d="M174 366 L184 394 M218 350 L228 388 M262 338 L272 382" fill="none" stroke-width="5.5"/>
+    <!-- Folded veined side wing -->
+    <path d="M342 308 C276 296 184 314 134 362 C188 368 278 364 348 342 Z"/>
+    <path d="M178 346 C228 338 282 332 334 324" fill="none" stroke-width="5"/>
+    <!-- Thorax collar -->
+    <path d="M332 296 C356 286 396 292 414 316 C422 344 406 376 372 380 C342 382 324 354 332 296 Z"/>
+    <!-- Near tall iconic folded jumping hind leg! -->
+    <path d="M310 344 L234 214 C222 196 196 208 206 230 L264 360 Z"/>
+    <path d="M214 218 L156 446 L184 448" fill="none" stroke-width="8"/>
+    <path d="M188 310 L174 316 M178 350 L164 356 M168 390 L154 396" fill="none" stroke-width="5"/>
+    <!-- Near front & middle legs -->
+    <path d="M344 370 L338 434 L362 446 M392 368 L416 436 L444 446" fill="none"/>
+    <!-- Long sweeping antennae -->
+    <path d="M446 250 C464 190 502 156 534 158 M468 262 C494 218 526 202 548 212" fill="none" stroke-width="6"/>
+    <!-- Friendly grasshopper head -->
+    <path d="M402 288 C406 244 452 232 486 258 C510 278 514 326 488 356 C468 378 424 376 406 350 C396 334 398 308 402 288 Z"/>
+    <!-- Big friendly eye & smile -->
+    <ellipse cx="464" cy="292" rx="18" ry="22" transform="rotate(-10 464 292)"/>
+    <circle cx="468" cy="292" r="9" fill="#18181B"/>
+    <circle cx="471" cy="288" r="3" fill="#FFFFFF" stroke="none"/>
+    <path d="M442 342 C464 352 486 346 498 332" fill="none"/>
+  </g>
+</svg>

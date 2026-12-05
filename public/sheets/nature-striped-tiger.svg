@@ -1,1 +1,43 @@
-<svg width="120" height="120" viewBox="-10 -10 120 120" xmlns="http://www.w3.org/2000/svg"><defs><clipPath id="tg-b"><path d="M26 52 C26 42 40 40 54 40 L72 40 C86 40 90 52 88 62 C86 74 78 76 70 76 L40 76 C30 76 26 66 26 52Z" /></clipPath><clipPath id="tg-h"><circle cx="28" cy="48" r="20" /></clipPath></defs><g id="pk-tail"><path d="M84 62 C95 62 97 46 91 31" fill="none" stroke="#18181B" stroke-width="10.05" stroke-linecap="round" /><path d="M84 62 C95 62 97 46 91 31" fill="none" stroke="#FFFFFF" stroke-width="6.95" stroke-linecap="round" /><path d="M91.5 52 L96.5 52 M91.5 42 L96.5 42" fill="none" stroke="#18181B" stroke-width="1.26" /></g><g id="pk-leg-l"><rect x="30" y="60" width="10" height="28" rx="5" fill="#FFFFFF" stroke="#18181B" stroke-width="1.68" stroke-linejoin="round" /><ellipse cx="35" cy="86" rx="6" ry="3.5" fill="#FFFFFF" stroke="#18181B" stroke-width="1.26" /></g><g id="pk-leg-r"><rect x="47" y="60" width="10" height="28" rx="5" fill="#FFFFFF" stroke="#18181B" stroke-width="1.68" stroke-linejoin="round" /><ellipse cx="52" cy="86" rx="6" ry="3.5" fill="#FFFFFF" stroke="#18181B" stroke-width="1.26" /></g><rect x="64" y="60" width="10" height="28" rx="5" fill="#FFFFFF" stroke="#18181B" stroke-width="1.68" stroke-linejoin="round" /><ellipse cx="69" cy="86" rx="6" ry="3.5" fill="#FFFFFF" stroke="#18181B" stroke-width="1.26" /><rect x="81" y="60" width="10" height="28" rx="5" fill="#FFFFFF" stroke="#18181B" stroke-width="1.68" stroke-linejoin="round" /><ellipse cx="86" cy="86" rx="6" ry="3.5" fill="#FFFFFF" stroke="#18181B" stroke-width="1.26" /><path d="M26 52 C26 42 40 40 54 40 L72 40 C86 40 90 52 88 62 C86 74 78 76 70 76 L40 76 C30 76 26 66 26 52Z" fill="#FFFFFF" stroke="#18181B" stroke-width="1.68" stroke-linejoin="round" /><g clip-path="url(#tg-b)" stroke="#18181B" stroke-width="1.89" stroke-linecap="round" fill="none"><path d="M54 36 L58 54" /><path d="M66 36 L70 56" /><path d="M78 36 L82 56" /><path d="M60 80 L62 66" /><path d="M74 80 L76 68" /></g><g id="pk-head"><circle cx="14" cy="31" r="7" fill="#FFFFFF" stroke="#18181B" stroke-width="1.68" /><circle cx="42" cy="31" r="7" fill="#FFFFFF" stroke="#18181B" stroke-width="1.68" /><circle cx="14" cy="31" r="3" fill="#FFFFFF"  stroke="#18181B" stroke-width="1.26" stroke-linecap="round" stroke-linejoin="round"/><circle cx="42" cy="31" r="3" fill="#FFFFFF"  stroke="#18181B" stroke-width="1.26" stroke-linecap="round" stroke-linejoin="round"/><circle cx="28" cy="48" r="20" fill="#FFFFFF" stroke="#18181B" stroke-width="1.68" /><g clip-path="url(#tg-h)" stroke="#18181B" stroke-width="1.47" stroke-linecap="round" fill="none"><path d="M22 26 L22 34" /><path d="M28 26 L28 36" /><path d="M34 26 L34 34" /><path d="M6 42 L14 43" /><path d="M50 42 L42 43" /></g><ellipse cx="28" cy="59" rx="12" ry="8.5" fill="#FFFFFF"  stroke="#18181B" stroke-width="1.26" stroke-linecap="round" stroke-linejoin="round"/><ellipse cx="28" cy="54.5" rx="3.4" ry="2.4" fill="#FFFFFF"  stroke="#18181B" stroke-width="1.26" stroke-linecap="round" stroke-linejoin="round"/><g id="pk-mouth"><path d="M23.5 60 Q28 64.8 32.5 60" fill="none" stroke="#18181B" stroke-width="1.26" stroke-linecap="round" /></g><g id="pk-eye-l"><circle cx="21" cy="48" r="3.8" fill="#18181B" /><circle cx="22.3" cy="46.7" r="1.2" fill="#FFFFFF" /></g><g id="pk-eye-r"><circle cx="35" cy="48" r="3.8" fill="#18181B" /><circle cx="36.3" cy="46.7" r="1.2" fill="#FFFFFF" /></g></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" width="600" height="600">
+  <g fill="#FFFFFF" stroke="#18181B" stroke-width="7.5" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Far legs -->
+    <path d="M196 396 L202 486 C202 498 242 498 242 486 L242 396 Z"/>
+    <path d="M342 396 L348 486 C348 498 388 498 388 486 L384 396 Z"/>
+    <!-- Curving striped tail -->
+    <path d="M134 316 C82 308 62 260 84 222 C96 202 120 212 112 234 C100 258 110 286 146 294 Z"/>
+    <path d="M84 242 L106 248 M84 274 L106 266 M104 298 L120 284" fill="none"/>
+    <!-- Body -->
+    <path d="M130 326 C130 258 192 240 286 248 C356 254 398 282 400 338 C402 394 364 424 276 424 C188 424 130 392 130 326 Z"/>
+    <!-- Unfilled white tiger stripes along back -->
+    <path d="M214 250 L226 312 L246 252 Z"/>
+    <path d="M266 248 L280 318 L298 250 Z"/>
+    <path d="M318 254 L328 310 L344 260 Z"/>
+    <path d="M174 266 L190 314 L202 258 Z"/>
+    <!-- Near legs -->
+    <path d="M150 364 C146 408 152 454 156 490 C156 504 206 504 206 490 L210 396"/>
+    <path d="M298 370 C298 412 304 454 306 490 C306 504 356 504 356 490 L356 382"/>
+    <path d="M172 486 V500 M190 486 V500 M322 486 V500 M340 486 V500" fill="none"/>
+    <path d="M154 428 H186 M304 430 H336" fill="none"/>
+    <!-- Rounded tiger ears -->
+    <circle cx="352" cy="144" r="28"/>
+    <circle cx="352" cy="144" r="13"/>
+    <circle cx="484" cy="144" r="28"/>
+    <circle cx="484" cy="144" r="13"/>
+    <!-- Fluffy cheeked tiger head -->
+    <path d="M418 128 C362 128 326 168 328 214 C312 228 318 256 340 264 C358 296 386 308 418 308 C450 308 478 296 496 264 C518 256 524 228 508 214 C510 168 474 128 418 128 Z"/>
+    <!-- Forehead & cheek stripes (unfilled outlines) -->
+    <path d="M408 130 L418 168 L428 130 Z"/>
+    <path d="M384 134 L396 162 L404 132 Z"/>
+    <path d="M432 132 L440 162 L452 134 Z"/>
+    <path d="M328 216 L360 222 L334 236 M508 216 L476 222 L502 236" fill="none"/>
+    <!-- Muzzle, nose, eyes, whiskers -->
+    <ellipse cx="418" cy="264" rx="44" ry="30"/>
+    <circle cx="384" cy="206" r="12" fill="#18181B"/>
+    <circle cx="388" cy="201" r="4" fill="#FFFFFF" stroke="none"/>
+    <circle cx="452" cy="206" r="12" fill="#18181B"/>
+    <circle cx="456" cy="201" r="4" fill="#FFFFFF" stroke="none"/>
+    <path d="M402 246 C402 238 434 238 434 246 C434 256 418 264 418 264 C418 264 402 256 402 246 Z"/>
+    <path d="M418 264 V274 M396 272 Q407 286 418 274 Q429 286 440 272" fill="none"/>
+    <path d="M356 262 L382 264 M354 278 L382 274 M480 262 L454 264 M482 278 L454 274" fill="none"/>
+  </g>
+</svg>

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600" viewBox="0 0 600 600">
+  <title>Bowling Ball &amp; Pin</title>
+  <g fill="#FFFFFF" stroke="#18181B" stroke-width="7" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M205 170 C175 135 190 90 225 90 C260 90 275 135 245 170 C230 205 275 250 280 305 C290 365 265 455 250 475 H200 C185 455 160 365 170 305 C175 250 220 205 205 170 Z"/>
+    <path d="M200 195 H250 M192 225 H258"/>
+    <circle cx="385" cy="385" r="115"/>
+    <circle cx="355" cy="325" r="17"/>
+    <circle cx="405" cy="325" r="17"/>
+    <circle cx="380" cy="365" r="17"/>
+  </g>
+</svg>

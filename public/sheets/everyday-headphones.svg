@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600" viewBox="0 0 600 600">
+  <title>Favorite Music Headphones</title>
+  <g fill="#FFFFFF" stroke="#18181B" stroke-width="7" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M135 330 V255 C135 35 465 35 465 255 V330 H425 V255 C425 90 175 90 175 255 V330 Z"/>
+    <rect x="110" y="290" width="85" height="175" rx="30"/>
+    <rect x="405" y="290" width="85" height="175" rx="30"/>
+    <path d="M150 290 V465 M450 290 V465"/>
+    <path d="M280 355 V245 L350 225 V325" fill="none"/>
+    <ellipse cx="260" cy="355" rx="25" ry="18"/>
+    <ellipse cx="330" cy="325" rx="25" ry="18"/>
+  </g>
+</svg>

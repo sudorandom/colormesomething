@@ -939,7 +939,7 @@ describe('Color and deterministic RNG helpers', () => {
     expect(getSheetById('space-stained-glass-saturn')?.category).toBe('space');
     expect(getSheetById('people-stained-glass-ballerina')?.category).toBe('people');
     expect(getSheetById('mythical-stained-glass-phoenix')?.category).toBe('mythical');
-    expect(getSheetById('vehicles-stained-glass-sailboat')?.category).toBe('vehicles');
+    expect(getSheetById('vehicles-stained-glass-sailboat')?.category).toBe('everyday');
     expect(getSheetById('nature-elephant-mandala')?.category).toBe('nature');
   });
 });

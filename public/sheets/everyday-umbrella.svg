@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600" viewBox="0 0 600 600">
+  <title>Rainy Day Umbrella</title>
+  <g fill="#FFFFFF" stroke="#18181B" stroke-width="7" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M312 285 V455 Q312 515 257 515 Q207 515 207 465 H232 Q232 490 257 490 Q287 490 287 455 V285 Z"/>
+    <path d="M300 95 V120" fill="none"/>
+    <path d="M80 310 Q95 140 300 120 Q505 140 520 310 Q465 265 410 310 Q355 265 300 310 Q245 265 190 310 Q135 265 80 310 Z"/>
+    <path d="M300 120 Q205 160 190 310 M300 120 V310 M300 120 Q395 160 410 310" fill="none"/>
+  </g>
+</svg>

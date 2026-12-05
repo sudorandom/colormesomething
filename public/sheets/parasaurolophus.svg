@@ -1,1 +1,26 @@
-<svg width="120" height="120" viewBox="-10 -10 120 120" xmlns="http://www.w3.org/2000/svg"><g stroke="#18181B" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.68"><g id="pk-tail"><path d="M72 62 Q84 64 90 74" fill="none" stroke-width="14.05" /><path d="M72 62 Q84 64 90 74" fill="none" stroke="#FFFFFF" stroke-width="10.95" /></g><path d="M40 52 Q24 52 28 36" fill="none" stroke-width="17.05" /><path d="M40 52 Q24 52 28 36" fill="none" stroke="#FFFFFF" stroke-width="13.95" /><path d="M32 28 Q50 4 70 24 Q74 28 72 34" fill="none" stroke-width="12.05" /><path d="M32 28 Q50 4 70 24 Q74 28 72 34" fill="none" stroke="#FFFFFF" stroke-width="8.95" /><g id="pk-leg-l"><rect x="43" y="68" width="14" height="21" rx="7" fill="#FFFFFF" /></g><g id="pk-leg-r"><rect x="69" y="68" width="14" height="21" rx="7" fill="#FFFFFF" /></g><ellipse cx="54" cy="62" rx="26" ry="17" fill="#FFFFFF" /><g id="pk-leg-l-2"><rect x="29" y="68" width="14" height="21" rx="7" fill="#FFFFFF" /></g><g id="pk-leg-r-2"><rect x="55" y="68" width="14" height="21" rx="7" fill="#FFFFFF" /></g></g><g id="pk-head"><g stroke="#18181B" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.68"><ellipse cx="28" cy="36" rx="16" ry="11" fill="#FFFFFF" /></g><g id="pk-eye-l"><circle cx="27" cy="36" r="3.6" fill="#18181B" /><circle cx="28.3" cy="34.7" r="1.2" fill="#FFFFFF" /></g><g id="pk-mouth"><path d="M14 42 Q18 45 22 42" fill="none" stroke="#18181B" stroke-width="1.05" stroke-linecap="round" /></g></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" width="600" height="600">
+  <g fill="#FFFFFF" stroke="#18181B" stroke-width="7.5" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Far legs -->
+    <path d="M262 396 L270 480 L294 482 C308 484 308 504 292 504 L244 504 C236 504 236 488 242 480 L240 404 Z"/>
+    <path d="M364 394 L374 478 L394 480 C406 482 406 500 392 500 L356 500 C348 500 348 486 352 478 L346 402 Z"/>
+    <!-- Sweeping tail, arched back, graceful neck -->
+    <path d="M64 366 C112 378 158 342 192 298 C228 252 292 246 346 276 C364 252 376 218 394 186 C408 162 436 160 450 184 C434 224 416 266 410 318 C406 376 376 418 312 424 C252 430 198 418 154 408 C108 398 76 388 64 366 Z"/>
+    <!-- Back stripe markings (unfilled white for coloring!) -->
+    <path d="M236 266 C244 294 258 310 272 308 C264 288 256 272 252 260 Z"/>
+    <path d="M286 258 C294 288 308 304 322 300 C316 280 308 266 304 258 Z"/>
+    <path d="M192 304 C202 326 214 338 226 334 C218 318 210 306 204 296 Z"/>
+    <!-- Near strong hind leg -->
+    <path d="M206 352 C244 342 272 374 264 422 L258 480 L282 482 C298 484 298 508 280 508 L212 508 C198 508 198 488 206 480 L208 430 C186 410 182 368 206 352 Z"/>
+    <path d="M266 488 V506 M248 488 V506" fill="none"/>
+    <!-- Near slender front leg -->
+    <path d="M338 368 C338 408 346 446 350 484 L372 486 C386 488 386 508 370 508 L330 508 C318 508 318 490 324 484 L318 382"/>
+    <path d="M358 490 V506" fill="none"/>
+    <!-- Iconic Parasaurolophus head + long sweeping backward crest -->
+    <path d="M402 184 C362 150 318 118 272 104 C260 100 256 116 268 124 C308 148 344 176 376 206 C382 232 406 250 442 252 C472 254 506 248 524 234 C536 224 532 204 514 198 C490 190 470 184 452 174 C434 164 416 170 402 184 Z"/>
+    <!-- Eye, nostril, gentle duck-bill smile -->
+    <circle cx="432" cy="202" r="11" fill="#18181B"/>
+    <circle cx="436" cy="198" r="4" fill="#FFFFFF" stroke="none"/>
+    <circle cx="504" cy="212" r="3.5" fill="#18181B"/>
+    <path d="M452 234 C478 240 504 236 520 226" fill="none"/>
+  </g>
+</svg>

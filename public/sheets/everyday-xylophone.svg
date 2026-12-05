@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600" viewBox="0 0 600 600">
+  <title>Rainbow Xylophone</title>
+  <g fill="#FFFFFF" stroke="#18181B" stroke-width="7" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M110 245 H490 V410 H110 Z"/>
+    <rect x="100" y="190" width="80" height="280" rx="16"/>
+    <rect x="180" y="210" width="80" height="240" rx="16"/>
+    <rect x="260" y="230" width="80" height="200" rx="16"/>
+    <rect x="340" y="250" width="80" height="160" rx="16"/>
+    <rect x="420" y="270" width="80" height="120" rx="16"/>
+    <path d="M165 115 L430 195 Q440 200 435 210 Q430 220 420 215 L155 135 Z"/>
+    <circle cx="140" cy="120" r="30"/>
+    <path d="M435 90 L285 180 Q275 185 280 195 Q285 205 295 200 L445 110 Z"/>
+    <circle cx="460" cy="85" r="30"/>
+  </g>
+</svg>

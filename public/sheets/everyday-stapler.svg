@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600" viewBox="0 0 600 600">
+<title>School Desk Stapler</title>
+<g fill="#FFFFFF" stroke="#18181B" stroke-width="7" stroke-linecap="round" stroke-linejoin="round">
+<path d="M115 340 H475 Q505 340 505 370 V395 H95 V365 Q95 340 115 340 Z"/>
+<path d="M115 285 Q90 295 115 345 H175 V295 Z"/>
+<path d="M155 285 L475 310 V340 L155 315 Z"/>
+<path d="M95 280 Q90 220 150 220 L445 245 Q495 250 495 290 V315 L110 290 Q95 290 95 280 Z"/>
+<circle cx="140" cy="265" r="13"/>
+<path d="M95 375 H505 M435 340 H475" fill="none"/>
+
+</g>
+</svg>

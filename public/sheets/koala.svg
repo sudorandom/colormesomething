@@ -1,1 +1,35 @@
-<svg width="120" height="120" viewBox="-10 -10 120 120" xmlns="http://www.w3.org/2000/svg"><g stroke="#18181B" stroke-width="1.68" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="50" cy="76" rx="25" ry="17" fill="#FFFFFF" /><ellipse cx="50" cy="78" rx="14" ry="10" fill="#FFFFFF" stroke="#18181B"  stroke-width="1.26" stroke-linecap="round" stroke-linejoin="round"/></g><g id="pk-leg-l"><g stroke="#18181B" stroke-width="1.68" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="33" cy="90" rx="9" ry="4.5" fill="#FFFFFF" /></g></g><g id="pk-leg-r"><g stroke="#18181B" stroke-width="1.68" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="67" cy="90" rx="9" ry="4.5" fill="#FFFFFF" /></g></g><g id="pk-arm-l"><g stroke="#18181B" stroke-width="1.68" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="22" cy="72" rx="7" ry="11" fill="#FFFFFF" transform="rotate(15 22 72)" /></g></g><g id="pk-arm-r"><g stroke="#18181B" stroke-width="1.68" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="78" cy="72" rx="7" ry="11" fill="#FFFFFF" transform="rotate(-15 78 72)" /></g></g><g id="pk-head"><g stroke="#18181B" stroke-width="1.68" stroke-linecap="round" stroke-linejoin="round"><circle cx="20" cy="30" r="14" fill="#FFFFFF" /><circle cx="80" cy="30" r="14" fill="#FFFFFF" /><circle cx="20" cy="30" r="7" fill="#FFFFFF" stroke-width="1.26" /><circle cx="80" cy="30" r="7" fill="#FFFFFF" stroke-width="1.26" /><ellipse cx="50" cy="44" rx="29" ry="26" fill="#FFFFFF" /></g><g id="pk-eye-l"><circle cx="37" cy="44" r="3.4" fill="#18181B" /><circle cx="38.2" cy="42.8" r="1.1" fill="#FFFFFF" /></g><g id="pk-eye-r"><circle cx="63" cy="44" r="3.4" fill="#18181B" /><circle cx="64.2" cy="42.8" r="1.1" fill="#FFFFFF" /></g><ellipse cx="50" cy="51" rx="6" ry="7" fill="#18181B" stroke="#18181B" stroke-width="1.26" stroke-linejoin="round" /><g id="pk-mouth"><path d="M45 62 Q50 66.5 55 62" fill="none" stroke="#18181B" stroke-width="1.26" stroke-linecap="round" /></g></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" width="600" height="600">
+  <g fill="#FFFFFF" stroke="#18181B" stroke-width="7.5" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Diagonal eucalyptus branch -->
+    <path d="M74 476 L494 238 C508 230 524 252 510 262 L92 504 C78 512 62 486 74 476 Z"/>
+    <!-- Eucalyptus leaves -->
+    <path d="M460 256 C468 210 502 184 522 198 C524 226 500 256 460 256 Z"/>
+    <path d="M484 278 C522 276 544 302 532 324 C506 326 484 306 484 278 Z"/>
+    <path d="M128 486 C138 522 170 534 186 516 C182 492 158 476 128 486 Z"/>
+    <path d="M98 462 C82 426 100 394 124 402 C134 426 122 454 98 462 Z"/>
+    <!-- Far limbs behind branch -->
+    <path d="M358 320 C388 310 412 326 406 352 C400 374 374 374 358 360 Z"/>
+    <!-- Fluffy koala body hugging branch -->
+    <path d="M196 344 C178 408 214 468 286 456 C348 446 382 396 364 334 C348 288 300 278 256 292 C222 302 204 320 196 344 Z"/>
+    <!-- Belly patch -->
+    <ellipse cx="282" cy="390" rx="50" ry="42" transform="rotate(-14 282 390)"/>
+    <!-- Near arm & leg hugging the branch -->
+    <path d="M326 312 C368 296 402 310 400 338 C398 360 364 366 332 356"/>
+    <path d="M236 422 C244 458 274 472 304 454 C324 442 326 416 306 404"/>
+    <path d="M208 322 C180 344 176 384 206 394 C228 402 252 384 252 362"/>
+    <!-- Big fluffy scalloped ears -->
+    <path d="M194 188 C144 156 106 196 124 242 C118 264 138 286 164 280 C180 296 206 286 212 264 Z"/>
+    <path d="M192 208 C160 192 142 218 154 246 C164 264 186 264 198 252" fill="none"/>
+    <path d="M366 174 C414 140 456 178 440 226 C446 248 426 272 400 266 C384 284 358 274 350 252 Z"/>
+    <path d="M368 194 C400 178 420 202 408 232 C398 250 376 250 364 238" fill="none"/>
+    <!-- Round koala head -->
+    <ellipse cx="280" cy="232" rx="102" ry="88" transform="rotate(-4 280 232)"/>
+    <!-- Classic big oval koala nose (unfilled white for coloring) -->
+    <ellipse cx="284" cy="242" rx="22" ry="30" transform="rotate(-4 284 242)"/>
+    <!-- Cute happy sleepy eyes -->
+    <path d="M214 226 Q230 212 246 226" fill="none"/>
+    <path d="M316 220 Q332 206 348 220" fill="none"/>
+    <!-- Sweet smile -->
+    <path d="M266 282 Q284 296 304 280" fill="none"/>
+  </g>
+</svg>
