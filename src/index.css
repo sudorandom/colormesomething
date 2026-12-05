@@ -262,7 +262,9 @@ button:disabled {
   pointer-events: none;
 }
 
-.notes-nav > * {
+.notes-nav button,
+.notes-nav .notes-undo-pill,
+.notes-nav .notes-segmented {
   pointer-events: auto;
 }
 
