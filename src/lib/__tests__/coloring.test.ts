@@ -33,6 +33,7 @@ import {
   computeClampedDockRect,
   computePopoverStyleForDock,
   detectDockEdgeForPoint,
+  detectDockEdgeForRect,
 } from '../dockLayout';
 import {
   computeThumbnailKey,
@@ -1095,8 +1096,13 @@ describe('PNG embedded stroke data', () => {
     expect(detectDockEdgeForPoint(990, 380, vp, 'bottom')).toBe('right');
     expect(detectDockEdgeForPoint(512, 70, vp, 'left')).toBe('top');
     expect(detectDockEdgeForPoint(512, 740, vp, 'right')).toBe('bottom');
-    // Dragging in the middle keeps the current edge/orientation
-    expect(detectDockEdgeForPoint(512, 384, vp, 'left')).toBe('left');
+    // Bar must actually touch the side before flipping orientation
+    expect(detectDockEdgeForRect(20, 350, 700, 66, vp, 'bottom')).toBe('bottom');
+    expect(detectDockEdgeForRect(2, 350, 700, 66, vp, 'bottom')).toBe('left');
+    expect(detectDockEdgeForRect(322, 350, 700, 66, vp, 'bottom')).toBe('right');
+    expect(detectDockEdgeForRect(12, 70, 66, 560, vp, 'left')).toBe('left');
+    expect(detectDockEdgeForRect(12, 50, 66, 560, vp, 'left')).toBe('top');
+    expect(detectDockEdgeForRect(12, 210, 66, 560, vp, 'left')).toBe('bottom');
 
     // Dragging collapsed bubble into extreme bottom-right corner and expanding clamps cleanly inside viewport
     const cornerAnchor = anchorFromDragCenter(1018, 760, vp, 'bottom', true);

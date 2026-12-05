@@ -55,9 +55,66 @@ export function getSafeBounds(vp: ViewportRect) {
 }
 
 /**
- * Determines whether the dragged pointer is close enough to a viewport edge
+ * Determines whether the dragged action bar itself has touched a viewport side
+ * to switch orientation (horizontal <-> vertical) or edge alignment.
+ * The bar must actually touch the side before flipping, and compares wall
+ * penetration depth so corners never ping-pong between orientations.
+ */
+export function detectDockEdgeForRect(
+  rawLeft: number,
+  rawTop: number,
+  width: number,
+  height: number,
+  vp: ViewportRect,
+  currentEdge: DockEdge,
+): DockEdge {
+  const { minX, maxX, minY, maxY } = getSafeBounds(vp);
+  const rawRight = rawLeft + width;
+  const rawBottom = rawTop + height;
+
+  // Bar visually touches the side once pushed past the safe inset toward the screen border
+  const sideTouchThreshold = 8;
+  const topTouchThreshold = 4;
+
+  const overLeft = minX - rawLeft;
+  const overRight = rawRight - maxX;
+  const overTop = minY - rawTop;
+  const overBottom = rawBottom - maxY;
+
+  const currentOrientation = orientationForEdge(currentEdge);
+
+  const candidates: Array<{ edge: DockEdge; over: number }> = [];
+  if (overLeft >= sideTouchThreshold) {
+    candidates.push({ edge: 'left', over: overLeft });
+  }
+  if (overRight >= sideTouchThreshold) {
+    candidates.push({ edge: 'right', over: overRight });
+  }
+  if (overTop >= topTouchThreshold) {
+    candidates.push({ edge: 'top', over: overTop });
+  }
+  if (overBottom >= sideTouchThreshold) {
+    candidates.push({ edge: 'bottom', over: overBottom });
+  }
+
+  if (candidates.length === 0) {
+    return currentEdge;
+  }
+
+  // Prefer the edge being pushed hardest; on exact tie keep current orientation to prevent flicker
+  candidates.sort((a, b) => {
+    if (Math.abs(b.over - a.over) > 1) return b.over - a.over;
+    const aSame = orientationForEdge(a.edge) === currentOrientation ? 1 : 0;
+    const bSame = orientationForEdge(b.edge) === currentOrientation ? 1 : 0;
+    return bSame - aSame;
+  });
+
+  return candidates[0].edge;
+}
+
+/**
+ * Determines whether a dragged point is touching a viewport edge
  * to orient the dock vertically (left/right) or horizontally (top/bottom).
- * Keeps a tight, non-sticky edge zone so pulling away from an edge feels immediate.
  */
 export function detectDockEdgeForPoint(
   centerX: number,

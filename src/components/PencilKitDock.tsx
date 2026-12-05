@@ -17,9 +17,8 @@ import { StrokeTool } from '../gen/coloring/v1/artwork_pb';
 import { isLightColor } from '../lib/color';
 import {
   anchorFromDockRect,
-  anchorFromDragCenter,
   computeClampedDockRect,
-  detectDockEdgeForPoint,
+  detectDockEdgeForRect,
   getSafeBounds,
   orientationForEdge,
   type ClampedDockRect,
@@ -116,7 +115,7 @@ const FillBucketToolSvg: React.FC<{
             className="pk-bucket-body"
             style={{
               transformOrigin: '22px 38px',
-              transform: selected ? 'translate(2px, -2px) rotate(-152deg)' : 'translate(0px, 27px) rotate(0deg)',
+              transform: selected ? 'translate(2px, -2px) rotate(-152deg)' : 'translate(0px, 34px) rotate(0deg)',
             }}
           >
             {/* Arched wire handle */}
@@ -193,8 +192,8 @@ const FillBucketToolSvg: React.FC<{
                 ? 'translate(3px, 1px) rotate(-32deg)'
                 : 'translate(2px, -3px) rotate(-32deg)'
               : isVerticalEdge
-                ? 'translate(0px, 0px) rotate(0deg)'
-                : 'translate(0px, 3px) rotate(0deg)',
+                ? 'translate(0px, 2px) rotate(0deg)'
+                : 'translate(0px, 11px) rotate(0deg)',
           }}
         >
           {/* Arched wire handle */}
@@ -532,13 +531,24 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
 
   const dockRef = useRef<HTMLDivElement>(null);
   const collapseBtnRef = useRef<HTMLButtonElement>(null);
+  const lastExpandedSizeRef = useRef<{
+    horizontal: { width: number; height: number };
+    vertical: { width: number; height: number };
+  }>({
+    horizontal: { width: 820, height: 66 },
+    vertical: { width: 66, height: 680 },
+  });
+  const collapseTailOffsetRef = useRef<{ rightFromBtnCx: number; bottomFromBtnCy: number }>({
+    rightFromBtnCx: 29,
+    bottomFromBtnCy: 27,
+  });
   const [viewport, setViewport] = useState<ViewportRect>(() => readViewportRect());
   const [measuredSize, setMeasuredSize] = useState<{ width: number; height: number }>(() =>
     collapsed
-      ? { width: 54, height: 54 }
+      ? { width: 52, height: 52 }
       : dockAnchor.orientation === 'vertical'
-        ? { width: 68, height: 580 }
-        : { width: 720, height: 66 },
+        ? { width: 66, height: 680 }
+        : { width: 820, height: 66 },
   );
 
   // Live pixel drag state (1:1 locked to the exact point the user grabbed, zero center jump!)
@@ -559,6 +569,7 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
     width: number;
     height: number;
     moved: boolean;
+    justFlipped: boolean;
     liveEdge: DockEdge;
     lastLeft: number;
     lastTop: number;
@@ -578,6 +589,9 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
       if (rect.width > 0 && rect.height > 0) {
         const w = Math.ceil(rect.width);
         const h = Math.ceil(rect.height);
+        if (!collapsed) {
+          lastExpandedSizeRef.current[isVertical ? 'vertical' : 'horizontal'] = { width: w, height: h };
+        }
         setMeasuredSize((prev) =>
           Math.abs(prev.width - w) <= 1 && Math.abs(prev.height - h) <= 1
             ? prev
@@ -661,6 +675,7 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
         width: rect.width,
         height: rect.height,
         moved: false,
+        justFlipped: false,
         liveEdge: dockAnchor.edge,
         lastLeft: rect.left,
         lastTop: rect.top,
@@ -687,32 +702,78 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
     if (!drag.moved) return;
 
     const vp = readViewportRect();
-    const nextEdge = detectDockEdgeForPoint(e.clientX, e.clientY, vp, drag.liveEdge);
+    const { minX, maxX, minY, maxY } = getSafeBounds(vp);
+    const liveRect = dockRef.current?.getBoundingClientRect();
+    let liveW = liveRect && liveRect.width > 0 ? liveRect.width : drag.width;
+    let liveH = liveRect && liveRect.height > 0 ? liveRect.height : drag.height;
+
+    // On the first move after an orientation flip, sync grab offset to the exact rendered bar rect
+    // so the bar stays glued under the pointer and never immediately overflows the perpendicular wall.
+    if (drag.justFlipped) {
+      drag.justFlipped = false;
+      drag.width = liveW;
+      drag.height = liveH;
+      const syncedLeft = Math.min(Math.max(drag.lastLeft, minX), Math.max(minX, maxX - liveW));
+      const syncedTop = Math.min(Math.max(drag.lastTop, minY), Math.max(minY, maxY - liveH));
+      drag.offsetX = Math.max(8, Math.min(Math.max(8, liveW - 8), e.clientX - syncedLeft));
+      drag.offsetY = Math.max(8, Math.min(Math.max(8, liveH - 8), e.clientY - syncedTop));
+    }
+
+    const rawLeft = e.clientX - drag.offsetX;
+    const rawTop = e.clientY - drag.offsetY;
+    const nextEdge = detectDockEdgeForRect(rawLeft, rawTop, liveW, liveH, vp, drag.liveEdge);
     const prevOrientation = orientationForEdge(drag.liveEdge);
     const nextOrientation = orientationForEdge(nextEdge);
 
     if (nextOrientation !== prevOrientation) {
-      // Orientation flipped: preserve the exact proportional grab point along the bar
-      // (so grabbing the grip handle keeps the grip handle right under your finger!)
-      const estW = nextOrientation === 'vertical' ? 66 : Math.min(drag.height, vp.width - 24);
-      const estH = nextOrientation === 'vertical' ? Math.min(drag.width, vp.height - 70) : 66;
+      const est = lastExpandedSizeRef.current[nextOrientation];
+      const estW = collapsed
+        ? liveW
+        : Math.min(nextOrientation === 'vertical' ? est.width : est.width, Math.max(66, maxX - minX));
+      const estH = collapsed
+        ? liveH
+        : Math.min(nextOrientation === 'vertical' ? est.height : est.height, Math.max(66, maxY - minY));
+      liveW = estW;
+      liveH = estH;
       drag.width = estW;
       drag.height = estH;
-      if (nextOrientation === 'vertical') {
-        drag.offsetX = estW / 2;
-        drag.offsetY = Math.max(16, Math.min(estH - 16, drag.grabRatioAlongMain * estH));
+      drag.justFlipped = !collapsed;
+
+      let flippedLeft: number;
+      let flippedTop: number;
+      if (nextEdge === 'left') {
+        flippedLeft = minX;
+        flippedTop = e.clientY - Math.max(16, Math.min(estH - 16, drag.grabRatioAlongMain * estH));
+      } else if (nextEdge === 'right') {
+        flippedLeft = Math.max(minX, maxX - estW);
+        flippedTop = e.clientY - Math.max(16, Math.min(estH - 16, drag.grabRatioAlongMain * estH));
+      } else if (nextEdge === 'top') {
+        flippedLeft = e.clientX - Math.max(16, Math.min(estW - 16, drag.grabRatioAlongMain * estW));
+        flippedTop = minY;
       } else {
-        drag.offsetX = Math.max(16, Math.min(estW - 16, drag.grabRatioAlongMain * estW));
-        drag.offsetY = estH / 2;
+        flippedLeft = e.clientX - Math.max(16, Math.min(estW - 16, drag.grabRatioAlongMain * estW));
+        flippedTop = Math.max(minY, maxY - estH);
       }
+
+      const clampedFlippedLeft = Math.min(Math.max(flippedLeft, minX), Math.max(minX, maxX - estW));
+      const clampedFlippedTop = Math.min(Math.max(flippedTop, minY), Math.max(minY, maxY - estH));
+      drag.offsetX = Math.max(8, Math.min(Math.max(8, estW - 8), e.clientX - clampedFlippedLeft));
+      drag.offsetY = Math.max(8, Math.min(Math.max(8, estH - 8), e.clientY - clampedFlippedTop));
+      drag.liveEdge = nextEdge;
+      drag.lastLeft = clampedFlippedLeft;
+      drag.lastTop = clampedFlippedTop;
+      setLiveDragPos({
+        left: clampedFlippedLeft,
+        top: clampedFlippedTop,
+        edge: nextEdge,
+        orientation: nextOrientation,
+      });
+      return;
     }
 
     drag.liveEdge = nextEdge;
-    const { minX, maxX, minY, maxY } = getSafeBounds(vp);
-    const liveW = dockRef.current?.getBoundingClientRect().width ?? drag.width;
-    const liveH = dockRef.current?.getBoundingClientRect().height ?? drag.height;
-    const clampedLeft = Math.min(Math.max(e.clientX - drag.offsetX, minX), Math.max(minX, maxX - liveW));
-    const clampedTop = Math.min(Math.max(e.clientY - drag.offsetY, minY), Math.max(minY, maxY - liveH));
+    const clampedLeft = Math.min(Math.max(rawLeft, minX), Math.max(minX, maxX - liveW));
+    const clampedTop = Math.min(Math.max(rawTop, minY), Math.max(minY, maxY - liveH));
     drag.lastLeft = clampedLeft;
     drag.lastTop = clampedTop;
     setLiveDragPos({
@@ -721,7 +782,7 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
       edge: nextEdge,
       orientation: nextOrientation,
     });
-  }, []);
+  }, [collapsed]);
 
   const endDockDrag = useCallback(
     (e: React.PointerEvent<HTMLElement>) => {
@@ -793,6 +854,35 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
             if (suppressClickRef.current) {
               suppressClickRef.current = false;
               return;
+            }
+            // Expand back from the collapse-arrow tail (leftward in horizontal mode,
+            // upward in vertical mode) so the bar returns right where it was!
+            const bubbleRect = dockRef.current?.getBoundingClientRect();
+            if (bubbleRect && bubbleRect.width > 0 && bubbleRect.height > 0) {
+              const vp = readViewportRect();
+              const { minX, maxX, minY, maxY } = getSafeBounds(vp);
+              const exp = lastExpandedSizeRef.current[effectiveOrientation];
+              const expW = Math.min(exp.width, Math.max(1, maxX - minX));
+              const expH = Math.min(exp.height, Math.max(1, maxY - minY));
+              const bubbleCx = bubbleRect.left + bubbleRect.width / 2;
+              const bubbleCy = bubbleRect.top + bubbleRect.height / 2;
+
+              let targetLeft: number;
+              let targetTop: number;
+              if (effectiveOrientation === 'horizontal') {
+                targetLeft = bubbleCx + collapseTailOffsetRef.current.rightFromBtnCx - expW;
+                targetTop = bubbleCy - expH / 2;
+              } else {
+                targetLeft = bubbleCx - expW / 2;
+                targetTop = bubbleCy + collapseTailOffsetRef.current.bottomFromBtnCy - expH;
+              }
+
+              const clampedLeft = Math.min(Math.max(targetLeft, minX), Math.max(minX, maxX - expW));
+              const clampedTop = Math.min(Math.max(targetTop, minY), Math.max(minY, maxY - expH));
+              setMeasuredSize({ width: expW, height: expH });
+              onChangeDockAnchor(
+                anchorFromDockRect(clampedLeft, clampedTop, expW, expH, effectiveEdge, vp, false),
+              );
             }
             onToggleCollapsed();
           }}
@@ -1086,17 +1176,43 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
               className="pk-utility-btn pk-collapse-btn"
               onClick={() => {
                 const btnRect = collapseBtnRef.current?.getBoundingClientRect();
+                const barRect = dockRef.current?.getBoundingClientRect();
                 if (btnRect && btnRect.width > 0 && btnRect.height > 0) {
                   const vp = readViewportRect();
+                  const { minX, maxX, minY, maxY } = getSafeBounds(vp);
                   const btnCx = btnRect.left + btnRect.width / 2;
                   const btnCy = btnRect.top + btnRect.height / 2;
-                  const nextAnchor = anchorFromDragCenter(btnCx, btnCy, vp, effectiveEdge, true);
-                  // Keep the current edge/orientation so expanding back right away stays consistent
-                  onChangeDockAnchor({
-                    ...nextAnchor,
-                    edge: effectiveEdge,
-                    orientation: effectiveOrientation,
-                  });
+                  if (barRect && barRect.width > 0 && barRect.height > 0) {
+                    lastExpandedSizeRef.current[effectiveOrientation] = {
+                      width: Math.ceil(barRect.width),
+                      height: Math.ceil(barRect.height),
+                    };
+                    collapseTailOffsetRef.current = {
+                      rightFromBtnCx: Math.max(16, barRect.right - btnCx),
+                      bottomFromBtnCy: Math.max(16, barRect.bottom - btnCy),
+                    };
+                  }
+                  const bubbleSize = 52;
+                  const bubbleLeft = Math.min(
+                    Math.max(btnCx - bubbleSize / 2, minX),
+                    Math.max(minX, maxX - bubbleSize),
+                  );
+                  const bubbleTop = Math.min(
+                    Math.max(btnCy - bubbleSize / 2, minY),
+                    Math.max(minY, maxY - bubbleSize),
+                  );
+                  setMeasuredSize({ width: bubbleSize, height: bubbleSize });
+                  onChangeDockAnchor(
+                    anchorFromDockRect(
+                      bubbleLeft,
+                      bubbleTop,
+                      bubbleSize,
+                      bubbleSize,
+                      effectiveEdge,
+                      vp,
+                      false,
+                    ),
+                  );
                 }
                 onToggleCollapsed();
               }}
