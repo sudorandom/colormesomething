@@ -29,6 +29,12 @@ import {
 import { createZipArchive, extractZipArchive, isZipBytes } from '../zipArchive';
 import { resolveTheme } from '../theme';
 import {
+  anchorFromDragCenter,
+  computeClampedDockRect,
+  computePopoverStyleForDock,
+  detectDockEdgeForPoint,
+} from '../dockLayout';
+import {
   computeThumbnailKey,
   countArtworkOps,
   createFillOp,
@@ -840,6 +846,23 @@ describe('Color and deterministic RNG helpers', () => {
     // White eye glint over red iris keeps a crisp outline
     expect(rattataConv.svg).toMatch(/<circle cx="52" cy="33" r="3" fill="#FFFFFF"\s+stroke="#18181B"/);
     expect(rattataConv.svg).toContain('data-cm-hollow-thick="1"');
+
+    // Runtime Pastelki SVG (like pastelki-buzki-calf): preserves #4B4453 eyes/nostrils as #18181B,
+    // outlines unstroked #3A3A44 cow spots, and strips translucent pink blush cheeks
+    const pastelkiCalfSvg = `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
+      <ellipse cx="50" cy="40" rx="30" ry="28" fill="#FAF7F0" stroke="#4B4453" stroke-width="4" />
+      <path d="M61 14 C70 16 77 24 77 32 C69 32 60 25 61 14 Z" fill="#3A3A44" />
+      <ellipse cx="29" cy="47" rx="4" ry="2.8" fill="#F4A3B4" opacity="0.7" />
+      <g id="pk-eye-l"><circle cx="39" cy="38" r="5" fill="#4B4453" /></g>
+      <g id="pk-eye-r"><circle cx="61" cy="38" r="5" fill="#4B4453" /></g>
+      <g id="pk-eye-l-2"><circle cx="40.75" cy="36.25" r="1.6" fill="#FFFFFF" /></g>
+    </svg>`;
+    const calfConv = convertColoredSvgToLineArt(pastelkiCalfSvg);
+    expect(calfConv.converted).toBe(true);
+    expect(calfConv.svg).toContain('<g id="pk-eye-l"><circle cx="39" cy="38" r="5" fill="#18181B" /></g>');
+    expect(calfConv.svg).toContain('<g id="pk-eye-r"><circle cx="61" cy="38" r="5" fill="#18181B" /></g>');
+    expect(calfConv.svg).toMatch(/M61 14[^"]+Z" fill="#FFFFFF"\s+stroke="#18181B"/);
+    expect(calfConv.svg).not.toContain('#F4A3B4');
   });
 
   it('hollows thick solid-black regions into colorable outlines while leaving thin strokes intact', () => {
@@ -1062,5 +1085,32 @@ describe('PNG embedded stroke data', () => {
     expect(resolveTheme('dark', 'light')).toBe('dark');
     expect(resolveTheme('system', 'dark')).toBe('dark');
     expect(resolveTheme('system', 'light')).toBe('light');
+  });
+
+  it('switches dock orientation near edges and clamps expanded dock and popovers on-screen', () => {
+    const vp = { width: 1024, height: 768 };
+
+    // Dragging near left/right flips to vertical; near top/bottom flips to horizontal
+    expect(detectDockEdgeForPoint(30, 380, vp, 'bottom')).toBe('left');
+    expect(detectDockEdgeForPoint(990, 380, vp, 'bottom')).toBe('right');
+    expect(detectDockEdgeForPoint(512, 70, vp, 'left')).toBe('top');
+    expect(detectDockEdgeForPoint(512, 740, vp, 'right')).toBe('bottom');
+    // Dragging in the middle keeps the current edge/orientation
+    expect(detectDockEdgeForPoint(512, 384, vp, 'left')).toBe('left');
+
+    // Dragging collapsed bubble into extreme bottom-right corner and expanding clamps cleanly inside viewport
+    const cornerAnchor = anchorFromDragCenter(1018, 760, vp, 'bottom', true);
+    expect(cornerAnchor.edge).toBe('right');
+    expect(cornerAnchor.orientation).toBe('vertical');
+    const expandedRect = computeClampedDockRect(cornerAnchor, 68, 620, vp);
+    expect(expandedRect.left + expandedRect.width).toBeLessThanOrEqual(vp.width - 12);
+    expect(expandedRect.top).toBeGreaterThanOrEqual(56);
+    expect(expandedRect.top + expandedRect.height).toBeLessThanOrEqual(vp.height - 12);
+
+    // Popover anchored beside right-edge vertical dock sits cleanly to the left of the dock
+    const popPos = computePopoverStyleForDock(expandedRect, 'right', 300, 260, vp);
+    expect(popPos.left + 300).toBeLessThanOrEqual(expandedRect.left);
+    expect(popPos.left).toBeGreaterThanOrEqual(12);
+    expect(popPos.top).toBeGreaterThanOrEqual(56);
   });
 });

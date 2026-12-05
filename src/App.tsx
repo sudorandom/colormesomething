@@ -3,8 +3,6 @@ import { create } from '@bufbuild/protobuf';
 import {
   BookOpen,
   Download,
-  Eye,
-  EyeOff,
   FilePlus2,
   ImagePlus,
   LayoutGrid,
@@ -33,6 +31,14 @@ import { CreditsView } from './components/CreditsView';
 import { GalleryModal, type GalleryTab, type GalleryViewState } from './components/GalleryModal';
 import { PencilKitDock, type DockToolId } from './components/PencilKitDock';
 import { ToolOptionsPopover } from './components/ToolOptionsPopover';
+import { TraceGuidePopover } from './components/TraceGuidePopover';
+import {
+  computePopoverStyleForDock,
+  readStoredDockAnchor,
+  writeStoredDockAnchor,
+  type ClampedDockRect,
+  type DockAnchor,
+} from './lib/dockLayout';
 import {
   applyResolvedTheme,
   readThemePreference,
@@ -284,8 +290,16 @@ export function App() {
   const [eyedropperActive, setEyedropperActive] = useState(false);
   const [colorPickerOpen, setColorPickerOpen] = useState(false);
   const [toolOptionsOpen, setToolOptionsOpen] = useState(false);
+  const [guidePopoverOpen, setGuidePopoverOpen] = useState(false);
   const [dockCollapsed, setDockCollapsed] = useState(false);
+  const [dockAnchor, setDockAnchor] = useState<DockAnchor>(() => readStoredDockAnchor());
+  const [dockRect, setDockRect] = useState<ClampedDockRect | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+
+  const handleChangeDockAnchor = useCallback((next: DockAnchor) => {
+    setDockAnchor(next);
+    writeStoredDockAnchor(next);
+  }, []);
   const [galleryOpen, setGalleryOpen] = useState(
     () =>
       typeof window !== 'undefined' &&
@@ -832,6 +846,7 @@ export function App() {
   const closeAllPopovers = useCallback(() => {
     setColorPickerOpen(false);
     setToolOptionsOpen(false);
+    setGuidePopoverOpen(false);
     setMenuOpen(false);
   }, []);
 
@@ -887,6 +902,7 @@ export function App() {
     setEyedropperActive(false);
     setToolOptionsOpen(false);
     setColorPickerOpen(false);
+    setGuidePopoverOpen(false);
     setMenuOpen(false);
     setActiveDockTool(tool);
   }, []);
@@ -894,6 +910,7 @@ export function App() {
   // Tapping the already-selected tool opens Apple Notes' thickness & opacity popover
   const handleTapActiveTool = useCallback(() => {
     setColorPickerOpen(false);
+    setGuidePopoverOpen(false);
     setMenuOpen(false);
     setToolOptionsOpen((prev) => !prev);
   }, []);
@@ -1957,7 +1974,23 @@ export function App() {
   const currentSheet = getSheetById(artwork.sheetId);
   const { strokes, fills } = countArtworkOps(artwork);
   const totalSteps = strokes + fills;
-  const guidePct = Math.round(guideOpacity * 100);
+
+  const popoverViewport =
+    typeof window !== 'undefined'
+      ? { width: window.innerWidth, height: window.innerHeight }
+      : { width: 1280, height: 860 };
+
+  const makeDockedPopoverStyle = (width: number, height: number): React.CSSProperties | undefined => {
+    if (!dockRect) return undefined;
+    const pos = computePopoverStyleForDock(dockRect, dockRect.edge, width, height, popoverViewport);
+    return {
+      left: pos.left,
+      top: pos.top,
+      right: 'auto',
+      bottom: 'auto',
+      transform: 'none',
+    };
+  };
 
   const shellRef = useRef<HTMLDivElement>(null);
   const printImgRef = useRef<HTMLImageElement>(null);
@@ -2108,31 +2141,7 @@ export function App() {
           </span>
         </div>
 
-        {/* Quiet 2-way iOS Segmented Control: Color | Trace (hidden on Blank Page) */}
-        {isBlankPage ? (
-          <div aria-hidden="true" />
-        ) : (
-          <div className="notes-segmented" role="group" aria-label="Sheet mode">
-            <button
-              type="button"
-              className={`notes-seg-btn ${!traceMode ? 'active' : ''}`}
-              aria-pressed={!traceMode}
-              disabled={isReplaying}
-              onClick={() => switchTraceMode(false)}
-            >
-              Color
-            </button>
-            <button
-              type="button"
-              className={`notes-seg-btn ${traceMode ? 'active' : ''}`}
-              aria-pressed={traceMode}
-              disabled={isReplaying}
-              onClick={() => switchTraceMode(true)}
-            >
-              Trace
-            </button>
-          </div>
-        )}
+        <div aria-hidden="true" />
 
         {/* Native iOS Notes Right Action Cluster */}
         <div className="notes-nav-right">
@@ -2198,6 +2207,7 @@ export function App() {
             onClick={() => {
               setColorPickerOpen(false);
               setToolOptionsOpen(false);
+              setGuidePopoverOpen(false);
               setMenuOpen((prev) => !prev);
             }}
             aria-label="More options"
@@ -2207,39 +2217,6 @@ export function App() {
           </button>
         </div>
       </header>
-
-      {/* Floating Trace Guide Pill (only shown in Trace mode on line-art sheets) */}
-      {traceMode && !isBlankPage && (
-        <div
-          className="trace-float-pill"
-          onPointerDown={(e) => e.stopPropagation()}
-          role="region"
-          aria-label="Tracing guide controls"
-        >
-          <button
-            type="button"
-            className={`trace-eye-btn ${guideVisible ? 'active' : ''}`}
-            aria-pressed={guideVisible}
-            onClick={() => setGuideVisible((prev) => !prev)}
-            title="Show or hide tracing guide (G)"
-          >
-            {guideVisible ? <Eye size={15} /> : <EyeOff size={15} />}
-            <span>Guide</span>
-          </button>
-          <input
-            type="range"
-            className="ios-range trace-guide-slider"
-            min={0.08}
-            max={0.8}
-            step={0.04}
-            value={guideOpacity}
-            disabled={!guideVisible}
-            aria-label="Tracing guide opacity"
-            onChange={(e) => setGuideOpacity(parseFloat(e.target.value))}
-          />
-          <span className="trace-guide-pct">{guideVisible ? `${guidePct}%` : 'Off'}</span>
-        </div>
-      )}
 
       {/* Full-Bleed Paper Canvas */}
       {startupReady ? (
@@ -2297,7 +2274,7 @@ export function App() {
         <div className="canvas-stage" aria-busy="true" />
       )}
 
-      {/* Floating Apple Notes / PencilKit Bottom Capsule (hidden during Replay playback) */}
+      {/* Floating Movable Apple Notes / PencilKit Palette Dock (hidden during Replay playback) */}
       {!isReplaying && (
         <PencilKitDock
           activeTool={activeDockTool}
@@ -2307,6 +2284,16 @@ export function App() {
           selectedSwatchIndex={selectedSwatchIndex}
           eyedropperActive={eyedropperActive}
           collapsed={dockCollapsed}
+          dockAnchor={dockAnchor}
+          canUndo={canUndo}
+          canRedo={canRedo}
+          isBlankPage={isBlankPage}
+          traceMode={traceMode}
+          guideVisible={guideVisible}
+          guideOpacity={guideOpacity}
+          guidePopoverOpen={guidePopoverOpen}
+          onChangeDockAnchor={handleChangeDockAnchor}
+          onDockRectChange={setDockRect}
           onSelectTool={handleSelectDockTool}
           onTapActiveTool={handleTapActiveTool}
           onSelectSwatch={(hex, idx) => {
@@ -2317,12 +2304,14 @@ export function App() {
             selectColor(hex, false, idx);
             setEditingSwatchIndex(idx);
             setToolOptionsOpen(false);
+            setGuidePopoverOpen(false);
             setMenuOpen(false);
             setColorPickerOpen(true);
           }}
           onOpenColorMixer={() => {
             setEditingSwatchIndex(selectedSwatchIndex);
             setToolOptionsOpen(false);
+            setGuidePopoverOpen(false);
             setMenuOpen(false);
             setColorPickerOpen((prev) => !prev);
           }}
@@ -2330,6 +2319,15 @@ export function App() {
           onToggleCollapsed={() => {
             closeAllPopovers();
             setDockCollapsed((prev) => !prev);
+          }}
+          onUndo={handleUndo}
+          onRedo={handleRedo}
+          onSwitchTraceMode={switchTraceMode}
+          onToggleGuidePopover={() => {
+            setToolOptionsOpen(false);
+            setColorPickerOpen(false);
+            setMenuOpen(false);
+            setGuidePopoverOpen((prev) => !prev);
           }}
         />
       )}
@@ -2341,9 +2339,22 @@ export function App() {
           color={color}
           brushSize={activeBrushSize}
           opacity={activeOpacity}
+          style={makeDockedPopoverStyle(286, activeDockTool === 'fill' ? 168 : 268)}
           onChangeSize={handleChangeCurrentToolSize}
           onChangeOpacity={handleChangeCurrentToolOpacity}
           onClose={() => setToolOptionsOpen(false)}
+        />
+      )}
+
+      {/* Trace Mode Guide Popover (anchored beside movable palette dock) */}
+      {guidePopoverOpen && traceMode && !isBlankPage && (
+        <TraceGuidePopover
+          guideVisible={guideVisible}
+          guideOpacity={guideOpacity}
+          style={makeDockedPopoverStyle(282, 210)}
+          onToggleVisible={() => setGuideVisible((prev) => !prev)}
+          onChangeOpacity={setGuideOpacity}
+          onClose={() => setGuidePopoverOpen(false)}
         />
       )}
 
@@ -2355,6 +2366,7 @@ export function App() {
           editingSwatchIndex={editingSwatchIndex}
           canRemoveSwatch={activePalette.length > 3}
           sheetTitle={artwork.sheetTitle}
+          style={makeDockedPopoverStyle(326, 396)}
           onChange={(hex) => {
             if (editingSwatchIndex !== null) {
               handleReplaceSwatch(editingSwatchIndex, hex, true);

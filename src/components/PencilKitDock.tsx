@@ -1,7 +1,30 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ChevronDown, PenTool, Plus } from 'lucide-react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import {
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
+  Eye,
+  EyeOff,
+  GripHorizontal,
+  GripVertical,
+  PenTool,
+  Plus,
+  Redo2,
+  Undo2,
+} from 'lucide-react';
 import { StrokeTool } from '../gen/coloring/v1/artwork_pb';
 import { isLightColor } from '../lib/color';
+import {
+  anchorFromDragCenter,
+  computeClampedDockRect,
+  detectDockEdgeForPoint,
+  orientationForEdge,
+  type ClampedDockRect,
+  type DockAnchor,
+  type DockEdge,
+  type ViewportRect,
+} from '../lib/dockLayout';
 
 export type DockToolId = 'fill' | 'pencil' | 'pen' | 'marker' | 'crayon' | 'eraser';
 
@@ -13,6 +36,16 @@ interface PencilKitDockProps {
   selectedSwatchIndex: number | null;
   eyedropperActive: boolean;
   collapsed: boolean;
+  dockAnchor: DockAnchor;
+  canUndo: boolean;
+  canRedo: boolean;
+  isBlankPage: boolean;
+  traceMode: boolean;
+  guideVisible: boolean;
+  guideOpacity: number;
+  guidePopoverOpen: boolean;
+  onChangeDockAnchor: (next: DockAnchor) => void;
+  onDockRectChange?: (rect: ClampedDockRect) => void;
   onSelectTool: (tool: DockToolId) => void;
   onTapActiveTool: (tool: DockToolId) => void;
   onSelectSwatch: (hex: string, index: number) => void;
@@ -20,6 +53,10 @@ interface PencilKitDockProps {
   onOpenColorMixer: () => void;
   onAddQuickColor: () => void;
   onToggleCollapsed: () => void;
+  onUndo: () => void;
+  onRedo: () => void;
+  onSwitchTraceMode: (nextTraceMode: boolean) => void;
+  onToggleGuidePopover: () => void;
 }
 
 /**
@@ -335,6 +372,16 @@ export function strokeToolToDockId(tool: StrokeTool): DockToolId {
   return 'marker';
 }
 
+function readViewportRect(): ViewportRect {
+  if (typeof window === 'undefined') {
+    return { width: 1280, height: 860 };
+  }
+  return {
+    width: window.innerWidth,
+    height: window.innerHeight,
+  };
+}
+
 export const PencilKitDock: React.FC<PencilKitDockProps> = ({
   activeTool,
   color,
@@ -343,6 +390,16 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
   selectedSwatchIndex,
   eyedropperActive,
   collapsed,
+  dockAnchor,
+  canUndo,
+  canRedo,
+  isBlankPage,
+  traceMode,
+  guideVisible,
+  guideOpacity,
+  guidePopoverOpen,
+  onChangeDockAnchor,
+  onDockRectChange,
   onSelectTool,
   onTapActiveTool,
   onSelectSwatch,
@@ -350,128 +407,219 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
   onOpenColorMixer,
   onAddQuickColor,
   onToggleCollapsed,
+  onUndo,
+  onRedo,
+  onSwitchTraceMode,
+  onToggleGuidePopover,
 }) => {
   const longPressTimerRef = useRef<number | null>(null);
   const longPressTriggeredRef = useRef(false);
   const lastSwatchTapRef = useRef<{ index: number; time: number } | null>(null);
 
-  // Draggable position for the collapsed floating tool bubble
-  const [minimizedPos, setMinimizedPos] = useState<{ x: number; y: number } | null>(null);
-  const [isDraggingMinimized, setIsDraggingMinimized] = useState(false);
-  const minimizedWrapRef = useRef<HTMLDivElement>(null);
-  const dragStateRef = useRef<{
+  const dockRef = useRef<HTMLDivElement>(null);
+  const collapseBtnRef = useRef<HTMLButtonElement>(null);
+  const [viewport, setViewport] = useState<ViewportRect>(() => readViewportRect());
+  const [measuredSize, setMeasuredSize] = useState<{ width: number; height: number }>(() =>
+    collapsed
+      ? { width: 54, height: 54 }
+      : dockAnchor.orientation === 'vertical'
+        ? { width: 68, height: 580 }
+        : { width: 720, height: 66 },
+  );
+
+  // Live drag state (shared cleanly across collapsed & expanded states)
+  const [liveDragAnchor, setLiveDragAnchor] = useState<DockAnchor | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
+  const dragRef = useRef<{
     pointerId: number;
     startX: number;
     startY: number;
-    originX: number;
-    originY: number;
+    originCx: number;
+    originCy: number;
     moved: boolean;
+    liveEdge: DockEdge;
+    lastAnchor: DockAnchor;
   } | null>(null);
-  const suppressMinimizedClickRef = useRef(false);
+  const suppressClickRef = useRef(false);
 
-  const clampMinimizedPos = useCallback((x: number, y: number) => {
-    const margin = 12;
-    const size = 52;
-    const maxX = Math.max(margin, window.innerWidth - size - margin);
-    const maxY = Math.max(margin, window.innerHeight - size - margin);
-    return {
-      x: Math.min(Math.max(x, margin), maxX),
-      y: Math.min(Math.max(y, margin), maxY),
+  const effectiveAnchor = liveDragAnchor ?? dockAnchor;
+  const isVertical = effectiveAnchor.orientation === 'vertical';
+
+  // Measure actual rendered dock dimensions so clamping is always exact
+  useLayoutEffect(() => {
+    const el = dockRef.current;
+    if (!el) return;
+    const measure = () => {
+      const rect = el.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        const w = Math.ceil(rect.width);
+        const h = Math.ceil(rect.height);
+        setMeasuredSize((prev) =>
+          Math.abs(prev.width - w) <= 1 && Math.abs(prev.height - h) <= 1
+            ? prev
+            : { width: w, height: h },
+        );
+      }
+    };
+    measure();
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(measure);
+      ro.observe(el);
+      return () => ro.disconnect();
+    }
+    return undefined;
+  }, [collapsed, isVertical, traceMode, isBlankPage, paletteColors.length]);
+
+  useEffect(() => {
+    const onResize = () => setViewport(readViewportRect());
+    window.addEventListener('resize', onResize);
+    window.addEventListener('orientationchange', onResize);
+    return () => {
+      window.removeEventListener('resize', onResize);
+      window.removeEventListener('orientationchange', onResize);
     };
   }, []);
 
+  const clampedRect = computeClampedDockRect(
+    effectiveAnchor,
+    measuredSize.width,
+    measuredSize.height,
+    viewport,
+  );
+
   useEffect(() => {
-    if (!minimizedPos) return;
-    const onResize = () => {
-      setMinimizedPos((prev) => (prev ? clampMinimizedPos(prev.x, prev.y) : null));
-    };
-    window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
-  }, [minimizedPos, clampMinimizedPos]);
+    onDockRectChange?.(clampedRect);
+  }, [
+    clampedRect.left,
+    clampedRect.top,
+    clampedRect.width,
+    clampedRect.height,
+    clampedRect.edge,
+    clampedRect.orientation,
+    onDockRectChange,
+  ]);
+
+  const startDockDrag = useCallback(
+    (e: React.PointerEvent<HTMLElement>) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      const el = dockRef.current;
+      const rect = el?.getBoundingClientRect() ?? e.currentTarget.getBoundingClientRect();
+      dragRef.current = {
+        pointerId: e.pointerId,
+        startX: e.clientX,
+        startY: e.clientY,
+        originCx: rect.left + rect.width / 2,
+        originCy: rect.top + rect.height / 2,
+        moved: false,
+        liveEdge: dockAnchor.edge,
+        lastAnchor: dockAnchor,
+      };
+      suppressClickRef.current = false;
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore synthetic pointer capture errors
+      }
+    },
+    [dockAnchor],
+  );
+
+  const moveDockDrag = useCallback((e: React.PointerEvent<HTMLElement>) => {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    const dx = e.clientX - drag.startX;
+    const dy = e.clientY - drag.startY;
+    if (!drag.moved && Math.hypot(dx, dy) > 6) {
+      drag.moved = true;
+      setIsDragging(true);
+    }
+    if (!drag.moved) return;
+
+    const vp = readViewportRect();
+    let cx = drag.originCx + dx;
+    let cy = drag.originCy + dy;
+    const nextEdge = detectDockEdgeForPoint(e.clientX, e.clientY, vp, drag.liveEdge);
+    if (orientationForEdge(nextEdge) !== orientationForEdge(drag.liveEdge)) {
+      // Orientation just flipped: re-anchor cleanly around the pointer so the bar never jumps away
+      cx = e.clientX;
+      cy = e.clientY;
+      drag.originCx = e.clientX;
+      drag.originCy = e.clientY;
+      drag.startX = e.clientX;
+      drag.startY = e.clientY;
+    }
+    drag.liveEdge = nextEdge;
+    const nextAnchor = anchorFromDragCenter(cx, cy, vp, nextEdge, false);
+    drag.lastAnchor = nextAnchor;
+    setLiveDragAnchor(nextAnchor);
+  }, []);
+
+  const endDockDrag = useCallback(
+    (e: React.PointerEvent<HTMLElement>) => {
+      const drag = dragRef.current;
+      if (!drag || drag.pointerId !== e.pointerId) return;
+      if (drag.moved) {
+        suppressClickRef.current = true;
+        const vp = readViewportRect();
+        const cx = drag.originCx + (e.clientX - drag.startX);
+        const cy = drag.originCy + (e.clientY - drag.startY);
+        const snapped = anchorFromDragCenter(cx, cy, vp, drag.liveEdge, true);
+        onChangeDockAnchor(snapped);
+      }
+      dragRef.current = null;
+      setIsDragging(false);
+      setLiveDragAnchor(null);
+      try {
+        if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+          e.currentTarget.releasePointerCapture(e.pointerId);
+        }
+      } catch {
+        // Ignore synthetic pointer capture errors
+      }
+    },
+    [onChangeDockAnchor],
+  );
+
+  const guidePct = Math.round(guideOpacity * 100);
+  const collapseIcon =
+    effectiveAnchor.edge === 'top' ? (
+      <ChevronUp size={16} />
+    ) : effectiveAnchor.edge === 'left' ? (
+      <ChevronLeft size={16} />
+    ) : effectiveAnchor.edge === 'right' ? (
+      <ChevronRight size={16} />
+    ) : (
+      <ChevronDown size={16} />
+    );
 
   if (collapsed) {
     return (
       <div
-        ref={minimizedWrapRef}
-        className="pk-dock-minimized-wrap"
-        style={
-          minimizedPos
-            ? { left: minimizedPos.x, top: minimizedPos.y, right: 'auto', bottom: 'auto' }
-            : undefined
-        }
+        ref={dockRef}
+        className={`pk-dock-minimized-wrap ${isDragging ? 'dragging' : ''}`}
+        data-edge={effectiveAnchor.edge}
+        style={{ left: clampedRect.left, top: clampedRect.top }}
         onPointerDown={(e) => e.stopPropagation()}
       >
         <button
           type="button"
-          className={`pk-minimized-btn ${isDraggingMinimized ? 'dragging' : ''}`}
+          className={`pk-minimized-btn ${isDragging ? 'dragging' : ''}`}
           onPointerDown={(e) => {
             e.stopPropagation();
-            if (e.pointerType === 'mouse' && e.button !== 0) return;
-            const rect =
-              minimizedWrapRef.current?.getBoundingClientRect() ??
-              e.currentTarget.getBoundingClientRect();
-            dragStateRef.current = {
-              pointerId: e.pointerId,
-              startX: e.clientX,
-              startY: e.clientY,
-              originX: rect.left,
-              originY: rect.top,
-              moved: false,
-            };
-            suppressMinimizedClickRef.current = false;
-            try {
-              e.currentTarget.setPointerCapture(e.pointerId);
-            } catch {
-              // Ignore synthetic pointer capture errors
-            }
+            startDockDrag(e);
           }}
-          onPointerMove={(e) => {
-            const drag = dragStateRef.current;
-            if (!drag || drag.pointerId !== e.pointerId) return;
-            const dx = e.clientX - drag.startX;
-            const dy = e.clientY - drag.startY;
-            if (!drag.moved && Math.hypot(dx, dy) > 6) {
-              drag.moved = true;
-              setIsDraggingMinimized(true);
-            }
-            if (drag.moved) {
-              setMinimizedPos(clampMinimizedPos(drag.originX + dx, drag.originY + dy));
-            }
-          }}
-          onPointerUp={(e) => {
-            const drag = dragStateRef.current;
-            if (!drag || drag.pointerId !== e.pointerId) return;
-            if (drag.moved) {
-              suppressMinimizedClickRef.current = true;
-            }
-            dragStateRef.current = null;
-            setIsDraggingMinimized(false);
-            try {
-              if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-                e.currentTarget.releasePointerCapture(e.pointerId);
-              }
-            } catch {
-              // Ignore synthetic pointer capture errors
-            }
-          }}
-          onPointerCancel={(e) => {
-            const drag = dragStateRef.current;
-            if (!drag || drag.pointerId !== e.pointerId) return;
-            if (drag.moved) {
-              suppressMinimizedClickRef.current = true;
-            }
-            dragStateRef.current = null;
-            setIsDraggingMinimized(false);
-          }}
+          onPointerMove={moveDockDrag}
+          onPointerUp={endDockDrag}
+          onPointerCancel={endDockDrag}
           onClick={() => {
-            if (suppressMinimizedClickRef.current) {
-              suppressMinimizedClickRef.current = false;
+            if (suppressClickRef.current) {
+              suppressClickRef.current = false;
               return;
             }
             onToggleCollapsed();
           }}
           aria-label="Show drawing tools (drag to move)"
-          title="Tap to show tools, drag to move"
+          title="Tap to show tools, drag near any edge to move"
         >
           <span
             className="pk-minimized-dot"
@@ -484,9 +632,89 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
   }
 
   return (
-    <div className="pk-dock-wrap" onPointerDown={(e) => e.stopPropagation()}>
-      <div className="pk-capsule" role="toolbar" aria-label="Drawing tools and colors">
-        {/* Illustrated upright PencilKit tools */}
+    <div
+      ref={dockRef}
+      className={`pk-dock-wrap ${isVertical ? 'vertical' : 'horizontal'} ${isDragging ? 'dragging' : ''}`}
+      data-edge={effectiveAnchor.edge}
+      data-orientation={effectiveAnchor.orientation}
+      style={{ left: clampedRect.left, top: clampedRect.top }}
+      onPointerDown={(e) => e.stopPropagation()}
+    >
+      <div
+        className={`pk-capsule ${isVertical ? 'vertical' : 'horizontal'} ${isDragging ? 'dragging' : ''}`}
+        role="toolbar"
+        aria-label="Drawing tools and colors"
+        aria-orientation={effectiveAnchor.orientation}
+        onPointerDown={(e) => {
+          const target = e.target as HTMLElement | null;
+          if (target?.closest('button, input, .pk-swatch-strip')) return;
+          startDockDrag(e);
+        }}
+        onPointerMove={moveDockDrag}
+        onPointerUp={endDockDrag}
+        onPointerCancel={endDockDrag}
+      >
+        {/* Dedicated drag handle (also supports dragging any empty area of the bar) */}
+        <div
+          className="pk-drag-handle"
+          role="button"
+          tabIndex={0}
+          aria-label="Drag to move palette"
+          title="Drag to move (move near an edge to switch vertical or horizontal)"
+          onPointerDown={(e) => {
+            e.stopPropagation();
+            startDockDrag(e);
+          }}
+          onPointerMove={moveDockDrag}
+          onPointerUp={endDockDrag}
+          onPointerCancel={endDockDrag}
+        >
+          {isVertical ? <GripHorizontal size={15} /> : <GripVertical size={15} />}
+        </div>
+
+        {/* Color | Trace toggle + Guide control (hidden on Blank Page) */}
+        {!isBlankPage && (
+          <>
+            <div className="pk-mode-group">
+              <div className="pk-mode-seg" role="group" aria-label="Sheet mode">
+                <button
+                  type="button"
+                  className={`pk-mode-btn ${!traceMode ? 'active' : ''}`}
+                  aria-pressed={!traceMode}
+                  onClick={() => onSwitchTraceMode(false)}
+                >
+                  Color
+                </button>
+                <button
+                  type="button"
+                  className={`pk-mode-btn ${traceMode ? 'active' : ''}`}
+                  aria-pressed={traceMode}
+                  onClick={() => onSwitchTraceMode(true)}
+                >
+                  Trace
+                </button>
+              </div>
+
+              {traceMode && (
+                <button
+                  type="button"
+                  className={`pk-guide-btn ${guideVisible ? 'on' : 'off'} ${guidePopoverOpen ? 'open' : ''}`}
+                  aria-expanded={guidePopoverOpen}
+                  aria-label="Tracing guide controls"
+                  title="Adjust tracing guide visibility and opacity (G)"
+                  onClick={onToggleGuidePopover}
+                >
+                  {guideVisible ? <Eye size={13} /> : <EyeOff size={13} />}
+                  <span>{guideVisible ? `${guidePct}%` : 'Off'}</span>
+                </button>
+              )}
+            </div>
+          </>
+        )}
+
+        <div className="pk-divider" aria-hidden="true" />
+
+        {/* Illustrated PencilKit tools (point inward toward the canvas on all 4 edges) */}
         <div className="pk-tools-group" role="group" aria-label="Tools">
           {TOOLS.map((tool) => {
             const isSelected = activeTool === tool.id && !eyedropperActive;
@@ -525,7 +753,7 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
 
         <div className="pk-divider" aria-hidden="true" />
 
-        {/* Quick-select sheet-matched color dots + Color Wheel + Eyedropper */}
+        {/* Quick-select sheet-matched color dots + Color Wheel + Collapse */}
         <div className="pk-colors-group">
           <div className="pk-swatch-strip" role="radiogroup" aria-label="Quick-select colors">
             {paletteColors.map((hex, index) => {
@@ -619,36 +847,80 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
               aria-label="Add quick-select color"
               title="Add quick-select color"
             >
-              <Plus size={15} />
+              <Plus size={14} />
             </button>
           </div>
 
-          {/* Apple PencilKit Conic Rainbow Color Wheel */}
-          <button
-            type="button"
-            className="pk-wheel-btn"
-            onClick={onOpenColorMixer}
-            aria-label="Open color mixer"
-            title="Mix or edit colors"
-          >
-            <span className="pk-wheel-ring" aria-hidden="true" />
-            <span
-              className="pk-wheel-center"
-              style={{ backgroundColor: color, opacity }}
-              aria-hidden="true"
-            />
-          </button>
+          <div className="pk-tail-actions">
+            {/* Apple PencilKit Conic Rainbow Color Wheel */}
+            <button
+              type="button"
+              className="pk-wheel-btn"
+              onClick={onOpenColorMixer}
+              aria-label="Open color mixer"
+              title="Mix or edit colors"
+            >
+              <span className="pk-wheel-ring" aria-hidden="true" />
+              <span
+                className="pk-wheel-center"
+                style={{ backgroundColor: color, opacity }}
+                aria-hidden="true"
+              />
+            </button>
 
-          {/* Collapse floating palette (iPadOS Notes style) */}
-          <button
-            type="button"
-            className="pk-utility-btn pk-collapse-btn"
-            onClick={onToggleCollapsed}
-            aria-label="Minimize tool palette"
-            title="Minimize tool palette"
-          >
-            <ChevronDown size={17} />
-          </button>
+            <div className="pk-divider" aria-hidden="true" />
+
+            {/* Undo / Redo on the far right (or bottom in vertical mode) */}
+            <div className="pk-history-group" role="group" aria-label="History">
+              <button
+                type="button"
+                className="pk-mini-btn"
+                disabled={!canUndo}
+                onClick={onUndo}
+                aria-label="Undo"
+                title="Undo (Cmd+Z or 2-finger tap)"
+              >
+                <Undo2 size={15} strokeWidth={2.1} />
+              </button>
+              <button
+                type="button"
+                className="pk-mini-btn"
+                disabled={!canRedo}
+                onClick={onRedo}
+                aria-label="Redo"
+                title="Redo (Cmd+Shift+Z or 3-finger tap)"
+              >
+                <Redo2 size={15} strokeWidth={2.1} />
+              </button>
+            </div>
+
+            {/* Collapse floating palette right onto this arrow button's position */}
+            <button
+              ref={collapseBtnRef}
+              type="button"
+              className="pk-utility-btn pk-collapse-btn"
+              onClick={() => {
+                const btnRect = collapseBtnRef.current?.getBoundingClientRect();
+                if (btnRect && btnRect.width > 0 && btnRect.height > 0) {
+                  const vp = readViewportRect();
+                  const btnCx = btnRect.left + btnRect.width / 2;
+                  const btnCy = btnRect.top + btnRect.height / 2;
+                  const nextAnchor = anchorFromDragCenter(btnCx, btnCy, vp, effectiveAnchor.edge, true);
+                  // Keep the current edge/orientation so expanding back right away stays consistent
+                  onChangeDockAnchor({
+                    ...nextAnchor,
+                    edge: effectiveAnchor.edge,
+                    orientation: effectiveAnchor.orientation,
+                  });
+                }
+                onToggleCollapsed();
+              }}
+              aria-label="Minimize tool palette"
+              title="Minimize tool palette"
+            >
+              {collapseIcon}
+            </button>
+          </div>
         </div>
       </div>
     </div>

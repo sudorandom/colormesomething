@@ -610,22 +610,27 @@ button:disabled {
 }
 
 /* =========================================================
-   FLOATING APPLE PENCILKIT BOTTOM CAPSULE (PKToolPicker)
+   FLOATING MOVABLE APPLE PENCILKIT PALETTE DOCK
    ========================================================= */
 .pk-dock-wrap {
-  position: absolute;
-  left: 50%;
-  bottom: calc(14px + var(--safe-bottom));
-  transform: translateX(-50%);
-  max-width: calc(100vw - 24px);
+  position: fixed;
   z-index: 40;
+  max-width: calc(100vw - 24px);
+  max-height: calc(100dvh - 68px);
+  transition: left 0.22s cubic-bezier(0.22, 1, 0.36, 1), top 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: left, top;
+}
+
+.pk-dock-wrap.dragging {
+  transition: none;
 }
 
 .pk-capsule {
   display: flex;
   align-items: center;
   height: 66px;
-  padding: 0 12px 0 16px;
+  max-width: calc(100vw - 24px);
+  padding: 0 10px 0 8px;
   border-radius: var(--radius-pill);
   background: var(--glass-bg);
   backdrop-filter: blur(24px) saturate(190%);
@@ -634,14 +639,138 @@ button:disabled {
   box-shadow:
     var(--shadow-capsule),
     inset 0 0 0 0.5px var(--capsule-inset);
-  gap: 10px;
+  gap: 8px;
+  cursor: grab;
+  user-select: none;
+}
+
+.pk-capsule.dragging {
+  cursor: grabbing;
+  box-shadow:
+    0 18px 46px rgba(0, 0, 0, 0.26),
+    0 4px 14px rgba(0, 0, 0, 0.12),
+    inset 0 0 0 0.5px var(--capsule-inset);
+}
+
+.pk-drag-handle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 20px;
+  height: 36px;
+  border-radius: 8px;
+  color: var(--ink-subtle);
+  cursor: grab;
+  touch-action: none;
+  transition: color 0.14s ease, background 0.14s ease;
+}
+
+.pk-drag-handle:hover {
+  color: var(--ink);
+  background: var(--control-fill-hover);
+}
+
+.pk-capsule.dragging .pk-drag-handle {
+  cursor: grabbing;
+  color: var(--notes-gold-text);
+}
+
+.pk-history-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.pk-mini-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  color: var(--ink);
+  transition: background 0.14s ease, opacity 0.14s ease, transform 0.1s ease;
+}
+
+.pk-mini-btn:hover:not(:disabled) {
+  background: var(--control-fill-hover);
+}
+
+.pk-mini-btn:active:not(:disabled) {
+  transform: scale(0.92);
+}
+
+.pk-mini-btn:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
+.pk-mode-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.pk-mode-seg {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: var(--radius-pill);
+  background: var(--control-fill);
+  border: 0.5px solid var(--glass-border);
+}
+
+.pk-mode-btn {
+  height: 26px;
+  padding: 0 9px;
+  border-radius: var(--radius-pill);
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--ink-muted);
+  transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.pk-mode-btn.active {
+  background: var(--surface-elevated);
+  color: var(--ink);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.14);
+}
+
+.pk-guide-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: var(--radius-pill);
+  font-size: 0.72rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  background: var(--accent-soft);
+  color: var(--accent);
+  border: 0.5px solid transparent;
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.pk-guide-btn.off {
+  background: var(--control-fill);
+  color: var(--ink-muted);
+}
+
+.pk-guide-btn.open {
+  background: var(--accent);
+  color: #ffffff;
 }
 
 /* Clip bottom of tool shafts flush with capsule while letting selected tips lift freely above */
 .pk-tools-group {
   display: flex;
   align-items: flex-end;
-  gap: 2px;
+  gap: 1px;
   height: 66px;
   flex-shrink: 0;
   clip-path: inset(-28px -6px 0px -6px);
@@ -652,7 +781,7 @@ button:disabled {
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  width: 42px;
+  width: 38px;
   height: 66px;
   padding-bottom: 0;
   transform-origin: 50% 60%;
@@ -671,10 +800,36 @@ button:disabled {
 
 .pk-tool-visual {
   display: block;
-  width: 38px;
-  height: 84px;
+  width: 36px;
+  height: 82px;
   margin-bottom: -18px;
   pointer-events: none;
+  flex-shrink: 0;
+}
+
+/* Top-docked horizontal: tools point downward into the canvas */
+.pk-dock-wrap[data-edge='top'] .pk-tools-group {
+  align-items: flex-start;
+  clip-path: inset(0px -6px -28px -6px);
+}
+
+.pk-dock-wrap[data-edge='top'] .pk-tool-slot {
+  align-items: flex-start;
+  transform: translateY(-12px);
+}
+
+.pk-dock-wrap[data-edge='top'] .pk-tool-slot:hover:not(.selected) {
+  transform: translateY(-6px);
+}
+
+.pk-dock-wrap[data-edge='top'] .pk-tool-slot.selected {
+  transform: translateY(8px) scale(1.05);
+}
+
+.pk-dock-wrap[data-edge='top'] .pk-tool-visual {
+  margin-bottom: 0;
+  margin-top: -18px;
+  transform: rotate(180deg);
 }
 
 .pk-tool-svg {
@@ -685,7 +840,7 @@ button:disabled {
 
 .pk-divider {
   width: 1px;
-  height: 32px;
+  height: 30px;
   background: var(--border);
   flex-shrink: 0;
 }
@@ -693,17 +848,18 @@ button:disabled {
 .pk-colors-group {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   min-width: 0;
+  flex: 0 1 auto;
 }
 
 .pk-swatch-strip {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   overflow-x: auto;
-  max-width: min(380px, 42vw);
-  padding: 10px 8px;
+  max-width: min(260px, 28vw);
+  padding: 8px 6px;
   scrollbar-width: none;
   touch-action: pan-x;
   -webkit-overflow-scrolling: touch;
@@ -711,6 +867,165 @@ button:disabled {
 
 .pk-swatch-strip::-webkit-scrollbar {
   display: none;
+}
+
+.pk-tail-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+/* =========================================================
+   VERTICAL DOCK ORIENTATION (Left & Right Edges)
+   ========================================================= */
+.pk-capsule.vertical {
+  flex-direction: column;
+  width: 66px;
+  height: auto;
+  max-height: calc(100dvh - 70px);
+  padding: 8px 0 10px;
+  border-radius: 33px;
+  gap: 6px;
+}
+
+.pk-capsule.vertical .pk-drag-handle {
+  width: 36px;
+  height: 18px;
+}
+
+.pk-capsule.vertical .pk-history-group {
+  display: flex;
+  flex-direction: row;
+  justify-content: center;
+  gap: 2px;
+  width: 100%;
+}
+
+.pk-capsule.vertical .pk-mini-btn {
+  width: 27px;
+  height: 27px;
+}
+
+.pk-capsule.vertical .pk-mode-group {
+  flex-direction: column;
+  width: 100%;
+  padding: 0 5px;
+  gap: 4px;
+}
+
+.pk-capsule.vertical .pk-mode-seg {
+  flex-direction: column;
+  width: 100%;
+  border-radius: 12px;
+  padding: 2px;
+}
+
+.pk-capsule.vertical .pk-mode-btn {
+  width: 100%;
+  height: 21px;
+  padding: 0 4px;
+  font-size: 0.68rem;
+  border-radius: 10px;
+}
+
+.pk-capsule.vertical .pk-guide-btn {
+  width: 100%;
+  height: 24px;
+  padding: 0 4px;
+  font-size: 0.66rem;
+}
+
+.pk-capsule.vertical .pk-divider {
+  width: 34px;
+  height: 1px;
+}
+
+.pk-capsule.vertical .pk-tools-group {
+  flex-direction: column;
+  align-items: center;
+  width: 66px;
+  height: auto;
+  gap: 2px;
+}
+
+.pk-capsule.vertical .pk-tool-slot {
+  width: 66px;
+  height: 36px;
+  align-items: center;
+  justify-content: center;
+}
+
+.pk-capsule.vertical .pk-tool-visual {
+  width: 34px;
+  height: 78px;
+  margin: 0;
+}
+
+/* Left-docked vertical: tools point RIGHT into the canvas */
+.pk-dock-wrap[data-edge='left'] .pk-tools-group {
+  clip-path: inset(-6px -28px -6px 0px);
+}
+
+.pk-dock-wrap[data-edge='left'] .pk-tool-slot {
+  transform: translateX(-14px);
+}
+
+.pk-dock-wrap[data-edge='left'] .pk-tool-slot:hover:not(.selected) {
+  transform: translateX(-8px);
+}
+
+.pk-dock-wrap[data-edge='left'] .pk-tool-slot.selected {
+  transform: translateX(8px) scale(1.05);
+}
+
+.pk-dock-wrap[data-edge='left'] .pk-tool-visual {
+  transform: rotate(90deg);
+}
+
+/* Right-docked vertical: tools point LEFT into the canvas */
+.pk-dock-wrap[data-edge='right'] .pk-tools-group {
+  clip-path: inset(-6px 0px -6px -28px);
+}
+
+.pk-dock-wrap[data-edge='right'] .pk-tool-slot {
+  transform: translateX(14px);
+}
+
+.pk-dock-wrap[data-edge='right'] .pk-tool-slot:hover:not(.selected) {
+  transform: translateX(8px);
+}
+
+.pk-dock-wrap[data-edge='right'] .pk-tool-slot.selected {
+  transform: translateX(-8px) scale(1.05);
+}
+
+.pk-dock-wrap[data-edge='right'] .pk-tool-visual {
+  transform: rotate(-90deg);
+}
+
+.pk-capsule.vertical .pk-colors-group {
+  flex-direction: column;
+  width: 100%;
+  min-height: 0;
+  gap: 6px;
+}
+
+.pk-capsule.vertical .pk-swatch-strip {
+  flex-direction: column;
+  overflow-x: hidden;
+  overflow-y: auto;
+  max-width: none;
+  max-height: min(210px, 28dvh);
+  width: 100%;
+  padding: 5px 0;
+  gap: 8px;
+  touch-action: pan-y;
+}
+
+.pk-capsule.vertical .pk-tail-actions {
+  flex-direction: column;
+  gap: 6px;
 }
 
 .pk-color-dot {
@@ -823,12 +1138,16 @@ button:disabled {
   color: #ffffff;
 }
 
-/* Minimized Floating Pencil Bubble */
+/* Minimized Floating Pencil Bubble (shares live position with expanded dock) */
 .pk-dock-minimized-wrap {
-  position: absolute;
-  right: calc(16px + var(--safe-right));
-  bottom: calc(16px + var(--safe-bottom));
+  position: fixed;
   z-index: 40;
+  transition: left 0.22s cubic-bezier(0.22, 1, 0.36, 1), top 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: left, top;
+}
+
+.pk-dock-minimized-wrap.dragging {
+  transition: none;
 }
 
 .pk-minimized-btn {
@@ -1087,7 +1406,11 @@ button:disabled {
 
 .thickness-dot {
   border-radius: 50%;
-  border: 1px solid rgba(0, 0, 0, 0.12);
+  border: 1px solid rgba(0, 0, 0, 0.14);
+}
+
+:root[data-theme='dark'] .thickness-dot {
+  border-color: rgba(255, 255, 255, 0.28);
 }
 
 .ios-slider-row {
@@ -1194,6 +1517,45 @@ button:disabled {
 .opacity-chip.active {
   background: var(--ink);
   color: var(--ink-on-solid);
+}
+
+/* Apple Notes Trace Guide Popover */
+.trace-guide-popover {
+  bottom: calc(92px + var(--safe-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(282px, calc(100vw - 24px));
+  padding: 14px 16px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.trace-popover-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 38px;
+  padding: 0 12px;
+  border-radius: 11px;
+  background: var(--control-fill);
+  color: var(--ink-muted);
+  font-size: 0.84rem;
+  font-weight: 600;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.trace-popover-toggle.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.trace-popover-toggle-state {
+  margin-left: auto;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
 }
 
 /* Apple Notes Colors Popover */
@@ -2400,71 +2762,62 @@ button:disabled {
     height: 32px;
   }
 
-  /* Compact 2-tier floating PencilKit card on narrow phones */
-  .pk-dock-wrap {
-    bottom: calc(10px + var(--safe-bottom));
-    width: calc(100vw - 16px);
-    max-width: 440px;
+  /* Compact 2-tier floating PencilKit card on narrow phones (only when horizontal) */
+  .pk-dock-wrap.horizontal {
+    max-width: calc(100vw - 16px);
   }
 
-  .pk-capsule {
-    flex-direction: column;
+  .pk-capsule.horizontal {
+    flex-wrap: wrap;
     height: auto;
     border-radius: 24px;
-    padding: 0 10px 10px;
+    padding: 4px 10px 8px;
     gap: 6px;
+    justify-content: center;
   }
 
-  .pk-tools-group {
-    width: 100%;
-    height: 58px;
-    justify-content: space-around;
-    clip-path: inset(-26px -6px 0px -6px);
+  .pk-capsule.horizontal .pk-tools-group {
+    height: 54px;
+    clip-path: inset(-24px -6px 0px -6px);
   }
 
-  .pk-tool-slot {
-    width: 42px;
-    height: 58px;
+  .pk-capsule.horizontal .pk-tool-slot {
+    width: 36px;
+    height: 54px;
     transform: translateY(10px);
   }
 
-  .pk-tool-slot.selected {
+  .pk-capsule.horizontal .pk-tool-slot.selected {
     transform: translateY(-7px) scale(1.05);
   }
 
-  .pk-tool-visual {
-    width: 35px;
-    height: 77px;
-    margin-bottom: -19px;
+  .pk-capsule.horizontal .pk-tool-visual {
+    width: 32px;
+    height: 72px;
+    margin-bottom: -18px;
   }
 
-  .pk-divider {
-    width: calc(100% - 8px);
-    height: 0.5px;
+  .pk-capsule.horizontal .pk-divider {
+    display: none;
   }
 
-  .pk-colors-group {
+  .pk-capsule.horizontal .pk-colors-group {
     width: 100%;
     justify-content: space-between;
     gap: 6px;
   }
 
-  .pk-swatch-strip {
+  .pk-capsule.horizontal .pk-swatch-strip {
     max-width: none;
     flex: 1;
-    padding: 9px 8px;
-    gap: 10px;
+    padding: 6px 6px;
+    gap: 8px;
   }
 
   .pk-color-dot,
   .pk-add-dot {
-    width: 30px;
-    height: 30px;
-  }
-
-  .tool-options-popover,
-  .color-popover {
-    bottom: calc(130px + var(--safe-bottom));
+    width: 26px;
+    height: 26px;
   }
 
   .zoom-pill {
@@ -2525,46 +2878,44 @@ button:disabled {
 
 /* Compact Phone Landscape */
 @media (max-height: 500px) {
-  .pk-dock-wrap {
-    bottom: calc(6px + var(--safe-bottom));
-    width: auto;
+  .pk-dock-wrap.horizontal {
     max-width: calc(100vw - 20px);
   }
 
-  .pk-capsule {
-    flex-direction: row;
+  .pk-capsule.horizontal {
+    flex-wrap: nowrap;
     height: 54px;
     border-radius: var(--radius-pill);
-    padding: 0 10px 0 12px;
+    padding: 0 8px;
   }
 
-  .pk-tools-group {
-    width: auto;
+  .pk-capsule.horizontal .pk-tools-group {
     height: 54px;
   }
 
-  .pk-tool-slot {
-    width: 36px;
+  .pk-capsule.horizontal .pk-tool-slot {
+    width: 34px;
     height: 54px;
   }
 
-  .pk-tool-visual {
-    width: 32px;
-    height: 71px;
-    margin-bottom: -17px;
+  .pk-capsule.horizontal .pk-tool-visual {
+    width: 30px;
+    height: 68px;
+    margin-bottom: -16px;
   }
 
-  .pk-divider {
+  .pk-capsule.horizontal .pk-divider {
+    display: block;
     width: 1px;
-    height: 26px;
+    height: 24px;
   }
 
-  .pk-colors-group {
+  .pk-capsule.horizontal .pk-colors-group {
     width: auto;
   }
 
-  .pk-swatch-strip {
-    max-width: 34vw;
+  .pk-capsule.horizontal .pk-swatch-strip {
+    max-width: 24vw;
   }
 }
 

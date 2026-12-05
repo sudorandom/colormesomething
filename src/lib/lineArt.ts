@@ -658,6 +658,371 @@ function estimateSvgShapeArea(tag: string, attrs: string): number {
   return Math.max(1, (maxX - minX) * (maxY - minY));
 }
 
+const PASTELKI_INK_HEX = new Set([
+  '#4b4453',
+  '#3b3542',
+  '#2d2a32',
+  '#2b2730',
+  '#222222',
+  '#111111',
+  '#000000',
+  '#333333',
+  '#3e3846',
+  '#4a4453',
+  '#524859',
+]);
+
+function isPastelkiColoredSvg(svgText: string): boolean {
+  if (!/viewBox\s*=\s*["']0\s+0\s+100\s+100["']/i.test(svgText)) return false;
+  return /#4b4453|#3b3542|id\s*=\s*["']pk-/i.test(svgText);
+}
+
+/**
+ * Dedicated converter for Pastelki colored SVGs (tobob/pastelki-assets) loaded at runtime.
+ * Preserves #4B4453 ink eyes/nostrils/noses, turns colored structural strokes crisp #18181B,
+ * keeps double-stroke hollow tubes and rainbow arcs hollow, and outlines unstroked accent patches
+ * (such as cow spots, puppy muzzles, panda eye patches, and inner ears).
+ */
+function convertPastelkiSvgToLineArt(svg: string): string {
+  const STROKE_SCALE = 0.42;
+  const getAttr = (attrs: string, name: string): string | null => {
+    const m = attrs.match(new RegExp(`\\b${name}="([^"]*)"`, 'i'));
+    return m ? m[1] : null;
+  };
+  const setAttr = (attrs: string, name: string, value: string): string => {
+    const re = new RegExp(`\\b${name}="[^"]*"`, 'i');
+    return re.test(attrs) ? attrs.replace(re, `${name}="${value}"`) : `${attrs} ${name}="${value}"`;
+  };
+  const normHex = (raw: string | null): string | null => {
+    if (!raw) return null;
+    const low = raw.trim().toLowerCase();
+    if (low === 'white') return '#ffffff';
+    if (low === 'black') return '#000000';
+    if (/^#[0-9a-f]{3}$/.test(low)) {
+      return `#${low[1]}${low[1]}${low[2]}${low[2]}${low[3]}${low[3]}`;
+    }
+    return /^#[0-9a-f]{6}$/.test(low) ? low : null;
+  };
+  const hexLum = (hex: string): number => {
+    const rgb = parseColorStringToRgb(hex);
+    return rgb ? rgbLuminance(rgb[0], rgb[1], rgb[2]) : 255;
+  };
+  const fmtNum = (n: number): string => {
+    const r = Math.round(n * 100) / 100;
+    return Number.isInteger(r) ? String(r) : String(r);
+  };
+  const geomSig = (tag: string, attrs: string): string | null => {
+    if (tag === 'path') {
+      const d = getAttr(attrs, 'd');
+      return d ? `path:${d.replace(/\s+/g, ' ').trim()}` : null;
+    }
+    if (tag === 'line') {
+      const x1 = getAttr(attrs, 'x1');
+      const y1 = getAttr(attrs, 'y1');
+      const x2 = getAttr(attrs, 'x2');
+      const y2 = getAttr(attrs, 'y2');
+      return x1 != null && y1 != null && x2 != null && y2 != null
+        ? `line:${x1},${y1},${x2},${y2}`
+        : null;
+    }
+    if (tag === 'ellipse') {
+      const cx = getAttr(attrs, 'cx');
+      const cy = getAttr(attrs, 'cy');
+      const rx = getAttr(attrs, 'rx');
+      const ry = getAttr(attrs, 'ry');
+      return cx != null && cy != null && rx != null && ry != null
+        ? `ellipse:${cx},${cy},${rx},${ry}`
+        : null;
+    }
+    if (tag === 'circle') {
+      const cx = getAttr(attrs, 'cx');
+      const cy = getAttr(attrs, 'cy');
+      const r = getAttr(attrs, 'r');
+      return cx != null && cy != null && r != null ? `circle:${cx},${cy},${r}` : null;
+    }
+    if (tag === 'polyline') {
+      const pts = getAttr(attrs, 'points');
+      return pts ? `polyline:${pts.replace(/\s+/g, ' ').trim()}` : null;
+    }
+    return null;
+  };
+  const isTinyDot = (tag: string, attrs: string): boolean => {
+    if (tag === 'circle') return parseFloat(getAttr(attrs, 'r') || '99') <= 4.2;
+    if (tag === 'ellipse') {
+      return (
+        parseFloat(getAttr(attrs, 'rx') || '99') <= 4.2 &&
+        parseFloat(getAttr(attrs, 'ry') || '99') <= 4.2
+      );
+    }
+    return false;
+  };
+  const isBlushCheek = (tag: string, attrs: string): boolean => {
+    const id = (getAttr(attrs, 'id') || '').toLowerCase();
+    if (id.startsWith('pk-shade') || id.startsWith('pk-shine')) return true;
+    const fill = normHex(getAttr(attrs, 'fill'));
+    const opacity = getAttr(attrs, 'opacity');
+    if (fill === '#f4a3b4' && (tag === 'ellipse' || tag === 'circle' || tag === 'g')) {
+      if (opacity && parseFloat(opacity) < 0.95) return true;
+      if (tag === 'ellipse' && !getAttr(attrs, 'stroke')) {
+        return (
+          parseFloat(getAttr(attrs, 'rx') || '99') <= 4.5 &&
+          parseFloat(getAttr(attrs, 'ry') || '99') <= 3.5
+        );
+      }
+    }
+    return false;
+  };
+
+  let out = svg;
+  out = out.replace(/viewBox="0 0 100 100"/, 'width="120" height="120" viewBox="-10 -10 120 120"');
+  out = out.replace(/<g[^>]*id="pk-(?:shine|shade)[^"]*"[^>]*>[\s\S]*?<\/g>/gi, '');
+  out = out.replace(/<(path|ellipse|circle|rect|line)[^>]*id="pk-(?:shine|shade)[^"]*"[^>]*\/>/gi, '');
+  out = out.replace(/<g[^>]*fill="#F4A3B4"[^>]*>[\s\S]*?<\/g>/gi, '');
+
+  type SvgToken =
+    | { type: 'text'; raw: string }
+    | { type: 'close'; tag: string; raw: string }
+    | { type: 'open' | 'self'; tag: string; attrs: string; raw: string };
+
+  const tokens: SvgToken[] = [];
+  const tagRe = /<\/?[a-zA-Z][a-zA-Z0-9:-]*(?:\s+[^<>]*)?\/?>/g;
+  let lastIdx = 0;
+  let tm: RegExpExecArray | null;
+  while ((tm = tagRe.exec(out)) !== null) {
+    if (tm.index > lastIdx) tokens.push({ type: 'text', raw: out.slice(lastIdx, tm.index) });
+    const raw = tm[0];
+    if (raw.startsWith('</')) {
+      tokens.push({ type: 'close', tag: raw.slice(2, -1).trim().toLowerCase(), raw });
+    } else {
+      const selfClose = raw.endsWith('/>');
+      const inner = raw.slice(1, selfClose ? -2 : -1);
+      const spaceIdx = inner.search(/\s/);
+      const tag = (spaceIdx === -1 ? inner : inner.slice(0, spaceIdx)).toLowerCase();
+      const attrs = spaceIdx === -1 ? '' : inner.slice(spaceIdx);
+      tokens.push({ type: selfClose ? 'self' : 'open', tag, attrs, raw });
+    }
+    lastIdx = tm.index + raw.length;
+  }
+  if (lastIdx < out.length) tokens.push({ type: 'text', raw: out.slice(lastIdx) });
+
+  const stack: Array<{
+    stroke: string | null;
+    strokeWidth: string | null;
+    fill: string | null;
+    inDefs: boolean;
+    inEyeGroup: boolean;
+  }> = [{ stroke: null, strokeWidth: null, fill: null, inDefs: false, inEyeGroup: false }];
+
+  const parsed = tokens.map((tok, index) => {
+    const parent = stack[stack.length - 1];
+    const info = {
+      index,
+      tok,
+      parentStroke: parent.stroke,
+      parentStrokeWidth: parent.strokeWidth,
+      parentFill: parent.fill,
+      inDefs: parent.inDefs,
+      inEyeGroup: parent.inEyeGroup,
+    };
+    if (tok.type === 'open') {
+      const ownStroke = getAttr(tok.attrs, 'stroke');
+      const ownSw = getAttr(tok.attrs, 'stroke-width');
+      const ownFill = getAttr(tok.attrs, 'fill');
+      const ownId = (getAttr(tok.attrs, 'id') || '').toLowerCase();
+      stack.push({
+        stroke: ownStroke !== null ? ownStroke : parent.stroke,
+        strokeWidth: ownSw !== null ? ownSw : parent.strokeWidth,
+        fill: ownFill !== null ? ownFill : parent.fill,
+        inDefs: parent.inDefs || tok.tag === 'defs' || tok.tag === 'clippath' || tok.tag === 'mask',
+        inEyeGroup: parent.inEyeGroup || ownId.startsWith('pk-eye'),
+      });
+    } else if (tok.type === 'close' && stack.length > 1) {
+      stack.pop();
+    }
+    return info;
+  });
+
+  const lastOuterByGeom = new Map<string, { index: number; sw: number }>();
+  const tubeOuterMap = new Map<number, string>();
+  const tubeInnerSw = new Map<number, string>();
+  const strokedBodyFills = new Set<string>();
+  let hasDarkFilledShape = false;
+  let rainbowBackdropIdx = -1;
+
+  for (const item of parsed) {
+    const { tok, inDefs } = item;
+    if (inDefs || tok.type === 'text' || tok.type === 'close') continue;
+
+    const effStroke = getAttr(tok.attrs, 'stroke') ?? item.parentStroke;
+    const effSw = parseFloat(getAttr(tok.attrs, 'stroke-width') ?? item.parentStrokeWidth ?? '0');
+    const effFill = getAttr(tok.attrs, 'fill') ?? item.parentFill;
+    const fillHex = normHex(effFill);
+    const strokeHex = normHex(effStroke);
+
+    if (fillHex && PASTELKI_INK_HEX.has(fillHex) && (tok.tag === 'rect' || tok.tag === 'path')) {
+      hasDarkFilledShape = true;
+    }
+    if (
+      fillHex &&
+      fillHex !== '#ffffff' &&
+      !PASTELKI_INK_HEX.has(fillHex) &&
+      effStroke &&
+      effStroke !== 'none'
+    ) {
+      strokedBodyFills.add(fillHex);
+    }
+    if (
+      tok.tag === 'path' &&
+      strokeHex &&
+      (PASTELKI_INK_HEX.has(strokeHex) || hexLum(strokeHex) < 95) &&
+      effSw >= 25 &&
+      (getAttr(tok.attrs, 'd') || '').includes('A')
+    ) {
+      rainbowBackdropIdx = item.index;
+    }
+
+    const sig = geomSig(tok.tag, tok.attrs);
+    if (sig && effSw > 0 && effStroke && effStroke !== 'none' && (!effFill || effFill === 'none')) {
+      const isDarkStroke = strokeHex && (PASTELKI_INK_HEX.has(strokeHex) || hexLum(strokeHex) < 95);
+      const prevOuter = lastOuterByGeom.get(sig);
+      if (isDarkStroke && effSw >= 6) {
+        lastOuterByGeom.set(sig, { index: item.index, sw: effSw });
+      } else if (prevOuter && !isDarkStroke && prevOuter.sw > effSw) {
+        const mid = (prevOuter.sw + effSw) * 0.5;
+        const wall = 1.55;
+        tubeOuterMap.set(prevOuter.index, fmtNum(mid + wall));
+        tubeInnerSw.set(item.index, fmtNum(Math.max(1.2, mid - wall)));
+        lastOuterByGeom.delete(sig);
+      }
+    }
+  }
+
+  const outParts: string[] = [];
+  for (const item of parsed) {
+    const { tok, inDefs } = item;
+    if (tok.type === 'text' || tok.type === 'close' || inDefs || tok.tag === 'svg') {
+      outParts.push(tok.raw);
+      continue;
+    }
+    if (tok.type === 'self' && isBlushCheek(tok.tag, tok.attrs)) continue;
+
+    let attrs = tok.attrs;
+    const ownStroke = getAttr(attrs, 'stroke');
+    const ownSwStr = getAttr(attrs, 'stroke-width');
+    const ownFill = getAttr(attrs, 'fill');
+    const effStroke = ownStroke !== null ? ownStroke : item.parentStroke;
+    const effFill = ownFill !== null ? ownFill : item.parentFill;
+    const strokeHex = normHex(ownStroke);
+    const fillHex = normHex(ownFill);
+    const effSw = parseFloat(ownSwStr ?? item.parentStrokeWidth ?? '0');
+
+    if (rainbowBackdropIdx !== -1 && tok.tag === 'path') {
+      if (item.index === rainbowBackdropIdx) {
+        attrs = setAttr(attrs, 'stroke', '#18181B');
+        outParts.push(`<${tok.tag}${attrs}${tok.type === 'self' ? '/>' : '>'}`);
+        continue;
+      }
+      const d = getAttr(attrs, 'd') || '';
+      if (item.index > rainbowBackdropIdx && d.includes('A') && effFill === 'none' && effSw >= 5) {
+        const newSw = fmtNum(Math.max(3.6, effSw >= 9 ? effSw - 0.8 : effSw - 1.6));
+        attrs = setAttr(attrs, 'stroke', '#FFFFFF');
+        attrs = setAttr(attrs, 'stroke-width', newSw);
+        outParts.push(`<${tok.tag}${attrs}${tok.type === 'self' ? '/>' : '>'}`);
+        continue;
+      }
+      if (item.index > rainbowBackdropIdx && d.includes('A') && d.includes('Z') && !ownStroke && fillHex) {
+        continue;
+      }
+    }
+
+    if (tubeOuterMap.has(item.index)) {
+      if (ownStroke !== null) attrs = setAttr(attrs, 'stroke', '#18181B');
+      attrs = setAttr(attrs, 'stroke-width', tubeOuterMap.get(item.index)!);
+      outParts.push(`<${tok.tag}${attrs}${tok.type === 'self' ? '/>' : '>'}`);
+      continue;
+    }
+    if (tubeInnerSw.has(item.index)) {
+      attrs = setAttr(attrs, 'stroke', '#FFFFFF');
+      attrs = setAttr(attrs, 'stroke-width', tubeInnerSw.get(item.index)!);
+      outParts.push(`<${tok.tag}${attrs}${tok.type === 'self' ? '/>' : '>'}`);
+      continue;
+    }
+
+    if (
+      tok.type === 'self' &&
+      strokeHex === '#ffffff' &&
+      (!effFill || effFill === 'none') &&
+      !hasDarkFilledShape
+    ) {
+      continue;
+    }
+
+    if (ownStroke !== null && ownStroke !== 'none') {
+      attrs = setAttr(
+        attrs,
+        'stroke',
+        strokeHex === '#ffffff' && hasDarkFilledShape ? '#FFFFFF' : '#18181B',
+      );
+    }
+
+    if (ownSwStr !== null) {
+      const sw = parseFloat(ownSwStr);
+      if (!Number.isNaN(sw) && sw > 0) {
+        attrs = setAttr(attrs, 'stroke-width', fmtNum(Math.max(1.0, Math.min(2.4, sw * STROKE_SCALE))));
+      }
+    }
+
+    if (ownFill !== null && ownFill !== 'none') {
+      if (fillHex === '#ffffff') {
+        attrs = setAttr(attrs, 'fill', '#FFFFFF');
+      } else if (fillHex && PASTELKI_INK_HEX.has(fillHex)) {
+        attrs = setAttr(attrs, 'fill', '#18181B');
+      } else if (
+        fillHex &&
+        hexLum(fillHex) < 75 &&
+        tok.type === 'self' &&
+        isTinyDot(tok.tag, attrs) &&
+        (!effStroke || effStroke === 'none')
+      ) {
+        attrs = setAttr(attrs, 'fill', '#18181B');
+      } else {
+        attrs = setAttr(attrs, 'fill', '#FFFFFF');
+        const isUnstroked = !effStroke || effStroke === 'none';
+        const isShape = ['g', 'path', 'circle', 'ellipse', 'rect', 'polygon'].includes(tok.tag);
+        const isLargeEyePatch =
+          item.inEyeGroup &&
+          tok.tag === 'ellipse' &&
+          parseFloat(getAttr(attrs, 'rx') || '0') >= 6 &&
+          parseFloat(getAttr(attrs, 'ry') || '0') >= 6;
+        if (
+          isUnstroked &&
+          isShape &&
+          fillHex &&
+          fillHex !== '#ffffff' &&
+          ((!item.inEyeGroup && !strokedBodyFills.has(fillHex)) || isLargeEyePatch)
+        ) {
+          const op = getAttr(attrs, 'opacity');
+          if (!op || parseFloat(op) >= 0.9) {
+            attrs = setAttr(attrs, 'stroke', '#18181B');
+            attrs = setAttr(attrs, 'stroke-width', '1.26');
+            attrs = setAttr(attrs, 'stroke-linecap', 'round');
+            attrs = setAttr(attrs, 'stroke-linejoin', 'round');
+          }
+        }
+      }
+    }
+
+    if (tok.type === 'self' && getAttr(attrs, 'fill') === '#FFFFFF' && getAttr(attrs, 'opacity')) {
+      const op = parseFloat(getAttr(attrs, 'opacity')!);
+      if (op < 0.9 && (!effStroke || effStroke === 'none')) continue;
+    }
+
+    outParts.push(`<${tok.tag}${attrs}${tok.type === 'self' ? '/>' : '>'}`);
+  }
+
+  return outParts.join('');
+}
+
 /**
  * Detects colored vector illustrations (such as PokéAPI Dream World or Pastelki SVGs)
  * and converts them into crisp black-and-white coloring sheets while preserving linework
@@ -669,6 +1034,14 @@ export function convertColoredSvgToLineArt(svgText: string): {
   converted: boolean;
 } {
   const suggestedColors = extractPaletteFromSvg(svgText, 6);
+
+  if (isPastelkiColoredSvg(svgText)) {
+    return {
+      svg: convertPastelkiSvgToLineArt(svgText),
+      suggestedColors,
+      converted: true,
+    };
+  }
 
   // Inspect whether this SVG contains non-trivial colored fills or gradients
   let chromaticFillCount = 0;

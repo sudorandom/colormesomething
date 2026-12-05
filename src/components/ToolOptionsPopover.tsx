@@ -7,6 +7,7 @@ interface ToolOptionsPopoverProps {
   color: string;
   brushSize: number;
   opacity: number;
+  style?: React.CSSProperties;
   onChangeSize: (size: number) => void;
   onChangeOpacity: (opacity: number) => void;
   onClose: () => void;
@@ -36,6 +37,7 @@ export const ToolOptionsPopover: React.FC<ToolOptionsPopoverProps> = ({
   color,
   brushSize,
   opacity,
+  style,
   onChangeSize,
   onChangeOpacity,
   onClose,
@@ -48,6 +50,7 @@ export const ToolOptionsPopover: React.FC<ToolOptionsPopoverProps> = ({
       className="ios-popover tool-options-popover"
       role="dialog"
       aria-label={`${TOOL_TITLES[tool]} options`}
+      style={style}
       onPointerDown={(e) => e.stopPropagation()}
     >
       <div className="popover-header">

@@ -8,6 +8,7 @@ interface ColorPickerPopoverProps {
   editingSwatchIndex: number | null;
   canRemoveSwatch: boolean;
   sheetTitle: string;
+  style?: React.CSSProperties;
   onChange: (hex: string) => void;
   onAddSwatch: (hex: string) => void;
   onRemoveSwatch: (index: number) => void;
@@ -22,6 +23,7 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
   editingSwatchIndex,
   canRemoveSwatch,
   sheetTitle,
+  style,
   onChange,
   onAddSwatch,
   onRemoveSwatch,
@@ -80,6 +82,7 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
       className="ios-popover color-popover"
       role="dialog"
       aria-label="Colors"
+      style={style}
       onPointerDown={(e) => e.stopPropagation()}
     >
       <div className="popover-header">
