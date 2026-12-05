@@ -32,8 +32,8 @@ import {
   anchorFromDragCenter,
   computeClampedDockRect,
   computePopoverStyleForDock,
+  detectDockEdgeForDrag,
   detectDockEdgeForPoint,
-  detectDockEdgeForRect,
 } from '../dockLayout';
 import {
   computeThumbnailKey,
@@ -1096,13 +1096,22 @@ describe('PNG embedded stroke data', () => {
     expect(detectDockEdgeForPoint(990, 380, vp, 'bottom')).toBe('right');
     expect(detectDockEdgeForPoint(512, 70, vp, 'left')).toBe('top');
     expect(detectDockEdgeForPoint(512, 740, vp, 'right')).toBe('bottom');
-    // Bar must actually touch the side before flipping orientation
-    expect(detectDockEdgeForRect(20, 350, 700, 66, vp, 'bottom')).toBe('bottom');
-    expect(detectDockEdgeForRect(2, 350, 700, 66, vp, 'bottom')).toBe('left');
-    expect(detectDockEdgeForRect(322, 350, 700, 66, vp, 'bottom')).toBe('right');
-    expect(detectDockEdgeForRect(12, 70, 66, 560, vp, 'left')).toBe('left');
-    expect(detectDockEdgeForRect(12, 50, 66, 560, vp, 'left')).toBe('top');
-    expect(detectDockEdgeForRect(12, 210, 66, 560, vp, 'left')).toBe('bottom');
+    // Bar must touch the side AND pointer must enter the edge band; corners stay stable with zero oscillation
+    // Bumping right edge while pointer is still on the left handle stays horizontal (no 700px teleport!)
+    expect(detectDockEdgeForDrag(312, 350, 700, 66, 330, 383, vp, 'bottom')).toBe('bottom');
+    // Pushing pointer to the right edge flips cleanly to vertical right
+    expect(detectDockEdgeForDrag(312, 350, 700, 66, 995, 383, vp, 'bottom')).toBe('right');
+    // Dragging into bottom-right corner keeps current orientation (no ping-pong)
+    expect(detectDockEdgeForDrag(312, 690, 700, 66, 1002, 748, vp, 'bottom')).toBe('bottom');
+    expect(detectDockEdgeForDrag(946, 196, 66, 560, 1002, 748, vp, 'right')).toBe('right');
+    // Vertical bar touching opposite side immediately inverts left <-> right
+    expect(detectDockEdgeForDrag(946, 100, 66, 560, 975, 380, vp, 'left')).toBe('right');
+    expect(detectDockEdgeForDrag(12, 100, 66, 560, 45, 380, vp, 'right')).toBe('left');
+    // Horizontal bar touching top immediately inverts bottom -> top
+    expect(detectDockEdgeForDrag(160, 56, 700, 66, 510, 88, vp, 'bottom')).toBe('top');
+    // Vertical bar pushed into top/bottom edge band flips cleanly to horizontal
+    expect(detectDockEdgeForDrag(12, 56, 66, 560, 400, 72, vp, 'left')).toBe('top');
+    expect(detectDockEdgeForDrag(12, 196, 66, 560, 400, 744, vp, 'left')).toBe('bottom');
 
     // Dragging collapsed bubble into extreme bottom-right corner and expanding clamps cleanly inside viewport
     const cornerAnchor = anchorFromDragCenter(1018, 760, vp, 'bottom', true);

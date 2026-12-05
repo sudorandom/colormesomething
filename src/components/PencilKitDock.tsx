@@ -18,7 +18,7 @@ import { isLightColor } from '../lib/color';
 import {
   anchorFromDockRect,
   computeClampedDockRect,
-  detectDockEdgeForRect,
+  detectDockEdgeForDrag,
   getSafeBounds,
   orientationForEdge,
   type ClampedDockRect,
@@ -555,6 +555,8 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
   const [liveDragPos, setLiveDragPos] = useState<{
     left: number;
     top: number;
+    width: number;
+    height: number;
     edge: DockEdge;
     orientation: 'horizontal' | 'vertical';
   } | null>(null);
@@ -628,8 +630,8 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
   const clampedRect: ClampedDockRect = liveDragPos
     ? (() => {
         const { minX, maxX, minY, maxY } = getSafeBounds(viewport);
-        const w = Math.min(measuredSize.width, Math.max(1, maxX - minX));
-        const h = Math.min(measuredSize.height, Math.max(1, maxY - minY));
+        const w = Math.min(liveDragPos.width, Math.max(1, maxX - minX));
+        const h = Math.min(liveDragPos.height, Math.max(1, maxY - minY));
         return {
           left: Math.round(Math.min(Math.max(liveDragPos.left, minX), Math.max(minX, maxX - w))),
           top: Math.round(Math.min(Math.max(liveDragPos.top, minY), Math.max(minY, maxY - h))),
@@ -703,13 +705,22 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
 
     const vp = readViewportRect();
     const { minX, maxX, minY, maxY } = getSafeBounds(vp);
+    const curOrientation = orientationForEdge(drag.liveEdge);
     const liveRect = dockRef.current?.getBoundingClientRect();
-    let liveW = liveRect && liveRect.width > 0 ? liveRect.width : drag.width;
-    let liveH = liveRect && liveRect.height > 0 ? liveRect.height : drag.height;
+    const liveRectMatchesOrientation =
+      liveRect &&
+      liveRect.width > 0 &&
+      liveRect.height > 0 &&
+      (collapsed ||
+        (curOrientation === 'vertical'
+          ? liveRect.height >= liveRect.width
+          : liveRect.width >= liveRect.height));
+    const liveW = liveRectMatchesOrientation ? liveRect.width : drag.width;
+    const liveH = liveRectMatchesOrientation ? liveRect.height : drag.height;
 
-    // On the first move after an orientation flip, sync grab offset to the exact rendered bar rect
-    // so the bar stays glued under the pointer and never immediately overflows the perpendicular wall.
-    if (drag.justFlipped) {
+    // On the first move after React has actually rendered the flipped bar, sync grab offset
+    // to the exact rendered dimensions so the bar stays glued right under the pointer.
+    if (drag.justFlipped && liveRectMatchesOrientation) {
       drag.justFlipped = false;
       drag.width = liveW;
       drag.height = liveH;
@@ -721,20 +732,35 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
 
     const rawLeft = e.clientX - drag.offsetX;
     const rawTop = e.clientY - drag.offsetY;
-    const nextEdge = detectDockEdgeForRect(rawLeft, rawTop, liveW, liveH, vp, drag.liveEdge);
+    const clampedLeft = Math.min(Math.max(rawLeft, minX), Math.max(minX, maxX - liveW));
+    const clampedTop = Math.min(Math.max(rawTop, minY), Math.max(minY, maxY - liveH));
+
+    // Eliminate wall slack: when the bar is stopped by a screen edge, let the grab offset slide
+    // smoothly within the bar so pulling back responds immediately and reaching the edge feels natural.
+    if (rawLeft !== clampedLeft) {
+      drag.offsetX = Math.max(0, Math.min(liveW, e.clientX - clampedLeft));
+    }
+    if (rawTop !== clampedTop) {
+      drag.offsetY = Math.max(0, Math.min(liveH, e.clientY - clampedTop));
+    }
+
+    const nextEdge = detectDockEdgeForDrag(
+      clampedLeft,
+      clampedTop,
+      liveW,
+      liveH,
+      e.clientX,
+      e.clientY,
+      vp,
+      drag.liveEdge,
+    );
     const prevOrientation = orientationForEdge(drag.liveEdge);
     const nextOrientation = orientationForEdge(nextEdge);
 
     if (nextOrientation !== prevOrientation) {
       const est = lastExpandedSizeRef.current[nextOrientation];
-      const estW = collapsed
-        ? liveW
-        : Math.min(nextOrientation === 'vertical' ? est.width : est.width, Math.max(66, maxX - minX));
-      const estH = collapsed
-        ? liveH
-        : Math.min(nextOrientation === 'vertical' ? est.height : est.height, Math.max(66, maxY - minY));
-      liveW = estW;
-      liveH = estH;
+      const estW = collapsed ? liveW : Math.min(est.width, Math.max(66, maxX - minX));
+      const estH = collapsed ? liveH : Math.min(est.height, Math.max(66, maxY - minY));
       drag.width = estW;
       drag.height = estH;
       drag.justFlipped = !collapsed;
@@ -743,15 +769,15 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
       let flippedTop: number;
       if (nextEdge === 'left') {
         flippedLeft = minX;
-        flippedTop = e.clientY - Math.max(16, Math.min(estH - 16, drag.grabRatioAlongMain * estH));
+        flippedTop = e.clientY - estH / 2;
       } else if (nextEdge === 'right') {
         flippedLeft = Math.max(minX, maxX - estW);
-        flippedTop = e.clientY - Math.max(16, Math.min(estH - 16, drag.grabRatioAlongMain * estH));
+        flippedTop = e.clientY - estH / 2;
       } else if (nextEdge === 'top') {
-        flippedLeft = e.clientX - Math.max(16, Math.min(estW - 16, drag.grabRatioAlongMain * estW));
+        flippedLeft = e.clientX - estW / 2;
         flippedTop = minY;
       } else {
-        flippedLeft = e.clientX - Math.max(16, Math.min(estW - 16, drag.grabRatioAlongMain * estW));
+        flippedLeft = e.clientX - estW / 2;
         flippedTop = Math.max(minY, maxY - estH);
       }
 
@@ -762,9 +788,12 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
       drag.liveEdge = nextEdge;
       drag.lastLeft = clampedFlippedLeft;
       drag.lastTop = clampedFlippedTop;
+      setMeasuredSize({ width: estW, height: estH });
       setLiveDragPos({
         left: clampedFlippedLeft,
         top: clampedFlippedTop,
+        width: estW,
+        height: estH,
         edge: nextEdge,
         orientation: nextOrientation,
       });
@@ -772,13 +801,13 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
     }
 
     drag.liveEdge = nextEdge;
-    const clampedLeft = Math.min(Math.max(rawLeft, minX), Math.max(minX, maxX - liveW));
-    const clampedTop = Math.min(Math.max(rawTop, minY), Math.max(minY, maxY - liveH));
     drag.lastLeft = clampedLeft;
     drag.lastTop = clampedTop;
     setLiveDragPos({
       left: clampedLeft,
       top: clampedTop,
+      width: liveW,
+      height: liveH,
       edge: nextEdge,
       orientation: nextOrientation,
     });
@@ -792,8 +821,15 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
         suppressClickRef.current = true;
         const vp = readViewportRect();
         const rect = dockRef.current?.getBoundingClientRect();
-        const finalW = rect?.width ?? drag.width;
-        const finalH = rect?.height ?? drag.height;
+        const finalOrientation = orientationForEdge(drag.liveEdge);
+        const rectMatchesOrientation =
+          rect &&
+          rect.width > 0 &&
+          rect.height > 0 &&
+          (collapsed ||
+            (finalOrientation === 'vertical' ? rect.height >= rect.width : rect.width >= rect.height));
+        const finalW = rectMatchesOrientation ? rect.width : drag.width;
+        const finalH = rectMatchesOrientation ? rect.height : drag.height;
         const nextAnchor = anchorFromDockRect(
           drag.lastLeft,
           drag.lastTop,
@@ -933,9 +969,6 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
             e.stopPropagation();
             startDockDrag(e);
           }}
-          onPointerMove={moveDockDrag}
-          onPointerUp={endDockDrag}
-          onPointerCancel={endDockDrag}
         >
           {isVertical ? <GripHorizontal size={15} /> : <GripVertical size={15} />}
         </div>

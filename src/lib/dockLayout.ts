@@ -55,61 +55,74 @@ export function getSafeBounds(vp: ViewportRect) {
 }
 
 /**
- * Determines whether the dragged action bar itself has touched a viewport side
- * to switch orientation (horizontal <-> vertical) or edge alignment.
- * The bar must actually touch the side before flipping, and compares wall
- * penetration depth so corners never ping-pong between orientations.
+ * Determines the dock edge & orientation while dragging.
+ * - Same-orientation inversion (left <-> right when vertical, top <-> bottom when horizontal)
+ *   happens immediately whenever the bar touches the opposite edge (no room on the outside).
+ * - Cross-orientation flip (horizontal <-> vertical) requires BOTH the bar to touch that side
+ *   AND the pointer to reach the edge band, with corner hysteresis so corners never oscillate.
  */
-export function detectDockEdgeForRect(
-  rawLeft: number,
-  rawTop: number,
+export function detectDockEdgeForDrag(
+  clampedLeft: number,
+  clampedTop: number,
   width: number,
   height: number,
+  pointerX: number,
+  pointerY: number,
   vp: ViewportRect,
   currentEdge: DockEdge,
 ): DockEdge {
   const { minX, maxX, minY, maxY } = getSafeBounds(vp);
-  const rawRight = rawLeft + width;
-  const rawBottom = rawTop + height;
-
-  // Bar visually touches the side once pushed past the safe inset toward the screen border
-  const sideTouchThreshold = 8;
-  const topTouchThreshold = 4;
-
-  const overLeft = minX - rawLeft;
-  const overRight = rawRight - maxX;
-  const overTop = minY - rawTop;
-  const overBottom = rawBottom - maxY;
-
+  const clampedRight = clampedLeft + width;
+  const clampedBottom = clampedTop + height;
   const currentOrientation = orientationForEdge(currentEdge);
 
-  const candidates: Array<{ edge: DockEdge; over: number }> = [];
-  if (overLeft >= sideTouchThreshold) {
-    candidates.push({ edge: 'left', over: overLeft });
-  }
-  if (overRight >= sideTouchThreshold) {
-    candidates.push({ edge: 'right', over: overRight });
-  }
-  if (overTop >= topTouchThreshold) {
-    candidates.push({ edge: 'top', over: overTop });
-  }
-  if (overBottom >= sideTouchThreshold) {
-    candidates.push({ edge: 'bottom', over: overBottom });
-  }
+  const dLeft = Math.max(0, pointerX - minX);
+  const dRight = Math.max(0, maxX - pointerX);
+  const dTop = Math.max(0, pointerY - minY);
+  const dBottom = Math.max(0, maxY - pointerY);
 
-  if (candidates.length === 0) {
+  const touchTol = 2;
+  const touchLeft = clampedLeft <= minX + touchTol;
+  const touchRight = clampedRight >= maxX - touchTol;
+  const touchTop = clampedTop <= minY + touchTol;
+  const touchBottom = clampedBottom >= maxY - touchTol;
+
+  // Edge band narrower than the 66px bar thickness so flipping never teleports away from the pointer
+  const flipZone = 42;
+  const cornerHysteresis = 16;
+
+  if (currentOrientation === 'horizontal') {
+    const dCurAxis = Math.min(dTop, dBottom);
+    const canFlipLeft = touchLeft && dLeft <= flipZone && dLeft + cornerHysteresis < dCurAxis;
+    const canFlipRight = touchRight && dRight <= flipZone && dRight + cornerHysteresis < dCurAxis;
+    if (canFlipLeft && canFlipRight) {
+      return dLeft <= dRight ? 'left' : 'right';
+    }
+    if (canFlipLeft) return 'left';
+    if (canFlipRight) return 'right';
+
+    // Invert top <-> bottom whenever there is only room on the other side
+    const invertMargin = 16;
+    if (clampedTop - minY <= invertMargin && maxY - clampedBottom > invertMargin) return 'top';
+    if (maxY - clampedBottom <= invertMargin && clampedTop - minY > invertMargin) return 'bottom';
     return currentEdge;
   }
 
-  // Prefer the edge being pushed hardest; on exact tie keep current orientation to prevent flicker
-  candidates.sort((a, b) => {
-    if (Math.abs(b.over - a.over) > 1) return b.over - a.over;
-    const aSame = orientationForEdge(a.edge) === currentOrientation ? 1 : 0;
-    const bSame = orientationForEdge(b.edge) === currentOrientation ? 1 : 0;
-    return bSame - aSame;
-  });
+  // Currently vertical
+  const dCurAxis = Math.min(dLeft, dRight);
+  const canFlipTop = touchTop && dTop <= flipZone && dTop + cornerHysteresis < dCurAxis;
+  const canFlipBottom = touchBottom && dBottom <= flipZone && dBottom + cornerHysteresis < dCurAxis;
+  if (canFlipTop && canFlipBottom) {
+    return dTop <= dBottom ? 'top' : 'bottom';
+  }
+  if (canFlipTop) return 'top';
+  if (canFlipBottom) return 'bottom';
 
-  return candidates[0].edge;
+  // Invert left <-> right whenever there is only room on the other side
+  const invertMargin = 16;
+  if (clampedLeft - minX <= invertMargin && maxX - clampedRight > invertMargin) return 'left';
+  if (maxX - clampedRight <= invertMargin && clampedLeft - minX > invertMargin) return 'right';
+  return currentEdge;
 }
 
 /**
