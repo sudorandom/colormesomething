@@ -25,7 +25,7 @@ export interface StrokeAcousticTargets {
   playbackRate: number;
 }
 
-const MASTER_GAIN_LEVEL = 0.72;
+const MASTER_GAIN_LEVEL = 0.56;
 
 function clamp(v: number, min: number, max: number): number {
   return v < min ? min : v > max ? max : v;
@@ -154,7 +154,7 @@ export function computeStrokeAcousticTargets(
         primaryGain: env * 0.44,
         secondaryFreq: (1100 + speedNorm * 1400) * sizePitchScale,
         secondaryQ: 1.7,
-        secondaryGain: env * 0.2,
+        secondaryGain: env * 0.16,
         grainRate: 11 + speedNorm * 36,
         grainDepth: 0.42 + p * 0.2,
         playbackRate: 0.7 + speedNorm * 0.78,
