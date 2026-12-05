@@ -73,9 +73,13 @@ import {
   advanceInkSpeed,
   computeInkNibOffset,
   computeInkSpeedScale,
+  computeMarkerChiselOffset,
   createSeededRng,
   getStrokePreviewDiameterPx,
   INK_DEFAULT_SPEED,
+  MARKER_CHISEL_ANGLE,
+  MARKER_CHISEL_ASPECT,
+  samplePaperTooth,
 } from '../strokeRenderer';
 import {
   BLANK_SHEET,
@@ -612,6 +616,46 @@ describe('Color and deterministic RNG helpers', () => {
     const perp = computeInkNibOffset(-Math.sin(nibAngle), Math.cos(nibAngle), major, minor);
     expect(Math.hypot(perp.x, perp.y)).toBeCloseTo(major, 4);
     expect(Math.hypot(perp.x, perp.y)).toBeGreaterThan(Math.hypot(parallel.x, parallel.y) * 2.5);
+  });
+
+  it('gives Marker a broad chisel ribbon and Pencil deterministic paper tooth plus tilt shading', () => {
+    const major = 12;
+    const minor = major * MARKER_CHISEL_ASPECT;
+    const parallel = computeMarkerChiselOffset(
+      Math.cos(MARKER_CHISEL_ANGLE),
+      Math.sin(MARKER_CHISEL_ANGLE),
+      major,
+      minor,
+    );
+    const perp = computeMarkerChiselOffset(
+      -Math.sin(MARKER_CHISEL_ANGLE),
+      Math.cos(MARKER_CHISEL_ANGLE),
+      major,
+      minor,
+    );
+    // Sweeping perpendicular to the chisel produces a wider ribbon than sweeping along the edge
+    const normalParallelWidth = Math.abs(
+      parallel.x * -Math.sin(MARKER_CHISEL_ANGLE) + parallel.y * Math.cos(MARKER_CHISEL_ANGLE),
+    );
+    const normalPerpWidth = Math.abs(
+      perp.x * Math.cos(MARKER_CHISEL_ANGLE) + perp.y * Math.sin(MARKER_CHISEL_ANGLE),
+    );
+    expect(normalPerpWidth).toBeCloseTo(major, 4);
+    expect(normalParallelWidth).toBeCloseTo(minor, 4);
+    expect(normalPerpWidth).toBeGreaterThan(normalParallelWidth * 2);
+
+    // Pencil paper tooth is deterministic at the same canvas coordinate and varies across paper
+    const toothA = samplePaperTooth(123.4, 567.8);
+    expect(toothA).toBe(samplePaperTooth(123.4, 567.8));
+    expect(toothA).toBeGreaterThanOrEqual(0);
+    expect(toothA).toBeLessThanOrEqual(1);
+    const samples = new Set(Array.from({ length: 20 }, (_, i) => samplePaperTooth(i * 7.3, i * 11.1)));
+    expect(samples.size).toBeGreaterThan(10);
+
+    // Tilting Pencil widens it substantially for side shading
+    const uprightPencil = getStrokePreviewDiameterPx(0.02, 1000, StrokeTool.PENCIL, 0.5, 0);
+    const tiltedPencil = getStrokePreviewDiameterPx(0.02, 1000, StrokeTool.PENCIL, 0.5, 0.8);
+    expect(tiltedPencil).toBeGreaterThan(uprightPencil * 2.2);
   });
 
   it('makes ink pen thicker when moving slowly and thinner when moving quickly', () => {

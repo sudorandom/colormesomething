@@ -33,6 +33,8 @@ import {
   INK_DEFAULT_SPEED,
   INK_NIB_ANGLE,
   INK_NIB_ASPECT,
+  MARKER_CHISEL_ANGLE,
+  MARKER_CHISEL_ASPECT,
   renderLiveSegmentToScratch,
   type StrokePointLike,
 } from '../lib/strokeRenderer';
@@ -1679,11 +1681,14 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       : 0;
     const brushScreenDiameterPx = brushCanvasDiameterPx * view.scale;
     const isInkNibCursor = freehandTool === StrokeTool.PEN;
+    const isMarkerChiselCursor = freehandTool === StrokeTool.MARKER;
     const isEraserCursor = freehandTool === StrokeTool.ERASER;
     const cursorWidthPx = Math.max(4, brushScreenDiameterPx);
     const cursorHeightPx = isInkNibCursor
       ? Math.max(3, brushScreenDiameterPx * INK_NIB_ASPECT)
-      : cursorWidthPx;
+      : isMarkerChiselCursor
+        ? Math.max(4, brushScreenDiameterPx * MARKER_CHISEL_ASPECT)
+        : cursorWidthPx;
     const cursorFillColor = (() => {
       if (isEraserCursor) return 'rgba(255, 255, 255, 0.35)';
       const rgb = hexToRgb(color);
@@ -1906,10 +1911,13 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
                   style={{
                     width: `${cursorWidthPx.toFixed(1)}px`,
                     height: `${cursorHeightPx.toFixed(1)}px`,
+                    borderRadius: isMarkerChiselCursor ? '24%' : undefined,
                     backgroundColor: cursorFillColor,
                     transform: isInkNibCursor
                       ? `translate(-50%, -50%) rotate(${((INK_NIB_ANGLE * 180) / Math.PI).toFixed(1)}deg)`
-                      : 'translate(-50%, -50%)',
+                      : isMarkerChiselCursor
+                        ? `translate(-50%, -50%) rotate(${((MARKER_CHISEL_ANGLE * 180) / Math.PI).toFixed(1)}deg)`
+                        : 'translate(-50%, -50%)',
                   }}
                 />
                 {brushScreenDiameterPx >= 18 && <div className="brush-cursor-dot" />}
