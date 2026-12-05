@@ -9,7 +9,7 @@ No login, account, or sample files are required. All features open immediately o
 - Tap "Pages" (top left) to browse bundled coloring pages by category, open "My Book" saved drawings, or start a "Blank Page".
 - Use the bottom floating tool dock to switch between Tap-to-Fill, Pencil, Ink Pen, Marker, Crayon, and Eraser. Tap an active tool again for thickness and opacity, or tap the color wheel to mix and edit palette swatches.
 - Switch between "Color" and "Trace" in the top segmented control to trace outlines over a dimmed lightbox guide.
-- Open the top-right "..." menu to toggle Appearance (Auto/Light/Dark), Replay Steps, Print Page, Save Picture (.png), Import Image or Backup, or view Sheet Credits & Licenses.
+- Open the top-right "..." menu to toggle Appearance (Auto/Light/Dark), Replay Steps, Print Page, Save Picture (.png), Import Image, or view Sheet Credits & Licenses.
 
 4. External Services, Tools, and Platforms:
 Core functionality runs 100% locally on-device with no backend servers, no analytics, no ad networks, no authentication services, no payment processors, and no AI services. All bundled coloring sheets are packaged inside the app binary, and saved artworks stay in on-device browser storage (IndexedDB/localStorage). Optional network access is used only if a user manually imports a custom sheet pack URL or clicks an external credit/support link.

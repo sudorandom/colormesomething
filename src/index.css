@@ -2024,6 +2024,9 @@ button:disabled {
 .sheet-card {
   display: flex;
   flex-direction: column;
+  align-items: stretch;
+  width: 100%;
+  min-width: 0;
   background: var(--surface);
   border: 0.5px solid var(--glass-border);
   border-radius: 14px;
@@ -2042,7 +2045,11 @@ button:disabled {
 
 .sheet-card-thumb {
   position: relative;
+  width: 100%;
+  min-width: 0;
+  flex-shrink: 0;
   aspect-ratio: 1 / 1;
+  overflow: hidden;
   background: #ffffff;
   display: flex;
   align-items: center;
@@ -2086,12 +2093,16 @@ button:disabled {
   position: absolute;
   top: 8px;
   right: 8px;
-  padding: 2px 7px;
+  z-index: 1;
+  padding: 2px 8px;
   border-radius: var(--radius-pill);
   font-size: 0.68rem;
+  line-height: 1.25;
   font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
   text-transform: capitalize;
-  background: rgba(242, 242, 247, 0.92);
+  background: rgba(242, 242, 247, 0.94);
   color: #4a4a50;
 }
 
@@ -2150,6 +2161,8 @@ button:disabled {
 }
 
 .sheet-card-info {
+  width: 100%;
+  min-width: 0;
   padding: 9px 11px;
   display: flex;
   flex-direction: column;

@@ -7,6 +7,7 @@ import {
   FolderHeart,
   FolderPlus,
   IceCreamCone,
+  ImagePlus,
   LayoutGrid,
   Library,
   Link2,
@@ -816,7 +817,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                   onClick={() => sheetFileRef.current?.click()}
                   title="Import an image from your device"
                 >
-                  <Upload size={15} />
+                  <ImagePlus size={15} />
                   <span>{uploading ? 'Opening...' : 'Import'}</span>
                 </button>
               </>

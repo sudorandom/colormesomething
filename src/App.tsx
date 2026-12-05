@@ -6,6 +6,7 @@ import {
   Eye,
   EyeOff,
   FilePlus2,
+  ImagePlus,
   LayoutGrid,
   Monitor,
   Moon,
@@ -19,7 +20,6 @@ import {
   Sparkles,
   Sun,
   Undo2,
-  Upload,
 } from 'lucide-react';
 import {
   SavedArtworkSchema,
@@ -40,6 +40,12 @@ import {
   writeThemePreference,
   type ThemePreference,
 } from './lib/theme';
+import {
+  getElementAnchor,
+  printImageNatively,
+  sharePngIfSupported,
+  type PopoverAnchor,
+} from './lib/nativeBridge';
 import { parseAppRoute, pushAppRoute, type AppRoute } from './lib/appRoutes';
 import { renderArtworkPreviewCanvas } from './lib/artworkEngine';
 import { normalizeHex } from './lib/color';
@@ -132,6 +138,15 @@ const DEFAULT_TOOL_SIZES: Record<Exclude<DockToolId, 'fill'>, number> = {
   marker: 0.032,
   crayon: 0.04,
   eraser: 0.044,
+};
+
+const DEFAULT_TOOL_OPACITIES: Record<DockToolId, number> = {
+  fill: 1,
+  pencil: 0.75,
+  pen: 0.75,
+  marker: 0.75,
+  crayon: 0.75,
+  eraser: 1,
 };
 
 function dockToolToStrokeTool(tool: Exclude<DockToolId, 'fill'>): StrokeTool {
@@ -248,7 +263,8 @@ export function App() {
     initialStartup.selectedSwatchIndex,
   );
   const [editingSwatchIndex, setEditingSwatchIndex] = useState<number | null>(null);
-  const [opacity, setOpacity] = useState<number>(1);
+  const [toolOpacities, setToolOpacities] =
+    useState<Record<DockToolId, number>>(DEFAULT_TOOL_OPACITIES);
   const [guideOpacity, setGuideOpacity] = useState<number>(0.28);
   const [guideVisible, setGuideVisible] = useState<boolean>(true);
   const [recentColors, setRecentColors] = useState<string[]>([]);
@@ -803,6 +819,14 @@ export function App() {
     activeDockTool === 'fill' ? StrokeTool.MARKER : dockToolToStrokeTool(activeDockTool);
   const activeBrushSize =
     activeDockTool === 'fill' ? toolSizes.marker : toolSizes[activeDockTool];
+  const activeOpacity = toolOpacities[activeDockTool];
+
+  const handleChangeCurrentToolOpacity = useCallback(
+    (nextOpacity: number) => {
+      setToolOpacities((prev) => ({ ...prev, [activeDockTool]: nextOpacity }));
+    },
+    [activeDockTool],
+  );
 
   const closeAllPopovers = useCallback(() => {
     setColorPickerOpen(false);
@@ -1629,7 +1653,7 @@ export function App() {
   }, [artwork, traceMode, persistArtwork, showToast]);
 
   const handleDownloadPng = useCallback(
-    async (hideTraceGuide = false) => {
+    async (hideTraceGuide = false, anchor?: PopoverAnchor) => {
       setMenuOpen(false);
       const suffix = isBlankPage
         ? 'drawing'
@@ -1646,36 +1670,39 @@ export function App() {
           // Ignore background backfill errors gracefully
         });
       }
-      let rawBlob = await canvasRef.current?.exportPngBlob({ hideTraceGuide });
-      if (!rawBlob) {
+
+      let finalBlob: Blob | null = null;
+      const rawBlob = await canvasRef.current?.exportPngBlob({ hideTraceGuide });
+      if (rawBlob) {
+        try {
+          finalBlob = await embedArtworkInPngBlob(rawBlob, artworkToEmbed);
+        } catch {
+          finalBlob = rawBlob;
+        }
+      } else {
         const dataUrl = canvasRef.current?.exportPngDataUrl({ hideTraceGuide });
         if (!dataUrl) return;
         const rawBytes = dataUrlToUint8Array(dataUrl);
         try {
           const embedded = await embedArtworkInPng(rawBytes, artworkToEmbed);
-          downloadBlob(new Blob([new Uint8Array(embedded)], { type: 'image/png' }), filename);
+          finalBlob = new Blob([new Uint8Array(embedded)], { type: 'image/png' });
         } catch {
-          downloadBlob(new Blob([new Uint8Array(rawBytes)], { type: 'image/png' }), filename);
+          finalBlob = new Blob([new Uint8Array(rawBytes)], { type: 'image/png' });
         }
-        showToast(
-          isBlankPage || hideTraceGuide
-            ? 'Saved drawing PNG (editable)'
-            : 'Saved PNG with embedded drawing',
-        );
+      }
+
+      const shareResult = await sharePngIfSupported(
+        finalBlob,
+        filename,
+        artwork.sheetTitle || 'Color Me Something',
+        anchor,
+      );
+      if (shareResult === 'shared' || shareResult === 'cancelled') {
         return;
       }
 
-      try {
-        const embeddedBlob = await embedArtworkInPngBlob(rawBlob, artworkToEmbed);
-        downloadBlob(embeddedBlob, filename);
-      } catch {
-        downloadBlob(rawBlob, filename);
-      }
-      showToast(
-        isBlankPage || hideTraceGuide
-          ? 'Saved drawing PNG (editable)'
-          : 'Saved PNG with embedded drawing',
-      );
+      downloadBlob(finalBlob, filename);
+      showToast(isBlankPage || hideTraceGuide ? 'Saved drawing' : 'Saved picture');
     },
     [artwork, isBlankPage, traceMode, attachBaseSvgForPersistence, showToast],
   );
@@ -1954,34 +1981,46 @@ export function App() {
     }
   }, []);
 
-  const handlePrintPage = useCallback(() => {
-    setMenuOpen(false);
-    const dataUrl = preparePrintImage();
-    if (!dataUrl || !printImgRef.current) {
-      window.print();
-      return;
-    }
-    printInFlightRef.current = true;
-    const img = printImgRef.current;
-    const runPrint = () => {
-      requestAnimationFrame(() => {
+  const handlePrintPage = useCallback(
+    (anchor?: PopoverAnchor) => {
+      setMenuOpen(false);
+      const hideGuide = traceMode && totalSteps > 0;
+      const directDataUrl = canvasRef.current?.exportPngDataUrl({ hideTraceGuide: hideGuide });
+      if (
+        directDataUrl &&
+        printImageNatively(directDataUrl, artwork.sheetTitle || 'Color Me Something', anchor)
+      ) {
+        return;
+      }
+
+      const dataUrl = preparePrintImage();
+      if (!dataUrl || !printImgRef.current) {
         window.print();
-        window.setTimeout(() => {
-          if (printInFlightRef.current) {
-            cleanupPrintImage();
-          }
-        }, 1500);
-      });
-    };
-    if (typeof img.decode === 'function') {
-      img.decode().then(runPrint, runPrint);
-    } else if (img.complete) {
-      runPrint();
-    } else {
-      img.onload = runPrint;
-      img.onerror = runPrint;
-    }
-  }, [preparePrintImage, cleanupPrintImage]);
+        return;
+      }
+      printInFlightRef.current = true;
+      const img = printImgRef.current;
+      const runPrint = () => {
+        requestAnimationFrame(() => {
+          window.print();
+          window.setTimeout(() => {
+            if (printInFlightRef.current) {
+              cleanupPrintImage();
+            }
+          }, 1500);
+        });
+      };
+      if (typeof img.decode === 'function') {
+        img.decode().then(runPrint, runPrint);
+      } else if (img.complete) {
+        runPrint();
+      } else {
+        img.onload = runPrint;
+        img.onerror = runPrint;
+      }
+    },
+    [artwork.sheetTitle, traceMode, totalSteps, preparePrintImage, cleanupPrintImage],
+  );
 
   const handlePrintPageRef = useRef(handlePrintPage);
   handlePrintPageRef.current = handlePrintPage;
@@ -2128,7 +2167,7 @@ export function App() {
           <button
             type="button"
             className="notes-circle-btn hide-on-phone"
-            onClick={handlePrintPage}
+            onClick={(e) => handlePrintPage(getElementAnchor(e.currentTarget))}
             aria-label="Print page"
             title="Print coloring page"
           >
@@ -2138,9 +2177,9 @@ export function App() {
           <button
             type="button"
             className="notes-circle-btn hide-on-phone"
-            onClick={() => handleDownloadPng(traceMode)}
-            aria-label="Save image"
-            title={isBlankPage || traceMode ? 'Save my drawing (.png)' : 'Save picture (.png)'}
+            onClick={(e) => handleDownloadPng(traceMode, getElementAnchor(e.currentTarget))}
+            aria-label="Share or save image"
+            title={isBlankPage || traceMode ? 'Share or save my drawing (.png)' : 'Share or save picture (.png)'}
           >
             <Share size={17} strokeWidth={2} />
           </button>
@@ -2206,7 +2245,7 @@ export function App() {
           isFillTool={activeDockTool === 'fill'}
           freehandTool={freehandTool}
           color={color}
-          opacity={opacity}
+          opacity={activeOpacity}
           brushSize={activeBrushSize}
           guideOpacity={guideOpacity}
           guideVisible={guideVisible}
@@ -2256,7 +2295,7 @@ export function App() {
         <PencilKitDock
           activeTool={activeDockTool}
           color={color}
-          opacity={opacity}
+          opacity={activeOpacity}
           paletteColors={activePalette}
           selectedSwatchIndex={selectedSwatchIndex}
           eyedropperActive={eyedropperActive}
@@ -2294,9 +2333,9 @@ export function App() {
           tool={activeDockTool}
           color={color}
           brushSize={activeBrushSize}
-          opacity={opacity}
+          opacity={activeOpacity}
           onChangeSize={handleChangeCurrentToolSize}
-          onChangeOpacity={setOpacity}
+          onChangeOpacity={handleChangeCurrentToolOpacity}
           onClose={() => setToolOptionsOpen(false)}
         />
       )}
@@ -2439,7 +2478,7 @@ export function App() {
             type="button"
             className="menu-item"
             role="menuitem"
-            onClick={handlePrintPage}
+            onClick={(e) => handlePrintPage(getElementAnchor(e.currentTarget))}
           >
             <Printer size={17} />
             <span>Print Page</span>
@@ -2449,7 +2488,7 @@ export function App() {
             type="button"
             className="menu-item"
             role="menuitem"
-            onClick={() => handleDownloadPng(traceMode)}
+            onClick={(e) => handleDownloadPng(traceMode, getElementAnchor(e.currentTarget))}
           >
             <Download size={17} />
             <span>{isBlankPage || traceMode ? 'Save My Drawing (.png)' : 'Save Picture (.png)'}</span>
@@ -2464,8 +2503,8 @@ export function App() {
               menuImportRef.current?.click();
             }}
           >
-            <Upload size={17} />
-            <span>Import Image or Backup</span>
+            <ImagePlus size={17} />
+            <span>Import Image</span>
           </button>
 
           <button
