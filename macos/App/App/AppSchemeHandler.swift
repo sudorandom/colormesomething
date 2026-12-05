@@ -31,7 +31,17 @@ final class AppSchemeHandler: NSObject, WKURLSchemeHandler {
     }
 
     func webView(_ webView: WKWebView, start urlSchemeTask: WKURLSchemeTask) {
-        guard let requestURL = urlSchemeTask.request.url, let root = publicRoot else {
+        guard let requestURL = urlSchemeTask.request.url else {
+            urlSchemeTask.didFailWithError(NSError(domain: NSURLErrorDomain, code: NSURLErrorFileDoesNotExist))
+            return
+        }
+
+        if requestURL.path.hasPrefix("/__artworks/") {
+            serveStoredArtwork(requestURL: requestURL, urlSchemeTask: urlSchemeTask)
+            return
+        }
+
+        guard let root = publicRoot else {
             urlSchemeTask.didFailWithError(NSError(domain: NSURLErrorDomain, code: NSURLErrorFileDoesNotExist))
             return
         }
@@ -68,6 +78,48 @@ final class AppSchemeHandler: NSObject, WKURLSchemeHandler {
     }
 
     func webView(_ webView: WKWebView, stop urlSchemeTask: WKURLSchemeTask) {}
+
+    private func serveStoredArtwork(requestURL: URL, urlSchemeTask: WKURLSchemeTask) {
+        let rawName = String(requestURL.path.dropFirst("/__artworks/".count))
+        let decoded = rawName.removingPercentEncoding ?? rawName
+        let safeName = (decoded as NSString).lastPathComponent
+        guard !safeName.isEmpty,
+              !safeName.hasPrefix("."),
+              safeName.lowercased().hasSuffix(".png"),
+              let docsDir = try? FileManager.default.url(
+                for: .documentDirectory,
+                in: .userDomainMask,
+                appropriateFor: nil,
+                create: false
+              ) else {
+            urlSchemeTask.didFailWithError(NSError(domain: NSURLErrorDomain, code: NSURLErrorFileDoesNotExist))
+            return
+        }
+
+        let fileURL = docsDir.appendingPathComponent(safeName)
+        guard let data = try? Data(contentsOf: fileURL) else {
+            urlSchemeTask.didFailWithError(NSError(domain: NSURLErrorDomain, code: NSURLErrorFileDoesNotExist))
+            return
+        }
+
+        let headers: [String: String] = [
+            "Content-Type": "image/png",
+            "Content-Length": String(data.count),
+            "Cache-Control": "no-store",
+        ]
+        guard let response = HTTPURLResponse(
+            url: requestURL,
+            statusCode: 200,
+            httpVersion: "HTTP/1.1",
+            headerFields: headers
+        ) else {
+            urlSchemeTask.didFailWithError(NSError(domain: NSURLErrorDomain, code: NSURLErrorCannotParseResponse))
+            return
+        }
+        urlSchemeTask.didReceive(response)
+        urlSchemeTask.didReceive(data)
+        urlSchemeTask.didFinish()
+    }
 
     private func resolveFile(for rawPath: String, under root: URL) -> URL {
         let indexURL = root.appendingPathComponent("index.html")

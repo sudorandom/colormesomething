@@ -12,10 +12,10 @@
 #   public *;
 #}
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
-
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# Keep Capacitor plugin classes and @PluginMethod entrypoints in minified release builds
+-keep @com.getcapacitor.annotation.CapacitorPlugin class * {
+    *;
+}
+-keepclassmembers class com.colormesomething.app.ColorMeStoragePlugin {
+    *;
+}

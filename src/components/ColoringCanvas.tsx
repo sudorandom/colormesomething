@@ -41,6 +41,11 @@ import { isBlankSheetId, type CardCropPreset } from '../types/sheets';
 export interface ColoringCanvasHandle {
   exportPngDataUrl: (options?: { hideTraceGuide?: boolean }) => string | null;
   exportPngBlob: (options?: { hideTraceGuide?: boolean }) => Promise<Blob | null>;
+  capturePngBlob: (
+    expectedArtworkId: string,
+    expectedCursor: number,
+    options?: { hideTraceGuide?: boolean },
+  ) => Promise<Blob | null>;
   captureThumbnailDataUrl: (expectedArtworkId: string, maxDim?: number) => string | null;
   startReplay: () => void;
   stopReplay: () => void;
@@ -708,13 +713,18 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           const out = document.createElement('canvas');
           out.width = engine.lineArt.width;
           out.height = engine.lineArt.height;
-          const ctx = out.getContext('2d');
-          if (!ctx) return null;
-          engine.compositeForExport(ctx, {
-            traceMode: isTraceMode,
-            guideOpacity: options?.hideTraceGuide ? 0 : effectiveGuideOpacity,
-          });
-          return out.toDataURL('image/png');
+          try {
+            const ctx = out.getContext('2d');
+            if (!ctx) return null;
+            engine.compositeForExport(ctx, {
+              traceMode: isTraceMode,
+              guideOpacity: options?.hideTraceGuide ? 0 : effectiveGuideOpacity,
+            });
+            return out.toDataURL('image/png');
+          } finally {
+            out.width = 0;
+            out.height = 0;
+          }
         },
         exportPngBlob: async (options) => {
           flushLoadReveal();
@@ -724,13 +734,48 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           out.width = engine.lineArt.width;
           out.height = engine.lineArt.height;
           const ctx = out.getContext('2d');
-          if (!ctx) return null;
+          if (!ctx) {
+            out.width = 0;
+            out.height = 0;
+            return null;
+          }
           engine.compositeForExport(ctx, {
             traceMode: isTraceMode,
             guideOpacity: options?.hideTraceGuide ? 0 : effectiveGuideOpacity,
           });
           return new Promise<Blob | null>((resolve) => {
-            out.toBlob((blob) => resolve(blob), 'image/png');
+            out.toBlob((blob) => {
+              out.width = 0;
+              out.height = 0;
+              resolve(blob);
+            }, 'image/png');
+          });
+        },
+        capturePngBlob: async (expectedArtworkId, expectedCursor, options) => {
+          const engine = engineRef.current;
+          if (!engine || loading || replayProgress.active) return null;
+          if (artwork.id !== expectedArtworkId) return null;
+          const clampedExpected = Math.min(expectedCursor, artwork.operations.length);
+          if (engine.renderedCount !== clampedExpected) return null;
+          const out = document.createElement('canvas');
+          out.width = engine.lineArt.width;
+          out.height = engine.lineArt.height;
+          const ctx = out.getContext('2d');
+          if (!ctx) {
+            out.width = 0;
+            out.height = 0;
+            return null;
+          }
+          engine.compositeForExport(ctx, {
+            traceMode: isTraceMode,
+            guideOpacity: options?.hideTraceGuide ? 0 : effectiveGuideOpacity,
+          });
+          return new Promise<Blob | null>((resolve) => {
+            out.toBlob((blob) => {
+              out.width = 0;
+              out.height = 0;
+              resolve(blob);
+            }, 'image/png');
           });
         },
         captureThumbnailDataUrl: (expectedArtworkId, maxDim = 320) => {

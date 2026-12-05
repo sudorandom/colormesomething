@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import type { SavedArtwork } from '../gen/coloring/v1/artwork_pb';
 import { renderArtworkPreviewCanvas } from '../lib/artworkEngine';
+import { getElementAnchor, type PopoverAnchor } from '../lib/nativeBridge';
 import {
   buildSheetsFromFiles,
   customSheetToColoringSheet,
@@ -122,6 +123,8 @@ interface GalleryModalProps {
   viewState: GalleryViewState;
   onChangeViewState: (patch: Partial<GalleryViewState>) => void;
   savedArtworks: SavedArtworkListItem[];
+  savedArtworksLoaded: boolean;
+  savedCountHint?: number;
   customCategories: CustomCategory[];
   activeArtworkId: string;
   onSelectSheet: (sheet: ColoringSheet) => void;
@@ -131,7 +134,7 @@ interface GalleryModalProps {
   onUploadCustomSheet: (title: string, svg: string) => void;
   onSaveCustomCategory: (category: CustomCategory) => Promise<void>;
   onDeleteCustomCategory: (id: string) => Promise<void>;
-  onExportArchive: () => void;
+  onExportArchive: (anchor?: PopoverAnchor) => void;
   onImportArchive: (file: File) => void;
   onCacheThumbnail: (id: string, thumbnailKey: string, thumbnailDataUrl: string) => void;
   onClose: () => void;
@@ -264,6 +267,7 @@ const SheetThumbImg: React.FC<{
             src={src}
             alt={alt}
             decoding="async"
+            draggable={false}
             onLoad={() => {
               loadedThumbSrcs.add(src);
               setLoaded(true);
@@ -333,6 +337,8 @@ const SavedArtworkThumb: React.FC<{
           artwork.traceMode,
         );
         const dataUrl = thumbCanvas.toDataURL('image/jpeg', 0.85);
+        thumbCanvas.width = 0;
+        thumbCanvas.height = 0;
         setGeneratedUrl(dataUrl);
         onCacheThumbnail(artwork.id, computeThumbnailKey(artwork), dataUrl);
       })
@@ -360,7 +366,9 @@ const SavedArtworkThumb: React.FC<{
         justifyContent: 'center',
       }}
     >
-      {resolvedUrl && <img src={resolvedUrl} alt={artwork.sheetTitle} decoding="async" />}
+      {resolvedUrl && (
+        <img src={resolvedUrl} alt={artwork.sheetTitle} decoding="async" draggable={false} />
+      )}
     </div>
   );
 };
@@ -381,6 +389,8 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
   viewState,
   onChangeViewState,
   savedArtworks,
+  savedArtworksLoaded,
+  savedCountHint,
   customCategories,
   activeArtworkId,
   onSelectSheet,
@@ -806,7 +816,15 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
               onClick={() => setTab('saved')}
             >
               <FolderHeart size={15} />
-              <span>My Book ({savedArtworks.length})</span>
+              <span>
+                {savedArtworksLoaded
+                  ? `My Book (${savedArtworks.length})`
+                  : savedArtworks.length > 0
+                    ? `My Book (${savedArtworks.length})`
+                    : savedCountHint && savedCountHint > 0
+                      ? `My Book (${savedCountHint})`
+                      : 'My Book'}
+              </span>
             </button>
           </div>
 
@@ -1114,7 +1132,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                   type="button"
                   className="icon-btn"
                   disabled={savedArtworks.length === 0}
-                  onClick={onExportArchive}
+                  onClick={(e) => onExportArchive(getElementAnchor(e.currentTarget))}
                 >
                   <Download size={16} />
                   <span>Backup (.zip)</span>
@@ -1125,7 +1143,38 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
 
           <div ref={setSavedBodyEl} className="gallery-body" tabIndex={-1}>
             <div className="gallery-inner">
-              {savedArtworks.length === 0 ? (
+              {!savedArtworksLoaded && savedArtworks.length === 0 ? (
+                <div className="sheets-grid" aria-busy="true" aria-label="Loading saved drawings">
+                  {Array.from({ length: 24 }).map((_, idx) => (
+                    <div key={idx} className="sheet-card" aria-hidden="true">
+                      <div className="sheet-card-thumb">
+                        <div
+                          className="thumb-placeholder"
+                          style={{ width: '100%', height: '100%' }}
+                        />
+                      </div>
+                      <div className="sheet-card-info">
+                        <span className="sheet-card-name" style={{ opacity: 0 }}>
+                          Loading
+                        </span>
+                        <span className="sheet-card-sub" style={{ opacity: 0 }}>
+                          <span>Loading</span>
+                        </span>
+                      </div>
+                      <div className="saved-card-actions">
+                        <div
+                          className="thumb-placeholder"
+                          style={{ flex: 1, height: 32, borderRadius: 9 }}
+                        />
+                        <div
+                          className="thumb-placeholder"
+                          style={{ width: 32, height: 32, borderRadius: 9 }}
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : savedArtworks.length === 0 ? (
                 <div className="empty-state">
                   <h3>Your coloring book is empty</h3>
                   <p>

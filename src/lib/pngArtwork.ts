@@ -41,7 +41,7 @@ export function isPngBytes(bytes: Uint8Array): boolean {
   return true;
 }
 
-function uint8ArrayToBase64(bytes: Uint8Array): string {
+export function uint8ArrayToBase64(bytes: Uint8Array): string {
   const chunkSize = 0x8000;
   const parts: string[] = [];
   for (let i = 0; i < bytes.length; i += chunkSize) {
@@ -51,7 +51,7 @@ function uint8ArrayToBase64(bytes: Uint8Array): string {
   return btoa(parts.join(''));
 }
 
-function base64ToUint8Array(base64: string): Uint8Array {
+export function base64ToUint8Array(base64: string): Uint8Array {
   const binary = atob(base64);
   const out = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i++) {
@@ -189,6 +189,22 @@ export async function embedArtworkInPngBlob(pngBlob: Blob, artwork: SavedArtwork
   return new Blob([new Uint8Array(embedded)], { type: 'image/png' });
 }
 
+export async function decodeEmbeddedArtworkText(text: string): Promise<SavedArtwork | null> {
+  if (text.startsWith(GZB64_PREFIX)) {
+    const gzBytes = base64ToUint8Array(text.slice(GZB64_PREFIX.length));
+    const decoded = await decodeBackupBytes(gzBytes);
+    return decoded[0] ?? null;
+  }
+  if (text.startsWith(JSONB64_PREFIX)) {
+    const jsonBytes = base64ToUint8Array(text.slice(JSONB64_PREFIX.length));
+    return decodeArtworkJson(new TextDecoder().decode(jsonBytes));
+  }
+  if (text.startsWith(JSON_PREFIX)) {
+    return decodeArtworkJson(text.slice(JSON_PREFIX.length));
+  }
+  return decodeArtworkJson(text);
+}
+
 /**
  * Extracts an embedded `SavedArtwork` from a PNG's `squirrel-coloring-v1` `tEXt` chunk.
  * Returns `null` for plain PNGs or non-PNG files.
@@ -213,19 +229,7 @@ export async function extractArtworkFromPng(pngBytes: Uint8Array): Promise<Saved
         const keyword = readAscii(pngBytes, dataStart, nullIdx);
         if (keyword === PNG_ARTWORK_KEYWORD) {
           const text = readAscii(pngBytes, nullIdx + 1, dataEnd);
-          if (text.startsWith(GZB64_PREFIX)) {
-            const gzBytes = base64ToUint8Array(text.slice(GZB64_PREFIX.length));
-            const decoded = await decodeBackupBytes(gzBytes);
-            return decoded[0] ?? null;
-          }
-          if (text.startsWith(JSONB64_PREFIX)) {
-            const jsonBytes = base64ToUint8Array(text.slice(JSONB64_PREFIX.length));
-            return decodeArtworkJson(new TextDecoder().decode(jsonBytes));
-          }
-          if (text.startsWith(JSON_PREFIX)) {
-            return decodeArtworkJson(text.slice(JSON_PREFIX.length));
-          }
-          return decodeArtworkJson(text);
+          return decodeEmbeddedArtworkText(text);
         }
       }
     }

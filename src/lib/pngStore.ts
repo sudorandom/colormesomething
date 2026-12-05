@@ -1,0 +1,719 @@
+import { Capacitor } from '@capacitor/core';
+import type { SavedArtwork } from '../gen/coloring/v1/artwork_pb';
+import {
+  getAndroidNativeStoragePlugin,
+  type NativeStorageListEntry,
+  type NativeStorageReadResult,
+  type NativeStorageWriteResult,
+  type PopoverAnchor,
+} from './nativeBridge';
+import {
+  base64ToUint8Array,
+  decodeEmbeddedArtworkText,
+  extractArtworkFromPng,
+  uint8ArrayToBase64,
+} from './pngArtwork';
+
+export interface StoredPngArtwork {
+  filename: string;
+  artwork: SavedArtwork;
+  byteSize: number;
+  modifiedAtMs: number;
+  previewUrl?: string;
+}
+
+interface NativeStorageReplyHandler {
+  postMessage: (body: unknown) => Promise<unknown>;
+}
+
+interface WebKitStorageWindow extends Window {
+  webkit?: {
+    messageHandlers?: {
+      colorMeStorage?: NativeStorageReplyHandler;
+    };
+  };
+}
+
+type NativeListEntry = NativeStorageListEntry;
+type NativeWriteResult = NativeStorageWriteResult;
+type NativeReadResult = NativeStorageReadResult;
+
+interface OpfsFileWritable {
+  write: (data: BufferSource | Blob | string) => Promise<void>;
+  close: () => Promise<void>;
+}
+
+interface OpfsFileHandle {
+  kind: 'file';
+  name: string;
+  getFile: () => Promise<File>;
+  createWritable: () => Promise<OpfsFileWritable>;
+}
+
+interface OpfsDirectoryHandle {
+  kind: 'directory';
+  name: string;
+  getDirectoryHandle: (name: string, options?: { create?: boolean }) => Promise<OpfsDirectoryHandle>;
+  getFileHandle: (name: string, options?: { create?: boolean }) => Promise<OpfsFileHandle>;
+  removeEntry: (name: string) => Promise<void>;
+  values?: () => AsyncIterableIterator<OpfsFileHandle | OpfsDirectoryHandle>;
+  entries?: () => AsyncIterableIterator<[string, OpfsFileHandle | OpfsDirectoryHandle]>;
+}
+
+interface IdbPngRecord {
+  filename: string;
+  artworkId: string;
+  byteSize: number;
+  modifiedAtMs: number;
+  pngBytes: Uint8Array;
+}
+
+const PNG_DB_NAME = 'squirrel-coloring-pngs';
+const PNG_DB_VERSION = 1;
+const PNG_STORE_NAME = 'png-files';
+const OPFS_DIR_NAME = 'artworks';
+
+const knownFilenameByArtworkId = new Map<string, string>();
+const objectUrlCache = new Map<string, { modifiedAtMs: number; byteSize: number; url: string }>();
+const decodedPngCache = new Map<
+  string,
+  { modifiedAtMs: number; byteSize: number; artwork: SavedArtwork }
+>();
+
+let opfsDirPromise: Promise<OpfsDirectoryHandle | null> | null = null;
+
+function getNativeStorageHandler(): NativeStorageReplyHandler | null {
+  if (typeof window === 'undefined') return null;
+  const handler = (window as WebKitStorageWindow).webkit?.messageHandlers?.colorMeStorage;
+  return handler && typeof handler.postMessage === 'function' ? handler : null;
+}
+
+export function isNativePngStorageAvailable(): boolean {
+  return getNativeStorageHandler() !== null || getAndroidNativeStoragePlugin() !== null;
+}
+
+export function buildCanonicalPngFilename(artwork: SavedArtwork): string {
+  const rawTitle = artwork.sheetTitle || artwork.sheetId || 'drawing';
+  const slug =
+    rawTitle
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 42) || 'drawing';
+
+  const idChars = (artwork.id || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const shortId = (idChars.slice(-8) || 'art').padStart(4, '0');
+  return `${slug}-${shortId}.png`;
+}
+
+export function getKnownPngFilename(artworkId: string): string | undefined {
+  return knownFilenameByArtworkId.get(artworkId);
+}
+
+function resolveNativePreviewUrl(entry: {
+  filePath?: string;
+  previewUrl?: string;
+  modifiedAtMs: number;
+}): string | undefined {
+  if (entry.previewUrl) {
+    return entry.previewUrl;
+  }
+  if (entry.filePath) {
+    try {
+      const converted = Capacitor.convertFileSrc(entry.filePath);
+      const sep = converted.includes('?') ? '&' : '?';
+      return `${converted}${sep}v=${entry.modifiedAtMs}`;
+    } catch {
+      return undefined;
+    }
+  }
+  return undefined;
+}
+
+function getOrCreateObjectUrl(
+  filename: string,
+  modifiedAtMs: number,
+  byteSize: number,
+  blobOrBytes: Blob | Uint8Array,
+): string | undefined {
+  if (typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') {
+    return undefined;
+  }
+  const existing = objectUrlCache.get(filename);
+  if (existing && existing.modifiedAtMs === modifiedAtMs && existing.byteSize === byteSize) {
+    return existing.url;
+  }
+  if (existing) {
+    URL.revokeObjectURL(existing.url);
+  }
+  let blob: Blob;
+  if (blobOrBytes instanceof Blob) {
+    blob = blobOrBytes;
+  } else {
+    const copy = new Uint8Array(blobOrBytes.byteLength);
+    copy.set(blobOrBytes);
+    blob = new Blob([copy], { type: 'image/png' });
+  }
+  const url = URL.createObjectURL(blob);
+  objectUrlCache.set(filename, { modifiedAtMs, byteSize, url });
+  return url;
+}
+
+function revokeCachedObjectUrl(filename: string): void {
+  const existing = objectUrlCache.get(filename);
+  if (existing && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+    URL.revokeObjectURL(existing.url);
+  }
+  objectUrlCache.delete(filename);
+  decodedPngCache.delete(filename);
+}
+
+/**
+ * Extracts only the `squirrel-coloring-v1` `tEXt` chunk from a browser `File` by skipping `IDAT`
+ * pixel payloads via `File.slice()`, avoiding reading full raster image bytes on cold loads.
+ */
+async function extractArtworkFromPngFile(file: File): Promise<SavedArtwork | null> {
+  if (file.size <= 131_072) {
+    return extractArtworkFromPng(new Uint8Array(await file.arrayBuffer()));
+  }
+  const sigBytes = new Uint8Array(await file.slice(0, 8).arrayBuffer());
+  if (
+    sigBytes.length < 8 ||
+    sigBytes[0] !== 0x89 ||
+    sigBytes[1] !== 0x50 ||
+    sigBytes[2] !== 0x4e ||
+    sigBytes[3] !== 0x47
+  ) {
+    return null;
+  }
+
+  let offset = 8;
+  while (offset + 12 <= file.size) {
+    const headerBuf = await file.slice(offset, offset + 8).arrayBuffer();
+    if (headerBuf.byteLength < 8) break;
+    const view = new DataView(headerBuf);
+    const length = view.getUint32(0, false);
+    const headerBytes = new Uint8Array(headerBuf);
+    const type = String.fromCharCode(
+      headerBytes[4],
+      headerBytes[5],
+      headerBytes[6],
+      headerBytes[7],
+    );
+
+    if (type === 'tEXt' && length > 0 && offset + 12 + length <= file.size) {
+      const payload = new Uint8Array(await file.slice(offset + 8, offset + 8 + length).arrayBuffer());
+      const nullIdx = payload.indexOf(0);
+      if (nullIdx > 0) {
+        const keyword = String.fromCharCode(...payload.subarray(0, nullIdx));
+        if (keyword === 'squirrel-coloring-v1') {
+          const textBytes = payload.subarray(nullIdx + 1);
+          const chunkSize = 0x8000;
+          const parts: string[] = [];
+          for (let i = 0; i < textBytes.length; i += chunkSize) {
+            parts.push(
+              String.fromCharCode(...textBytes.subarray(i, Math.min(i + chunkSize, textBytes.length))),
+            );
+          }
+          return decodeEmbeddedArtworkText(parts.join(''));
+        }
+      }
+    }
+
+    if (type === 'IEND') break;
+    offset += 12 + length;
+  }
+  return null;
+}
+
+async function getOpfsArtworksDir(): Promise<OpfsDirectoryHandle | null> {
+  if (opfsDirPromise) return opfsDirPromise;
+  opfsDirPromise = (async () => {
+    try {
+      if (
+        typeof navigator === 'undefined' ||
+        !navigator.storage ||
+        typeof navigator.storage.getDirectory !== 'function'
+      ) {
+        return null;
+      }
+      // Safari 15-16 lacks main-thread FileSystemFileHandle.prototype.createWritable
+      if (
+        typeof FileSystemFileHandle === 'undefined' ||
+        typeof FileSystemFileHandle.prototype.createWritable !== 'function'
+      ) {
+        return null;
+      }
+      const root = (await navigator.storage.getDirectory()) as unknown as OpfsDirectoryHandle;
+      if (typeof root.getDirectoryHandle !== 'function') {
+        return null;
+      }
+      const dir = await root.getDirectoryHandle(OPFS_DIR_NAME, { create: true });
+      if (typeof dir.values !== 'function' && typeof dir.entries !== 'function') {
+        return null;
+      }
+      return dir;
+    } catch {
+      return null;
+    }
+  })();
+  return opfsDirPromise;
+}
+
+function openPngFallbackDb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(PNG_DB_NAME, PNG_DB_VERSION);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(PNG_STORE_NAME)) {
+        const store = db.createObjectStore(PNG_STORE_NAME, { keyPath: 'filename' });
+        store.createIndex('artworkId', 'artworkId', { unique: false });
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error ?? new Error('Failed to open PNG IndexedDB store'));
+  });
+}
+
+async function listOpfsPngFiles(dir: OpfsDirectoryHandle): Promise<StoredPngArtwork[]> {
+  const fileHandles: OpfsFileHandle[] = [];
+  const iter =
+    typeof dir.values === 'function'
+      ? dir.values()
+      : (async function* () {
+          if (typeof dir.entries === 'function') {
+            for await (const [, handle] of dir.entries()) {
+              yield handle;
+            }
+          }
+        })();
+
+  for await (const handle of iter) {
+    if (handle.kind === 'file' && handle.name.toLowerCase().endsWith('.png')) {
+      fileHandles.push(handle);
+    }
+  }
+
+  const decodedList = await Promise.all(
+    fileHandles.map(async (handle): Promise<StoredPngArtwork | null> => {
+      try {
+        const file = await handle.getFile();
+        const byteSize = file.size;
+        const modifiedAtMs = file.lastModified || 0;
+        const cached = decodedPngCache.get(handle.name);
+        let artwork: SavedArtwork | null;
+        if (cached && cached.modifiedAtMs === modifiedAtMs && cached.byteSize === byteSize) {
+          artwork = cached.artwork;
+        } else {
+          artwork = await extractArtworkFromPngFile(file);
+          if (artwork) {
+            decodedPngCache.set(handle.name, { modifiedAtMs, byteSize, artwork });
+          }
+        }
+        if (!artwork) return null;
+        knownFilenameByArtworkId.set(artwork.id, handle.name);
+        const effectiveModMs = modifiedAtMs || Number(artwork.updatedAtMs) || Date.now();
+        return {
+          filename: handle.name,
+          artwork,
+          byteSize,
+          modifiedAtMs: effectiveModMs,
+          previewUrl: getOrCreateObjectUrl(handle.name, effectiveModMs, byteSize, file),
+        };
+      } catch {
+        return null;
+      }
+    }),
+  );
+
+  const results: StoredPngArtwork[] = [];
+  const seenFilenames = new Set<string>();
+  for (const item of decodedList) {
+    if (item) {
+      seenFilenames.add(item.filename);
+      results.push(item);
+    }
+  }
+
+  for (const cachedName of Array.from(objectUrlCache.keys())) {
+    if (!seenFilenames.has(cachedName)) {
+      revokeCachedObjectUrl(cachedName);
+    }
+  }
+  return results;
+}
+
+async function listIdbPngFiles(): Promise<StoredPngArtwork[]> {
+  if (typeof indexedDB === 'undefined') return [];
+  const db = await openPngFallbackDb();
+  const records = await new Promise<IdbPngRecord[]>((resolve, reject) => {
+    const tx = db.transaction(PNG_STORE_NAME, 'readonly');
+    const req = tx.objectStore(PNG_STORE_NAME).getAll();
+    req.onsuccess = () => resolve((req.result as IdbPngRecord[]) ?? []);
+    req.onerror = () => reject(req.error ?? new Error('Failed to list PNG fallback store'));
+  });
+  db.close();
+
+  const decodedList = await Promise.all(
+    records.map(async (rec): Promise<StoredPngArtwork | null> => {
+      try {
+        const bytes =
+          rec.pngBytes instanceof Uint8Array ? rec.pngBytes : new Uint8Array(rec.pngBytes);
+        const cached = decodedPngCache.get(rec.filename);
+        let artwork: SavedArtwork | null;
+        if (
+          cached &&
+          cached.modifiedAtMs === rec.modifiedAtMs &&
+          cached.byteSize === bytes.byteLength
+        ) {
+          artwork = cached.artwork;
+        } else {
+          artwork = await extractArtworkFromPng(bytes);
+          if (artwork) {
+            decodedPngCache.set(rec.filename, {
+              modifiedAtMs: rec.modifiedAtMs,
+              byteSize: bytes.byteLength,
+              artwork,
+            });
+          }
+        }
+        if (!artwork) return null;
+        knownFilenameByArtworkId.set(artwork.id, rec.filename);
+        return {
+          filename: rec.filename,
+          artwork,
+          byteSize: bytes.byteLength,
+          modifiedAtMs: rec.modifiedAtMs,
+          previewUrl: getOrCreateObjectUrl(rec.filename, rec.modifiedAtMs, bytes.byteLength, bytes),
+        };
+      } catch {
+        return null;
+      }
+    }),
+  );
+
+  const results: StoredPngArtwork[] = [];
+  const seenFilenames = new Set<string>();
+  for (const item of decodedList) {
+    if (item) {
+      seenFilenames.add(item.filename);
+      results.push(item);
+    }
+  }
+
+  for (const cachedName of Array.from(objectUrlCache.keys())) {
+    if (!seenFilenames.has(cachedName)) {
+      revokeCachedObjectUrl(cachedName);
+    }
+  }
+  return results;
+}
+
+/**
+ * Lists all self-contained PNG artworks in app-specific storage
+ * (iOS/iPadOS Documents, macOS Documents, Android Pictures/ColorMeSomething, Web OPFS, or IDB fallback).
+ */
+export async function listStoredPngArtworks(): Promise<StoredPngArtwork[]> {
+  const native = getNativeStorageHandler();
+  const androidPlugin = !native ? getAndroidNativeStoragePlugin() : null;
+  if (native || androidPlugin) {
+    const reply = native
+      ? ((await native.postMessage({ action: 'listPngs' })) as { entries?: NativeListEntry[] })
+      : await androidPlugin!.listPngs();
+    const rawEntries = Array.isArray(reply?.entries) ? reply.entries : [];
+    const results: StoredPngArtwork[] = [];
+    for (const entry of rawEntries) {
+      if (!entry.embeddedText) continue;
+      try {
+        const artwork = await decodeEmbeddedArtworkText(entry.embeddedText);
+        if (!artwork) continue;
+        knownFilenameByArtworkId.set(artwork.id, entry.filename);
+        results.push({
+          filename: entry.filename,
+          artwork,
+          byteSize: entry.byteSize,
+          modifiedAtMs: entry.modifiedAtMs,
+          previewUrl: resolveNativePreviewUrl(entry),
+        });
+      } catch {
+        // Skip unreadable PNG metadata gracefully
+      }
+    }
+    return results;
+  }
+
+  const opfsDir = await getOpfsArtworksDir();
+  if (opfsDir) {
+    return listOpfsPngFiles(opfsDir);
+  }
+
+  return listIdbPngFiles();
+}
+
+/**
+ * Writes a self-contained PNG (with embedded `squirrel-coloring-v1` stroke history)
+ * into app-specific storage, keeping existing user-chosen filenames when present.
+ */
+export async function writeStoredPngArtwork(
+  artwork: SavedArtwork,
+  pngBytes: Uint8Array,
+): Promise<StoredPngArtwork> {
+  const existingFilename = knownFilenameByArtworkId.get(artwork.id);
+  const filename = existingFilename ?? buildCanonicalPngFilename(artwork);
+
+  const native = getNativeStorageHandler();
+  const androidPlugin = !native ? getAndroidNativeStoragePlugin() : null;
+  if (native || androidPlugin) {
+    const base64 = uint8ArrayToBase64(pngBytes);
+    const replaceFilename =
+      existingFilename && existingFilename !== filename ? existingFilename : undefined;
+    const reply = native
+      ? ((await native.postMessage({
+          action: 'writePng',
+          filename,
+          base64,
+          ...(replaceFilename ? { replaceFilename } : {}),
+        })) as NativeWriteResult)
+      : await androidPlugin!.writePng({
+          filename,
+          base64,
+          ...(replaceFilename ? { replaceFilename } : {}),
+        });
+    const savedName = reply?.filename || filename;
+    const modifiedAtMs = reply?.modifiedAtMs ?? Date.now();
+    knownFilenameByArtworkId.set(artwork.id, savedName);
+    return {
+      filename: savedName,
+      artwork,
+      byteSize: reply?.byteSize ?? pngBytes.byteLength,
+      modifiedAtMs,
+      previewUrl: resolveNativePreviewUrl({
+        filePath: reply?.filePath,
+        previewUrl: reply?.previewUrl,
+        modifiedAtMs,
+      }),
+    };
+  }
+
+  const opfsDir = await getOpfsArtworksDir();
+  if (opfsDir) {
+    const fileHandle = await opfsDir.getFileHandle(filename, { create: true });
+    const writable = await fileHandle.createWritable();
+    const copy = new Uint8Array(pngBytes.byteLength);
+    copy.set(pngBytes);
+    await writable.write(copy);
+    await writable.close();
+    if (existingFilename && existingFilename !== filename) {
+      await opfsDir.removeEntry(existingFilename).catch(() => {});
+      revokeCachedObjectUrl(existingFilename);
+    }
+    const modifiedAtMs = Date.now();
+    knownFilenameByArtworkId.set(artwork.id, filename);
+    decodedPngCache.set(filename, { modifiedAtMs, byteSize: pngBytes.byteLength, artwork });
+    return {
+      filename,
+      artwork,
+      byteSize: pngBytes.byteLength,
+      modifiedAtMs,
+      previewUrl: getOrCreateObjectUrl(filename, modifiedAtMs, pngBytes.byteLength, copy),
+    };
+  }
+
+  const db = await openPngFallbackDb();
+  const modifiedAtMs = Date.now();
+  const copy = new Uint8Array(pngBytes.byteLength);
+  copy.set(pngBytes);
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(PNG_STORE_NAME, 'readwrite');
+    const store = tx.objectStore(PNG_STORE_NAME);
+    store.put({
+      filename,
+      artworkId: artwork.id,
+      byteSize: copy.byteLength,
+      modifiedAtMs,
+      pngBytes: copy,
+    } satisfies IdbPngRecord);
+    if (existingFilename && existingFilename !== filename) {
+      store.delete(existingFilename);
+    }
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error ?? new Error('Failed to write PNG fallback store'));
+  });
+  db.close();
+  if (existingFilename && existingFilename !== filename) {
+    revokeCachedObjectUrl(existingFilename);
+  }
+  knownFilenameByArtworkId.set(artwork.id, filename);
+  decodedPngCache.set(filename, { modifiedAtMs, byteSize: copy.byteLength, artwork });
+  return {
+    filename,
+    artwork,
+    byteSize: copy.byteLength,
+    modifiedAtMs,
+    previewUrl: getOrCreateObjectUrl(filename, modifiedAtMs, copy.byteLength, copy),
+  };
+}
+
+export async function readStoredPngByFilename(filename: string): Promise<Uint8Array | null> {
+  const native = getNativeStorageHandler();
+  const androidPlugin = !native ? getAndroidNativeStoragePlugin() : null;
+  if (native || androidPlugin) {
+    try {
+      const reply = native
+        ? ((await native.postMessage({
+            action: 'readPng',
+            filename,
+          })) as NativeReadResult)
+        : await androidPlugin!.readPng({ filename });
+      if (!reply?.base64) return null;
+      return base64ToUint8Array(reply.base64);
+    } catch {
+      return null;
+    }
+  }
+
+  const opfsDir = await getOpfsArtworksDir();
+  if (opfsDir) {
+    try {
+      const handle = await opfsDir.getFileHandle(filename);
+      const file = await handle.getFile();
+      return new Uint8Array(await file.arrayBuffer());
+    } catch {
+      return null;
+    }
+  }
+
+  if (typeof indexedDB === 'undefined') return null;
+  const db = await openPngFallbackDb();
+  const record = await new Promise<IdbPngRecord | undefined>((resolve, reject) => {
+    const tx = db.transaction(PNG_STORE_NAME, 'readonly');
+    const req = tx.objectStore(PNG_STORE_NAME).get(filename);
+    req.onsuccess = () => resolve(req.result as IdbPngRecord | undefined);
+    req.onerror = () => reject(req.error ?? new Error('Failed to read PNG fallback store'));
+  });
+  db.close();
+  if (!record?.pngBytes) return null;
+  return record.pngBytes instanceof Uint8Array
+    ? record.pngBytes
+    : new Uint8Array(record.pngBytes);
+}
+
+export async function readStoredPngById(
+  artworkId: string,
+): Promise<{ filename: string; bytes: Uint8Array } | null> {
+  let filename = knownFilenameByArtworkId.get(artworkId);
+  if (!filename) {
+    const all = await listStoredPngArtworks();
+    const match = all.find((item) => item.artwork.id === artworkId);
+    filename = match?.filename;
+  }
+  if (!filename) return null;
+  const bytes = await readStoredPngByFilename(filename);
+  if (!bytes) return null;
+  return { filename, bytes };
+}
+
+export async function deleteStoredPngById(artworkId: string): Promise<void> {
+  let filename = knownFilenameByArtworkId.get(artworkId);
+  if (!filename) {
+    const all = await listStoredPngArtworks();
+    const match = all.find((item) => item.artwork.id === artworkId);
+    filename = match?.filename;
+  }
+  if (!filename) return;
+  knownFilenameByArtworkId.delete(artworkId);
+  revokeCachedObjectUrl(filename);
+
+  const native = getNativeStorageHandler();
+  if (native) {
+    await native.postMessage({ action: 'deletePng', filename }).catch(() => {});
+    return;
+  }
+
+  const androidPlugin = getAndroidNativeStoragePlugin();
+  if (androidPlugin) {
+    await androidPlugin.deletePng({ filename }).catch(() => {});
+    return;
+  }
+
+  const opfsDir = await getOpfsArtworksDir();
+  if (opfsDir) {
+    await opfsDir.removeEntry(filename).catch(() => {});
+    return;
+  }
+
+  if (typeof indexedDB === 'undefined') return;
+  const db = await openPngFallbackDb();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(PNG_STORE_NAME, 'readwrite');
+    tx.objectStore(PNG_STORE_NAME).delete(filename);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error ?? new Error('Failed to delete PNG fallback store'));
+  });
+  db.close();
+}
+
+/**
+ * Shares a PNG already stored on disk via native shell (iOS/iPadOS Share Sheet, macOS NSSavePanel,
+ * or Android Share Sheet) without sending base64 image payloads over WebView IPC.
+ */
+export async function shareStoredPngNatively(
+  filename: string,
+  exportName: string,
+  anchor?: PopoverAnchor,
+): Promise<'shared' | 'cancelled' | 'unsupported'> {
+  const native = getNativeStorageHandler();
+  if (native) {
+    const reply = (await native.postMessage({
+      action: 'shareStoredPng',
+      filename,
+      exportName,
+      anchorX: anchor?.x,
+      anchorY: anchor?.y,
+    })) as { status?: string };
+    if (reply?.status === 'cancelled') return 'cancelled';
+    return 'shared';
+  }
+
+  const androidPlugin = getAndroidNativeStoragePlugin();
+  if (androidPlugin) {
+    const reply = await androidPlugin.shareStoredPng({ filename, exportName });
+    if (reply?.status === 'cancelled') return 'cancelled';
+    return 'shared';
+  }
+
+  return 'unsupported';
+}
+
+/**
+ * Builds and shares/saves a STORE ZIP archive directly on disk from stored PNGs via native shell
+ * (iOS/iPadOS Share Sheet, macOS NSSavePanel, or Android Share Sheet), avoiding JS canvas VRAM
+ * limits and base64 IPC.
+ */
+export async function exportStoredBookZipNatively(
+  entries: Array<{ filename: string; archiveName: string }>,
+  zipFilename: string,
+  anchor?: PopoverAnchor,
+): Promise<'shared' | 'cancelled' | 'unsupported'> {
+  const native = getNativeStorageHandler();
+  if (native) {
+    const reply = (await native.postMessage({
+      action: 'exportZip',
+      zipFilename,
+      entries,
+      anchorX: anchor?.x,
+      anchorY: anchor?.y,
+    })) as { status?: string; count?: number };
+    if (reply?.status === 'cancelled') return 'cancelled';
+    return 'shared';
+  }
+
+  const androidPlugin = getAndroidNativeStoragePlugin();
+  if (androidPlugin) {
+    const reply = await androidPlugin.exportZip({ zipFilename, entries });
+    if (reply?.status === 'cancelled') return 'cancelled';
+    return 'shared';
+  }
+
+  return 'unsupported';
+}

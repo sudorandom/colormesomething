@@ -52,6 +52,8 @@ export class ArtworkEngine {
   readonly paintCtx: CanvasRenderingContext2D;
   readonly scratchCanvas: HTMLCanvasElement;
   readonly scratchCtx: CanvasRenderingContext2D;
+  private readonly ownsPaintCanvas: boolean;
+  private readonly ownsScratchCanvas: boolean;
   private eraserBaseCanvas: HTMLCanvasElement | null = null;
   private eraserBaseCtx: CanvasRenderingContext2D | null = null;
 
@@ -65,6 +67,7 @@ export class ArtworkEngine {
   ) {
     this.lineArt = lineArt;
 
+    this.ownsPaintCanvas = !targetPaintCanvas;
     this.paintCanvas = targetPaintCanvas ?? document.createElement('canvas');
     this.paintCanvas.width = lineArt.width;
     this.paintCanvas.height = lineArt.height;
@@ -74,6 +77,7 @@ export class ArtworkEngine {
     if (!pCtx) throw new Error('2D context unavailable');
     this.paintCtx = pCtx;
 
+    this.ownsScratchCanvas = !targetScratchCanvas;
     this.scratchCanvas = targetScratchCanvas ?? document.createElement('canvas');
     this.scratchCanvas.width = lineArt.width;
     this.scratchCanvas.height = lineArt.height;
@@ -96,6 +100,14 @@ export class ArtworkEngine {
       this.eraserBaseCanvas.height = 0;
       this.eraserBaseCanvas = null;
       this.eraserBaseCtx = null;
+    }
+    if (this.ownsPaintCanvas) {
+      this.paintCanvas.width = 0;
+      this.paintCanvas.height = 0;
+    }
+    if (this.ownsScratchCanvas) {
+      this.scratchCanvas.width = 0;
+      this.scratchCanvas.height = 0;
     }
   }
 
@@ -397,6 +409,9 @@ export class ArtworkEngine {
       return thumb.toDataURL('image/jpeg', 0.85);
     } catch {
       return null;
+    } finally {
+      thumb.width = 0;
+      thumb.height = 0;
     }
   }
 

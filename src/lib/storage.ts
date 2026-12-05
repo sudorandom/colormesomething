@@ -14,6 +14,14 @@ import {
 } from '../gen/coloring/v1/artwork_pb';
 import { isBlankSheetId } from '../types/sheets';
 import { getAppVersion } from './appVersion';
+import { embedArtworkInPng, extractArtworkFromPng } from './pngArtwork';
+import {
+  deleteStoredPngById,
+  listStoredPngArtworks,
+  readStoredPngById,
+  writeStoredPngArtwork,
+  type StoredPngArtwork,
+} from './pngStore';
 
 const DB_NAME = 'squirrel-coloring-db';
 const DB_VERSION = 1;
@@ -140,6 +148,77 @@ export interface SavedArtworkListItem {
   artwork: SavedArtwork;
   byteSize: number;
   thumbnailDataUrl?: string;
+  /** Canonical PNG filename in app-specific storage when synced */
+  pngFilename?: string;
+  /** Direct preview URL for the canonical stored PNG image */
+  pngPreviewUrl?: string;
+  /** True when the IndexedDB stroke journal has edits not yet flushed into a canonical PNG */
+  needsPngSync?: boolean;
+}
+
+export function isJournalNewerThanPng(journal: SavedArtwork, png: SavedArtwork): boolean {
+  if (journal.updatedAtMs > png.updatedAtMs) return true;
+  if (journal.updatedAtMs < png.updatedAtMs) return false;
+  const journalSaves = journal.metadata?.saveCount ?? 0;
+  const pngSaves = png.metadata?.saveCount ?? 0;
+  if (journalSaves > pngSaves) return true;
+  if (journalSaves < pngSaves) return false;
+  return (
+    journal.cursor !== png.cursor ||
+    journal.operations.length !== png.operations.length ||
+    journal.traceMode !== png.traceMode
+  );
+}
+
+/**
+ * Merges canonical PNG files stored on disk with any dirty/unflushed IndexedDB journal records
+ * (or legacy pre-migration records). Newer edits in the journal always win so zero strokes are lost.
+ */
+export function mergeStoredPngsAndJournal(
+  pngEntries: readonly StoredPngArtwork[],
+  journalEntries: readonly SavedArtworkListItem[],
+): SavedArtworkListItem[] {
+  const merged = new Map<string, SavedArtworkListItem>();
+
+  for (const png of pngEntries) {
+    const existing = merged.get(png.artwork.id);
+    if (!existing || png.artwork.updatedAtMs >= existing.artwork.updatedAtMs) {
+      merged.set(png.artwork.id, {
+        artwork: png.artwork,
+        byteSize: png.byteSize,
+        thumbnailDataUrl: png.previewUrl,
+        pngFilename: png.filename,
+        pngPreviewUrl: png.previewUrl,
+        needsPngSync: false,
+      });
+    }
+  }
+
+  for (const journal of journalEntries) {
+    const existing = merged.get(journal.artwork.id);
+    if (!existing) {
+      merged.set(journal.artwork.id, {
+        ...journal,
+        needsPngSync: true,
+      });
+      continue;
+    }
+
+    if (isJournalNewerThanPng(journal.artwork, existing.artwork)) {
+      merged.set(journal.artwork.id, {
+        artwork: journal.artwork,
+        byteSize: journal.byteSize,
+        thumbnailDataUrl: journal.thumbnailDataUrl ?? existing.pngPreviewUrl,
+        pngFilename: existing.pngFilename,
+        pngPreviewUrl: existing.pngPreviewUrl,
+        needsPngSync: true,
+      });
+    }
+  }
+
+  const list = Array.from(merged.values());
+  list.sort((a, b) => Number(b.artwork.updatedAtMs - a.artwork.updatedAtMs));
+  return list;
 }
 
 export function computeThumbnailKey(artwork: SavedArtwork): string {
@@ -412,6 +491,55 @@ export async function saveArtwork(
   return payload.byteLength;
 }
 
+export async function clearJournalIfSynced(syncedArtwork: SavedArtwork): Promise<boolean> {
+  if (typeof indexedDB === 'undefined') return false;
+  const db = await openDb();
+  let deleted = false;
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(STORE_NAME, 'readwrite');
+    const store = tx.objectStore(STORE_NAME);
+    const getReq = store.get(syncedArtwork.id);
+    getReq.onsuccess = () => {
+      const existing = getReq.result as StoredRecord | undefined;
+      if (!existing?.payload) return;
+      try {
+        const bytes =
+          existing.payload instanceof Uint8Array
+            ? existing.payload
+            : new Uint8Array(existing.payload);
+        const latestJournal = decodeArtwork(bytes);
+        if (!isJournalNewerThanPng(latestJournal, syncedArtwork)) {
+          store.delete(syncedArtwork.id);
+          deleted = true;
+        }
+      } catch {
+        store.delete(syncedArtwork.id);
+        deleted = true;
+      }
+    };
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error ?? new Error('Failed to clear synced journal entry'));
+  });
+  db.close();
+  return deleted;
+}
+
+/**
+ * Persists the canonical self-contained PNG file (pixels + embedded stroke history)
+ * to app-specific storage and clears the temporary IndexedDB stroke journal if no newer
+ * strokes arrived while the PNG was being written.
+ */
+export async function saveArtworkPngFile(
+  artwork: SavedArtwork,
+  pngBytes: Uint8Array,
+): Promise<StoredPngArtwork> {
+  const stored = await writeStoredPngArtwork(artwork, pngBytes);
+  await clearJournalIfSynced(artwork).catch(() => {
+    // Journal cleanup is best-effort; newer writes remain preserved
+  });
+  return stored;
+}
+
 /**
  * Updates `lastReadByVersion` and `lastReadAtMs` for an already-saved artwork in IndexedDB
  * without altering `updatedAtMs`, `saveCount`, or invalidating its cached thumbnail.
@@ -419,6 +547,7 @@ export async function saveArtwork(
  * backfills (such as `customSheetSvg`) are preserved.
  */
 export async function touchArtworkRead(artwork: SavedArtwork): Promise<void> {
+  if (typeof indexedDB === 'undefined') return;
   const db = await openDb();
   const fallbackPayload = encodeArtwork(stampArtworkRead(artwork));
 
@@ -453,46 +582,64 @@ export async function touchArtworkRead(artwork: SavedArtwork): Promise<void> {
 }
 
 /**
- * Quietly backfills `customSheetSvg` into an already-saved IndexedDB artwork record
+ * Quietly backfills `customSheetSvg` into an already-saved artwork (journal and/or canonical PNG)
  * while its base sheet still exists, without altering `updatedAtMs`, `saveCount`,
- * or invalidating its cached thumbnail. Reads the latest stored payload inside the
- * transaction so concurrent user edits are never overwritten.
+ * or re-rendering the PNG pixels.
  */
 export async function backfillArtworkBaseSvg(id: string, baseSvg: string): Promise<boolean> {
   if (!baseSvg) return false;
-  const db = await openDb();
   let updated = false;
 
-  await new Promise<void>((resolve, reject) => {
-    const tx = db.transaction(STORE_NAME, 'readwrite');
-    const store = tx.objectStore(STORE_NAME);
-    const getReq = store.get(id);
-    getReq.onsuccess = () => {
-      const existing = getReq.result as StoredRecord | undefined;
-      if (!existing?.payload) return;
-      const bytes =
-        existing.payload instanceof Uint8Array
-          ? existing.payload
-          : new Uint8Array(existing.payload);
-      try {
-        const latest = decodeArtwork(bytes);
-        if (!needsBaseSvgBackfill(latest)) return;
-        const withBase = withEmbeddedBaseSvg(latest, baseSvg);
-        if (withBase === latest) return;
-        store.put({
-          ...existing,
-          payload: encodeArtwork(withBase),
-        });
-        updated = true;
-      } catch {
-        // Ignore corrupt legacy records
-      }
-    };
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error ?? new Error('Failed to backfill artwork base SVG'));
-  });
+  if (typeof indexedDB !== 'undefined') {
+    const db = await openDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      const store = tx.objectStore(STORE_NAME);
+      const getReq = store.get(id);
+      getReq.onsuccess = () => {
+        const existing = getReq.result as StoredRecord | undefined;
+        if (!existing?.payload) return;
+        const bytes =
+          existing.payload instanceof Uint8Array
+            ? existing.payload
+            : new Uint8Array(existing.payload);
+        try {
+          const latest = decodeArtwork(bytes);
+          if (!needsBaseSvgBackfill(latest)) return;
+          const withBase = withEmbeddedBaseSvg(latest, baseSvg);
+          if (withBase === latest) return;
+          store.put({
+            ...existing,
+            payload: encodeArtwork(withBase),
+          });
+          updated = true;
+        } catch {
+          // Ignore corrupt legacy records
+        }
+      };
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error ?? new Error('Failed to backfill artwork base SVG'));
+    });
+    db.close();
+  }
 
-  db.close();
+  try {
+    const stored = await readStoredPngById(id);
+    if (stored) {
+      const existingArt = await extractArtworkFromPng(stored.bytes);
+      if (existingArt && needsBaseSvgBackfill(existingArt)) {
+        const withBase = withEmbeddedBaseSvg(existingArt, baseSvg);
+        if (withBase !== existingArt) {
+          const patched = await embedArtworkInPng(stored.bytes, withBase);
+          await writeStoredPngArtwork(withBase, patched);
+          updated = true;
+        }
+      }
+    }
+  } catch {
+    // Ignore background PNG backfill errors gracefully
+  }
+
   return updated;
 }
 
@@ -501,6 +648,7 @@ export async function saveArtworkThumbnail(
   thumbnailKey: string,
   thumbnailDataUrl: string,
 ): Promise<void> {
+  if (typeof indexedDB === 'undefined') return;
   const db = await openDb();
   await new Promise<void>((resolve, reject) => {
     const tx = db.transaction(STORE_NAME, 'readwrite');
@@ -521,22 +669,8 @@ export async function saveArtworkThumbnail(
   db.close();
 }
 
-export async function loadArtwork(id: string): Promise<SavedArtwork | null> {
-  const db = await openDb();
-  const record = await new Promise<StoredRecord | undefined>((resolve, reject) => {
-    const tx = db.transaction(STORE_NAME, 'readonly');
-    const req = tx.objectStore(STORE_NAME).get(id);
-    req.onsuccess = () => resolve(req.result as StoredRecord | undefined);
-    req.onerror = () => reject(req.error ?? new Error('Failed to load artwork'));
-  });
-  db.close();
-
-  if (!record?.payload) return null;
-  const bytes = record.payload instanceof Uint8Array ? record.payload : new Uint8Array(record.payload);
-  return decodeArtwork(bytes);
-}
-
-export async function listArtworks(): Promise<SavedArtworkListItem[]> {
+async function listJournalArtworks(): Promise<SavedArtworkListItem[]> {
+  if (typeof indexedDB === 'undefined') return [];
   const db = await openDb();
   const records = await new Promise<StoredRecord[]>((resolve, reject) => {
     const tx = db.transaction(STORE_NAME, 'readonly');
@@ -559,17 +693,61 @@ export async function listArtworks(): Promise<SavedArtworkListItem[]> {
           rec.thumbnailDataUrl && rec.thumbnailKey === expectedKey
             ? rec.thumbnailDataUrl
             : undefined,
+        needsPngSync: true,
       });
     } catch {
       // Skip corrupted entries gracefully
     }
   }
-
-  decoded.sort((a, b) => Number(b.artwork.updatedAtMs - a.artwork.updatedAtMs));
   return decoded;
 }
 
+export async function loadArtwork(id: string): Promise<SavedArtwork | null> {
+  let journalArt: SavedArtwork | null = null;
+  if (typeof indexedDB !== 'undefined') {
+    const db = await openDb();
+    const record = await new Promise<StoredRecord | undefined>((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readonly');
+      const req = tx.objectStore(STORE_NAME).get(id);
+      req.onsuccess = () => resolve(req.result as StoredRecord | undefined);
+      req.onerror = () => reject(req.error ?? new Error('Failed to load artwork'));
+    });
+    db.close();
+
+    if (record?.payload) {
+      const bytes =
+        record.payload instanceof Uint8Array ? record.payload : new Uint8Array(record.payload);
+      journalArt = decodeArtwork(bytes);
+    }
+  }
+
+  let pngArt: SavedArtwork | null = null;
+  try {
+    const pngs = await listStoredPngArtworks();
+    pngArt = pngs.find((item) => item.artwork.id === id)?.artwork ?? null;
+  } catch {
+    pngArt = null;
+  }
+
+  if (journalArt && pngArt) {
+    return isJournalNewerThanPng(journalArt, pngArt) ? journalArt : pngArt;
+  }
+  return journalArt ?? pngArt;
+}
+
+export async function listArtworks(): Promise<SavedArtworkListItem[]> {
+  const [pngEntries, journalEntries] = await Promise.all([
+    listStoredPngArtworks().catch(() => [] as StoredPngArtwork[]),
+    listJournalArtworks().catch(() => [] as SavedArtworkListItem[]),
+  ]);
+  return mergeStoredPngsAndJournal(pngEntries, journalEntries);
+}
+
 export async function deleteArtwork(id: string): Promise<void> {
+  await deleteStoredPngById(id).catch(() => {
+    // Continue cleaning up any journal entry
+  });
+  if (typeof indexedDB === 'undefined') return;
   const db = await openDb();
   await new Promise<void>((resolve, reject) => {
     const tx = db.transaction(STORE_NAME, 'readwrite');

@@ -26,12 +26,14 @@ import {
 } from '../lineArt';
 import {
   crc32,
+  decodeEmbeddedArtworkText,
   embedArtworkInPng,
   extractArtworkFromPng,
   isPngBytes,
   PNG_ARTWORK_KEYWORD,
   PNG_SIGNATURE,
 } from '../pngArtwork';
+import { buildCanonicalPngFilename } from '../pngStore';
 import { createZipArchive, extractZipArchive, isZipBytes } from '../zipArchive';
 import { resolveTheme } from '../theme';
 import { computeStrokeAcousticTargets, strokeToolToSoundInstrument } from '../soundEffects';
@@ -60,6 +62,8 @@ import {
   encodeArtworkGzippedJson,
   encodeArtworkJson,
   isGzipBytes,
+  isJournalNewerThanPng,
+  mergeStoredPngsAndJournal,
   stampArtworkRead,
   stampArtworkWrite,
   needsBaseSvgBackfill,
@@ -1255,5 +1259,115 @@ describe('PNG embedded stroke data', () => {
     expect(fastPencil.primaryGain).toBeGreaterThan(slowPencil.primaryGain * 2);
     // Controlled ceiling so instrument sounds stay present without harshness
     expect(fastPencil.primaryGain).toBeLessThanOrEqual(0.5);
+  });
+
+  it('builds readable collision-free PNG filenames and merges canonical PNGs with dirty journal entries', async () => {
+    const baseA = create(SavedArtworkSchema, {
+      ...createNewArtwork({ sheetId: 'sleeping-cat', sheetTitle: 'Sleeping Cat!' }),
+      id: 'artwork-1111-2222-abcd1234',
+      updatedAtMs: 1000n,
+    });
+    const baseB = create(SavedArtworkSchema, {
+      ...createNewArtwork({ sheetId: 'rocket', sheetTitle: 'Space Rocket' }),
+      id: 'artwork-9999-8888-ef567890',
+      updatedAtMs: 2000n,
+    });
+    const baseC = create(SavedArtworkSchema, {
+      ...createNewArtwork({ sheetId: 'dino', sheetTitle: 'Happy Dino' }),
+      id: 'artwork-4444-3333-00112233',
+      updatedAtMs: 1500n,
+    });
+
+    expect(buildCanonicalPngFilename(baseA)).toBe('sleeping-cat-abcd1234.png');
+    expect(buildCanonicalPngFilename(baseB)).toBe('space-rocket-ef567890.png');
+
+    // Newer journal edit (e.g. crash mid-scribble before PNG idle flush) overrides stale PNG
+    const newerJournalA = create(SavedArtworkSchema, {
+      ...baseA,
+      operations: [createFillOp({ x: 0.5, y: 0.5, color: '#FF0000', opacity: 1 })],
+      cursor: 1,
+      updatedAtMs: 3000n,
+    });
+    expect(isJournalNewerThanPng(newerJournalA, baseA)).toBe(true);
+    expect(isJournalNewerThanPng(baseA, newerJournalA)).toBe(false);
+    expect(isJournalNewerThanPng(baseA, baseA)).toBe(false);
+
+    const merged = mergeStoredPngsAndJournal(
+      [
+        {
+          filename: 'sleeping-cat-abcd1234.png',
+          artwork: baseA,
+          byteSize: 120_000,
+          modifiedAtMs: 1000,
+          previewUrl: 'app://colormesomething/__artworks/sleeping-cat-abcd1234.png?v=1000',
+        },
+        {
+          filename: 'space-rocket-ef567890.png',
+          artwork: baseB,
+          byteSize: 180_000,
+          modifiedAtMs: 2000,
+          previewUrl: 'app://colormesomething/__artworks/space-rocket-ef567890.png?v=2000',
+        },
+      ],
+      [
+        {
+          artwork: newerJournalA,
+          byteSize: 2048,
+          thumbnailDataUrl: 'data:image/jpeg;base64,thumb',
+          needsPngSync: true,
+        },
+        {
+          artwork: baseC,
+          byteSize: 1024,
+          needsPngSync: true,
+        },
+      ],
+    );
+
+    // Sorted newest-first: newerJournalA (3000) -> baseB (2000) -> baseC (1500)
+    expect(merged.map((m) => m.artwork.id)).toEqual([baseA.id, baseB.id, baseC.id]);
+    expect(merged[0].needsPngSync).toBe(true);
+    expect(merged[0].artwork.cursor).toBe(1);
+    expect(merged[0].pngFilename).toBe('sleeping-cat-abcd1234.png');
+    expect(merged[1].needsPngSync).toBe(false);
+    expect(merged[1].pngPreviewUrl).toContain('space-rocket-ef567890.png');
+    expect(merged[2].needsPngSync).toBe(true);
+    expect(merged[2].pngFilename).toBeUndefined();
+
+    // Verify embedded PNG tEXt payload decoded directly via decodeEmbeddedArtworkText matches Swift bridge format
+    const minPng = new Uint8Array([
+      ...PNG_SIGNATURE,
+      0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+      0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+      0x08, 0x02, 0x00, 0x00, 0x00, 0x90, 0x77, 0x53, 0xde,
+      0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44,
+      0xae, 0x42, 0x60, 0x82,
+    ]);
+    const embeddedPng = await embedArtworkInPng(minPng, newerJournalA);
+    const decoded = await extractArtworkFromPng(embeddedPng);
+    expect(decoded?.id).toBe(newerJournalA.id);
+    expect(decoded?.cursor).toBe(1);
+
+    // Extract raw text chunk payload as Swift's NativePngStorage.extractEmbeddedText does
+    const view = new DataView(embeddedPng.buffer, embeddedPng.byteOffset, embeddedPng.byteLength);
+    let offset = 8;
+    let rawText = '';
+    while (offset + 12 <= embeddedPng.length) {
+      const len = view.getUint32(offset, false);
+      const type = String.fromCharCode(...embeddedPng.subarray(offset + 4, offset + 8));
+      if (type === 'tEXt') {
+        const data = embeddedPng.subarray(offset + 8, offset + 8 + len);
+        const nullIdx = data.indexOf(0);
+        const kw = String.fromCharCode(...data.subarray(0, nullIdx));
+        if (kw === PNG_ARTWORK_KEYWORD) {
+          rawText = String.fromCharCode(...data.subarray(nullIdx + 1));
+        }
+      }
+      offset += 12 + len;
+    }
+    expect(rawText.startsWith('gzb64:')).toBe(true);
+    const fromText = await decodeEmbeddedArtworkText(rawText);
+    expect(fromText?.id).toBe(newerJournalA.id);
+    expect(fromText?.operations.length).toBe(1);
   });
 });

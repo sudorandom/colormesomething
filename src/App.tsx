@@ -72,7 +72,6 @@ import {
 import {
   dataUrlToUint8Array,
   embedArtworkInPng,
-  embedArtworkInPngBlob,
   extractArtworkFromPng,
   isPngBytes,
 } from './lib/pngArtwork';
@@ -85,6 +84,12 @@ import {
   type CustomCategory,
 } from './lib/customPacks';
 import {
+  exportStoredBookZipNatively,
+  isNativePngStorageAvailable,
+  readStoredPngByFilename,
+  shareStoredPngNatively,
+} from './lib/pngStore';
+import {
   backfillArtworkBaseSvg,
   countArtworkOps,
   createNewArtwork,
@@ -93,6 +98,7 @@ import {
   listArtworks,
   needsBaseSvgBackfill,
   saveArtwork,
+  saveArtworkPngFile,
   saveArtworkThumbnail,
   stampArtworkRead,
   stampArtworkWrite,
@@ -119,6 +125,26 @@ type LastOpenedState =
   | { kind: 'sheet'; sheetId: string; traceMode?: boolean };
 
 const LAST_OPENED_STORAGE_KEY = 'squirrel-coloring-last-opened-v1';
+const SAVED_COUNT_HINT_KEY = 'squirrel-coloring-saved-count-v1';
+
+function readSavedCountHint(): number | undefined {
+  try {
+    const raw = localStorage.getItem(SAVED_COUNT_HINT_KEY);
+    if (raw === null) return undefined;
+    const parsed = Number.parseInt(raw, 10);
+    return Number.isFinite(parsed) && parsed >= 0 ? parsed : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function writeSavedCountHint(count: number): void {
+  try {
+    localStorage.setItem(SAVED_COUNT_HINT_KEY, String(Math.max(0, Math.floor(count))));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
 
 function readLastOpened(): LastOpenedState | null {
   try {
@@ -178,7 +204,8 @@ function downloadBlob(blob: Blob, filename: string) {
   document.body.appendChild(a);
   a.click();
   a.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  // Keep object URL alive for 60s so iPadOS Safari's download confirmation dialog never races revocation
+  window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
 interface InitialStartupState {
@@ -262,6 +289,10 @@ export function App() {
   const [startupReady, setStartupReady] = useState<boolean>(initialStartup.ready);
   const [artwork, setArtwork] = useState<SavedArtwork>(initialStartup.artwork);
   const [savedArtworks, setSavedArtworks] = useState<SavedArtworkListItem[]>([]);
+  const [savedArtworksLoaded, setSavedArtworksLoaded] = useState<boolean>(false);
+  const [savedCountHint, setSavedCountHint] = useState<number | undefined>(() =>
+    readSavedCountHint(),
+  );
   const [customCategories, setCustomCategories] = useState<CustomCategory[]>([]);
 
   // Studio modes & Apple Notes per-tool memory
@@ -407,10 +438,34 @@ export function App() {
   const refreshSavedList = useCallback(async () => {
     try {
       const items = await listArtworks();
-      setSavedArtworks(items);
+      setSavedArtworks((prev) => {
+        if (
+          prev.length === items.length &&
+          prev.every((p, idx) => {
+            const n = items[idx];
+            return (
+              p.artwork.id === n.artwork.id &&
+              p.artwork.updatedAtMs === n.artwork.updatedAtMs &&
+              p.artwork.cursor === n.artwork.cursor &&
+              p.artwork.operations.length === n.artwork.operations.length &&
+              p.byteSize === n.byteSize &&
+              p.pngFilename === n.pngFilename &&
+              p.thumbnailDataUrl === n.thumbnailDataUrl &&
+              p.needsPngSync === n.needsPngSync
+            );
+          })
+        ) {
+          return prev;
+        }
+        return items;
+      });
+      setSavedCountHint(items.length);
+      writeSavedCountHint(items.length);
       return items;
     } catch {
       return [];
+    } finally {
+      setSavedArtworksLoaded(true);
     }
   }, []);
 
@@ -471,6 +526,95 @@ export function App() {
         });
     },
     [resolveBaseSvgForSheet],
+  );
+
+  const renderArtworkToEmbeddedPngBytes = useCallback(
+    async (
+      item: SavedArtwork,
+      cats: CustomCategory[] = customCategoriesRef.current,
+    ): Promise<{ artwork: SavedArtwork; pngBytes: Uint8Array }> => {
+      const isBlank = !item.customSheetSvg && isBlankSheetId(item.sheetId);
+      let sheet = getSheetById(item.sheetId);
+      if (!sheet) {
+        for (const cat of cats) {
+          const customSheet = cat.sheets.find((s) => s.id === item.sheetId);
+          if (customSheet) {
+            sheet = customSheetToColoringSheet(cat, customSheet);
+            break;
+          }
+        }
+      }
+      const cacheKey = item.customSheetSvg
+        ? `export:${item.id}:${item.customSheetSvg.length}`
+        : isBlank
+          ? 'blank'
+          : `sheet:${item.sheetId}`;
+      const prepared = await prepareLineArt(cacheKey, {
+        svgUrl: item.customSheetSvg ? undefined : sheet?.svgUrl,
+        inlineSvg: item.customSheetSvg || sheet?.inlineSvg || undefined,
+        blank: isBlank,
+        cropPreset: sheet?.cropPreset,
+      });
+      const enriched = withEmbeddedBaseSvg(item, prepared.sourceSvg);
+      const canvas = renderArtworkPreviewCanvas(
+        prepared,
+        enriched.operations,
+        enriched.cursor,
+        1600,
+        enriched.traceMode,
+      );
+      try {
+        const rawBlob = await new Promise<Blob | null>((resolve) =>
+          canvas.toBlob((b) => resolve(b), 'image/png'),
+        );
+        const rawPngBytes = rawBlob
+          ? new Uint8Array(await rawBlob.arrayBuffer())
+          : dataUrlToUint8Array(canvas.toDataURL('image/png'));
+        const embeddedPng = await embedArtworkInPng(rawPngBytes, enriched);
+        return { artwork: enriched, pngBytes: embeddedPng };
+      } finally {
+        canvas.width = 0;
+        canvas.height = 0;
+      }
+    },
+    [],
+  );
+
+  const migratePendingArtworksToPng = useCallback(
+    async (
+      items: SavedArtworkListItem[],
+      cats: CustomCategory[],
+      isStillActive: () => boolean,
+    ) => {
+      const pending = items.filter((item) => item.needsPngSync);
+      if (pending.length === 0) return;
+
+      // Let startup & initial canvas reveal settle before migrating legacy/journal records to PNGs
+      await new Promise((resolve) => window.setTimeout(resolve, 900));
+      if (!isStillActive()) return;
+
+      let anyMigrated = false;
+      for (const item of pending) {
+        if (!isStillActive()) return;
+        try {
+          const { artwork: enriched, pngBytes } = await renderArtworkToEmbeddedPngBytes(
+            item.artwork,
+            cats,
+          );
+          if (!isStillActive()) return;
+          await saveArtworkPngFile(enriched, pngBytes);
+          anyMigrated = true;
+        } catch {
+          // Keep journal record intact if sheet/render temporarily fails
+        }
+        await new Promise((resolve) => window.setTimeout(resolve, 80));
+      }
+
+      if (anyMigrated && isStillActive()) {
+        await refreshSavedList();
+      }
+    },
+    [renderArtworkToEmbeddedPngBytes, refreshSavedList],
   );
 
   const backfillSavedArtworks = useCallback(
@@ -678,7 +822,11 @@ export function App() {
       ]);
       if (!active) return;
       setCustomCategories(cats);
-      void backfillSavedArtworks(items, cats, () => active);
+      void backfillSavedArtworks(items, cats, () => active).then(() => {
+        if (active) {
+          void migratePendingArtworksToPng(items, cats, () => active);
+        }
+      });
 
       const initialRoute = parseAppRoute(window.location.pathname, window.location.search);
 
@@ -790,34 +938,73 @@ export function App() {
     applyRestoredSavedArtwork,
     openSheetByIdNoHistory,
     backfillSavedArtworks,
+    migratePendingArtworksToPng,
     initialStartup.ready,
   ]);
 
-  // Persist artwork to IndexedDB as binary Protobuf + cached JPEG thumbnail off the draw path
+  // Two-tier persistence:
+  // 1) Fast IndexedDB stroke journal (280ms debounce) so 120Hz Apple Pencil drawing never stalls
+  // 2) Canonical self-contained PNG file (1200ms idle debounce, page switch, gallery open, backgrounding)
   const saveTimerRef = useRef<number | null>(null);
   const pendingSaveRef = useRef<SavedArtwork | null>(null);
+  const pngFlushTimerRef = useRef<number | null>(null);
+  const pendingPngRef = useRef<SavedArtwork | null>(null);
 
-  const flushPendingSave = useCallback(async () => {
-    if (saveTimerRef.current !== null) {
-      window.clearTimeout(saveTimerRef.current);
-      saveTimerRef.current = null;
+  const flushPendingPng = useCallback(async () => {
+    if (pngFlushTimerRef.current !== null) {
+      window.clearTimeout(pngFlushTimerRef.current);
+      pngFlushTimerRef.current = null;
     }
-    const pending = pendingSaveRef.current;
-    if (!pending) return;
-    pendingSaveRef.current = null;
+    const target = pendingPngRef.current;
+    if (!target) return;
+    pendingPngRef.current = null;
     try {
-      const thumbnailDataUrl =
-        canvasRef.current?.captureThumbnailDataUrl(pending.id, 320) ?? undefined;
-      const toStore = await attachBaseSvgForPersistence(pending);
-      await saveArtwork(toStore, { thumbnailDataUrl, skipWriteStamp: true });
+      const toStore = await attachBaseSvgForPersistence(target);
+      const liveBlob = await canvasRef.current?.capturePngBlob(toStore.id, toStore.cursor, {
+        hideTraceGuide: toStore.traceMode,
+      });
+      if (liveBlob) {
+        const rawBytes = new Uint8Array(await liveBlob.arrayBuffer());
+        const embedded = await embedArtworkInPng(rawBytes, toStore);
+        await saveArtworkPngFile(toStore, embedded);
+      } else {
+        const { artwork: enriched, pngBytes } = await renderArtworkToEmbeddedPngBytes(toStore);
+        await saveArtworkPngFile(enriched, pngBytes);
+      }
     } catch {
-      // Ignore private browsing quota errors gracefully
+      // Keep the fast IndexedDB journal intact so nothing is lost; migration retries later
     }
-  }, [attachBaseSvgForPersistence]);
+  }, [attachBaseSvgForPersistence, renderArtworkToEmbeddedPngBytes]);
+
+  const flushPendingSave = useCallback(
+    async (options?: { includePng?: boolean }) => {
+      if (saveTimerRef.current !== null) {
+        window.clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
+      const pending = pendingSaveRef.current;
+      if (pending) {
+        pendingSaveRef.current = null;
+        try {
+          const thumbnailDataUrl =
+            canvasRef.current?.captureThumbnailDataUrl(pending.id, 320) ?? undefined;
+          const toStore = await attachBaseSvgForPersistence(pending);
+          await saveArtwork(toStore, { thumbnailDataUrl, skipWriteStamp: true });
+        } catch {
+          // Ignore private browsing quota errors gracefully
+        }
+      }
+      if (options?.includePng) {
+        await flushPendingPng();
+      }
+    },
+    [attachBaseSvgForPersistence, flushPendingPng],
+  );
 
   const persistArtwork = useCallback(
     (next: SavedArtwork, immediate = false) => {
       pendingSaveRef.current = next;
+      pendingPngRef.current = next;
       writeLastOpened({ kind: 'saved', artworkId: next.id });
       if (!galleryOpenRef.current && !creditsOpenRef.current) {
         pushAppRoute({ view: 'drawing', artworkId: next.id }, 'replace');
@@ -827,18 +1014,46 @@ export function App() {
         window.clearTimeout(saveTimerRef.current);
         saveTimerRef.current = null;
       }
+      if (pngFlushTimerRef.current !== null) {
+        window.clearTimeout(pngFlushTimerRef.current);
+        pngFlushTimerRef.current = null;
+      }
 
       if (immediate) {
-        void flushPendingSave();
+        void flushPendingSave({ includePng: true });
       } else {
         saveTimerRef.current = window.setTimeout(() => {
           saveTimerRef.current = null;
           void flushPendingSave();
         }, 280);
+        pngFlushTimerRef.current = window.setTimeout(() => {
+          pngFlushTimerRef.current = null;
+          void flushPendingPng();
+        }, 1200);
       }
     },
-    [flushPendingSave],
+    [flushPendingSave, flushPendingPng],
   );
+
+  useEffect(() => {
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        void flushPendingSave({ includePng: true });
+      } else if (document.visibilityState === 'visible') {
+        // Pick up any PNG files added or removed via iPadOS Files app / Finder while backgrounded
+        void refreshSavedList();
+      }
+    };
+    const onPageHide = () => {
+      void flushPendingSave({ includePng: true });
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('pagehide', onPageHide);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('pagehide', onPageHide);
+    };
+  }, [flushPendingSave, refreshSavedList]);
 
   const handleCacheThumbnail = useCallback(
     (id: string, thumbnailKey: string, thumbnailDataUrl: string) => {
@@ -1044,9 +1259,9 @@ export function App() {
         pushAppRoute({ view: 'pages', tab: targetTab }, 'replace');
       }
       setGalleryOpen(true);
-      // Defer thumbnail flush & IndexedDB refresh off the click frame so Pages opens instantly
+      // Defer journal/PNG flush & gallery refresh off the click frame so Pages opens instantly
       window.setTimeout(() => {
-        void flushPendingSave().then(() => refreshSavedList());
+        void flushPendingSave({ includePng: true }).then(() => refreshSavedList());
       }, 0);
     },
     [flushPendingSave, refreshSavedList, galleryView.tab, updateGalleryView],
@@ -1156,7 +1371,7 @@ export function App() {
       canvasRef.current?.stopReplay();
       closeAllPopovers();
       setEyedropperActive(false);
-      void flushPendingSave();
+      void flushPendingSave({ includePng: true });
 
       const route = parseAppRoute(window.location.pathname, window.location.search);
       if (route.view === 'credits') {
@@ -1245,7 +1460,7 @@ export function App() {
 
   const handleRestoreCursor = useCallback(
     (targetCursor: number) => {
-      void flushPendingSave();
+      void flushPendingSave({ includePng: true });
       const clamped = Math.max(0, Math.min(targetCursor, artwork.operations.length));
       const base = createNewArtwork({
         sheetId: artwork.sheetId,
@@ -1507,7 +1722,7 @@ export function App() {
 
   const handleNewBlankPage = useCallback(() => {
     canvasRef.current?.stopReplay();
-    void flushPendingSave();
+    void flushPendingSave({ includePng: true });
     const blankPalette = getDefaultPaletteForSheet(BLANK_SHEET_ID);
     const fresh = createNewArtwork({
       sheetId: BLANK_SHEET_ID,
@@ -1558,7 +1773,7 @@ export function App() {
         return;
       }
       canvasRef.current?.stopReplay();
-      void flushPendingSave();
+      void flushPendingSave({ includePng: true });
 
       const applyOpenedSheet = (inlineSvg?: string, extractedPalette?: string[]) => {
         const sheetPalette =
@@ -1703,6 +1918,7 @@ export function App() {
   const handleSelectSaved = useCallback(
     (saved: SavedArtwork) => {
       canvasRef.current?.stopReplay();
+      void flushPendingSave({ includePng: true });
       const opened = stampArtworkRead(saved);
       void touchArtworkRead(opened).catch(() => {
         // Ignore private browsing quota errors gracefully
@@ -1745,7 +1961,7 @@ export function App() {
       }
       setGalleryOpen(false);
     },
-    [traceMode, backfillSingleArtworkInBackground],
+    [traceMode, flushPendingSave, backfillSingleArtworkInBackground],
   );
 
   const handleDeleteSaved = useCallback(
@@ -1838,10 +2054,13 @@ export function App() {
       }
 
       let finalBlob: Blob | null = null;
+      let embeddedBytes: Uint8Array | null = null;
       const rawBlob = await canvasRef.current?.exportPngBlob({ hideTraceGuide });
       if (rawBlob) {
         try {
-          finalBlob = await embedArtworkInPngBlob(rawBlob, artworkToEmbed);
+          const rawBytes = new Uint8Array(await rawBlob.arrayBuffer());
+          embeddedBytes = await embedArtworkInPng(rawBytes, artworkToEmbed);
+          finalBlob = new Blob([new Uint8Array(embeddedBytes)], { type: 'image/png' });
         } catch {
           finalBlob = rawBlob;
         }
@@ -1850,10 +2069,26 @@ export function App() {
         if (!dataUrl) return;
         const rawBytes = dataUrlToUint8Array(dataUrl);
         try {
-          const embedded = await embedArtworkInPng(rawBytes, artworkToEmbed);
-          finalBlob = new Blob([new Uint8Array(embedded)], { type: 'image/png' });
+          embeddedBytes = await embedArtworkInPng(rawBytes, artworkToEmbed);
+          finalBlob = new Blob([new Uint8Array(embeddedBytes)], { type: 'image/png' });
         } catch {
           finalBlob = new Blob([new Uint8Array(rawBytes)], { type: 'image/png' });
+        }
+      }
+
+      // Keep canonical stored PNG fresh when exporting the standard representation
+      const isCanonicalExport = !traceMode || hideTraceGuide;
+      if (embeddedBytes && isCanonicalExport && artworkToEmbed.operations.length > 0) {
+        try {
+          const stored = await saveArtworkPngFile(artworkToEmbed, embeddedBytes);
+          if (isNativePngStorageAvailable()) {
+            const nativeResult = await shareStoredPngNatively(stored.filename, filename, anchor);
+            if (nativeResult === 'shared' || nativeResult === 'cancelled') {
+              return;
+            }
+          }
+        } catch {
+          // Fall through to standard share/download path
         }
       }
 
@@ -1873,100 +2108,140 @@ export function App() {
     [artwork, isBlankPage, traceMode, attachBaseSvgForPersistence, showToast],
   );
 
-  const handleExportArchive = useCallback(async () => {
-    const all = savedArtworks.map((s) => s.artwork);
-    if (all.length === 0) return;
+  const handleExportArchive = useCallback(
+    async (anchor?: PopoverAnchor) => {
+      await flushPendingSave({ includePng: true });
+      const latestItems = await refreshSavedList();
+      const sourceItems = latestItems.length > 0 ? latestItems : savedArtworks;
+      if (sourceItems.length === 0) return;
 
-    showToast(`Exporting ${all.length} PNG${all.length === 1 ? '' : 's'} to ZIP...`);
-
-    const usedNames = new Set<string>();
-    const makeUniqueFilename = (art: SavedArtwork): string => {
-      const base =
-        (art.sheetTitle || art.sheetId || 'drawing')
-          .toLowerCase()
-          .replace(/[^a-z0-9]+/g, '-')
-          .replace(/^-+|-+$/g, '') || 'drawing';
-      let candidate = `${base}.png`;
-      let n = 2;
-      while (usedNames.has(candidate)) {
-        candidate = `${base}-${n}.png`;
-        n += 1;
+      const needsRenderCount = sourceItems.filter(
+        (item) => item.needsPngSync || !item.pngFilename,
+      ).length;
+      if (needsRenderCount > 0) {
+        showToast(
+          `Preparing ${sourceItems.length} PNG${sourceItems.length === 1 ? '' : 's'} for ZIP...`,
+        );
       }
-      usedNames.add(candidate);
-      return candidate;
-    };
 
-    try {
-      const entries: ZipEntry[] = [];
-      for (const item of all) {
-        const isBlank = !item.customSheetSvg && isBlankSheetId(item.sheetId);
-        let sheet = getSheetById(item.sheetId);
-        if (!sheet) {
-          for (const cat of customCategoriesRef.current) {
-            const customSheet = cat.sheets.find((s) => s.id === item.sheetId);
-            if (customSheet) {
-              sheet = customSheetToColoringSheet(cat, customSheet);
-              break;
+      const usedNames = new Set<string>();
+      const makeUniqueFilename = (art: SavedArtwork): string => {
+        const base =
+          (art.sheetTitle || art.sheetId || 'drawing')
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, '-')
+            .replace(/^-+|-+$/g, '') || 'drawing';
+        let candidate = `${base}.png`;
+        let n = 2;
+        while (usedNames.has(candidate)) {
+          candidate = `${base}-${n}.png`;
+          n += 1;
+        }
+        usedNames.add(candidate);
+        return candidate;
+      };
+
+      try {
+        const readyItems: Array<{
+          artwork: SavedArtwork;
+          storedFilename: string;
+          archiveName: string;
+          bytes?: Uint8Array;
+        }> = [];
+
+        for (const item of sourceItems) {
+          try {
+            if (!item.needsPngSync && item.pngFilename) {
+              readyItems.push({
+                artwork: item.artwork,
+                storedFilename: item.pngFilename,
+                archiveName: makeUniqueFilename(item.artwork),
+              });
+              continue;
             }
+            const { artwork: enriched, pngBytes } = await renderArtworkToEmbeddedPngBytes(
+              item.artwork,
+            );
+            const stored = await saveArtworkPngFile(enriched, pngBytes);
+            readyItems.push({
+              artwork: enriched,
+              storedFilename: stored.filename,
+              archiveName: makeUniqueFilename(enriched),
+              bytes: pngBytes,
+            });
+          } catch {
+            // Skip any single broken/offline entry rather than failing the whole ZIP backup
           }
         }
-        const cacheKey = item.customSheetSvg
-          ? `export:${item.id}:${item.customSheetSvg.length}`
-          : isBlank
-            ? 'blank'
-            : `sheet:${item.sheetId}`;
-        const prepared = await prepareLineArt(cacheKey, {
-          svgUrl: item.customSheetSvg ? undefined : sheet?.svgUrl,
-          inlineSvg: item.customSheetSvg || sheet?.inlineSvg || undefined,
-          blank: isBlank,
-          cropPreset: sheet?.cropPreset,
-        });
-        if (needsBaseSvgBackfill(item) && prepared.sourceSvg) {
-          void backfillArtworkBaseSvg(item.id, prepared.sourceSvg).catch(() => {
-            // Ignore background backfill errors gracefully
+
+        if (readyItems.length === 0) {
+          showToast('Could not create ZIP backup');
+          return;
+        }
+
+        if (needsRenderCount > 0) {
+          void refreshSavedList();
+        }
+
+        // Native iOS/iPadOS & macOS: stream PNG files straight from Documents/ into a ZIP on disk
+        if (isNativePngStorageAvailable()) {
+          const nativeResult = await exportStoredBookZipNatively(
+            readyItems.map((entry) => ({
+              filename: entry.storedFilename,
+              archiveName: entry.archiveName,
+            })),
+            'coloring-book.zip',
+            anchor,
+          );
+          if (nativeResult === 'shared' || nativeResult === 'cancelled') {
+            return;
+          }
+        }
+
+        // Web (OPFS / IndexedDB PNG store): package already-rendered PNG bytes with zero canvas work
+        const zipEntries: ZipEntry[] = [];
+        for (const entry of readyItems) {
+          const data = entry.bytes ?? (await readStoredPngByFilename(entry.storedFilename));
+          if (!data || data.byteLength === 0) continue;
+          const updatedMs = Number(entry.artwork.updatedAtMs);
+          zipEntries.push({
+            name: entry.archiveName,
+            data,
+            modifiedAt:
+              Number.isFinite(updatedMs) && updatedMs > 0 ? new Date(updatedMs) : new Date(),
           });
         }
-        const canvas = renderArtworkPreviewCanvas(
-          prepared,
-          item.operations,
-          item.cursor,
-          1600,
-          item.traceMode,
-        );
-        const rawBlob = await new Promise<Blob | null>((resolve) =>
-          canvas.toBlob((b) => resolve(b), 'image/png'),
-        );
-        const rawPngBytes = rawBlob
-          ? new Uint8Array(await rawBlob.arrayBuffer())
-          : dataUrlToUint8Array(canvas.toDataURL('image/png'));
-        const embeddedPng = await embedArtworkInPng(
-          rawPngBytes,
-          withEmbeddedBaseSvg(item, prepared.sourceSvg),
-        );
-        const updatedMs = Number(item.updatedAtMs);
-        entries.push({
-          name: makeUniqueFilename(item),
-          data: embeddedPng,
-          modifiedAt: Number.isFinite(updatedMs) && updatedMs > 0 ? new Date(updatedMs) : new Date(),
-        });
-      }
 
-      const zipBytes = createZipArchive(entries);
-      const zipBlob = new Blob([new Uint8Array(zipBytes)], { type: 'application/zip' });
-      const shareResult = await shareFileIfSupported(
-        zipBlob,
-        'coloring-book.zip',
-        'Color Me Something Book',
-      );
-      if (shareResult === 'shared' || shareResult === 'cancelled') {
-        return;
+        if (zipEntries.length === 0) {
+          showToast('Could not create ZIP backup');
+          return;
+        }
+
+        const zipBytes = createZipArchive(zipEntries);
+        const zipBlob = new Blob([new Uint8Array(zipBytes)], { type: 'application/zip' });
+        const shareResult = await shareFileIfSupported(
+          zipBlob,
+          'coloring-book.zip',
+          'Color Me Something Book',
+          anchor,
+        );
+        if (shareResult === 'shared' || shareResult === 'cancelled') {
+          return;
+        }
+        downloadBlob(zipBlob, 'coloring-book.zip');
+        showToast(`Saved ${zipEntries.length} drawing${zipEntries.length === 1 ? '' : 's'} (.zip)`);
+      } catch {
+        showToast('Could not create ZIP backup');
       }
-      downloadBlob(zipBlob, 'coloring-book.zip');
-      showToast(`Saved ${entries.length} drawing${entries.length === 1 ? '' : 's'} (.zip)`);
-    } catch {
-      showToast('Could not create ZIP backup');
-    }
-  }, [savedArtworks, showToast]);
+    },
+    [
+      flushPendingSave,
+      refreshSavedList,
+      savedArtworks,
+      renderArtworkToEmbeddedPngBytes,
+      showToast,
+    ],
+  );
 
   const handleImportArchive = useCallback(
     async (file: File) => {
@@ -1974,19 +2249,19 @@ export function App() {
         const bytes = new Uint8Array(await file.arrayBuffer());
         if (isZipBytes(bytes)) {
           const entries = await extractZipArchive(bytes);
-          const imported: SavedArtwork[] = [];
+          const imported: Array<{ artwork: SavedArtwork; pngBytes?: Uint8Array }> = [];
           for (const entry of entries) {
             if (isPngBytes(entry.data)) {
               try {
                 const embedded = await extractArtworkFromPng(entry.data);
-                if (embedded) imported.push(embedded);
+                if (embedded) imported.push({ artwork: embedded, pngBytes: entry.data });
               } catch {
                 // Skip unreadable PNG entries
               }
             } else if (/\.(json|gz|pb|bin)$/i.test(entry.name)) {
               try {
                 const decoded = await decodeBackupBytes(entry.data);
-                imported.push(...decoded);
+                for (const item of decoded) imported.push({ artwork: item });
               } catch {
                 // Skip non-backup entries
               }
@@ -1997,9 +2272,14 @@ export function App() {
             return;
           }
           const savedItems: SavedArtwork[] = [];
-          for (const item of imported) {
+          for (const { artwork: item, pngBytes } of imported) {
             const enriched = await attachBaseSvgForPersistence(stampArtworkRead(item));
-            await saveArtwork(enriched, { skipWriteStamp: true });
+            if (pngBytes) {
+              const patched = await embedArtworkInPng(pngBytes, enriched);
+              await saveArtworkPngFile(enriched, patched);
+            } else {
+              await saveArtwork(enriched, { skipWriteStamp: true });
+            }
             savedItems.push(enriched);
           }
           await refreshSavedList();
@@ -2018,7 +2298,8 @@ export function App() {
             return;
           }
           const stamped = await attachBaseSvgForPersistence(stampArtworkRead(embedded));
-          await saveArtwork(stamped, { skipWriteStamp: true });
+          const patched = await embedArtworkInPng(bytes, stamped);
+          await saveArtworkPngFile(stamped, patched);
           await refreshSavedList();
           handleSelectSaved(stamped);
           showToast(`Opened "${stamped.sheetTitle}" from PNG`);
@@ -2061,7 +2342,8 @@ export function App() {
           const embedded = await extractArtworkFromPng(bytes);
           if (embedded) {
             const stamped = await attachBaseSvgForPersistence(stampArtworkRead(embedded));
-            await saveArtwork(stamped, { skipWriteStamp: true });
+            const patched = await embedArtworkInPng(bytes, stamped);
+            await saveArtworkPngFile(stamped, patched);
             await refreshSavedList();
             handleSelectSaved(stamped);
             showToast(`Opened "${stamped.sheetTitle}" from PNG`);
@@ -2585,7 +2867,13 @@ export function App() {
             }}
           >
             <BookOpen size={17} />
-            <span>My Saved Book ({savedArtworks.length})</span>
+            <span>
+              {savedArtworksLoaded
+                ? `My Saved Book (${savedArtworks.length})`
+                : savedCountHint && savedCountHint > 0
+                  ? `My Saved Book (${savedCountHint})`
+                  : 'My Saved Book'}
+            </span>
           </button>
 
           <button
@@ -2739,6 +3027,8 @@ export function App() {
           viewState={galleryView}
           onChangeViewState={updateGalleryView}
           savedArtworks={savedArtworks}
+          savedArtworksLoaded={savedArtworksLoaded}
+          savedCountHint={savedCountHint}
           customCategories={customCategories}
           activeArtworkId={artwork.id}
           onSelectSheet={handleSelectSheet}

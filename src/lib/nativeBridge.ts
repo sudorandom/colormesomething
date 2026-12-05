@@ -1,6 +1,72 @@
+import { Capacitor, registerPlugin } from '@capacitor/core';
+
 export interface PopoverAnchor {
   x: number;
   y: number;
+}
+
+export interface NativeStorageListEntry {
+  filename: string;
+  byteSize: number;
+  modifiedAtMs: number;
+  embeddedText?: string;
+  filePath?: string;
+  previewUrl?: string;
+}
+
+export interface NativeStorageWriteResult {
+  filename: string;
+  byteSize: number;
+  modifiedAtMs: number;
+  filePath?: string;
+  previewUrl?: string;
+}
+
+export interface NativeStorageReadResult {
+  filename: string;
+  byteSize: number;
+  base64: string;
+}
+
+export interface ColorMeStorageCapacitorPlugin {
+  listPngs: () => Promise<{ entries?: NativeStorageListEntry[] }>;
+  writePng: (options: {
+    filename: string;
+    base64: string;
+    replaceFilename?: string;
+  }) => Promise<NativeStorageWriteResult>;
+  readPng: (options: { filename: string }) => Promise<NativeStorageReadResult>;
+  deletePng: (options: { filename: string }) => Promise<{ ok?: boolean }>;
+  shareStoredPng: (options: {
+    filename: string;
+    exportName?: string;
+    title?: string;
+  }) => Promise<{ status?: string }>;
+  shareFile: (options: {
+    dataUrl: string;
+    filename: string;
+    mimeType?: string;
+    title?: string;
+  }) => Promise<{ status?: string }>;
+  exportZip: (options: {
+    zipFilename: string;
+    entries: Array<{ filename: string; archiveName: string }>;
+  }) => Promise<{ status?: string; count?: number }>;
+  printImage: (options: { dataUrl: string; title?: string }) => Promise<{ ok?: boolean }>;
+}
+
+const ColorMeStoragePlugin = registerPlugin<ColorMeStorageCapacitorPlugin>('ColorMeStorage');
+
+export function getAndroidNativeStoragePlugin(): ColorMeStorageCapacitorPlugin | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    if (Capacitor.getPlatform() === 'android' && Capacitor.isPluginAvailable('ColorMeStorage')) {
+      return ColorMeStoragePlugin;
+    }
+  } catch {
+    return null;
+  }
+  return null;
 }
 
 interface WebKitMessageHandler {
@@ -48,9 +114,9 @@ export function getElementAnchor(el: EventTarget | null | undefined): PopoverAnc
 }
 
 /**
- * Opens the native iOS/iPadOS Share Sheet (via WKScriptMessageHandler in Capacitor or
- * Web Share API on mobile Safari) with the exported file (PNG, ZIP, etc.). Returns
- * 'fallback' on desktop browsers / Electron / macOS where standard download should run.
+ * Opens the native Share Sheet (via WKScriptMessageHandler on iOS/macOS, ColorMeStorage Capacitor
+ * plugin on Android, or Web Share API on mobile Safari) with the exported file (PNG, ZIP, etc.).
+ * Returns 'fallback' on desktop browsers / Electron where standard download should run.
  */
 export async function shareFileIfSupported(
   blob: Blob,
@@ -68,6 +134,19 @@ export async function shareFileIfSupported(
       filename,
       anchorX: anchor?.x,
       anchorY: anchor?.y,
+    });
+    return 'shared';
+  }
+
+  const androidPlugin = getAndroidNativeStoragePlugin();
+  if (androidPlugin) {
+    const dataUrl = await blobToDataUrl(blob);
+    if (!dataUrl) return 'fallback';
+    await androidPlugin.shareFile({
+      dataUrl,
+      filename,
+      mimeType: blob.type || (filename.endsWith('.zip') ? 'application/zip' : 'image/png'),
+      title,
     });
     return 'shared';
   }
@@ -106,8 +185,8 @@ export function sharePngIfSupported(
 }
 
 /**
- * Presents the native iOS/iPadOS AirPrint sheet when running inside Capacitor.
- * Returns false on Web / macOS / Electron so the caller falls back to window.print().
+ * Presents the native print sheet when running inside iOS/macOS/Android native shells.
+ * Returns false on Web / Electron so the caller falls back to window.print().
  */
 export function printImageNatively(
   dataUrl: string,
@@ -115,13 +194,24 @@ export function printImageNatively(
   anchor?: PopoverAnchor,
 ): boolean {
   const native = getIosNativeHandler();
-  if (!native) return false;
-  native.postMessage({
-    action: 'printImage',
-    dataUrl,
-    title,
-    anchorX: anchor?.x,
-    anchorY: anchor?.y,
-  });
-  return true;
+  if (native) {
+    native.postMessage({
+      action: 'printImage',
+      dataUrl,
+      title,
+      anchorX: anchor?.x,
+      anchorY: anchor?.y,
+    });
+    return true;
+  }
+
+  const androidPlugin = getAndroidNativeStoragePlugin();
+  if (androidPlugin) {
+    void androidPlugin.printImage({ dataUrl, title }).catch(() => {
+      // Ignore user cancellation / print errors gracefully
+    });
+    return true;
+  }
+
+  return false;
 }
