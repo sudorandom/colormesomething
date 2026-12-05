@@ -1562,6 +1562,96 @@ export function extractPaletteFromRgba(data: Uint8ClampedArray, maxColors = 6): 
 }
 
 /**
+ * Classifies whether a raster RGBA buffer is a colored/shaded illustration (needs edge extraction)
+ * versus a bimodal high-contrast black-and-white line-art scan.
+ */
+export function isShadedOrColoredRaster(rawData: Uint8ClampedArray): boolean {
+  let opaqueCount = 0;
+  let chromaticCount = 0;
+  let midtoneCount = 0;
+  for (let i = 0; i < rawData.length; i += 16) {
+    if (rawData[i + 3] < 128) continue;
+    opaqueCount++;
+    const r = rawData[i];
+    const g = rawData[i + 1];
+    const b = rawData[i + 2];
+    const lum = rgbLuminance(r, g, b);
+    const sat = rgbSaturation(r, g, b);
+    if (sat > 0.22 && lum > 40 && lum < 238) {
+      chromaticCount++;
+    }
+    if (lum >= 65 && lum <= 215) {
+      midtoneCount++;
+    }
+  }
+  return (
+    opaqueCount > 0 &&
+    (chromaticCount / opaqueCount > 0.04 || midtoneCount / opaqueCount > 0.16)
+  );
+}
+
+/**
+ * Removes tiny disconnected 1px-to-Npx noise specks and faint floating shading fragments
+ * from an extracted line-art mask using 8-connected component filtering.
+ */
+export function despeckleLineArtMask(
+  thinMask: Uint8Array,
+  smLum: Float32Array,
+  w: number,
+  h: number,
+): Uint8Array {
+  const total = w * h;
+  const cleanMask = new Uint8Array(thinMask);
+  const visited = new Uint8Array(total);
+  const compQueue = new Int32Array(total);
+  const minSpeckPx = Math.max(9, Math.round(Math.max(w, h) * 0.018));
+  const maxFaintIslandPx = minSpeckPx * 2;
+
+  for (let startIdx = 0; startIdx < total; startIdx++) {
+    if (!thinMask[startIdx] || visited[startIdx]) continue;
+    let head = 0;
+    let tail = 0;
+    compQueue[tail++] = startIdx;
+    visited[startIdx] = 1;
+    let minLum = smLum[startIdx];
+
+    while (head < tail) {
+      const cur = compQueue[head++];
+      const lum = smLum[cur];
+      if (lum < minLum) minLum = lum;
+      const cx = cur % w;
+      const cy = (cur - cx) / w;
+      for (let dy = -1; dy <= 1; dy++) {
+        const ny = cy + dy;
+        if (ny < 0 || ny >= h) continue;
+        const nRow = ny * w;
+        for (let dx = -1; dx <= 1; dx++) {
+          if (dx === 0 && dy === 0) continue;
+          const nx = cx + dx;
+          if (nx < 0 || nx >= w) continue;
+          const nIdx = nRow + nx;
+          if (thinMask[nIdx] && !visited[nIdx]) {
+            visited[nIdx] = 1;
+            compQueue[tail++] = nIdx;
+          }
+        }
+      }
+    }
+
+    const isDarkDetail = tail >= 6 && minLum < 48;
+    const isTinySpeck = tail < minSpeckPx && !isDarkDetail;
+    const isFaintFragment = tail < maxFaintIslandPx && minLum > 105;
+    if (isTinySpeck || isFaintFragment) {
+      for (let k = 0; k < tail; k++) {
+        cleanMask[compQueue[k]] = 0;
+      }
+    }
+  }
+
+  return cleanMask;
+}
+
+/**
  * Converts a decoded raster image (black-and-white scan OR colored illustration/sprite PNG/JPG/WebP)
  * into a crisp black-and-white coloring page wrapped in an inline SVG, plus extracted palette colors.
  */
@@ -1580,8 +1670,8 @@ function convertRasterImageToLineArtSvg(
   const sh = cropRect ? Math.max(1, Math.round(fullH * (cropRect.bottom - cropRect.top))) : fullH;
   const maxNat = Math.max(sw, sh);
 
-  // Upscale cropped card art (~600px) and tiny sprites (<280px) so NMS produces razor-thin, smooth lines
-  const targetMax = cropRect ? 1050 : maxNat < 280 ? 720 : Math.min(1200, maxNat);
+  // Upscale cropped card art (~600px) and smaller illustrations/sprites (<850px) so outlines render silky smooth
+  const targetMax = cropRect ? 1050 : maxNat < 850 ? 900 : Math.min(1200, maxNat);
   const scale = targetMax / maxNat;
   const w = Math.max(64, Math.round(sw * scale));
   const h = Math.max(64, Math.round(sh * scale));
@@ -1601,22 +1691,7 @@ function convertRasterImageToLineArtSvg(
   const rawData = rawCtx.getImageData(0, 0, w, h).data;
   const suggestedColors = extractPaletteFromRgba(rawData, 6);
 
-  // Determine whether this image is a colored illustration/sprite vs. a B&W line-art scan
-  let opaqueCount = 0;
-  let chromaticCount = 0;
-  for (let i = 0; i < rawData.length; i += 16) {
-    if (rawData[i + 3] < 128) continue;
-    opaqueCount++;
-    const r = rawData[i];
-    const g = rawData[i + 1];
-    const b = rawData[i + 2];
-    const lum = rgbLuminance(r, g, b);
-    const sat = rgbSaturation(r, g, b);
-    if (sat > 0.22 && lum > 40 && lum < 238) {
-      chromaticCount++;
-    }
-  }
-  const isColoredImage = opaqueCount > 0 && chromaticCount / opaqueCount > 0.04;
+  const isColoredImage = isShadedOrColoredRaster(rawData);
 
   const outCanvas = document.createElement('canvas');
   outCanvas.width = w;
@@ -1662,37 +1737,52 @@ function convertRasterImageToLineArtSvg(
 
     const hasTransparency = transparentPixels / total > 0.05;
 
-    // 1. Fast 3x3 Gaussian smoothing reduces print/JPEG grain before edge extraction
+    // 1. Two-pass 3x3 Gaussian smoothing suppresses soft shading gradients and JPEG grain
+    // while keeping true ink outlines and strong color boundaries crisp
+    const tmpR = new Float32Array(total);
+    const tmpG = new Float32Array(total);
+    const tmpB = new Float32Array(total);
     const smR = new Float32Array(total);
     const smG = new Float32Array(total);
     const smB = new Float32Array(total);
     const smLum = new Float32Array(total);
 
-    for (let y = 0; y < h; y++) {
-      const y0 = Math.max(0, y - 1) * w;
-      const y1 = y * w;
-      const y2 = Math.min(h - 1, y + 1) * w;
-      for (let x = 0; x < w; x++) {
-        const xm = Math.max(0, x - 1);
-        const xp = Math.min(w - 1, x + 1);
-        const idx = y1 + x;
-        const r =
-          (compR[y0 + xm] + 2 * compR[y0 + x] + compR[y0 + xp] +
-            2 * compR[y1 + xm] + 4 * compR[idx] + 2 * compR[y1 + xp] +
-            compR[y2 + xm] + 2 * compR[y2 + x] + compR[y2 + xp]) / 16;
-        const g =
-          (compG[y0 + xm] + 2 * compG[y0 + x] + compG[y0 + xp] +
-            2 * compG[y1 + xm] + 4 * compG[idx] + 2 * compG[y1 + xp] +
-            compG[y2 + xm] + 2 * compG[y2 + x] + compG[y2 + xp]) / 16;
-        const b =
-          (compB[y0 + xm] + 2 * compB[y0 + x] + compB[y0 + xp] +
-            2 * compB[y1 + xm] + 4 * compB[idx] + 2 * compB[y1 + xp] +
-            compB[y2 + xm] + 2 * compB[y2 + x] + compB[y2 + xp]) / 16;
-        smR[idx] = r;
-        smG[idx] = g;
-        smB[idx] = b;
-        smLum[idx] = rgbLuminance(r, g, b);
+    const blur3x3 = (
+      srcR: Float32Array,
+      srcG: Float32Array,
+      srcB: Float32Array,
+      dstR: Float32Array,
+      dstG: Float32Array,
+      dstB: Float32Array,
+    ) => {
+      for (let y = 0; y < h; y++) {
+        const y0 = Math.max(0, y - 1) * w;
+        const y1 = y * w;
+        const y2 = Math.min(h - 1, y + 1) * w;
+        for (let x = 0; x < w; x++) {
+          const xm = Math.max(0, x - 1);
+          const xp = Math.min(w - 1, x + 1);
+          const idx = y1 + x;
+          dstR[idx] =
+            (srcR[y0 + xm] + 2 * srcR[y0 + x] + srcR[y0 + xp] +
+              2 * srcR[y1 + xm] + 4 * srcR[idx] + 2 * srcR[y1 + xp] +
+              srcR[y2 + xm] + 2 * srcR[y2 + x] + srcR[y2 + xp]) / 16;
+          dstG[idx] =
+            (srcG[y0 + xm] + 2 * srcG[y0 + x] + srcG[y0 + xp] +
+              2 * srcG[y1 + xm] + 4 * srcG[idx] + 2 * srcG[y1 + xp] +
+              srcG[y2 + xm] + 2 * srcG[y2 + x] + srcG[y2 + xp]) / 16;
+          dstB[idx] =
+            (srcB[y0 + xm] + 2 * srcB[y0 + x] + srcB[y0 + xp] +
+              2 * srcB[y1 + xm] + 4 * srcB[idx] + 2 * srcB[y1 + xp] +
+              srcB[y2 + xm] + 2 * srcB[y2 + x] + srcB[y2 + xp]) / 16;
+        }
       }
+    };
+
+    blur3x3(compR, compG, compB, tmpR, tmpG, tmpB);
+    blur3x3(tmpR, tmpG, tmpB, smR, smG, smB);
+    for (let idx = 0; idx < total; idx++) {
+      smLum[idx] = rgbLuminance(smR[idx], smG[idx], smB[idx]);
     }
 
     // 2. Compute multi-channel Sobel gradient magnitude + quantized direction (0..3)
@@ -1759,9 +1849,9 @@ function convertRasterImageToLineArtSvg(
       }
     }
 
-    // 3. Canny Non-Maximum Suppression (NMS) + hysteresis keeps lines crisp and thin (1-2px)
-    const highThresh = cropRect ? 145 : 135;
-    const lowThresh = cropRect ? 75 : 70;
+    // 3. Canny Non-Maximum Suppression (NMS) + hysteresis tuned for upscaled smoothed art
+    const highThresh = cropRect ? 145 : 138;
+    const lowThresh = cropRect ? 72 : 68;
     const nmsStrong = new Uint8Array(total);
     const nmsWeak = new Uint8Array(total);
 
@@ -1826,56 +1916,125 @@ function convertRasterImageToLineArtSvg(
     }
 
     // Also include crisp dark-ridge ink lines (narrow dark valleys like pen outlines inside art)
-    // without filling broad dark shadows solid black
-    const rRidge = 2;
-    for (let y = rRidge; y < h - rRidge; y++) {
+    // using directional cross-sections so BOTH sides of a line must be brighter than center
+    // (fills thin 2-7px ink strokes solid without filling broad dark areas like Umbreon's body)
+    const maxR = Math.max(3, Math.round(Math.max(w, h) / 260));
+    for (let y = maxR; y < h - maxR; y++) {
       const row = y * w;
-      for (let x = rRidge; x < w - rRidge; x++) {
+      for (let x = maxR; x < w - maxR; x++) {
         const idx = row + x;
         if (thinMask[idx]) continue;
         const a = compA[idx];
-        // Transparent PNG sprite silhouette edge (1px crisp rim)
+        // Transparent PNG sprite silhouette edge (2px crisp rim on upscaled images so flood-fill never leaks)
         if (hasTransparency && a > 128) {
+          const rim2 = Math.max(w, h) >= 700;
           if (
             compA[idx - 1] < 80 ||
             compA[idx + 1] < 80 ||
             compA[idx - w] < 80 ||
-            compA[idx + w] < 80
+            compA[idx + w] < 80 ||
+            (rim2 &&
+              (compA[idx - 2] < 80 ||
+                compA[idx + 2] < 80 ||
+                compA[idx - 2 * w] < 80 ||
+                compA[idx + 2 * w] < 80))
           ) {
             thinMask[idx] = 1;
             continue;
           }
         }
-        // Thin dark-ink valley detector: pixel is noticeably darker than surrounding ring
         const centerLum = smLum[idx];
-        if (centerLum < 95) {
-          const ringAvg =
-            (smLum[idx - rRidge] +
-              smLum[idx + rRidge] +
-              smLum[idx - rRidge * w] +
-              smLum[idx + rRidge * w]) *
-            0.25;
-          if (ringAvg - centerLum > 36) {
+        if (centerLum < 110) {
+          let isDarkLine = false;
+          for (let r = 2; r <= maxR; r++) {
+            const rw = r * w;
+            const dH = Math.min(smLum[idx - r], smLum[idx + r]) - centerLum;
+            const dV = Math.min(smLum[idx - rw], smLum[idx + rw]) - centerLum;
+            const dD1 = Math.min(smLum[idx - rw - r], smLum[idx + rw + r]) - centerLum;
+            const dD2 = Math.min(smLum[idx - rw + r], smLum[idx + rw - r]) - centerLum;
+            if (dH > 30 || dV > 30 || dD1 > 30 || dD2 > 30) {
+              isDarkLine = true;
+              break;
+            }
+          }
+          if (isDarkLine) {
             thinMask[idx] = 1;
           }
         }
       }
     }
 
-    // 4. Despeckle isolated 1-2px noise dots, then bridge 8-connected diagonal corners only
-    const cleanMask = new Uint8Array(thinMask);
-    for (let y = 1; y < h - 1; y++) {
+    // Seal hollow "railroad track" gaps (1-3px slivers trapped between two parallel Sobel edges
+    // of a single dark ink line) so every stroke becomes one solid, unbroken line
+    const sealedMask = new Uint8Array(thinMask);
+    const sealR = Math.max(2, Math.min(4, Math.round(Math.max(w, h) / 300)));
+    for (let y = sealR; y < h - sealR; y++) {
       const row = y * w;
-      for (let x = 1; x < w - 1; x++) {
+      for (let x = sealR; x < w - sealR; x++) {
         const idx = row + x;
-        if (!thinMask[idx]) continue;
-        const nCount =
-          thinMask[idx - w - 1] + thinMask[idx - w] + thinMask[idx - w + 1] +
-          thinMask[idx - 1] + thinMask[idx + 1] +
-          thinMask[idx + w - 1] + thinMask[idx + w] + thinMask[idx + w + 1];
-        if (nCount <= 1) cleanMask[idx] = 0;
+        if (thinMask[idx] || smLum[idx] > 185) continue;
+        let hasL = false;
+        let hasR = false;
+        let hasU = false;
+        let hasD = false;
+        let hasUL = false;
+        let hasDR = false;
+        let hasUR = false;
+        let hasDL = false;
+        for (let r = 1; r <= sealR; r++) {
+          const rw = r * w;
+          if (thinMask[idx - r]) hasL = true;
+          if (thinMask[idx + r]) hasR = true;
+          if (thinMask[idx - rw]) hasU = true;
+          if (thinMask[idx + rw]) hasD = true;
+          if (thinMask[idx - rw - r]) hasUL = true;
+          if (thinMask[idx + rw + r]) hasDR = true;
+          if (thinMask[idx - rw + r]) hasUR = true;
+          if (thinMask[idx + rw - r]) hasDL = true;
+        }
+        if ((hasL && hasR) || (hasU && hasD) || (hasUL && hasDR) || (hasUR && hasDL)) {
+          sealedMask[idx] = 1;
+        }
       }
     }
+
+    // Fill tiny enclosed white pinholes (<= 24px) trapped inside ink lines (e.g. narrow slits in pupils/corners)
+    const holeVisited = new Uint8Array(total);
+    const holeQueue = new Int32Array(total);
+    const maxPinholePx = Math.max(16, Math.round(Math.max(w, h) * 0.03));
+    for (let startIdx = 0; startIdx < total; startIdx++) {
+      if (sealedMask[startIdx] || holeVisited[startIdx]) continue;
+      let head = 0;
+      let tail = 0;
+      let touchesBorder = false;
+      holeQueue[tail++] = startIdx;
+      holeVisited[startIdx] = 1;
+      while (head < tail) {
+        const cur = holeQueue[head++];
+        const cx = cur % w;
+        const cy = (cur - cx) / w;
+        if (cx === 0 || cx === w - 1 || cy === 0 || cy === h - 1) touchesBorder = true;
+        const nbs = [cur - 1, cur + 1, cur - w, cur + w];
+        for (let ni = 0; ni < 4; ni++) {
+          const nIdx = nbs[ni];
+          if (nIdx < 0 || nIdx >= total) continue;
+          const nx = nIdx % w;
+          if (Math.abs(nx - cx) > 1) continue;
+          if (!sealedMask[nIdx] && !holeVisited[nIdx]) {
+            holeVisited[nIdx] = 1;
+            holeQueue[tail++] = nIdx;
+          }
+        }
+      }
+      if (!touchesBorder && tail <= maxPinholePx) {
+        for (let k = 0; k < tail; k++) {
+          sealedMask[holeQueue[k]] = 1;
+        }
+      }
+    }
+
+    // 4. Connected-component despeckling removes stray 1px spots and tiny floating shading fragments
+    const cleanMask = despeckleLineArtMask(sealedMask, smLum, w, h);
 
     const finalMask = new Uint8Array(cleanMask);
     for (let y = 1; y < h - 1; y++) {

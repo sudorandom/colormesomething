@@ -17,7 +17,13 @@ import {
   stageToCanvasPoint,
 } from '../canvasTransform';
 import { computeDynamicFloodFill, computeFloodFillRegion } from '../floodFill';
-import { convertColoredSvgToLineArt, extractPaletteFromSvg, hollowThickDarkRegions } from '../lineArt';
+import {
+  convertColoredSvgToLineArt,
+  despeckleLineArtMask,
+  extractPaletteFromSvg,
+  hollowThickDarkRegions,
+  isShadedOrColoredRaster,
+} from '../lineArt';
 import {
   crc32,
   embedArtworkInPng,
@@ -932,6 +938,60 @@ describe('Color and deterministic RNG helpers', () => {
     // Outer rim of thick black block remains a crisp outline (mask = 1)
     expect(hollowed[41 * w + 60]).toBe(0);
     expect(mask[41 * w + 60]).toBe(1);
+  });
+
+  it('routes shaded gray illustrations to edge extraction and despeckles floating spots', () => {
+    // Gray stone illustration (like Rhyhorn/Rhydon/Onix): low saturation, high mid-tone gray ratio
+    const grayRgba = new Uint8ClampedArray(64 * 64 * 4);
+    for (let i = 0; i < grayRgba.length; i += 4) {
+      grayRgba[i] = 135;
+      grayRgba[i + 1] = 142;
+      grayRgba[i + 2] = 152;
+      grayRgba[i + 3] = 255;
+    }
+    expect(isShadedOrColoredRaster(grayRgba)).toBe(true);
+
+    // Bimodal B&W coloring scan (white paper + black ink lines): stays on B&W scan path
+    const bwRgba = new Uint8ClampedArray(64 * 64 * 4);
+    for (let p = 0; p < 64 * 64; p++) {
+      const v = p % 16 === 0 ? 20 : 252;
+      bwRgba[p * 4] = v;
+      bwRgba[p * 4 + 1] = v;
+      bwRgba[p * 4 + 2] = v;
+      bwRgba[p * 4 + 3] = 255;
+    }
+    expect(isShadedOrColoredRaster(bwRgba)).toBe(false);
+
+    // Despeckling removes 1px & small faint islands while keeping main contours and dark pupils
+    const w = 80;
+    const h = 80;
+    const mask = new Uint8Array(w * h);
+    const lum = new Float32Array(w * h).fill(180);
+    // 1px floating speck
+    mask[10 * w + 10] = 1;
+    // 4px faint shading fleck
+    mask[20 * w + 20] = 1;
+    mask[20 * w + 21] = 1;
+    mask[21 * w + 20] = 1;
+    mask[21 * w + 21] = 1;
+    // Long 30px contour line
+    for (let x = 30; x < 60; x++) {
+      mask[50 * w + x] = 1;
+      lum[50 * w + x] = 40;
+    }
+    // 6px dark eye pupil
+    for (let y = 30; y < 32; y++) {
+      for (let x = 15; x < 18; x++) {
+        mask[y * w + x] = 1;
+        lum[y * w + x] = 25;
+      }
+    }
+
+    const cleaned = despeckleLineArtMask(mask, lum, w, h);
+    expect(cleaned[10 * w + 10]).toBe(0);
+    expect(cleaned[20 * w + 20]).toBe(0);
+    expect(cleaned[50 * w + 45]).toBe(1);
+    expect(cleaned[30 * w + 16]).toBe(1);
   });
 
   it('organizes all bundled sheets into consolidated categories with at least 20 pages each', () => {
