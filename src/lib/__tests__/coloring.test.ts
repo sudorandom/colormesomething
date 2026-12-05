@@ -28,6 +28,7 @@ import {
 } from '../pngArtwork';
 import { createZipArchive, extractZipArchive, isZipBytes } from '../zipArchive';
 import { resolveTheme } from '../theme';
+import { computeStrokeAcousticTargets, strokeToolToSoundInstrument } from '../soundEffects';
 import {
   anchorFromDragCenter,
   computeClampedDockRect,
@@ -1129,5 +1130,39 @@ describe('PNG embedded stroke data', () => {
     expect(popPos.left + 300).toBeLessThanOrEqual(expandedRect.left);
     expect(popPos.left).toBeGreaterThanOrEqual(12);
     expect(popPos.top).toBeGreaterThanOrEqual(56);
+  });
+
+  it('computes distinct, velocity- and pressure-responsive acoustic targets per drawing instrument', () => {
+    expect(strokeToolToSoundInstrument(StrokeTool.PENCIL)).toBe('pencil');
+    expect(strokeToolToSoundInstrument(StrokeTool.PEN)).toBe('pen');
+    expect(strokeToolToSoundInstrument(StrokeTool.MARKER)).toBe('marker');
+    expect(strokeToolToSoundInstrument(StrokeTool.CRAYON)).toBe('crayon');
+    expect(strokeToolToSoundInstrument(StrokeTool.ERASER)).toBe('eraser');
+
+    // Near-zero speed gates smoothly to silence so stationary holds produce no noise
+    const still = computeStrokeAcousticTargets(StrokeTool.PENCIL, 5, 0.5, 0.015);
+    expect(still.primaryGain).toBe(0);
+    expect(still.secondaryGain).toBe(0);
+
+    // Distinct spectral characters: eraser < crayon < marker < pencil < pen
+    const eraser = computeStrokeAcousticTargets(StrokeTool.ERASER, 400, 0.6, 0.025);
+    const crayon = computeStrokeAcousticTargets(StrokeTool.CRAYON, 400, 0.6, 0.025);
+    const marker = computeStrokeAcousticTargets(StrokeTool.MARKER, 400, 0.6, 0.025);
+    const pencil = computeStrokeAcousticTargets(StrokeTool.PENCIL, 400, 0.6, 0.025);
+    const pen = computeStrokeAcousticTargets(StrokeTool.PEN, 400, 0.6, 0.025);
+
+    expect(eraser.primaryFreq).toBeLessThan(crayon.primaryFreq);
+    expect(crayon.primaryFreq).toBeLessThan(marker.primaryFreq);
+    expect(marker.primaryFreq).toBeLessThan(pencil.primaryFreq);
+    expect(pencil.primaryFreq).toBeLessThan(pen.primaryFreq);
+
+    // Faster strokes and higher pressure increase brightness, texture rate, & volume noticeably
+    const slowPencil = computeStrokeAcousticTargets(StrokeTool.PENCIL, 120, 0.4, 0.015);
+    const fastPencil = computeStrokeAcousticTargets(StrokeTool.PENCIL, 1000, 0.9, 0.015);
+    expect(fastPencil.primaryFreq).toBeGreaterThan(slowPencil.primaryFreq * 1.35);
+    expect(fastPencil.playbackRate).toBeGreaterThan(slowPencil.playbackRate * 1.3);
+    expect(fastPencil.primaryGain).toBeGreaterThan(slowPencil.primaryGain * 2);
+    // Controlled ceiling so instrument sounds stay present without harshness
+    expect(fastPencil.primaryGain).toBeLessThanOrEqual(0.5);
   });
 });

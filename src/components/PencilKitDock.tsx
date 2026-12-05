@@ -518,7 +518,6 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
 }) => {
   const longPressTimerRef = useRef<number | null>(null);
   const longPressTriggeredRef = useRef(false);
-  const lastSwatchTapRef = useRef<{ index: number; time: number } | null>(null);
 
   const dockRef = useRef<HTMLDivElement>(null);
   const collapseBtnRef = useRef<HTMLButtonElement>(null);
@@ -1067,7 +1066,7 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
                   role="radio"
                   aria-checked={selected}
                   aria-label={`Color ${index + 1} (${hex})`}
-                  title={`${hex} (double-click or hold to change)`}
+                  title={selected ? `${hex} (click to change)` : `${hex} (click again or hold to change)`}
                   className={`pk-color-dot ${selected ? 'selected' : ''}`}
                   style={{
                     backgroundColor: hex,
@@ -1107,24 +1106,12 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
                     e.preventDefault();
                     onEditSwatch(hex, index);
                   }}
-                  onDoubleClick={(e) => {
-                    e.preventDefault();
-                    lastSwatchTapRef.current = null;
-                    if (longPressTimerRef.current !== null) {
-                      window.clearTimeout(longPressTimerRef.current);
-                      longPressTimerRef.current = null;
-                    }
-                    onEditSwatch(hex, index);
-                  }}
                   onClick={() => {
                     if (longPressTriggeredRef.current) {
                       longPressTriggeredRef.current = false;
                       return;
                     }
-                    const now = performance.now();
-                    const last = lastSwatchTapRef.current;
-                    if (last && last.index === index && now - last.time < 360) {
-                      lastSwatchTapRef.current = null;
+                    if (selected) {
                       if (longPressTimerRef.current !== null) {
                         window.clearTimeout(longPressTimerRef.current);
                         longPressTimerRef.current = null;
@@ -1132,7 +1119,6 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
                       onEditSwatch(hex, index);
                       return;
                     }
-                    lastSwatchTapRef.current = { index, time: now };
                     onSelectSwatch(hex, index);
                   }}
                 />

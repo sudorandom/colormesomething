@@ -24,6 +24,7 @@ import {
   type CanvasView,
 } from '../lib/canvasTransform';
 import { getCachedLineArt, prepareLineArt, type PreparedLineArt } from '../lib/lineArt';
+import { instrumentSound } from '../lib/soundEffects';
 import { createFillOp, createStrokeOp } from '../lib/storage';
 import {
   advanceInkSpeed,
@@ -1043,6 +1044,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
     }, [zoomByFactor]);
 
     const cancelActiveStroke = useCallback(() => {
+      instrumentSound.endStroke();
       const engine = engineRef.current;
       if (strokeRafRef.current !== null) {
         cancelAnimationFrame(strokeRafRef.current);
@@ -1058,6 +1060,8 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         }
       }
     }, []);
+
+    useEffect(() => () => instrumentSound.endStroke(), []);
 
     const showBrushCursor = Boolean(
       lineArt &&
@@ -1271,6 +1275,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         });
         const applied = engineRef.current.applyOperation(op, true);
         if (applied) {
+          instrumentSound.playFillSound(opacity);
           onCommitOperation(op);
         }
         return;
@@ -1362,6 +1367,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         points: [firstPt],
         lastDrawnIndex: 0,
       };
+      instrumentSound.beginStroke(freehandTool, brushSize, pressure);
     };
 
     const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -1461,6 +1467,9 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         list.length > 1 && list[list.length - 1].timeStamp > list[0].timeStamp;
 
       let added = false;
+      let batchDistPx = 0;
+      let batchDtMs = 0;
+      let lastPressure = 0.5;
       for (let idx = 0; idx < list.length; idx++) {
         const ev = list[idx];
         const coords = clientToCanvas(ev.clientX, ev.clientY);
@@ -1484,7 +1493,15 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
 
         const { pressure, tilt } = extractPressureAndTilt(ev);
         active.points.push({ x: nx, y: ny, pressure, tilt, dtMs });
+        batchDistPx += distPx;
+        batchDtMs += dtMs;
+        lastPressure = pressure;
         added = true;
+      }
+
+      if (added) {
+        const speedPxPerSec = (batchDistPx / Math.max(4, batchDtMs)) * 1000;
+        instrumentSound.updateStroke(speedPxPerSec, lastPressure, active.size);
       }
 
       if (added && strokeRafRef.current === null) {
@@ -1534,6 +1551,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           });
           const applied = engineRef.current.applyOperation(op, true);
           if (applied) {
+            instrumentSound.playFillSound(opacity);
             onCommitOperation(op);
           }
         }
@@ -1559,6 +1577,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       const active = activeStrokeRef.current;
       const engine = engineRef.current;
       if (active && engine && active.pointerId === native.pointerId) {
+        instrumentSound.endStroke();
         if (strokeRafRef.current !== null) {
           cancelAnimationFrame(strokeRafRef.current);
           strokeRafRef.current = null;

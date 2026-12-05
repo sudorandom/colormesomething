@@ -15,12 +15,56 @@ A calm, ad-free coloring and learn-to-draw studio built with Vite, React, TypeSc
 ## Features
 
 - **No Ads, No Upsells, No Accounts**: Open a page and start coloring immediately.
-- **Tap-to-Fill & Natural Freehand Tools**: Flood-fill stained-glass cells cleanly with zero white fringes, or color freely with **Pencil**, **Ink Pen** (calligraphic nib), **Marker**, **Crayon** (deterministic waxy texture), and **Eraser** while crisp black outlines stay on top.
+- **Tap-to-Fill & Natural Freehand Tools**: Flood-fill stained-glass cells cleanly with zero white fringes, or color freely with **Pencil**, **Ink Pen** (calligraphic nib), **Marker**, **Crayon** (deterministic waxy texture), and **Eraser** while crisp black outlines stay on top. Soft procedural paper and tool sound effects respond to each instrument and stroke speed, with an instant mute toggle.
 - **Trace Mode (Learn to Draw)**: Turns any coloring page into an adjustable non-photo blue tracing guide underneath your strokes, with pressure- and tilt-sensitive Apple Pencil support and guide-free PNG export.
 - **Replay Every Stroke**: Every fill and stroke is saved as compact event-sourced Protobuf history with a live visual filmstrip scrubber and non-destructive **Restore Here** branching.
 - **Editable PNGs & Self-Contained Saves**: Exported PNGs embed the full Protobuf stroke history and base line art right inside the image file so you can drag them back in anytime, print in one click, or back up your entire book to a ZIP archive.
 - **Offline-First & Dark Mode**: All bundled coloring pages and self-hosted fonts work completely offline with Auto, Light, and Dark appearance modes.
-- **1,000+ Pages & Your Own Photos**: Browse curated collections across Holidays, Nature, Food, Space, People, Everyday, Mythical, Shapes, Open Archive, and Pastelki, start from a Blank Page, or import your own photos, SVGs, or custom GitHub packs. See [`CREDITS.md`](CREDITS.md) for third-party attributions.
+- **1,000+ Pages & Custom GitHub Packs**: Browse curated collections across Holidays, Nature, Food, Space, People, Everyday, Mythical, Shapes, Open Archive, and Pastelki, start from a Blank Page, upload your own photos, or import public GitHub image repositories and JSON manifests. See [`CREDITS.md`](CREDITS.md) for third-party attributions.
+
+## Custom GitHub Packs & Datasources
+
+Color Me Something loads public GitHub repositories, folder links (`tree/...`), and JSON manifests (`blob/...json`) straight into the gallery. Open **Pages**, click **+**, switch to **From Link**, and paste any URL below.
+
+Colored SVGs and PNGs convert to black-and-white line art automatically. Dominant colors from the original art are extracted into the quick-color palette, and Pokémon TCG card JSONs crop straight to the card's illustration window.
+
+### Fun Community & Fandom Repos
+
+These third-party repositories are not bundled in store builds and remain subject to their respective owners' copyrights and terms.
+
+| Pack | Format | Link to paste |
+| --- | --- | --- |
+| Pokémon Dream World | SVG | https://github.com/PokeAPI/sprites/tree/master/sprites/pokemon/other/dream-world |
+| Pokémon Official Artwork | PNG | https://github.com/PokeAPI/sprites/tree/master/sprites/pokemon/other/official-artwork |
+| Pokémon HOME Renders | PNG | https://github.com/PokeAPI/sprites/tree/master/sprites/pokemon/other/home |
+| Pokémon TCG: 151 | JSON (auto-cropped) | https://github.com/PokemonTCG/pokemon-tcg-data/blob/master/cards/en/sv3pt5.json |
+| Pokémon TCG: Base Set | JSON (auto-cropped) | https://github.com/PokemonTCG/pokemon-tcg-data/blob/master/cards/en/base1.json |
+| Pokémon TCG: Celebrations | JSON (auto-cropped) | https://github.com/PokemonTCG/pokemon-tcg-data/blob/master/cards/en/cel25.json |
+| Digimon Characters (428 portraits) | JPG | https://github.com/AMGHs/dimigon-imgs |
+| Digimon TCG Cards | JPG | https://github.com/erwinnurhaq/digimon-image-db/tree/main/cards |
+| Animal Crossing: Villagers | PNG | https://github.com/alexislours/ACNHAPI/tree/master/images/villagers |
+| Animal Crossing: Bugs | PNG | https://github.com/alexislours/ACNHAPI/tree/master/images/bugs |
+| Animal Crossing: Fish | PNG | https://github.com/alexislours/ACNHAPI/tree/master/images/fish |
+| Animal Crossing: Fossils | PNG | https://github.com/alexislours/ACNHAPI/tree/master/images/fossils |
+
+Any other set file under `https://github.com/PokemonTCG/pokemon-tcg-data/tree/master/cards/en` works the same way.
+
+### Open-Licensed Coloring & Vector Resources
+
+| Collection | License | Format | Link to paste |
+| --- | --- | --- | --- |
+| Open Coloring Pages | CC-BY-SA-4.0 | SVG | https://github.com/pavelkukov/coloring-pages/tree/master/images |
+| Pastelki Assets | MIT | SVG | https://github.com/tobob/pastelki-assets |
+| Coloring Book Gallery (Mandalas & FreeSVG) | Public Domain / CC0 | PNG | https://github.com/niccokunzmann/coloring-book-gallery/tree/master/images |
+| OpenMoji (Black Outlines) | CC-BY-SA-4.0 | SVG | https://github.com/hfg-gmuend/openmoji/tree/master/black/svg |
+| OpenMoji (Color) | CC-BY-SA-4.0 | SVG | https://github.com/hfg-gmuend/openmoji/tree/master/color/svg |
+| Google Noto Emoji | Apache-2.0 / OFL-1.1 | SVG | https://github.com/googlefonts/noto-emoji/tree/main/2D/svg |
+| Twemoji | CC-BY-4.0 / MIT | SVG | https://github.com/jdecked/twemoji/tree/main/assets/svg |
+| World Country Flags | Public Domain | SVG | https://github.com/hampusborgos/country-flags/tree/main/svg |
+| Game Icons (Fantasy & RPG, `lorc` set) | CC-BY-3.0 | SVG | https://github.com/game-icons/icons/tree/master/lorc |
+| unDraw SVG Collection | MIT | SVG | https://github.com/balazser/undraw-svg-collection/tree/main/svgs |
+
+Note: GitHub's directory API caps single-folder listings at 1,000 files and rate-limits unauthenticated requests to 60 per hour. Direct raw JSON manifests bypass the GitHub API rate limit.
 
 ## Development
 

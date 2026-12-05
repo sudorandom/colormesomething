@@ -19,6 +19,8 @@ import {
   Sparkles,
   Sun,
   Undo2,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import {
   SavedArtworkSchema,
@@ -49,6 +51,7 @@ import {
   writeThemePreference,
   type ThemePreference,
 } from './lib/theme';
+import { instrumentSound, readSoundPreference } from './lib/soundEffects';
 import {
   getElementAnchor,
   printImageNatively,
@@ -372,6 +375,7 @@ export function App() {
     });
   }, []);
   const [pencilOnly, setPencilOnly] = useState(false);
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(() => readSoundPreference());
   const [themePref, setThemePref] = useState<ThemePreference>(() => readThemePreference());
   const [isReplaying, setIsReplaying] = useState(false);
 
@@ -949,6 +953,7 @@ export function App() {
     setGuidePopoverOpen(false);
     setMenuOpen(false);
     setActiveDockTool(tool);
+    instrumentSound.playToolSelectSound(tool);
   }, []);
 
   // Tapping the already-selected tool opens Apple Notes' thickness & opacity popover
@@ -2114,6 +2119,18 @@ export function App() {
     });
   }, [showToast]);
 
+  const toggleSoundEnabled = useCallback(() => {
+    setSoundEnabled((prev) => {
+      const next = !prev;
+      instrumentSound.setEnabled(next);
+      if (next) {
+        instrumentSound.playToolSelectSound(activeDockTool);
+      }
+      showToast(next ? 'Instrument sounds: ON' : 'Instrument sounds: OFF');
+      return next;
+    });
+  }, [activeDockTool, showToast]);
+
   const currentSheet = resolveSheetById(artwork.sheetId);
   const { strokes, fills } = countArtworkOps(artwork);
   const totalSteps = strokes + fills;
@@ -2439,6 +2456,10 @@ export function App() {
             selectColor(hex, false, idx);
           }}
           onEditSwatch={(hex, idx) => {
+            if (colorPickerOpen && editingSwatchIndex === idx) {
+              setColorPickerOpen(false);
+              return;
+            }
             selectColor(hex, false, idx);
             setEditingSwatchIndex(idx);
             setToolOptionsOpen(false);
@@ -2593,6 +2614,19 @@ export function App() {
           >
             <PenTool size={17} />
             <span>{pencilOnly ? 'Apple Pencil Only: ON' : 'Apple Pencil Only: OFF'}</span>
+          </button>
+
+          <button
+            type="button"
+            className="menu-item"
+            role="menuitem"
+            onClick={() => {
+              setMenuOpen(false);
+              toggleSoundEnabled();
+            }}
+          >
+            {soundEnabled ? <Volume2 size={17} /> : <VolumeX size={17} />}
+            <span>{soundEnabled ? 'Sound Effects: ON' : 'Sound Effects: OFF'}</span>
           </button>
 
           <div className="menu-theme-row" role="group" aria-label="Appearance">
