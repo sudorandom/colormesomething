@@ -1051,7 +1051,6 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
     const showBrushCursor = Boolean(
       lineArt &&
         !loading &&
-        !isFillTool &&
         !eyedropperActive &&
         !spacePressed &&
         !isPanning &&
@@ -1760,7 +1759,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           </div>
         )}
 
-        {/* Live Brush Size Cursor (matches exact on-screen stroke width & zoom) */}
+        {/* Live Tool Cursor: pouring paint bucket in Fill mode, exact stroke ring in Draw/Erase mode */}
         {showBrushCursor && (
           <div
             ref={brushCursorRef}
@@ -1773,18 +1772,88 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
             }}
             aria-hidden="true"
           >
-            <div
-              className={`brush-cursor-ring ${isEraserCursor ? 'eraser' : ''}`}
-              style={{
-                width: `${cursorWidthPx.toFixed(1)}px`,
-                height: `${cursorHeightPx.toFixed(1)}px`,
-                backgroundColor: cursorFillColor,
-                transform: isInkNibCursor
-                  ? `translate(-50%, -50%) rotate(${((INK_NIB_ANGLE * 180) / Math.PI).toFixed(1)}deg)`
-                  : 'translate(-50%, -50%)',
-              }}
-            />
-            {brushScreenDiameterPx >= 18 && <div className="brush-cursor-dot" />}
+            {isFillTool ? (
+              <div className="fill-cursor">
+                <div
+                  className="fill-cursor-hotspot"
+                  style={{ backgroundColor: color, opacity: Math.max(0.45, opacity) }}
+                />
+                <svg
+                  className="fill-cursor-svg"
+                  viewBox="0 0 36 36"
+                  width="36"
+                  height="36"
+                >
+                  {/* Crisp white outer halo so the pouring bucket reads clearly on both light and dark surfaces */}
+                  <g
+                    fill="none"
+                    stroke="#FFFFFF"
+                    strokeWidth="3.6"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <path d="M6.5 21.5 C6.5 21.5 2.5 26.8 2.5 29.8 C2.5 32.1 4.3 33.8 6.5 33.8 C8.7 33.8 10.5 32.1 10.5 29.8 C10.5 26.8 6.5 21.5 6.5 21.5 Z" />
+                    <path d="M9.5 16.5 L21.5 8.5 L30.2 21.2 C31.4 23 30.8 25.4 29 26.6 L21.6 31.4 C19.8 32.6 17.4 32 16.2 30.2 Z" />
+                    <path d="M15.8 12.2 C16.2 6.8 23.4 5.8 24.4 10.6" />
+                  </g>
+                  {/* Falling paint droplet whose bottom tip sits directly over the fill hotspot */}
+                  <path
+                    d="M6.5 21.5 C6.5 21.5 2.5 26.8 2.5 29.8 C2.5 32.1 4.3 33.8 6.5 33.8 C8.7 33.8 10.5 32.1 10.5 29.8 C10.5 26.8 6.5 21.5 6.5 21.5 Z"
+                    fill={color}
+                    fillOpacity={Math.max(0.45, opacity)}
+                    stroke="#1C1C1E"
+                    strokeWidth="1.5"
+                    strokeLinejoin="round"
+                  />
+                  {/* Specular glint on falling paint drop */}
+                  <circle cx="5.2" cy="29.4" r="1.05" fill="rgba(255,255,255,0.65)" />
+                  {/* Wire bucket handle */}
+                  <path
+                    d="M15.8 12.2 C16.2 6.8 23.4 5.8 24.4 10.6"
+                    fill="none"
+                    stroke="#6E6E73"
+                    strokeWidth="1.7"
+                    strokeLinecap="round"
+                  />
+                  {/* Tilted metallic bucket body */}
+                  <path
+                    d="M9.5 16.5 L21.5 8.5 L30.2 21.2 C31.4 23 30.8 25.4 29 26.6 L21.6 31.4 C19.8 32.6 17.4 32 16.2 30.2 Z"
+                    fill="#F4F4F6"
+                    stroke="#1C1C1E"
+                    strokeWidth="1.5"
+                    strokeLinejoin="round"
+                  />
+                  {/* Live paint color pouring over bucket lip & side band */}
+                  <path
+                    d="M11.6 19.6 L23.4 11.7 L27.3 17.5 L15.5 25.4 Z"
+                    fill={color}
+                    fillOpacity={Math.max(0.45, opacity)}
+                  />
+                  {/* Bucket rim lip */}
+                  <path
+                    d="M8.4 17.2 L22.5 7.8"
+                    stroke="#1C1C1E"
+                    strokeWidth="2.1"
+                    strokeLinecap="round"
+                  />
+                </svg>
+              </div>
+            ) : (
+              <>
+                <div
+                  className={`brush-cursor-ring ${isEraserCursor ? 'eraser' : ''}`}
+                  style={{
+                    width: `${cursorWidthPx.toFixed(1)}px`,
+                    height: `${cursorHeightPx.toFixed(1)}px`,
+                    backgroundColor: cursorFillColor,
+                    transform: isInkNibCursor
+                      ? `translate(-50%, -50%) rotate(${((INK_NIB_ANGLE * 180) / Math.PI).toFixed(1)}deg)`
+                      : 'translate(-50%, -50%)',
+                  }}
+                />
+                {brushScreenDiameterPx >= 18 && <div className="brush-cursor-dot" />}
+              </>
+            )}
           </div>
         )}
 
