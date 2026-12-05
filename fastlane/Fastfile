@@ -272,7 +272,15 @@ platform :mac do
   desc "Build, upload macOS build to App Store Connect, and sync macOS metadata and screenshots"
   lane :release do
     beta
-    metadata
+    begin
+      metadata
+    rescue => e
+      if e.message.include?("screenshot") || e.message.include?("Submit for review")
+        UI.important("Skipping macOS screenshot sync while version is locked in App Store review: #{e.message}")
+      else
+        raise
+      end
+    end
   end
 end
 
