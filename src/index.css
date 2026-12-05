@@ -866,6 +866,22 @@ button:disabled {
   height: 100%;
 }
 
+.pk-bucket-body {
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.pk-bucket-pour {
+  opacity: 0;
+  transform: translateY(-4px) scale(0.82);
+  transform-origin: 14px 44px;
+  transition: opacity 0.2s ease, transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.pk-bucket-pour.visible {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
 .pk-divider {
   width: 1px;
   height: 30px;
@@ -1030,6 +1046,41 @@ button:disabled {
 
 .pk-dock-wrap[data-edge='right'] .pk-tool-visual {
   transform: rotate(-90deg);
+}
+
+/* Keep the paint bucket upright with gravity on vertical left/right docks */
+.pk-capsule.vertical .pk-tool-slot.pk-tool-fill {
+  height: 44px;
+}
+
+.pk-capsule.vertical .pk-tool-slot.pk-tool-fill .pk-tool-visual {
+  width: 42px;
+  height: 44px;
+  transform: none;
+}
+
+.pk-dock-wrap[data-edge='left'] .pk-tool-slot.pk-tool-fill {
+  transform: translateX(0);
+}
+
+.pk-dock-wrap[data-edge='left'] .pk-tool-slot.pk-tool-fill:hover:not(.selected) {
+  transform: translateX(4px);
+}
+
+.pk-dock-wrap[data-edge='left'] .pk-tool-slot.pk-tool-fill.selected {
+  transform: translateX(10px) scale(1.06);
+}
+
+.pk-dock-wrap[data-edge='right'] .pk-tool-slot.pk-tool-fill {
+  transform: translateX(0);
+}
+
+.pk-dock-wrap[data-edge='right'] .pk-tool-slot.pk-tool-fill:hover:not(.selected) {
+  transform: translateX(-4px);
+}
+
+.pk-dock-wrap[data-edge='right'] .pk-tool-slot.pk-tool-fill.selected {
+  transform: translateX(-10px) scale(1.06);
 }
 
 .pk-capsule.vertical .pk-colors-group {

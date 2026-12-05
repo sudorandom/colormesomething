@@ -65,128 +65,172 @@ interface PencilKitDockProps {
  * Authored upright SVG illustrations modeled on iPadOS Apple Notes / PencilKit tools.
  * Each coloring tool reflects the user's live color and opacity on its tip and barrel band.
  */
-const FillBucketToolSvg: React.FC<{ color: string; opacity: number; upsideDown?: boolean }> = ({
-  color,
-  opacity,
-  upsideDown = false,
-}) => (
-  <svg viewBox="0 0 44 88" className="pk-tool-svg" aria-hidden="true">
-    <defs>
-      <linearGradient id="pk-bucket-grad" x1="0%" y1="0%" x2="100%" y2="80%">
-        <stop offset="0%" stopColor="var(--pk-tool-barrel-lo)" />
-        <stop offset="35%" stopColor="var(--pk-tool-barrel-hi)" />
-        <stop offset="72%" stopColor="var(--pk-tool-barrel-mid)" />
-        <stop offset="100%" stopColor="var(--pk-tool-barrel-lo)" />
-      </linearGradient>
-    </defs>
-    {upsideDown ? (
-      /* Counter-rotate the top dock's 180deg flip so gravity pulls a continuous paint pour downward */
-      <g transform="rotate(180 22 44)">
-        {/* Continuous glossy stream pouring straight down out of the inverted bucket mouth */}
-        <path
-          d="M11.5 46 C9.8 52 10.6 59 12.2 65.5 C13.1 69 11.8 72.5 13.8 75.5 C15.2 77.6 18 76.8 18.2 74 C18.4 70 16.9 66.2 18 61.5 C19.2 56.2 21.6 51.5 23.6 47.5 Z"
-          fill={color}
-          fillOpacity={Math.max(0.45, opacity)}
-          stroke="var(--pk-tool-stroke)"
-          strokeWidth="1.35"
-          strokeLinejoin="round"
-        />
-        {/* Specular highlight on the pouring paint stream */}
-        <path
-          d="M13.8 51 C13.2 56 14.1 61 14.8 66"
-          fill="none"
-          stroke="var(--pk-tool-sheen)"
-          strokeWidth="1.8"
-          strokeLinecap="round"
-        />
-        {/* Trailing droplet right below the pour */}
-        <circle
-          cx="15.8"
-          cy="82"
-          r="2.5"
-          fill={color}
-          fillOpacity={Math.max(0.45, opacity)}
-          stroke="var(--pk-tool-stroke)"
-          strokeWidth="1.2"
-        />
-        {/* Exact same cylindrical bucket geometry rotated cleanly upside-down */}
-        <g transform="translate(46, 59) rotate(148)">
-          {/* Wire handle */}
+const FillBucketToolSvg: React.FC<{
+  color: string;
+  opacity: number;
+  selected: boolean;
+  edge: DockEdge;
+}> = ({ color, opacity, selected, edge }) => {
+  if (edge === 'top') {
+    /* Counter-rotate the top dock's 180deg flip so gravity always pulls downward */
+    return (
+      <svg viewBox="0 0 44 88" className="pk-tool-svg" aria-hidden="true">
+        <defs>
+          <linearGradient id="pk-bucket-grad" x1="0%" y1="0%" x2="100%" y2="0%">
+            <stop offset="0%" stopColor="var(--pk-tool-barrel-lo)" />
+            <stop offset="35%" stopColor="var(--pk-tool-barrel-hi)" />
+            <stop offset="72%" stopColor="var(--pk-tool-barrel-mid)" />
+            <stop offset="100%" stopColor="var(--pk-tool-barrel-lo)" />
+          </linearGradient>
+        </defs>
+        <g transform="rotate(180 22 44)">
+          {/* Pouring paint stream (visible only when tipped/selected) */}
+          <g className={`pk-bucket-pour ${selected ? 'visible' : ''}`}>
+            <path
+              d="M11.5 46 C9.8 52 10.6 59 12.2 65.5 C13.1 69 11.8 72.5 13.8 75.5 C15.2 77.6 18 76.8 18.2 74 C18.4 70 16.9 66.2 18 61.5 C19.2 56.2 21.6 51.5 23.6 47.5 Z"
+              fill={color}
+              fillOpacity={Math.max(0.45, opacity)}
+              stroke="var(--pk-tool-stroke)"
+              strokeWidth="1.35"
+              strokeLinejoin="round"
+            />
+            <path
+              d="M13.8 51 C13.2 56 14.1 61 14.8 66"
+              fill="none"
+              stroke="var(--pk-tool-sheen)"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+            />
+            <circle
+              cx="15.8"
+              cy="82"
+              r="2.5"
+              fill={color}
+              fillOpacity={Math.max(0.45, opacity)}
+              stroke="var(--pk-tool-stroke)"
+              strokeWidth="1.2"
+            />
+          </g>
+          {/* Upright inside top capsule when unselected; flips upside-down pouring when selected */}
+          <g
+            className="pk-bucket-body"
+            style={{
+              transformOrigin: '22px 38px',
+              transform: selected ? 'translate(2px, -2px) rotate(-152deg)' : 'translate(0px, 27px) rotate(0deg)',
+            }}
+          >
+            {/* Arched wire handle */}
+            <path
+              d="M14 27 C14 18 30 18 30 27"
+              fill="none"
+              stroke="var(--pk-tool-handle)"
+              strokeWidth="1.9"
+              strokeLinecap="round"
+            />
+            {/* Cylindrical upright paint can body */}
+            <path
+              d="M11 27 L33 27 L31.5 51 C31.2 53.8 29 55.5 26 55.5 L18 55.5 C15 55.5 12.8 53.8 12.5 51 Z"
+              fill="url(#pk-bucket-grad)"
+              stroke="var(--pk-tool-stroke)"
+              strokeWidth="1.5"
+              strokeLinejoin="round"
+            />
+            {/* Paint color band */}
+            <path
+              d="M11.6 33 L32.4 33 L31.8 44 L12.2 44 Z"
+              fill={color}
+              fillOpacity={Math.max(0.4, opacity)}
+            />
+            {/* Crisp bucket rim lip */}
+            <path
+              d="M9.5 27 L34.5 27"
+              stroke="var(--pk-tool-rim)"
+              strokeWidth="2.4"
+              strokeLinecap="round"
+            />
+          </g>
+        </g>
+      </svg>
+    );
+  }
+
+  const isVerticalEdge = edge === 'left' || edge === 'right';
+  const mirrorHorizontal = edge === 'left';
+
+  return (
+    <svg
+      viewBox={isVerticalEdge ? '0 14 44 46' : '0 0 44 88'}
+      className="pk-tool-svg"
+      aria-hidden="true"
+    >
+      <defs>
+        <linearGradient id="pk-bucket-grad" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stopColor="var(--pk-tool-barrel-lo)" />
+          <stop offset="35%" stopColor="var(--pk-tool-barrel-hi)" />
+          <stop offset="72%" stopColor="var(--pk-tool-barrel-mid)" />
+          <stop offset="100%" stopColor="var(--pk-tool-barrel-lo)" />
+        </linearGradient>
+      </defs>
+      <g transform={mirrorHorizontal ? 'translate(44, 0) scale(-1, 1)' : undefined}>
+        {/* Falling paint drop (appears when tipped/selected) */}
+        <g className={`pk-bucket-pour ${selected ? 'visible' : ''}`}>
           <path
-            d="M18.5 15.5 C18.5 8.5 28.5 7 30 13.5"
+            d="M9.5 31 C9.5 31 4.5 38 4.5 42 C4.5 45.2 6.8 47.5 9.5 47.5 C12.2 47.5 14.5 45.2 14.5 42 C14.5 38 9.5 31 9.5 31 Z"
+            fill={color}
+            fillOpacity={Math.max(0.4, opacity)}
+            stroke="var(--pk-tool-stroke)"
+            strokeWidth="1.4"
+          />
+          <circle cx="8.1" cy="41.5" r="1.2" fill="var(--pk-tool-sheen)" />
+        </g>
+        {/* Upright paint can when resting; tips smoothly inward when selected */}
+        <g
+          className="pk-bucket-body"
+          style={{
+            transformOrigin: '22px 38px',
+            transform: selected
+              ? isVerticalEdge
+                ? 'translate(3px, 1px) rotate(-32deg)'
+                : 'translate(2px, -3px) rotate(-32deg)'
+              : isVerticalEdge
+                ? 'translate(0px, 0px) rotate(0deg)'
+                : 'translate(0px, 3px) rotate(0deg)',
+          }}
+        >
+          {/* Arched wire handle */}
+          <path
+            d="M14 27 C14 18 30 18 30 27"
             fill="none"
             stroke="var(--pk-tool-handle)"
             strokeWidth="1.9"
             strokeLinecap="round"
           />
+          {/* Clean cylindrical paint can body */}
           <path
-            d="M10 21 L27 11 L38 30 C39.4 32.5 38.5 35.6 36 37 L26 42.6 C23.5 44 20.4 43.1 19 40.6 Z"
+            d="M11 27 L33 27 L31.5 51 C31.2 53.8 29 55.5 26 55.5 L18 55.5 C15 55.5 12.8 53.8 12.5 51 Z"
             fill="url(#pk-bucket-grad)"
             stroke="var(--pk-tool-stroke)"
             strokeWidth="1.5"
             strokeLinejoin="round"
           />
-          {/* Paint fill band */}
+          {/* Live paint color label band */}
           <path
-            d="M12.5 25 L29.5 15.5 L34.5 24.5 L17.5 34 Z"
+            d="M11.6 33 L32.4 33 L31.8 44 L12.2 44 Z"
             fill={color}
             fillOpacity={Math.max(0.4, opacity)}
           />
-          {/* Bucket rim lip */}
+          {/* Crisp bucket rim lip */}
           <path
-            d="M8.5 21.8 L28.2 10.4"
+            d="M9.5 27 L34.5 27"
             stroke="var(--pk-tool-rim)"
             strokeWidth="2.4"
             strokeLinecap="round"
           />
         </g>
       </g>
-    ) : (
-      /* Clean tilted paint bucket + falling paint drop */
-      <g transform="translate(0, 10)">
-        {/* Falling paint drop */}
-        <path
-          d="M9.5 23 C9.5 23 4.5 30 4.5 34 C4.5 37.2 6.8 39.5 9.5 39.5 C12.2 39.5 14.5 37.2 14.5 34 C14.5 30 9.5 23 9.5 23 Z"
-          fill={color}
-          fillOpacity={Math.max(0.35, opacity)}
-          stroke="var(--pk-tool-stroke)"
-          strokeWidth="1.4"
-        />
-        {/* Tilted bucket body */}
-        <g transform="translate(3, 1)">
-          {/* Wire handle behind rim */}
-          <path
-            d="M18.5 15.5 C18.5 8.5 28.5 7 30 13.5"
-            fill="none"
-            stroke="var(--pk-tool-handle)"
-            strokeWidth="1.9"
-            strokeLinecap="round"
-          />
-          <path
-            d="M10 21 L27 11 L38 30 C39.4 32.5 38.5 35.6 36 37 L26 42.6 C23.5 44 20.4 43.1 19 40.6 Z"
-            fill="url(#pk-bucket-grad)"
-            stroke="var(--pk-tool-stroke)"
-            strokeWidth="1.5"
-            strokeLinejoin="round"
-          />
-          {/* Paint fill band */}
-          <path
-            d="M12.5 25 L29.5 15.5 L34.5 24.5 L17.5 34 Z"
-            fill={color}
-            fillOpacity={Math.max(0.35, opacity)}
-          />
-          {/* Bucket rim lip */}
-          <path
-            d="M8.5 21.8 L28.2 10.4"
-            stroke="var(--pk-tool-rim)"
-            strokeWidth="2.4"
-            strokeLinecap="round"
-          />
-        </g>
-      </g>
-    )}
-  </svg>
-);
+    </svg>
+  );
+};
 
 const PencilToolSvg: React.FC<{ color: string; opacity: number }> = ({ color, opacity }) => (
   <svg viewBox="0 0 40 88" className="pk-tool-svg" aria-hidden="true">
@@ -856,7 +900,7 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
               <button
                 key={tool.id}
                 type="button"
-                className={`pk-tool-slot ${isSelected ? 'selected' : ''}`}
+                className={`pk-tool-slot pk-tool-${tool.id} ${isSelected ? 'selected' : ''}`}
                 aria-pressed={isSelected}
                 aria-label={
                   isSelected
@@ -877,7 +921,8 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
                     <FillBucketToolSvg
                       color={color}
                       opacity={opacity}
-                      upsideDown={effectiveEdge === 'top'}
+                      selected={isSelected}
+                      edge={effectiveEdge}
                     />
                   )}
                   {tool.id === 'pencil' && <PencilToolSvg color={color} opacity={opacity} />}
