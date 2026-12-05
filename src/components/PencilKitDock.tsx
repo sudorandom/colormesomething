@@ -16,9 +16,11 @@ import {
 import { StrokeTool } from '../gen/coloring/v1/artwork_pb';
 import { isLightColor } from '../lib/color';
 import {
+  anchorFromDockRect,
   anchorFromDragCenter,
   computeClampedDockRect,
   detectDockEdgeForPoint,
+  getSafeBounds,
   orientationForEdge,
   type ClampedDockRect,
   type DockAnchor,
@@ -63,7 +65,11 @@ interface PencilKitDockProps {
  * Authored upright SVG illustrations modeled on iPadOS Apple Notes / PencilKit tools.
  * Each coloring tool reflects the user's live color and opacity on its tip and barrel band.
  */
-const FillBucketToolSvg: React.FC<{ color: string; opacity: number }> = ({ color, opacity }) => (
+const FillBucketToolSvg: React.FC<{ color: string; opacity: number; upsideDown?: boolean }> = ({
+  color,
+  opacity,
+  upsideDown = false,
+}) => (
   <svg viewBox="0 0 44 88" className="pk-tool-svg" aria-hidden="true">
     <defs>
       <linearGradient id="pk-bucket-grad" x1="0%" y1="0%" x2="100%" y2="80%">
@@ -73,48 +79,112 @@ const FillBucketToolSvg: React.FC<{ color: string; opacity: number }> = ({ color
         <stop offset="100%" stopColor="var(--pk-tool-barrel-lo)" />
       </linearGradient>
     </defs>
-    {/* Clean tilted paint bucket + falling paint drop */}
-    <g transform="translate(0, 10)">
-      {/* Falling paint drop */}
-      <path
-        d="M9.5 23 C9.5 23 4.5 30 4.5 34 C4.5 37.2 6.8 39.5 9.5 39.5 C12.2 39.5 14.5 37.2 14.5 34 C14.5 30 9.5 23 9.5 23 Z"
-        fill={color}
-        fillOpacity={Math.max(0.35, opacity)}
-        stroke="var(--pk-tool-stroke)"
-        strokeWidth="1.4"
-      />
-      {/* Tilted bucket body */}
-      <g transform="translate(3, 1)">
-        {/* Wire handle behind rim */}
+    {upsideDown ? (
+      /* Counter-rotate the top dock's 180deg flip so gravity pulls a continuous paint pour downward */
+      <g transform="rotate(180 22 44)">
+        {/* Continuous glossy stream pouring straight down out of the inverted bucket mouth */}
         <path
-          d="M18.5 15.5 C18.5 8.5 28.5 7 30 13.5"
-          fill="none"
-          stroke="var(--pk-tool-handle)"
-          strokeWidth="1.9"
-          strokeLinecap="round"
-        />
-        <path
-          d="M10 21 L27 11 L38 30 C39.4 32.5 38.5 35.6 36 37 L26 42.6 C23.5 44 20.4 43.1 19 40.6 Z"
-          fill="url(#pk-bucket-grad)"
+          d="M11.5 46 C9.8 52 10.6 59 12.2 65.5 C13.1 69 11.8 72.5 13.8 75.5 C15.2 77.6 18 76.8 18.2 74 C18.4 70 16.9 66.2 18 61.5 C19.2 56.2 21.6 51.5 23.6 47.5 Z"
+          fill={color}
+          fillOpacity={Math.max(0.45, opacity)}
           stroke="var(--pk-tool-stroke)"
-          strokeWidth="1.5"
+          strokeWidth="1.35"
           strokeLinejoin="round"
         />
-        {/* Paint fill band */}
+        {/* Specular highlight on the pouring paint stream */}
         <path
-          d="M12.5 25 L29.5 15.5 L34.5 24.5 L17.5 34 Z"
-          fill={color}
-          fillOpacity={Math.max(0.35, opacity)}
-        />
-        {/* Bucket rim lip */}
-        <path
-          d="M8.5 21.8 L28.2 10.4"
-          stroke="var(--pk-tool-rim)"
-          strokeWidth="2.4"
+          d="M13.8 51 C13.2 56 14.1 61 14.8 66"
+          fill="none"
+          stroke="var(--pk-tool-sheen)"
+          strokeWidth="1.8"
           strokeLinecap="round"
         />
+        {/* Trailing droplet right below the pour */}
+        <circle
+          cx="15.8"
+          cy="82"
+          r="2.5"
+          fill={color}
+          fillOpacity={Math.max(0.45, opacity)}
+          stroke="var(--pk-tool-stroke)"
+          strokeWidth="1.2"
+        />
+        {/* Exact same cylindrical bucket geometry rotated cleanly upside-down */}
+        <g transform="translate(46, 59) rotate(148)">
+          {/* Wire handle */}
+          <path
+            d="M18.5 15.5 C18.5 8.5 28.5 7 30 13.5"
+            fill="none"
+            stroke="var(--pk-tool-handle)"
+            strokeWidth="1.9"
+            strokeLinecap="round"
+          />
+          <path
+            d="M10 21 L27 11 L38 30 C39.4 32.5 38.5 35.6 36 37 L26 42.6 C23.5 44 20.4 43.1 19 40.6 Z"
+            fill="url(#pk-bucket-grad)"
+            stroke="var(--pk-tool-stroke)"
+            strokeWidth="1.5"
+            strokeLinejoin="round"
+          />
+          {/* Paint fill band */}
+          <path
+            d="M12.5 25 L29.5 15.5 L34.5 24.5 L17.5 34 Z"
+            fill={color}
+            fillOpacity={Math.max(0.4, opacity)}
+          />
+          {/* Bucket rim lip */}
+          <path
+            d="M8.5 21.8 L28.2 10.4"
+            stroke="var(--pk-tool-rim)"
+            strokeWidth="2.4"
+            strokeLinecap="round"
+          />
+        </g>
       </g>
-    </g>
+    ) : (
+      /* Clean tilted paint bucket + falling paint drop */
+      <g transform="translate(0, 10)">
+        {/* Falling paint drop */}
+        <path
+          d="M9.5 23 C9.5 23 4.5 30 4.5 34 C4.5 37.2 6.8 39.5 9.5 39.5 C12.2 39.5 14.5 37.2 14.5 34 C14.5 30 9.5 23 9.5 23 Z"
+          fill={color}
+          fillOpacity={Math.max(0.35, opacity)}
+          stroke="var(--pk-tool-stroke)"
+          strokeWidth="1.4"
+        />
+        {/* Tilted bucket body */}
+        <g transform="translate(3, 1)">
+          {/* Wire handle behind rim */}
+          <path
+            d="M18.5 15.5 C18.5 8.5 28.5 7 30 13.5"
+            fill="none"
+            stroke="var(--pk-tool-handle)"
+            strokeWidth="1.9"
+            strokeLinecap="round"
+          />
+          <path
+            d="M10 21 L27 11 L38 30 C39.4 32.5 38.5 35.6 36 37 L26 42.6 C23.5 44 20.4 43.1 19 40.6 Z"
+            fill="url(#pk-bucket-grad)"
+            stroke="var(--pk-tool-stroke)"
+            strokeWidth="1.5"
+            strokeLinejoin="round"
+          />
+          {/* Paint fill band */}
+          <path
+            d="M12.5 25 L29.5 15.5 L34.5 24.5 L17.5 34 Z"
+            fill={color}
+            fillOpacity={Math.max(0.35, opacity)}
+          />
+          {/* Bucket rim lip */}
+          <path
+            d="M8.5 21.8 L28.2 10.4"
+            stroke="var(--pk-tool-rim)"
+            strokeWidth="2.4"
+            strokeLinecap="round"
+          />
+        </g>
+      </g>
+    )}
   </svg>
 );
 
@@ -427,23 +497,33 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
         : { width: 720, height: 66 },
   );
 
-  // Live drag state (shared cleanly across collapsed & expanded states)
-  const [liveDragAnchor, setLiveDragAnchor] = useState<DockAnchor | null>(null);
+  // Live pixel drag state (1:1 locked to the exact point the user grabbed, zero center jump!)
+  const [liveDragPos, setLiveDragPos] = useState<{
+    left: number;
+    top: number;
+    edge: DockEdge;
+    orientation: 'horizontal' | 'vertical';
+  } | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const dragRef = useRef<{
     pointerId: number;
     startX: number;
     startY: number;
-    originCx: number;
-    originCy: number;
+    offsetX: number;
+    offsetY: number;
+    grabRatioAlongMain: number;
+    width: number;
+    height: number;
     moved: boolean;
     liveEdge: DockEdge;
-    lastAnchor: DockAnchor;
+    lastLeft: number;
+    lastTop: number;
   } | null>(null);
   const suppressClickRef = useRef(false);
 
-  const effectiveAnchor = liveDragAnchor ?? dockAnchor;
-  const isVertical = effectiveAnchor.orientation === 'vertical';
+  const effectiveEdge = liveDragPos?.edge ?? dockAnchor.edge;
+  const effectiveOrientation = liveDragPos?.orientation ?? dockAnchor.orientation;
+  const isVertical = effectiveOrientation === 'vertical';
 
   // Measure actual rendered dock dimensions so clamping is always exact
   useLayoutEffect(() => {
@@ -480,12 +560,28 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
     };
   }, []);
 
-  const clampedRect = computeClampedDockRect(
-    effectiveAnchor,
+  const clampedRestRect = computeClampedDockRect(
+    dockAnchor,
     measuredSize.width,
     measuredSize.height,
     viewport,
   );
+
+  const clampedRect: ClampedDockRect = liveDragPos
+    ? (() => {
+        const { minX, maxX, minY, maxY } = getSafeBounds(viewport);
+        const w = Math.min(measuredSize.width, Math.max(1, maxX - minX));
+        const h = Math.min(measuredSize.height, Math.max(1, maxY - minY));
+        return {
+          left: Math.round(Math.min(Math.max(liveDragPos.left, minX), Math.max(minX, maxX - w))),
+          top: Math.round(Math.min(Math.max(liveDragPos.top, minY), Math.max(minY, maxY - h))),
+          width: w,
+          height: h,
+          edge: liveDragPos.edge,
+          orientation: liveDragPos.orientation,
+        };
+      })()
+    : clampedRestRect;
 
   useEffect(() => {
     onDockRectChange?.(clampedRect);
@@ -504,15 +600,26 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
       if (e.pointerType === 'mouse' && e.button !== 0) return;
       const el = dockRef.current;
       const rect = el?.getBoundingClientRect() ?? e.currentTarget.getBoundingClientRect();
+      const offsetX = e.clientX - rect.left;
+      const offsetY = e.clientY - rect.top;
+      const isCurVertical = dockAnchor.orientation === 'vertical';
+      const grabRatioAlongMain = isCurVertical
+        ? Math.min(1, Math.max(0, offsetY / Math.max(1, rect.height)))
+        : Math.min(1, Math.max(0, offsetX / Math.max(1, rect.width)));
+
       dragRef.current = {
         pointerId: e.pointerId,
         startX: e.clientX,
         startY: e.clientY,
-        originCx: rect.left + rect.width / 2,
-        originCy: rect.top + rect.height / 2,
+        offsetX,
+        offsetY,
+        grabRatioAlongMain,
+        width: rect.width,
+        height: rect.height,
         moved: false,
         liveEdge: dockAnchor.edge,
-        lastAnchor: dockAnchor,
+        lastLeft: rect.left,
+        lastTop: rect.top,
       };
       suppressClickRef.current = false;
       try {
@@ -536,22 +643,40 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
     if (!drag.moved) return;
 
     const vp = readViewportRect();
-    let cx = drag.originCx + dx;
-    let cy = drag.originCy + dy;
     const nextEdge = detectDockEdgeForPoint(e.clientX, e.clientY, vp, drag.liveEdge);
-    if (orientationForEdge(nextEdge) !== orientationForEdge(drag.liveEdge)) {
-      // Orientation just flipped: re-anchor cleanly around the pointer so the bar never jumps away
-      cx = e.clientX;
-      cy = e.clientY;
-      drag.originCx = e.clientX;
-      drag.originCy = e.clientY;
-      drag.startX = e.clientX;
-      drag.startY = e.clientY;
+    const prevOrientation = orientationForEdge(drag.liveEdge);
+    const nextOrientation = orientationForEdge(nextEdge);
+
+    if (nextOrientation !== prevOrientation) {
+      // Orientation flipped: preserve the exact proportional grab point along the bar
+      // (so grabbing the grip handle keeps the grip handle right under your finger!)
+      const estW = nextOrientation === 'vertical' ? 66 : Math.min(drag.height, vp.width - 24);
+      const estH = nextOrientation === 'vertical' ? Math.min(drag.width, vp.height - 70) : 66;
+      drag.width = estW;
+      drag.height = estH;
+      if (nextOrientation === 'vertical') {
+        drag.offsetX = estW / 2;
+        drag.offsetY = Math.max(16, Math.min(estH - 16, drag.grabRatioAlongMain * estH));
+      } else {
+        drag.offsetX = Math.max(16, Math.min(estW - 16, drag.grabRatioAlongMain * estW));
+        drag.offsetY = estH / 2;
+      }
     }
+
     drag.liveEdge = nextEdge;
-    const nextAnchor = anchorFromDragCenter(cx, cy, vp, nextEdge, false);
-    drag.lastAnchor = nextAnchor;
-    setLiveDragAnchor(nextAnchor);
+    const { minX, maxX, minY, maxY } = getSafeBounds(vp);
+    const liveW = dockRef.current?.getBoundingClientRect().width ?? drag.width;
+    const liveH = dockRef.current?.getBoundingClientRect().height ?? drag.height;
+    const clampedLeft = Math.min(Math.max(e.clientX - drag.offsetX, minX), Math.max(minX, maxX - liveW));
+    const clampedTop = Math.min(Math.max(e.clientY - drag.offsetY, minY), Math.max(minY, maxY - liveH));
+    drag.lastLeft = clampedLeft;
+    drag.lastTop = clampedTop;
+    setLiveDragPos({
+      left: clampedLeft,
+      top: clampedTop,
+      edge: nextEdge,
+      orientation: nextOrientation,
+    });
   }, []);
 
   const endDockDrag = useCallback(
@@ -561,14 +686,23 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
       if (drag.moved) {
         suppressClickRef.current = true;
         const vp = readViewportRect();
-        const cx = drag.originCx + (e.clientX - drag.startX);
-        const cy = drag.originCy + (e.clientY - drag.startY);
-        const snapped = anchorFromDragCenter(cx, cy, vp, drag.liveEdge, true);
-        onChangeDockAnchor(snapped);
+        const rect = dockRef.current?.getBoundingClientRect();
+        const finalW = rect?.width ?? drag.width;
+        const finalH = rect?.height ?? drag.height;
+        const nextAnchor = anchorFromDockRect(
+          drag.lastLeft,
+          drag.lastTop,
+          finalW,
+          finalH,
+          drag.liveEdge,
+          vp,
+          true,
+        );
+        onChangeDockAnchor(nextAnchor);
       }
       dragRef.current = null;
       setIsDragging(false);
-      setLiveDragAnchor(null);
+      setLiveDragPos(null);
       try {
         if (e.currentTarget.hasPointerCapture(e.pointerId)) {
           e.currentTarget.releasePointerCapture(e.pointerId);
@@ -582,11 +716,11 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
 
   const guidePct = Math.round(guideOpacity * 100);
   const collapseIcon =
-    effectiveAnchor.edge === 'top' ? (
+    effectiveEdge === 'top' ? (
       <ChevronUp size={16} />
-    ) : effectiveAnchor.edge === 'left' ? (
+    ) : effectiveEdge === 'left' ? (
       <ChevronLeft size={16} />
-    ) : effectiveAnchor.edge === 'right' ? (
+    ) : effectiveEdge === 'right' ? (
       <ChevronRight size={16} />
     ) : (
       <ChevronDown size={16} />
@@ -597,7 +731,7 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
       <div
         ref={dockRef}
         className={`pk-dock-minimized-wrap ${isDragging ? 'dragging' : ''}`}
-        data-edge={effectiveAnchor.edge}
+        data-edge={effectiveEdge}
         style={{ left: clampedRect.left, top: clampedRect.top }}
         onPointerDown={(e) => e.stopPropagation()}
       >
@@ -635,8 +769,8 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
     <div
       ref={dockRef}
       className={`pk-dock-wrap ${isVertical ? 'vertical' : 'horizontal'} ${isDragging ? 'dragging' : ''}`}
-      data-edge={effectiveAnchor.edge}
-      data-orientation={effectiveAnchor.orientation}
+      data-edge={effectiveEdge}
+      data-orientation={effectiveOrientation}
       style={{ left: clampedRect.left, top: clampedRect.top }}
       onPointerDown={(e) => e.stopPropagation()}
     >
@@ -644,7 +778,7 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
         className={`pk-capsule ${isVertical ? 'vertical' : 'horizontal'} ${isDragging ? 'dragging' : ''}`}
         role="toolbar"
         aria-label="Drawing tools and colors"
-        aria-orientation={effectiveAnchor.orientation}
+        aria-orientation={effectiveOrientation}
         onPointerDown={(e) => {
           const target = e.target as HTMLElement | null;
           if (target?.closest('button, input, .pk-swatch-strip')) return;
@@ -739,7 +873,13 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
                 }}
               >
                 <span className="pk-tool-visual">
-                  {tool.id === 'fill' && <FillBucketToolSvg color={color} opacity={opacity} />}
+                  {tool.id === 'fill' && (
+                    <FillBucketToolSvg
+                      color={color}
+                      opacity={opacity}
+                      upsideDown={effectiveEdge === 'top'}
+                    />
+                  )}
                   {tool.id === 'pencil' && <PencilToolSvg color={color} opacity={opacity} />}
                   {tool.id === 'pen' && <PenToolSvg color={color} opacity={opacity} />}
                   {tool.id === 'marker' && <MarkerToolSvg color={color} opacity={opacity} />}
@@ -905,12 +1045,12 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
                   const vp = readViewportRect();
                   const btnCx = btnRect.left + btnRect.width / 2;
                   const btnCy = btnRect.top + btnRect.height / 2;
-                  const nextAnchor = anchorFromDragCenter(btnCx, btnCy, vp, effectiveAnchor.edge, true);
+                  const nextAnchor = anchorFromDragCenter(btnCx, btnCy, vp, effectiveEdge, true);
                   // Keep the current edge/orientation so expanding back right away stays consistent
                   onChangeDockAnchor({
                     ...nextAnchor,
-                    edge: effectiveAnchor.edge,
-                    orientation: effectiveAnchor.orientation,
+                    edge: effectiveEdge,
+                    orientation: effectiveOrientation,
                   });
                 }
                 onToggleCollapsed();

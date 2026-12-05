@@ -55,9 +55,9 @@ export function getSafeBounds(vp: ViewportRect) {
 }
 
 /**
- * Determines whether the dragged pointer/center is close enough to a viewport edge
+ * Determines whether the dragged pointer is close enough to a viewport edge
  * to orient the dock vertically (left/right) or horizontally (top/bottom).
- * When dragged into the middle of the canvas away from all edges, keeps the current edge/orientation.
+ * Keeps a tight, non-sticky edge zone so pulling away from an edge feels immediate.
  */
 export function detectDockEdgeForPoint(
   centerX: number,
@@ -69,9 +69,8 @@ export function detectDockEdgeForPoint(
   const safeW = Math.max(1, maxX - minX);
   const safeH = Math.max(1, maxY - minY);
 
-  // Use generous magnetic edge zones so dragging near any edge smoothly flips orientation
-  const zoneX = Math.min(116, safeW * 0.19);
-  const zoneY = Math.min(116, safeH * 0.19);
+  const zoneX = Math.min(54, safeW * 0.1);
+  const zoneY = Math.min(54, safeH * 0.1);
 
   const dLeft = Math.max(0, centerX - minX);
   const dRight = Math.max(0, maxX - centerX);
@@ -95,7 +94,7 @@ export function detectDockEdgeForPoint(
 
 /**
  * Converts a dragged screen center point into a normalized DockAnchor, gently snapping
- * flush to an edge if dropped close to that edge.
+ * flush to an edge only when dropped very close to that edge.
  */
 export function anchorFromDragCenter(
   centerX: number,
@@ -115,11 +114,46 @@ export function anchorFromDragCenter(
   let ry = Math.min(1, Math.max(0, (centerY - minY) / safeH));
 
   if (snapToEdge) {
-    const snapPx = 56;
+    const snapPx = 28;
     if (edge === 'left' && centerX - minX <= snapPx) rx = 0;
     else if (edge === 'right' && maxX - centerX <= snapPx) rx = 1;
     else if (edge === 'top' && centerY - minY <= snapPx) ry = 0;
     else if (edge === 'bottom' && maxY - centerY <= snapPx) ry = 1;
+  }
+
+  return { rx, ry, edge, orientation };
+}
+
+/**
+ * Converts a dock's clamped top-left pixel rect directly into a normalized DockAnchor
+ * (so dragging moves 1:1 from the exact grab point with zero snapping jump).
+ */
+export function anchorFromDockRect(
+  left: number,
+  top: number,
+  width: number,
+  height: number,
+  edge: DockEdge,
+  vp: ViewportRect,
+  snapToEdge = true,
+): DockAnchor {
+  const { minX, maxX, minY, maxY } = getSafeBounds(vp);
+  const safeW = Math.max(1, maxX - minX);
+  const safeH = Math.max(1, maxY - minY);
+  const orientation = orientationForEdge(edge);
+
+  const cx = left + width / 2;
+  const cy = top + height / 2;
+
+  let rx = Math.min(1, Math.max(0, (cx - minX) / safeW));
+  let ry = Math.min(1, Math.max(0, (cy - minY) / safeH));
+
+  if (snapToEdge) {
+    const snapPx = 26;
+    if (left - minX <= snapPx) rx = 0;
+    else if (maxX - (left + width) <= snapPx) rx = 1;
+    if (top - minY <= snapPx) ry = 0;
+    else if (maxY - (top + height) <= snapPx) ry = 1;
   }
 
   return { rx, ry, edge, orientation };
