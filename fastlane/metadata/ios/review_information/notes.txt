@@ -1,1 +1,21 @@
-No login or account is required. All features (Tap-to-Fill, Pencil, Ink Pen, Marker, Crayon, Trace Mode lightbox, Replay Steps timeline, Blank Page, and PNG/ZIP export) are immediately accessible on launch with no ads and no in-app purchases.
+1. Screen Recording:
+Attached in the App Review Information attachment field (recorded on a physical iPad running the latest iPadOS, starting from app launch and walking through opening pages, tap-to-fill, Pencil/Ink Pen/Marker/Crayon drawing, Trace Mode lightbox, Replay Steps timeline, Dark Mode, and exporting).
+
+2. Purpose and Target Audience:
+Color Me Something is an offline-first coloring and learn-to-draw studio for kids, families, and casual illustrators. It solves the problem of ad-heavy, subscription-gated coloring apps by providing a clean, calm workspace with over 330 bundled offline coloring pages, a Trace Mode lightbox for practicing line work, deterministic stroke-by-stroke replay, and portable PNG/ZIP artwork backups with no ads, no tracking, and no accounts.
+
+3. Setup and Accessing Main Features:
+No login, account, or sample files are required. All features open immediately on launch:
+- Tap "Pages" (top left) to browse bundled coloring pages by category, open "My Book" saved drawings, or start a "Blank Page".
+- Use the bottom floating tool dock to switch between Tap-to-Fill, Pencil, Ink Pen, Marker, Crayon, and Eraser. Tap an active tool again for thickness and opacity, or tap the color wheel to mix and edit palette swatches.
+- Switch between "Color" and "Trace" in the top segmented control to trace outlines over a dimmed lightbox guide.
+- Open the top-right "..." menu to toggle Appearance (Auto/Light/Dark), Replay Steps, Print Page, Save Picture (.png), Import Image or Backup, or view Sheet Credits & Licenses.
+
+4. External Services, Tools, and Platforms:
+Core functionality runs 100% locally on-device with no backend servers, no analytics, no ad networks, no authentication services, no payment processors, and no AI services. All bundled coloring sheets are packaged inside the app binary, and saved artworks stay in on-device browser storage (IndexedDB/localStorage). Optional network access is used only if a user manually imports a custom sheet pack URL or clicks an external credit/support link.
+
+5. Regional Differences:
+None. The app functions identically across all regions and storefronts.
+
+6. Regulated Industry / Third-Party Material:
+The app does not operate in a regulated industry. All bundled coloring sheets are either original CC0-1.0 works created by colormesomething.com or openly licensed vector assets (MIT from tobob/pastelki-assets and CC-BY-SA-4.0 / Public Domain from pavelkukov/coloring-pages). Full per-sheet author, license, and source attributions are listed inside the app under "..." -> "Sheet Credits & Licenses". No copyrighted characters or protected third-party IP are included in the App Store build.
