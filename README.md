@@ -2,6 +2,16 @@
 
 A calm, ad-free coloring and learn-to-draw studio built with Vite, React, TypeScript, and Protocol Buffers. Works on the web, iOS, iPad, Mac, Windows, Linux, and Android.
 
+![Color Me Something studio in light mode](docs/screenshots/coloring-light.png)
+
+## Screenshots
+
+| Dark Mode & Vertical Dock | Trace Mode (Learn to Draw) |
+| --- | --- |
+| ![Dark mode with right-docked vertical palette](docs/screenshots/coloring-dark.png) | ![Trace mode with adjustable blue tracing guide](docs/screenshots/trace-mode.png) |
+
+![Pages gallery with curated collections and Blank Page](docs/screenshots/pages-gallery.png)
+
 ## Features
 
 - **No Ads, No Upsells, No Accounts**: Open a page and start coloring immediately.
