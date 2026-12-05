@@ -1063,7 +1063,6 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                           alt={sheet.title}
                           observeVisibility={observeSheetVisibility}
                         />
-                        <span className="difficulty-tag">{sheet.difficulty}</span>
                       </div>
                       <div className="sheet-card-info">
                         <span className="sheet-card-name">{sheet.title}</span>
