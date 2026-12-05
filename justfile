@@ -24,33 +24,17 @@ build-app-web:
     pnpm exec tsc -b
     pnpm exec vite build --mode mobile
 
-# Generate desktop and mobile app icons and splash screens from public/favicon.svg
+# Generate mobile app icons and splash screens from public/favicon.svg
 icons:
     node scripts/generate-app-icons.mjs
 
-# Capture live app screenshots and compose social OG image + App Store / Google Play / Desktop store images
+# Capture live app screenshots and compose social OG image + App Store / Google Play images
 screenshots: build-app-web
     node scripts/generate-store-assets.mjs
 
 # Re-compose social and store images from cached live captures without re-running Chrome capture
 screenshots-recompose:
     node scripts/generate-store-assets.mjs --skip-capture
-
-# Build macOS desktop app (.dmg + .zip)
-build-mac: build-app-web
-    pnpm exec electron-builder --mac --publish never
-
-# Build Windows desktop app (portable .zip / installer)
-build-windows: build-app-web
-    pnpm exec electron-builder --win --publish never
-
-# Build Linux desktop app (.AppImage + .deb)
-build-linux: build-app-web
-    pnpm exec electron-builder --linux --publish never
-
-# Build all desktop apps (Mac, Windows, Linux)
-build-desktop: build-app-web
-    pnpm exec electron-builder --mac --win --linux --publish never
 
 # Sync Capacitor iOS/iPad and Android projects and generate native icons/splashes
 sync-mobile: build-app-web icons

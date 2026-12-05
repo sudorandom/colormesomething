@@ -26,8 +26,8 @@ jobs:
       - run: pnpm test
       - run: pnpm build
 
-  build-apple:
-    name: Mac & iOS
+  build-ios:
+    name: iOS Simulator
     runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
@@ -40,14 +40,6 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm run build:mobile
-      - name: Build Mac App
-        run: pnpm exec electron-builder --mac dmg zip --arm64 --x64 --publish never
-      - uses: actions/upload-artifact@v4
-        with:
-          name: color-me-something-mac
-          path: |
-            release/*.dmg
-            release/*.zip
       - name: Build iOS Simulator
         run: |
           pnpm exec cap sync ios
@@ -67,50 +59,6 @@ jobs:
         with:
           name: color-me-something-ios-simulator
           path: release/ios-out/Color-Me-Something-iOS-Simulator.zip
-
-  build-windows:
-    name: Windows
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 9
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm run build:mobile
-      - run: pnpm exec electron-builder --win nsis zip --x64 --publish never
-      - uses: actions/upload-artifact@v4
-        with:
-          name: color-me-something-windows
-          path: |
-            release/*.exe
-            release/*.zip
-
-  build-linux:
-    name: Linux
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 9
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm run build:mobile
-      - run: pnpm exec electron-builder --linux AppImage deb --x64 --publish never
-      - uses: actions/upload-artifact@v4
-        with:
-          name: color-me-something-linux
-          path: |
-            release/*.AppImage
-            release/*.deb
 
   build-android:
     name: Android
@@ -147,7 +95,7 @@ jobs:
   publish-release:
     name: Release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [test-and-web, build-apple, build-windows, build-linux, build-android]
+    needs: [test-and-web, build-ios, build-android]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

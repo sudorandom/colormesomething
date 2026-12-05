@@ -5,7 +5,6 @@ dist/
 dist-app/
 release/
 fastlane/metadata/android/en-US/images/
-macos/App/App/public/
 *.tsbuildinfo
 .DS_Store
 *.local

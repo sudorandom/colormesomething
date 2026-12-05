@@ -1683,7 +1683,6 @@ async function main() {
     for (const slide of SLIDES) {
       const phoneImgUri = readDataUri(path.join(CAPTURE_DIR, `phone-${slide.captureSuffix}.png`));
       const ipadImgUri = readDataUri(path.join(CAPTURE_DIR, `ipad-${slide.captureSuffix}.png`));
-      const desktopImgUri = readDataUri(path.join(CAPTURE_DIR, `desktop-${slide.captureSuffix}.png`));
 
       // iOS iPhone 6.7"/6.9" App Store (1290x2796)
       await renderHtmlToPng(
@@ -1747,22 +1746,6 @@ async function main() {
         2560,
         1600,
         path.join(STORE_DIR, 'android-tablet', `${slide.slug}.png`),
-      );
-
-      // Mac App Store / Windows / Linux Desktop (2560x1600)
-      await renderHtmlToPng(
-        cdp,
-        buildLandscapeStoreHtml({
-          width: 2560,
-          height: 1600,
-          slide,
-          imgDataUri: desktopImgUri,
-          iconDataUri,
-          frameStyle: 'mac',
-        }),
-        2560,
-        1600,
-        path.join(STORE_DIR, 'desktop', `${slide.slug}.png`),
       );
 
       console.log(`  Composed store slides for ${slide.slug}`);

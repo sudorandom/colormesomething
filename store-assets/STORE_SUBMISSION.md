@@ -44,15 +44,3 @@ Once your Apple Developer membership changes from Pending to Active:
    gh workflow run publish-stores.yml -f android_internal=true
    ```
 5. In Play Console, finish Data Safety (No data collected or shared) and IARC Content Rating.
-
-## 3. Microsoft Store (Windows)
-1. In Microsoft Partner Center, reserve `Color Me Something` and choose **EXE/MSI installer** submission.
-2. Installer URL (v1.0.1):
-   `https://github.com/sudorandom/colormesomething/releases/download/v1.0.1/Color.Me.Something.Setup.1.0.1.exe`
-3. Silent install switches: `/S` (NSIS silent flag).
-4. Upload screenshots from `store-assets/desktop/` (2560x1600) and icon from `build/icon.png`.
-5. Note: Ensure the GitHub repo (or release asset URL) is public so Microsoft Store can download the installer.
-
-## 4. Flathub (Linux)
-- `flatpak/com.colormesomething.app.yml` already points to `v1.0.1` with verified SHA-256 `28e7ec372dba26ad73bd04c654a1ecb7fd5eaafa978d94f0b20fdd9b6b9df4ed`.
-- See `flatpak/README.md` for the 4-step PR submission to `github.com/flathub/flathub` (note: Flathub requires public download URLs for the `.deb` and screenshots).

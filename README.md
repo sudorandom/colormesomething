@@ -1,6 +1,6 @@
 # Color Me Something (`colormesomething.com`)
 
-A calm, ad-free coloring and learn-to-draw studio built with Vite, React, TypeScript, and Protocol Buffers. Works on the web, iOS, iPad, Mac, Windows, Linux, and Android.
+A calm, ad-free coloring and learn-to-draw studio built with Vite, React, TypeScript, and Protocol Buffers. Works on the web, iOS, iPad, and Android.
 
 ![Color Me Something studio in light mode](docs/screenshots/coloring-light.png)
 
@@ -79,11 +79,9 @@ pnpm dev
 - `just test`: Run Vitest unit tests and TypeScript checks
 - `just build-web`: Build the web bundle (`dist/`)
 - `just build-app-web`: Build the store-safe native app web bundle (`dist-app/`)
-- `just icons`: Regenerate desktop and mobile app icons and splash screens from `public/favicon.svg`
+- `just icons`: Regenerate mobile app icons and splash screens from `public/favicon.svg`
 - `just screenshots`: Capture live app screenshots via headless Chrome and generate social images (`public/og-image.png`, `public/twitter-image.png`, `public/og-image-square.png`) plus store screenshots under `store-assets/`
-- `just build-mac`, `just build-windows`, `just build-linux`, `just build-desktop`: Package Electron desktop apps into `release/`
 - `just sync-mobile`: Sync Capacitor iOS/iPad (`ios/`) and Android (`android/`) projects
-- `macos/`: Native universal SwiftUI + `WKWebView` macOS App Store wrapper
 
 ## Deployment (Cloudflare Workers)
 
