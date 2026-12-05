@@ -52,5 +52,7 @@
 	<false/>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Color Me Something saves your finished drawings to your photo library when you export a PNG.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Color Me Something lets you take a photo to turn it into a coloring page.</string>
 </dict>
 </plist>

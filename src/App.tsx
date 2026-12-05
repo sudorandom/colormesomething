@@ -43,6 +43,7 @@ import {
 import {
   getElementAnchor,
   printImageNatively,
+  shareFileIfSupported,
   sharePngIfSupported,
   type PopoverAnchor,
 } from './lib/nativeBridge';
@@ -1786,10 +1787,16 @@ export function App() {
       }
 
       const zipBytes = createZipArchive(entries);
-      downloadBlob(
-        new Blob([new Uint8Array(zipBytes)], { type: 'application/zip' }),
+      const zipBlob = new Blob([new Uint8Array(zipBytes)], { type: 'application/zip' });
+      const shareResult = await shareFileIfSupported(
+        zipBlob,
         'coloring-book.zip',
+        'Color Me Something Book',
       );
+      if (shareResult === 'shared' || shareResult === 'cancelled') {
+        return;
+      }
+      downloadBlob(zipBlob, 'coloring-book.zip');
       showToast(`Saved ${entries.length} drawing${entries.length === 1 ? '' : 's'} (.zip)`);
     } catch {
       showToast('Could not create ZIP backup');

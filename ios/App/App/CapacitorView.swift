@@ -21,7 +21,7 @@ private final class NativeActionsMessageHandler: NSObject, WKScriptMessageHandle
         }
 
         switch action {
-        case "shareImage":
+        case "shareImage", "shareFile":
             guard let dataUrl = body["dataUrl"] as? String,
                   let data = Self.decodeDataUrl(dataUrl) else {
                 return

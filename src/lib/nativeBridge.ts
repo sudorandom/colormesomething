@@ -49,10 +49,10 @@ export function getElementAnchor(el: EventTarget | null | undefined): PopoverAnc
 
 /**
  * Opens the native iOS/iPadOS Share Sheet (via WKScriptMessageHandler in Capacitor or
- * Web Share API on mobile Safari) with the PNG file. Returns 'fallback' on desktop
- * browsers / Electron / macOS where standard file download should run instead.
+ * Web Share API on mobile Safari) with the exported file (PNG, ZIP, etc.). Returns
+ * 'fallback' on desktop browsers / Electron / macOS where standard download should run.
  */
-export async function sharePngIfSupported(
+export async function shareFileIfSupported(
   blob: Blob,
   filename: string,
   title: string,
@@ -63,7 +63,7 @@ export async function sharePngIfSupported(
     const dataUrl = await blobToDataUrl(blob);
     if (!dataUrl) return 'fallback';
     native.postMessage({
-      action: 'shareImage',
+      action: 'shareFile',
       dataUrl,
       filename,
       anchorX: anchor?.x,
@@ -79,7 +79,7 @@ export async function sharePngIfSupported(
     typeof File !== 'undefined'
   ) {
     try {
-      const file = new File([blob], filename, { type: 'image/png' });
+      const file = new File([blob], filename, { type: blob.type || 'application/octet-stream' });
       const canShare =
         typeof navigator.canShare === 'function' ? navigator.canShare({ files: [file] }) : true;
       if (canShare) {
@@ -94,6 +94,15 @@ export async function sharePngIfSupported(
   }
 
   return 'fallback';
+}
+
+export function sharePngIfSupported(
+  blob: Blob,
+  filename: string,
+  title: string,
+  anchor?: PopoverAnchor,
+): Promise<'shared' | 'cancelled' | 'fallback'> {
+  return shareFileIfSupported(blob, filename, title, anchor);
 }
 
 /**
