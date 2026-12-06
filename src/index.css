@@ -590,6 +590,26 @@ button:disabled {
   pointer-events: none;
 }
 
+.scratch-canvas-layer {
+  transform: translateZ(0);
+  will-change: transform, opacity;
+}
+
+/* On coarse-pointer phones (especially Android Firefox WebRender), heavy 24px glass backdrop-blur
+   over an actively mutating 1200x1200 canvas causes severe per-frame GPU compositing stalls.
+   Use a clean translucent surface on compact touchscreens to keep live drawing at 60fps. */
+@media (hover: none) and (pointer: coarse) and (max-width: 680px) {
+  .notes-capsule,
+  .notes-circle-btn,
+  .pk-dock-surface,
+  .pk-dock-collapsed,
+  .zoom-pill {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    background: var(--glass-strong);
+  }
+}
+
 .stage-loading {
   display: flex;
   flex-direction: column;

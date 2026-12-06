@@ -61,6 +61,7 @@ export interface ColoringCanvasHandle {
     options?: { hideTraceGuide?: boolean },
   ) => Promise<Blob | null>;
   captureThumbnailDataUrl: (expectedArtworkId: string, maxDim?: number) => string | null;
+  isDrawingActive: () => boolean;
   startReplay: () => void;
   stopReplay: () => void;
   resetView: () => void;
@@ -785,6 +786,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
             cursor: expectedCursor,
           });
         },
+        isDrawingActive: () => Boolean(activeStrokeRef.current),
         startReplay,
         stopReplay,
         resetView: () => {
@@ -1580,7 +1582,9 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
 
     const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
       const native = e.nativeEvent;
-      updateBrushCursor(e);
+      if (native.pointerType !== 'touch') {
+        updateBrushCursor(e);
+      }
 
       if (native.pointerType === 'touch' && touchPointersRef.current.has(native.pointerId)) {
         const existing = touchPointersRef.current.get(native.pointerId)!;
@@ -2130,7 +2134,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
               {/* Layer C: Active live stroke (GPU-composited at stroke opacity for locked 120fps Apple Pencil) */}
               <canvas
                 ref={scratchCanvasRef}
-                className="coloring-canvas canvas-layer"
+                className="coloring-canvas canvas-layer scratch-canvas-layer"
                 width={lineArt.width}
                 height={lineArt.height}
                 style={{ zIndex: 3 }}

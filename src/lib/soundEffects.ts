@@ -223,6 +223,8 @@ class InstrumentSoundEngine {
   private noiseBuffer: AudioBuffer | null = null;
   private grainModBuffer: AudioBuffer | null = null;
   private activeVoice: ActiveStrokeVoice | null = null;
+  private pendingBufferTimer: ReturnType<typeof setTimeout> | null = null;
+  private pendingStrokeTimer: ReturnType<typeof setTimeout> | null = null;
   private enabled: boolean = readSoundPreference();
   private lastSelectSoundAt = 0;
 
@@ -277,8 +279,19 @@ class InstrumentSoundEngine {
         this.ctx = ctx;
         this.warmthFilter = warmth;
         this.masterGain = master;
-        this.noiseBuffer = this.buildPaperNoiseBuffer(ctx);
-        this.grainModBuffer = this.buildOrganicGrainModBuffer(ctx);
+        // Build procedural noise buffers asynchronously after frame 0 so the first stroke never stalls pointerdown
+        if (this.pendingBufferTimer === null) {
+          this.pendingBufferTimer = setTimeout(() => {
+            this.pendingBufferTimer = null;
+            if (!this.ctx || !this.enabled) return;
+            if (!this.noiseBuffer) {
+              this.noiseBuffer = this.buildPaperNoiseBuffer(this.ctx);
+            }
+            if (!this.grainModBuffer) {
+              this.grainModBuffer = this.buildOrganicGrainModBuffer(this.ctx);
+            }
+          }, 0);
+        }
       } catch {
         return null;
       }
@@ -294,14 +307,22 @@ class InstrumentSoundEngine {
   }
 
   /**
-   * Builds a 5-second seamless pink-tilted paper-grain noise buffer with irregular fiber texture.
-   * Normalized cleanly so bandpass voices remain present and organic rather than faint.
+   * Builds a 2-second seamless pink-tilted paper-grain noise buffer with irregular fiber texture.
+   * Normalized cleanly so bandpass voices remain present and organic without stalling mobile pointerdown.
    */
   private buildPaperNoiseBuffer(ctx: AudioContext): AudioBuffer {
-    const durationSec = 5.0;
+    const durationSec = 2.0;
     const length = Math.floor(ctx.sampleRate * durationSec);
     const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
     const data = buffer.getChannelData(0);
+
+    let seed = ((Date.now() ^ 0x9e3779b9) >>> 0) || 1;
+    const nextRand = () => {
+      seed ^= seed << 13;
+      seed ^= seed >>> 17;
+      seed ^= seed << 5;
+      return (seed >>> 0) / 4294967296;
+    };
 
     let b0 = 0;
     let b1 = 0;
@@ -314,7 +335,7 @@ class InstrumentSoundEngine {
     let maxAbs = 0.001;
 
     for (let i = 0; i < length; i++) {
-      const white = Math.random() * 2 - 1;
+      const white = nextRand() * 2 - 1;
       b0 = 0.99886 * b0 + white * 0.0555179;
       b1 = 0.99332 * b1 + white * 0.0750759;
       b2 = 0.96900 * b2 + white * 0.1538520;
@@ -325,8 +346,8 @@ class InstrumentSoundEngine {
       b6 = white * 0.115926;
 
       // Subtle slow paper-fiber density fluctuations + tiny occasional paper-tooth micro-snags
-      fiberEnv = fiberEnv * 0.997 + (0.82 + Math.random() * 0.36) * 0.003;
-      const toothGrains = Math.random() < 0.0035 ? (Math.random() * 2 - 1) * 0.45 : 0;
+      fiberEnv = fiberEnv * 0.997 + (0.82 + nextRand() * 0.36) * 0.003;
+      const toothGrains = nextRand() < 0.0035 ? (nextRand() * 2 - 1) * 0.45 : 0;
 
       const sample = (pink * 0.78 + white * 0.22) * fiberEnv + toothGrains;
       data[i] = sample;
@@ -351,14 +372,22 @@ class InstrumentSoundEngine {
   }
 
   /**
-   * Builds a 4-second aperiodic low-frequency roughness buffer (in [-1, 1]) used to modulate
+   * Builds a 1.5-second aperiodic low-frequency roughness buffer (in [-1, 1]) used to modulate
    * paper-tooth amplitude organically instead of a mechanical periodic sine LFO.
    */
   private buildOrganicGrainModBuffer(ctx: AudioContext): AudioBuffer {
-    const durationSec = 4.0;
+    const durationSec = 1.5;
     const length = Math.floor(ctx.sampleRate * durationSec);
     const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
     const data = buffer.getChannelData(0);
+
+    let seed = (((Date.now() + 1337) ^ 0x85ebca6b) >>> 0) || 7;
+    const nextRand = () => {
+      seed ^= seed << 13;
+      seed ^= seed >>> 17;
+      seed ^= seed << 5;
+      return (seed >>> 0) / 4294967296;
+    };
 
     // Two-pole smoothed random walk gives irregular ~12-40 Hz fibrous paper texture
     const alphaFast = 0.012;
@@ -368,7 +397,7 @@ class InstrumentSoundEngine {
     let maxAbs = 0.001;
 
     for (let i = 0; i < length; i++) {
-      const r = Math.random() * 2 - 1;
+      const r = nextRand() * 2 - 1;
       fast += (r - fast) * alphaFast;
       slow += (fast - slow) * alphaSlow;
       // High-pass subtract DC drift so the modulator stays centered around 0
@@ -468,7 +497,33 @@ class InstrumentSoundEngine {
   beginStroke(tool: StrokeTool, brushSize: number, pressure = 0.5): void {
     this.endStroke();
     const ctx = this.ensureContext();
-    if (!ctx || !this.warmthFilter || !this.noiseBuffer || !this.grainModBuffer) return;
+    if (!ctx || !this.warmthFilter) return;
+
+    if (!this.noiseBuffer || !this.grainModBuffer) {
+      this.pendingStrokeTimer = setTimeout(() => {
+        this.pendingStrokeTimer = null;
+        if (!this.ctx || !this.enabled) return;
+        if (!this.noiseBuffer) {
+          this.noiseBuffer = this.buildPaperNoiseBuffer(this.ctx);
+        }
+        if (!this.grainModBuffer) {
+          this.grainModBuffer = this.buildOrganicGrainModBuffer(this.ctx);
+        }
+        this.startStrokeVoice(this.ctx, tool, brushSize, pressure);
+      }, 0);
+      return;
+    }
+
+    this.startStrokeVoice(ctx, tool, brushSize, pressure);
+  }
+
+  private startStrokeVoice(
+    ctx: AudioContext,
+    tool: StrokeTool,
+    brushSize: number,
+    pressure: number,
+  ): void {
+    if (!this.warmthFilter || !this.noiseBuffer || !this.grainModBuffer) return;
 
     const now = ctx.currentTime;
     this.playTouchdown(ctx, tool, pressure);
@@ -627,6 +682,10 @@ class InstrumentSoundEngine {
    * Smoothly fades out and disposes the active stroke voice on pointerup / cancel.
    */
   endStroke(): void {
+    if (this.pendingStrokeTimer !== null) {
+      clearTimeout(this.pendingStrokeTimer);
+      this.pendingStrokeTimer = null;
+    }
     const voice = this.activeVoice;
     if (!voice) return;
     this.activeVoice = null;

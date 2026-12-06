@@ -114,18 +114,90 @@ export function samplePaperTooth(x: number, y: number): number {
   return fine * 0.72 + weave * 0.28;
 }
 
+const pencilStylesCache = new Map<string, [string, string, string, string]>();
+
 function makePencilStyles(r: number, g: number, b: number): [string, string, string, string] {
-  return [
+  const key = `${r},${g},${b}`;
+  const cached = pencilStylesCache.get(key);
+  if (cached) return cached;
+  const styles: [string, string, string, string] = [
     `rgba(${r},${g},${b},0.26)`,
     `rgba(${r},${g},${b},0.48)`,
     `rgba(${r},${g},${b},0.74)`,
     `rgba(${r},${g},${b},0.92)`,
   ];
+  if (pencilStylesCache.size >= 32) {
+    const oldest = pencilStylesCache.keys().next().value;
+    if (oldest !== undefined) pencilStylesCache.delete(oldest);
+  }
+  pencilStylesCache.set(key, styles);
+  return styles;
 }
 
 // Natural ~-35 deg shading axis when tilting an Apple Pencil onto its side
 const PENCIL_SHADE_COS = Math.cos(-0.61);
 const PENCIL_SHADE_SIN = Math.sin(-0.61);
+
+// Reusable flat coordinate buckets [x, y, size, ...] for batching graphite grains by opacity tier
+const pencilGrainBuckets: [number[], number[], number[], number[]] = [[], [], [], []];
+
+function flushPencilGrainBuckets(
+  ctx: CanvasRenderingContext2D,
+  styles: [string, string, string, string],
+) {
+  const hasRect = typeof ctx.rect === 'function';
+  for (let b = 0; b < 4; b++) {
+    const arr = pencilGrainBuckets[b];
+    if (arr.length === 0) continue;
+    ctx.fillStyle = styles[b];
+    if (hasRect) {
+      ctx.beginPath();
+      for (let i = 0; i < arr.length; i += 3) {
+        const s = arr[i + 2];
+        ctx.rect(arr[i], arr[i + 1], s, s);
+      }
+      ctx.fill();
+    } else {
+      for (let i = 0; i < arr.length; i += 3) {
+        const s = arr[i + 2];
+        ctx.fillRect(arr[i], arr[i + 1], s, s);
+      }
+    }
+    arr.length = 0;
+  }
+}
+
+function collectPencilDabGrains(
+  x: number,
+  y: number,
+  radius: number,
+  p: number,
+  t: number,
+  rng: () => number,
+) {
+  // Tight paper-tooth graphite texture kept strictly inside the stroke footprint (<= 0.88r)
+  const grains = Math.max(8, Math.min(28, Math.floor(radius * (2.4 + t * 0.9))));
+  const aspectY = 1 - t * 0.45;
+  const maxReach = 0.88;
+  for (let i = 0; i < grains; i++) {
+    const angle = rng() * Math.PI * 2;
+    const distNorm = Math.pow(rng(), 0.72) * maxReach;
+    const lx = Math.cos(angle) * distNorm * radius;
+    const ly = Math.sin(angle) * distNorm * radius * aspectY;
+    const gx = x + lx * PENCIL_SHADE_COS - ly * PENCIL_SHADE_SIN;
+    const gy = y + lx * PENCIL_SHADE_SIN + ly * PENCIL_SHADE_COS;
+
+    const tooth = samplePaperTooth(gx, gy);
+    const edgeFade = 1 - (distNorm / maxReach) * 0.25;
+    const deposit = tooth * (0.64 + p * 0.48) * edgeFade * (1 - t * 0.18);
+    if (deposit < 0.24) continue;
+
+    const grainSize = 0.8 + rng() * 0.65;
+    const bucketIdx = deposit > 0.66 ? 3 : deposit > 0.45 ? 2 : deposit > 0.32 ? 1 : 0;
+    const half = grainSize * 0.5;
+    pencilGrainBuckets[bucketIdx].push(gx - half, gy - half, grainSize);
+  }
+}
 
 /**
  * Stamps a tight graphite pencil dab with subtle paper-tooth texture strictly contained
@@ -155,31 +227,8 @@ function drawPencilDab(
     ctx.fill();
   }
 
-  // Tight paper-tooth graphite texture kept strictly inside the stroke footprint (<= 0.88r)
-  const grains = Math.max(8, Math.min(28, Math.floor(radius * (2.4 + t * 0.9))));
-  const aspectY = 1 - t * 0.45;
-  const maxReach = 0.88;
-  for (let i = 0; i < grains; i++) {
-    const angle = rng() * Math.PI * 2;
-    const distNorm = Math.pow(rng(), 0.72) * maxReach;
-    const lx = Math.cos(angle) * distNorm * radius;
-    const ly = Math.sin(angle) * distNorm * radius * aspectY;
-    const gx = x + lx * PENCIL_SHADE_COS - ly * PENCIL_SHADE_SIN;
-    const gy = y + lx * PENCIL_SHADE_SIN + ly * PENCIL_SHADE_COS;
-
-    const tooth = samplePaperTooth(gx, gy);
-    const edgeFade = 1 - (distNorm / maxReach) * 0.25;
-    const deposit = tooth * (0.64 + p * 0.48) * edgeFade * (1 - t * 0.18);
-    if (deposit < 0.24) continue;
-
-    const grainSize = 0.8 + rng() * 0.65;
-    if (deposit > 0.66) ctx.fillStyle = styles[3];
-    else if (deposit > 0.45) ctx.fillStyle = styles[2];
-    else if (deposit > 0.32) ctx.fillStyle = styles[1];
-    else ctx.fillStyle = styles[0];
-
-    ctx.fillRect(gx - grainSize * 0.5, gy - grainSize * 0.5, grainSize, grainSize);
-  }
+  collectPencilDabGrains(x, y, radius, p, t, rng);
+  flushPencilGrainBuckets(ctx, styles);
 }
 
 function drawPencilSegment(
@@ -204,19 +253,35 @@ function drawPencilSegment(
   const step = Math.max(1.1, avgR * 0.28);
   const steps = Math.max(1, Math.ceil(dist / step));
 
+  if (dist < 0.35) {
+    drawPencilDab(ctx, x0, y0, Math.max(r0, r1), p0, t0, styles, rng);
+    return;
+  }
+
+  const avgP = Number.isFinite(p0 + p1) ? Math.max(0.08, Math.min(1, (p0 + p1) * 0.5)) : 0.65;
+  const avgT = Number.isFinite(t0 + t1) ? Math.max(0, Math.min(1, (t0 + t1) * 0.5)) : 0;
+  const coreWeight = (0.34 + avgP * 0.36) * (1 - avgT * 0.55);
+  if (coreWeight > 0.08) {
+    const coreRadius = Math.max(0.75, avgR * (0.76 - avgT * 0.18));
+    ctx.strokeStyle = coreWeight > 0.48 ? styles[2] : styles[1];
+    ctx.lineWidth = coreRadius * 2;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(x0, y0);
+    ctx.lineTo(x1, y1);
+    ctx.stroke();
+  }
+
   for (let i = 0; i <= steps; i++) {
     const f = i / steps;
-    drawPencilDab(
-      ctx,
-      x0 + dx * f,
-      y0 + dy * f,
-      r0 + (r1 - r0) * f,
-      p0 + (p1 - p0) * f,
-      t0 + (t1 - t0) * f,
-      styles,
-      rng,
-    );
+    const pRaw = p0 + (p1 - p0) * f;
+    const tRaw = t0 + (t1 - t0) * f;
+    const p = Number.isFinite(pRaw) ? Math.max(0.08, Math.min(1, pRaw)) : 0.65;
+    const t = Number.isFinite(tRaw) ? Math.max(0, Math.min(1, tRaw)) : 0;
+    collectPencilDabGrains(x0 + dx * f, y0 + dy * f, r0 + (r1 - r0) * f, p, t, rng);
   }
+  flushPencilGrainBuckets(ctx, styles);
 }
 
 const CRAYON_TILE_SIZE = 256;

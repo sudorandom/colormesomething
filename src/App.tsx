@@ -1261,31 +1261,41 @@ export function App() {
     pendingPngRef.current = null;
   }, []);
 
-  const flushPendingPng = useCallback(async () => {
-    if (pngFlushTimerRef.current !== null) {
-      window.clearTimeout(pngFlushTimerRef.current);
-      pngFlushTimerRef.current = null;
-    }
-    const target = pendingPngRef.current;
-    if (!target) return;
-    pendingPngRef.current = null;
-    try {
-      const toStore = await attachBaseSvgForPersistence(target);
-      const liveBlob = await canvasRef.current?.capturePngBlob(toStore.id, toStore.cursor, {
-        hideTraceGuide: toStore.traceMode,
-      });
-      if (liveBlob) {
-        const rawBytes = new Uint8Array(await liveBlob.arrayBuffer());
-        const embedded = await embedArtworkInPng(rawBytes, toStore);
-        await saveArtworkPngFile(toStore, embedded);
-      } else {
-        const { artwork: enriched, pngBytes } = await renderArtworkToEmbeddedPngBytes(toStore);
-        await saveArtworkPngFile(enriched, pngBytes);
+  const flushPendingPng = useCallback(
+    async (options?: { force?: boolean }) => {
+      if (pngFlushTimerRef.current !== null) {
+        window.clearTimeout(pngFlushTimerRef.current);
+        pngFlushTimerRef.current = null;
       }
-    } catch {
-      // Keep the fast IndexedDB journal intact so nothing is lost; migration retries later
-    }
-  }, [attachBaseSvgForPersistence, renderArtworkToEmbeddedPngBytes]);
+      const target = pendingPngRef.current;
+      if (!target) return;
+      if (!options?.force && canvasRef.current?.isDrawingActive()) {
+        pngFlushTimerRef.current = window.setTimeout(() => {
+          pngFlushTimerRef.current = null;
+          void flushPendingPng();
+        }, 1500);
+        return;
+      }
+      pendingPngRef.current = null;
+      try {
+        const toStore = await attachBaseSvgForPersistence(target);
+        const liveBlob = await canvasRef.current?.capturePngBlob(toStore.id, toStore.cursor, {
+          hideTraceGuide: toStore.traceMode,
+        });
+        if (liveBlob) {
+          const rawBytes = new Uint8Array(await liveBlob.arrayBuffer());
+          const embedded = await embedArtworkInPng(rawBytes, toStore);
+          await saveArtworkPngFile(toStore, embedded);
+        } else {
+          const { artwork: enriched, pngBytes } = await renderArtworkToEmbeddedPngBytes(toStore);
+          await saveArtworkPngFile(enriched, pngBytes);
+        }
+      } catch {
+        // Keep the fast IndexedDB journal intact so nothing is lost; migration retries later
+      }
+    },
+    [attachBaseSvgForPersistence, renderArtworkToEmbeddedPngBytes],
+  );
 
   const flushPendingSave = useCallback(
     async (options?: { includePng?: boolean }) => {
@@ -1295,10 +1305,19 @@ export function App() {
       }
       const pending = pendingSaveRef.current;
       if (pending) {
+        if (!options?.includePng && canvasRef.current?.isDrawingActive()) {
+          saveTimerRef.current = window.setTimeout(() => {
+            saveTimerRef.current = null;
+            void flushPendingSave();
+          }, 500);
+          return;
+        }
         pendingSaveRef.current = null;
         try {
-          const thumbnailDataUrl =
-            canvasRef.current?.captureThumbnailDataUrl(pending.id, 320) ?? undefined;
+          // Only run synchronous JPEG GPU readback on explicit/background flushes, not mid-drawing
+          const thumbnailDataUrl = options?.includePng
+            ? (canvasRef.current?.captureThumbnailDataUrl(pending.id, 320) ?? undefined)
+            : undefined;
           const toStore = await attachBaseSvgForPersistence(pending);
           await saveArtwork(toStore, { thumbnailDataUrl, skipWriteStamp: true });
         } catch {
@@ -1306,7 +1325,7 @@ export function App() {
         }
       }
       if (options?.includePng) {
-        await flushPendingPng();
+        await flushPendingPng({ force: true });
       }
     },
     [attachBaseSvgForPersistence, flushPendingPng],
@@ -1328,7 +1347,12 @@ export function App() {
       pendingSaveRef.current = enrichedNext;
       pendingPngRef.current = enrichedNext;
       writeLastOpened({ kind: 'saved', artworkId: enrichedNext.id });
-      if (!galleryOpenRef.current && !creditsOpenRef.current) {
+      const targetPath = `/drawing/${encodeURIComponent(enrichedNext.id)}`;
+      if (
+        !galleryOpenRef.current &&
+        !creditsOpenRef.current &&
+        (typeof window === 'undefined' || window.location.pathname !== targetPath)
+      ) {
         pushAppRoute({ view: 'drawing', artworkId: enrichedNext.id }, 'replace');
       }
 
@@ -1347,11 +1371,11 @@ export function App() {
         saveTimerRef.current = window.setTimeout(() => {
           saveTimerRef.current = null;
           void flushPendingSave();
-        }, 280);
+        }, 420);
         pngFlushTimerRef.current = window.setTimeout(() => {
           pngFlushTimerRef.current = null;
           void flushPendingPng();
-        }, 1200);
+        }, 2400);
       }
     },
     [flushPendingSave, flushPendingPng],
@@ -1562,12 +1586,16 @@ export function App() {
       setArtwork((prev) => {
         const baseOps = prev.operations.slice(0, prev.cursor);
         const nextOps = [...baseOps, op];
+        const currentTool = currentToolStateRef.current;
         const next = stampArtworkWrite(
           create(SavedArtworkSchema, {
             ...prev,
             operations: nextOps,
             cursor: nextOps.length,
             traceMode,
+            toolState: isProtoToolStateEqual(prev.toolState, currentTool)
+              ? prev.toolState
+              : buildProtoToolState(currentTool),
             updatedAtMs: BigInt(Date.now()),
           }),
         );
