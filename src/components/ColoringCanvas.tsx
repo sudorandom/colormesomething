@@ -7,8 +7,6 @@ import {
 } from '../gen/coloring/v1/artwork_pb';
 import {
   ArtworkEngine,
-  computeLoadRevealDurationMs,
-  computeLoadRevealStepCount,
   renderReplayFilmstrip,
   type ReplayFilmstripFrame,
 } from '../lib/artworkEngine';
@@ -194,38 +192,6 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
     const replayActiveRef = useRef(false);
     replayActiveRef.current = replayProgress.active;
 
-    // Quick progressive reveal animation when opening a coloring sheet with existing edits
-    const loadRevealRef = useRef<{
-      rafId: number | null;
-      engine: ArtworkEngine;
-      artworkId: string;
-      operations: readonly DrawingOperation[];
-      target: number;
-    } | null>(null);
-
-    const cancelLoadReveal = useCallback(() => {
-      const reveal = loadRevealRef.current;
-      if (reveal) {
-        if (reveal.rafId !== null) {
-          cancelAnimationFrame(reveal.rafId);
-        }
-        loadRevealRef.current = null;
-      }
-    }, []);
-
-    const flushLoadReveal = useCallback(() => {
-      const reveal = loadRevealRef.current;
-      if (!reveal) return;
-      if (reveal.rafId !== null) {
-        cancelAnimationFrame(reveal.rafId);
-      }
-      loadRevealRef.current = null;
-      const engine = engineRef.current;
-      if (engine) {
-        engine.renderUpTo(reveal.operations, reveal.target, false);
-      }
-    }, []);
-
     // Active pointer, rAF stroke batching, & multi-touch gesture refs
     const activeStrokeRef = useRef<ActiveStrokeState | null>(null);
     const strokeRafRef = useRef<number | null>(null);
@@ -335,14 +301,13 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       engineRef.current = engine;
       setEngineVersion((v) => v + 1);
       return () => {
-        cancelLoadReveal();
         lastArtworkIdRef.current = '';
         engine.dispose();
         if (engineRef.current === engine) {
           engineRef.current = null;
         }
       };
-    }, [lineArt, loading, cancelLoadReveal]);
+    }, [lineArt, loading]);
 
     // Draw line overlay / trace guide canvas whenever artwork, sheet, or Color/Trace mode changes
     useEffect(() => {
@@ -376,21 +341,6 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       const engine = engineRef.current;
       if (!engine || !lineArt || loading || replayProgress.active) return;
 
-      const target = Math.max(0, Math.min(artwork.cursor, artwork.operations.length));
-
-      // Keep an active load reveal running if nothing about this artwork or engine changed
-      // (for example, when engineVersion increments on the render right after mounting the engine)
-      const activeReveal = loadRevealRef.current;
-      if (
-        activeReveal &&
-        activeReveal.engine === engine &&
-        activeReveal.artworkId === artwork.id &&
-        activeReveal.operations === artwork.operations &&
-        activeReveal.target === target
-      ) {
-        return;
-      }
-
       const switchedArtwork = lastArtworkIdRef.current !== artwork.id;
       const artworkChanged = switchedArtwork || engine.renderedCount === 0;
       const opsTruncatedOrReplaced =
@@ -398,8 +348,6 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         artwork.operations.length < lastOpsRef.current.length ||
         (artwork.cursor > 0 &&
           artwork.operations[artwork.cursor - 1]?.id !== lastOpsRef.current[artwork.cursor - 1]?.id);
-
-      cancelLoadReveal();
 
       if (switchedArtwork) {
         activeStrokeRef.current = null;
@@ -412,56 +360,8 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         engine.invalidateCheckpointsFrom(Math.max(0, artwork.cursor));
       }
 
-      const prefersReducedMotion =
-        typeof window !== 'undefined' &&
-        typeof window.matchMedia === 'function' &&
-        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
       lastArtworkIdRef.current = artwork.id;
       lastOpsRef.current = artwork.operations;
-
-      if (switchedArtwork && target > 0 && !prefersReducedMotion) {
-        // Step through every edit over a 750ms span so the drawing visibly builds up on load
-        engine.clear();
-        const ops = artwork.operations;
-        const durationMs = computeLoadRevealDurationMs(target);
-        const revealState = {
-          rafId: null as number | null,
-          engine,
-          artworkId: artwork.id,
-          operations: ops,
-          target,
-        };
-        loadRevealRef.current = revealState;
-
-        let startTime: number | null = null;
-        const step = (now: number) => {
-          if (loadRevealRef.current !== revealState || engineRef.current !== engine) return;
-          if (startTime === null) {
-            startTime = now;
-            revealState.rafId = requestAnimationFrame(step);
-            return;
-          }
-          const elapsed = now - startTime;
-          const desiredCount = computeLoadRevealStepCount(elapsed, durationMs, target);
-
-          if (desiredCount > engine.renderedCount) {
-            engine.renderUpTo(ops, desiredCount, false);
-          }
-
-          if (elapsed >= durationMs || engine.renderedCount >= target) {
-            if (engine.renderedCount < target) {
-              engine.renderUpTo(ops, target, false);
-            }
-            loadRevealRef.current = null;
-            return;
-          }
-          revealState.rafId = requestAnimationFrame(step);
-        };
-
-        revealState.rafId = requestAnimationFrame(step);
-        return;
-      }
 
       engine.renderUpTo(artwork.operations, artwork.cursor, artworkChanged);
     }, [
@@ -473,7 +373,6 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       engineVersion,
       replayProgress.active,
       fitToStage,
-      cancelLoadReveal,
     ]);
 
     // Flush queued Apple Pencil / finger points to scratchCanvas (or directly via destination-out for Eraser)
@@ -721,7 +620,6 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
 
     // Start step-by-step replay with visual filmstrip timeline
     const startReplay = useCallback(() => {
-      cancelLoadReveal();
       const engine = engineRef.current;
       const total = Math.min(artwork.cursor, artwork.operations.length);
       if (!engine || !lineArt || total === 0) return;
@@ -756,13 +654,11 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       isTraceMode,
       clearReplayTimer,
       onReplayStateChange,
-      cancelLoadReveal,
       scheduleReplayStep,
     ]);
 
     useEffect(() => {
       return () => {
-        cancelLoadReveal();
         if (replayTimerRef.current !== null) {
           window.clearTimeout(replayTimerRef.current);
         }
@@ -770,14 +666,13 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           cancelAnimationFrame(strokeRafRef.current);
         }
       };
-    }, [cancelLoadReveal]);
+    }, []);
 
     // Expose imperative handle for export & replay
     useImperativeHandle(
       ref,
       () => ({
         exportPngDataUrl: (options) => {
-          flushLoadReveal();
           const engine = engineRef.current;
           if (!engine) return null;
           const out = document.createElement('canvas');
@@ -797,7 +692,6 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           }
         },
         exportPngBlob: async (options) => {
-          flushLoadReveal();
           const engine = engineRef.current;
           if (!engine) return null;
           const out = document.createElement('canvas');
@@ -878,7 +772,6 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         stopReplay,
         lineArt,
         fitToStage,
-        flushLoadReveal,
       ],
     );
 
@@ -1495,7 +1388,6 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
 
       if (eyedropperActive) {
         if (!coords.inside) return;
-        flushLoadReveal();
         eyedropperPointerRef.current = native.pointerId;
         try {
           e.currentTarget.setPointerCapture(native.pointerId);
@@ -1510,9 +1402,6 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       }
 
       if (!coords.inside) return;
-
-      // Finish any in-progress sheet load reveal synchronously before applying new edits
-      flushLoadReveal();
 
       // FILL TOOL:
       // In Color mode on a coloring sheet, fills against the sheet's line-art mask;

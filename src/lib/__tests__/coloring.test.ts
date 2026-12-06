@@ -1,12 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { create } from '@bufbuild/protobuf';
 import { SavedArtworkSchema, StrokeTool } from '../../gen/coloring/v1/artwork_pb';
-import {
-  computeFilmstripSampleSteps,
-  computeLoadRevealDurationMs,
-  computeLoadRevealStepCount,
-  LOAD_REVEAL_MAX_MS,
-} from '../artworkEngine';
+import { computeFilmstripSampleSteps } from '../artworkEngine';
 import {
   COLOR_PICKER_GRID,
   colorDistance,
@@ -47,10 +42,12 @@ import {
   decodeEmbeddedArtworkText,
   embedArtworkInPng,
   extractArtworkFromPng,
+  hasLegacyArtworkChunk,
   isPngBytes,
   PNG_ARTWORK_KEYWORD,
   PNG_SIGNATURE,
   uint8ArrayToBase64,
+  upgradeLegacyPngBytes,
 } from '../pngArtwork';
 import {
   compactArtworkForStorage,
@@ -110,6 +107,7 @@ import {
   getStrokePreviewDiameterPx,
   INK_DEFAULT_SPEED,
   INK_NIB_ANGLE,
+  renderStrokeToScratch,
   resolveNibAngle,
   sampleCrayonPaperTooth,
   samplePaperTooth,
@@ -844,25 +842,73 @@ describe('Color and deterministic RNG helpers', () => {
     }
   });
 
-  it('spreads load reveal across a 500ms span while keeping small fill counts visible', () => {
-    expect(computeLoadRevealDurationMs(0)).toBe(0);
-    expect(computeLoadRevealDurationMs(1)).toBe(180);
-    expect(computeLoadRevealDurationMs(2)).toBe(360);
-    expect(computeLoadRevealDurationMs(3)).toBe(LOAD_REVEAL_MAX_MS);
-    expect(computeLoadRevealDurationMs(250)).toBe(LOAD_REVEAL_MAX_MS);
+  it('batches crayon stroke replay into a small fixed number of Canvas 2D draw calls', () => {
+    let strokeCalls = 0;
+    let fillCalls = 0;
+    let createPatternCalls = 0;
+    const mockCtx = {
+      lineCap: 'round',
+      lineJoin: 'round',
+      lineWidth: 1,
+      strokeStyle: '',
+      fillStyle: '',
+      createPattern: () => {
+        createPatternCalls += 1;
+        return {} as CanvasPattern;
+      },
+      beginPath: () => {},
+      moveTo: () => {},
+      lineTo: () => {},
+      rect: () => {},
+      arc: () => {},
+      stroke: () => {
+        strokeCalls += 1;
+      },
+      fill: () => {
+        fillCalls += 1;
+      },
+      fillRect: () => {
+        fillCalls += 1;
+      },
+    } as unknown as CanvasRenderingContext2D;
 
-    // For 4 fills over 500ms: blank briefly, then 1..4 spaced evenly through 500ms
-    expect(computeLoadRevealStepCount(0, 500, 4)).toBe(0);
-    expect(computeLoadRevealStepCount(45, 500, 4)).toBe(0);
-    expect(computeLoadRevealStepCount(100, 500, 4)).toBe(1);
-    expect(computeLoadRevealStepCount(240, 500, 4)).toBe(2);
-    expect(computeLoadRevealStepCount(380, 500, 4)).toBe(3);
-    expect(computeLoadRevealStepCount(500, 500, 4)).toBe(4);
+    const points = Array.from({ length: 300 }, (_, i) => ({
+      x: 0.1 + (i / 299) * 0.8,
+      y: 0.5 + Math.sin(i * 0.08) * 0.12,
+      pressure: 0.65,
+      tilt: 0.1,
+      dtMs: 8,
+    }));
 
-    // For 100 edits over 500ms: streams steadily and completes at 500ms
-    expect(computeLoadRevealStepCount(250, 500, 100)).toBeGreaterThan(40);
-    expect(computeLoadRevealStepCount(250, 500, 100)).toBeLessThan(60);
-    expect(computeLoadRevealStepCount(500, 500, 100)).toBe(100);
+    const crayonOp = createStrokeOp({
+      tool: StrokeTool.CRAYON,
+      color: '#EC4899',
+      opacity: 1,
+      size: 0.04,
+      seed: 42,
+      points,
+    });
+    if (crayonOp.action.case !== 'stroke') throw new Error('Expected stroke');
+
+    // A 300-point crayon stroke previously issued ~3,000+ stroke() calls; batching keeps it tiny
+    renderStrokeToScratch(mockCtx, crayonOp.action.value, 1200, 1200);
+    expect(strokeCalls).toBeGreaterThan(0);
+    expect(strokeCalls).toBeLessThan(30);
+    expect(fillCalls).toBeLessThan(10);
+
+    // Non-crayon strokes never allocate crayon patterns
+    const beforeMarkerPatterns = createPatternCalls;
+    const markerOp = createStrokeOp({
+      tool: StrokeTool.MARKER,
+      color: '#38BDF8',
+      opacity: 1,
+      size: 0.03,
+      seed: 99,
+      points: points.slice(0, 20),
+    });
+    if (markerOp.action.case !== 'stroke') throw new Error('Expected stroke');
+    renderStrokeToScratch(mockCtx, markerOp.action.value, 1200, 1200);
+    expect(createPatternCalls).toBe(beforeMarkerPatterns);
   });
 
   it('parses GitHub repo, folder, blob, and raw manifest URLs for custom category packs', () => {
@@ -2496,6 +2542,39 @@ describe('Compact stroke compression, delta packing, and legacy PNG compatibilit
     const fromLegacy = await decodeEmbeddedArtworkText(legacyText);
     expect(fromLegacy?.id).toBe(artwork.id);
     expect(fromLegacy?.operations).toHaveLength(12);
+
+    // Build a genuine legacy tEXt PNG and verify automatic in-place upgrade to zTXt preserves pixels
+    const kwBytes = new TextEncoder().encode(PNG_ARTWORK_KEYWORD);
+    const valBytes = new TextEncoder().encode(legacyText);
+    const textLen = kwBytes.length + 1 + valBytes.length;
+    const legacyChunk = new Uint8Array(12 + textLen);
+    const legacyView = new DataView(legacyChunk.buffer);
+    legacyView.setUint32(0, textLen, false);
+    legacyChunk.set(new TextEncoder().encode('tEXt'), 4);
+    legacyChunk.set(kwBytes, 8);
+    legacyChunk[8 + kwBytes.length] = 0;
+    legacyChunk.set(valBytes, 9 + kwBytes.length);
+    legacyView.setUint32(8 + textLen, crc32(legacyChunk, 4, 8 + textLen), false);
+
+    // Splice legacyChunk right before IEND (last 12 bytes of basePng)
+    const iendOffset = basePng.length - 12;
+    const legacyPng = new Uint8Array(basePng.length + legacyChunk.length);
+    legacyPng.set(basePng.subarray(0, iendOffset), 0);
+    legacyPng.set(legacyChunk, iendOffset);
+    legacyPng.set(basePng.subarray(iendOffset), iendOffset + legacyChunk.length);
+
+    expect(hasLegacyArtworkChunk(legacyPng)).toBe(true);
+    const upgraded = await upgradeLegacyPngBytes(legacyPng);
+    expect(upgraded).not.toBeNull();
+    expect(hasLegacyArtworkChunk(upgraded!)).toBe(false);
+    expect(upgraded!.byteLength).toBeLessThan(legacyPng.byteLength / 3);
+    // Re-running upgrade on an already-migrated zTXt PNG is a no-op
+    expect(await upgradeLegacyPngBytes(upgraded!)).toBeNull();
+    // Pixel prefix (IHDR + IDAT) is untouched byte-for-byte
+    expect(upgraded!.subarray(0, iendOffset)).toEqual(basePng.subarray(0, iendOffset));
+    const upgradedArt = await extractArtworkFromPng(upgraded!);
+    expect(upgradedArt?.id).toBe(artwork.id);
+    expect(upgradedArt?.operations).toHaveLength(12);
   });
 
   it('includes the three Powerpuff Girls sheets in the built-in collection', () => {

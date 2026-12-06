@@ -20,6 +20,7 @@ import {
   deleteStoredPngById,
   listStoredPngArtworks,
   readStoredPngById,
+  scheduleLegacyPngMigration,
   writeStoredPngArtwork,
   type StoredPngArtwork,
 } from './pngStore';
@@ -776,6 +777,7 @@ export async function listArtworks(): Promise<SavedArtworkListItem[]> {
     listStoredPngArtworks().catch(() => [] as StoredPngArtwork[]),
     listJournalArtworks().catch(() => [] as SavedArtworkListItem[]),
   ]);
+  scheduleLegacyPngMigration(pngEntries);
   return mergeStoredPngsAndJournal(pngEntries, journalEntries);
 }
 

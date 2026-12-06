@@ -271,6 +271,54 @@ export async function decodeEmbeddedArtworkText(text: string): Promise<SavedArtw
 }
 
 /**
+ * Fast header-only check returning `true` when `pngBytes` carries a legacy `tEXt`
+ * `squirrel-coloring-v1` chunk (and no modern `zTXt` chunk).
+ */
+export function hasLegacyArtworkChunk(pngBytes: Uint8Array): boolean {
+  if (!isPngBytes(pngBytes)) return false;
+
+  const view = new DataView(pngBytes.buffer, pngBytes.byteOffset, pngBytes.byteLength);
+  let offset = PNG_SIGNATURE.length;
+  let foundLegacy = false;
+
+  while (offset + 12 <= pngBytes.length) {
+    const dataLength = view.getUint32(offset, false);
+    const chunkEnd = offset + 12 + dataLength;
+    if (chunkEnd > pngBytes.length) return false;
+
+    const type = readAscii(pngBytes, offset + 4, offset + 8);
+    if (type === 'zTXt' || type === 'tEXt') {
+      const dataStart = offset + 8;
+      const dataEnd = dataStart + dataLength;
+      const nullIdx = pngBytes.indexOf(0, dataStart);
+      if (nullIdx >= dataStart && nullIdx < dataEnd) {
+        const keyword = readAscii(pngBytes, dataStart, nullIdx);
+        if (keyword === PNG_ARTWORK_KEYWORD) {
+          if (type === 'zTXt') return false;
+          foundLegacy = true;
+        }
+      }
+    }
+
+    if (type === 'IEND') break;
+    offset = chunkEnd;
+  }
+
+  return foundLegacy;
+}
+
+/**
+ * Upgrades a legacy `tEXt`-embedded PNG in place to the compact `zTXt` (`PackedStrokePoints`)
+ * format without touching `IDAT` pixel chunks. Returns `null` if already upgraded or non-artwork.
+ */
+export async function upgradeLegacyPngBytes(pngBytes: Uint8Array): Promise<Uint8Array | null> {
+  if (!hasLegacyArtworkChunk(pngBytes)) return null;
+  const artwork = await extractArtworkFromPng(pngBytes);
+  if (!artwork) return null;
+  return embedArtworkInPng(pngBytes, artwork);
+}
+
+/**
  * Extracts an embedded `SavedArtwork` from a PNG's `squirrel-coloring-v1` `zTXt` or legacy `tEXt` chunk.
  * Returns `null` for plain PNGs or non-PNG files.
  */

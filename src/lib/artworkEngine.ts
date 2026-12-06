@@ -4,42 +4,7 @@ import type { PreparedLineArt } from './lineArt';
 import { renderStrokeToScratch } from './strokeRenderer';
 
 const CHECKPOINT_INTERVAL = 12;
-
-export const LOAD_REVEAL_MAX_MS = 500;
-
-/**
- * Computes the total animation duration (in ms) for revealing a saved artwork's edits
- * when opening a coloring sheet, spreading edits cleanly across a 500ms span.
- */
-export function computeLoadRevealDurationMs(opCount: number): number {
-  if (opCount <= 0) return 0;
-  if (opCount === 1) return 180;
-  if (opCount === 2) return 360;
-  return LOAD_REVEAL_MAX_MS;
-}
-
-/**
- * Computes how many operations [0..totalOps] should be visible at `elapsedMs`
- * within a `durationMs` load-reveal span. Holds the clean blank sheet briefly,
- * then spaces all edits evenly through the end of the span.
- */
-export function computeLoadRevealStepCount(
-  elapsedMs: number,
-  durationMs: number,
-  totalOps: number,
-): number {
-  if (totalOps <= 0) return 0;
-  if (durationMs <= 0 || elapsedMs >= durationMs) return totalOps;
-  if (elapsedMs <= 0) return 0;
-  if (totalOps === 1) return 0;
-
-  const leadInMs = Math.min(90, durationMs / totalOps);
-  if (elapsedMs < leadInMs) return 0;
-
-  const span = Math.max(1, durationMs - leadInMs);
-  const progress = Math.min(1, (elapsedMs - leadInMs) / span);
-  return Math.min(totalOps, 1 + Math.floor(progress * (totalOps - 1)));
-}
+const MAX_CHECKPOINTS = 5;
 
 /**
  * Deterministic event-sourced canvas renderer.
@@ -305,7 +270,7 @@ export class ArtworkEngine {
     if (!forceFull && target >= this.renderedCount && this.renderedCount > 0) {
       for (let i = this.renderedCount; i < target; i++) {
         this.applyOperation(operations[i]);
-        this.maybeSaveCheckpoint(i + 1);
+        this.maybeSaveCheckpoint(i + 1, target);
       }
       this.renderedCount = target;
       return;
@@ -330,7 +295,7 @@ export class ArtworkEngine {
 
     for (let i = startIdx; i < target; i++) {
       this.applyOperation(operations[i]);
-      this.maybeSaveCheckpoint(i + 1);
+      this.maybeSaveCheckpoint(i + 1, target);
     }
     this.renderedCount = target;
   }
@@ -433,10 +398,15 @@ export class ArtworkEngine {
     return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
   }
 
-  private maybeSaveCheckpoint(opCount: number): void {
+  private maybeSaveCheckpoint(opCount: number, targetOpCount = opCount): void {
+    // Skip early checkpoints during bulk loads that would immediately be evicted before reaching target
+    const tailWindow = MAX_CHECKPOINTS * CHECKPOINT_INTERVAL;
+    if (targetOpCount - opCount > tailWindow) {
+      return;
+    }
     if (opCount > 0 && opCount % CHECKPOINT_INTERVAL === 0 && !this.checkpoints.has(opCount)) {
       // Cap in-memory GPU checkpoint count to stay well below Safari iPadOS canvas VRAM limits
-      if (this.checkpoints.size >= 5) {
+      if (this.checkpoints.size >= MAX_CHECKPOINTS) {
         const oldestKey = this.checkpoints.keys().next().value;
         if (oldestKey !== undefined) {
           const oldest = this.checkpoints.get(oldestKey);

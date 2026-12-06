@@ -12,7 +12,9 @@ import {
   decodeEmbeddedArtworkText,
   decodeEmbeddedArtworkZtxt,
   extractArtworkFromPng,
+  hasLegacyArtworkChunk,
   uint8ArrayToBase64,
+  upgradeLegacyPngBytes,
 } from './pngArtwork';
 
 export interface StoredPngArtwork {
@@ -21,6 +23,8 @@ export interface StoredPngArtwork {
   byteSize: number;
   modifiedAtMs: number;
   previewUrl?: string;
+  /** True when the PNG on disk still uses the legacy `tEXt` chunk instead of compact `zTXt`. */
+  isLegacyChunk?: boolean;
 }
 
 interface NativeStorageReplyHandler {
@@ -78,8 +82,10 @@ const knownFilenameByArtworkId = new Map<string, string>();
 const objectUrlCache = new Map<string, { modifiedAtMs: number; byteSize: number; url: string }>();
 const decodedPngCache = new Map<
   string,
-  { modifiedAtMs: number; byteSize: number; artwork: SavedArtwork }
+  { modifiedAtMs: number; byteSize: number; artwork: SavedArtwork; isLegacyChunk: boolean }
 >();
+const attemptedLegacyMigrationFilenames = new Set<string>();
+let legacyMigrationRunning = false;
 
 let opfsDirPromise: Promise<OpfsDirectoryHandle | null> | null = null;
 
@@ -170,12 +176,17 @@ function revokeCachedObjectUrl(filename: string): void {
 }
 
 /**
- * Extracts only the `squirrel-coloring-v1` `tEXt` chunk from a browser `File` by skipping `IDAT`
- * pixel payloads via `File.slice()`, avoiding reading full raster image bytes on cold loads.
+ * Extracts only the `squirrel-coloring-v1` `zTXt` or legacy `tEXt` chunk from a browser `File`
+ * by skipping `IDAT` pixel payloads via `File.slice()`, avoiding reading full raster image bytes on cold loads.
  */
-async function extractArtworkFromPngFile(file: File): Promise<SavedArtwork | null> {
+async function extractArtworkFromPngFile(
+  file: File,
+): Promise<{ artwork: SavedArtwork; isLegacyChunk: boolean } | null> {
   if (file.size <= 131_072) {
-    return extractArtworkFromPng(new Uint8Array(await file.arrayBuffer()));
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const artwork = await extractArtworkFromPng(bytes);
+    if (!artwork) return null;
+    return { artwork, isLegacyChunk: hasLegacyArtworkChunk(bytes) };
   }
   const sigBytes = new Uint8Array(await file.slice(0, 8).arrayBuffer());
   if (
@@ -210,7 +221,8 @@ async function extractArtworkFromPngFile(file: File): Promise<SavedArtwork | nul
         if (keyword === 'squirrel-coloring-v1') {
           if (type === 'zTXt') {
             if (nullIdx + 1 < payload.length && payload[nullIdx + 1] === 0) {
-              return decodeEmbeddedArtworkZtxt(payload.subarray(nullIdx + 2));
+              const artwork = await decodeEmbeddedArtworkZtxt(payload.subarray(nullIdx + 2));
+              return artwork ? { artwork, isLegacyChunk: false } : null;
             }
           } else {
             const textBytes = payload.subarray(nullIdx + 1);
@@ -221,7 +233,8 @@ async function extractArtworkFromPngFile(file: File): Promise<SavedArtwork | nul
                 String.fromCharCode(...textBytes.subarray(i, Math.min(i + chunkSize, textBytes.length))),
               );
             }
-            return decodeEmbeddedArtworkText(parts.join(''));
+            const artwork = await decodeEmbeddedArtworkText(parts.join(''));
+            return artwork ? { artwork, isLegacyChunk: true } : null;
           }
         }
       }
@@ -308,13 +321,17 @@ async function listOpfsPngFiles(dir: OpfsDirectoryHandle): Promise<StoredPngArtw
         const byteSize = file.size;
         const modifiedAtMs = file.lastModified || 0;
         const cached = decodedPngCache.get(handle.name);
-        let artwork: SavedArtwork | null;
+        let artwork: SavedArtwork | null = null;
+        let isLegacyChunk = false;
         if (cached && cached.modifiedAtMs === modifiedAtMs && cached.byteSize === byteSize) {
           artwork = cached.artwork;
+          isLegacyChunk = cached.isLegacyChunk;
         } else {
-          artwork = await extractArtworkFromPngFile(file);
-          if (artwork) {
-            decodedPngCache.set(handle.name, { modifiedAtMs, byteSize, artwork });
+          const extracted = await extractArtworkFromPngFile(file);
+          if (extracted) {
+            artwork = extracted.artwork;
+            isLegacyChunk = extracted.isLegacyChunk;
+            decodedPngCache.set(handle.name, { modifiedAtMs, byteSize, artwork, isLegacyChunk });
           }
         }
         if (!artwork) return null;
@@ -326,6 +343,7 @@ async function listOpfsPngFiles(dir: OpfsDirectoryHandle): Promise<StoredPngArtw
           byteSize,
           modifiedAtMs: effectiveModMs,
           previewUrl: getOrCreateObjectUrl(handle.name, effectiveModMs, byteSize, file),
+          isLegacyChunk,
         };
       } catch {
         return null;
@@ -368,19 +386,23 @@ async function listIdbPngFiles(): Promise<StoredPngArtwork[]> {
           rec.pngBytes instanceof Uint8Array ? rec.pngBytes : new Uint8Array(rec.pngBytes);
         const cached = decodedPngCache.get(rec.filename);
         let artwork: SavedArtwork | null;
+        let isLegacyChunk = false;
         if (
           cached &&
           cached.modifiedAtMs === rec.modifiedAtMs &&
           cached.byteSize === bytes.byteLength
         ) {
           artwork = cached.artwork;
+          isLegacyChunk = cached.isLegacyChunk;
         } else {
           artwork = await extractArtworkFromPng(bytes);
+          isLegacyChunk = artwork ? hasLegacyArtworkChunk(bytes) : false;
           if (artwork) {
             decodedPngCache.set(rec.filename, {
               modifiedAtMs: rec.modifiedAtMs,
               byteSize: bytes.byteLength,
               artwork,
+              isLegacyChunk,
             });
           }
         }
@@ -392,6 +414,7 @@ async function listIdbPngFiles(): Promise<StoredPngArtwork[]> {
           byteSize: bytes.byteLength,
           modifiedAtMs: rec.modifiedAtMs,
           previewUrl: getOrCreateObjectUrl(rec.filename, rec.modifiedAtMs, bytes.byteLength, bytes),
+          isLegacyChunk,
         };
       } catch {
         return null;
@@ -441,6 +464,7 @@ export async function listStoredPngArtworks(): Promise<StoredPngArtwork[]> {
           byteSize: entry.byteSize,
           modifiedAtMs: entry.modifiedAtMs,
           previewUrl: resolveNativePreviewUrl(entry),
+          isLegacyChunk: !entry.embeddedText.startsWith('ztxtb64:'),
         });
       } catch {
         // Skip unreadable PNG metadata gracefully
@@ -516,7 +540,12 @@ export async function writeStoredPngArtwork(
     }
     const modifiedAtMs = Date.now();
     knownFilenameByArtworkId.set(artwork.id, filename);
-    decodedPngCache.set(filename, { modifiedAtMs, byteSize: pngBytes.byteLength, artwork });
+    decodedPngCache.set(filename, {
+      modifiedAtMs,
+      byteSize: pngBytes.byteLength,
+      artwork,
+      isLegacyChunk: hasLegacyArtworkChunk(pngBytes),
+    });
     return {
       filename,
       artwork,
@@ -551,7 +580,12 @@ export async function writeStoredPngArtwork(
     revokeCachedObjectUrl(existingFilename);
   }
   knownFilenameByArtworkId.set(artwork.id, filename);
-  decodedPngCache.set(filename, { modifiedAtMs, byteSize: copy.byteLength, artwork });
+  decodedPngCache.set(filename, {
+    modifiedAtMs,
+    byteSize: copy.byteLength,
+    artwork,
+    isLegacyChunk: hasLegacyArtworkChunk(copy),
+  });
   return {
     filename,
     artwork,
@@ -723,4 +757,47 @@ export async function exportStoredBookZipNatively(
   }
 
   return 'unsupported';
+}
+
+/**
+ * Quietly upgrades any stored legacy `tEXt` PNGs in place to compact `zTXt` (`PackedStrokePoints`)
+ * one file at a time without touching `IDAT` pixels or re-rendering any canvases.
+ */
+export function scheduleLegacyPngMigration(entries: readonly StoredPngArtwork[]): void {
+  if (legacyMigrationRunning) return;
+  const candidates = entries.filter(
+    (entry) => entry.isLegacyChunk && !attemptedLegacyMigrationFilenames.has(entry.filename),
+  );
+  if (candidates.length === 0) return;
+
+  legacyMigrationRunning = true;
+  const yieldTick = () =>
+    new Promise<void>((resolve) => {
+      setTimeout(resolve, 60);
+    });
+
+  void (async () => {
+    try {
+      await yieldTick();
+      for (const entry of candidates) {
+        if (attemptedLegacyMigrationFilenames.has(entry.filename)) continue;
+        attemptedLegacyMigrationFilenames.add(entry.filename);
+        try {
+          const rawBytes = await readStoredPngByFilename(entry.filename);
+          if (!rawBytes || !hasLegacyArtworkChunk(rawBytes)) continue;
+          const latestArtwork = await extractArtworkFromPng(rawBytes);
+          if (!latestArtwork) continue;
+          const upgradedBytes = await upgradeLegacyPngBytes(rawBytes);
+          if (!upgradedBytes) continue;
+          knownFilenameByArtworkId.set(latestArtwork.id, entry.filename);
+          await writeStoredPngArtwork(latestArtwork, upgradedBytes);
+        } catch {
+          // Non-fatal: legacy PNG remains readable and will upgrade on next edit
+        }
+        await yieldTick();
+      }
+    } finally {
+      legacyMigrationRunning = false;
+    }
+  })();
 }
