@@ -1633,7 +1633,7 @@ function buildSocialOgHtml({ width, height, iconDataUri, colorImgUri, sunflowerI
     <div class="card card-hero">
       <img src="${colorImgUri}" alt="" />
     </div>
-    <div class="badge-float">iOS · iPad · Mac · Windows · Linux · Android</div>
+    <div class="badge-float">Web · iOS · iPad · Android</div>
   </div>
 </body>
 </html>`;
