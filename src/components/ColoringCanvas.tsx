@@ -1959,6 +1959,14 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       return `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, ${Math.max(0.08, Math.min(0.24, opacity * 0.2))})`;
     })();
     const lastCursorPos = brushCursorPosRef.current;
+    const dpr = typeof window !== 'undefined' ? Math.max(1, window.devicePixelRatio || 1) : 1;
+    const safeScale = Math.max(0.2, view.scale);
+    // Keep the white paper backing ~1.5 physical pixels (1px on 1x displays) inside the canvas edge
+    // so fractional zoom transforms never bleed a 1px white seam past painted canvas edges.
+    const paperBgInset = (dpr >= 2 ? 0.75 : 1) / safeScale;
+    const paperRadius = Math.min(8, 8 / Math.max(1, view.scale));
+    const renderX = Math.abs(view.rotation) < 1e-4 ? Math.round(view.x * dpr) / dpr : view.x;
+    const renderY = Math.abs(view.rotation) < 1e-4 ? Math.round(view.y * dpr) / dpr : view.y;
 
     return (
       <div
@@ -1998,10 +2006,28 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
             style={{
               width: lineArt.width,
               height: lineArt.height,
-              transform: `translate3d(${view.x}px, ${view.y}px, 0) rotate(${view.rotation}rad) scale(${view.scale})`,
+              transform: `translate3d(${renderX}px, ${renderY}px, 0) rotate(${view.rotation}rad) scale(${view.scale})`,
             }}
           >
-            <div className="paper-frame" style={{ width: lineArt.width, height: lineArt.height }}>
+            <div
+              className="paper-frame"
+              style={{
+                width: lineArt.width,
+                height: lineArt.height,
+                borderRadius: paperRadius,
+              }}
+            >
+              {/* Paper backing inset by ~1 physical pixel so subpixel zoom never leaks white edge seams */}
+              <div
+                className="paper-bg"
+                style={{
+                  zIndex: 1,
+                  inset: paperBgInset,
+                  borderRadius: Math.max(0, paperRadius - paperBgInset),
+                }}
+                aria-hidden="true"
+              />
+
               {/* Layer A: Line art / Trace guide (composited on top so guide lines remain visible over paint) */}
               <canvas
                 ref={lineCanvasRef}

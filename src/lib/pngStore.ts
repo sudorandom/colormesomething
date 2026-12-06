@@ -77,8 +77,11 @@ const PNG_DB_NAME = 'squirrel-coloring-pngs';
 const PNG_DB_VERSION = 1;
 const PNG_STORE_NAME = 'png-files';
 const OPFS_DIR_NAME = 'artworks';
+const PNG_FILENAME_INDEX_KEY = 'squirrel-coloring-png-filenames-v1';
+const MAX_CACHED_PNG_FILENAMES = 256;
 
 const knownFilenameByArtworkId = new Map<string, string>();
+let knownFilenameIndexHydrated = false;
 const objectUrlCache = new Map<string, { modifiedAtMs: number; byteSize: number; url: string }>();
 const decodedPngCache = new Map<
   string,
@@ -88,6 +91,58 @@ const attemptedLegacyMigrationFilenames = new Set<string>();
 let legacyMigrationRunning = false;
 
 let opfsDirPromise: Promise<OpfsDirectoryHandle | null> | null = null;
+
+function hydrateKnownFilenameIndex(): void {
+  if (knownFilenameIndexHydrated) return;
+  knownFilenameIndexHydrated = true;
+  if (typeof localStorage === 'undefined') return;
+  try {
+    const raw = localStorage.getItem(PNG_FILENAME_INDEX_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== 'object') return;
+    for (const [id, name] of Object.entries(parsed)) {
+      if (id && typeof name === 'string' && name.endsWith('.png') && !knownFilenameByArtworkId.has(id)) {
+        knownFilenameByArtworkId.set(id, name);
+      }
+    }
+  } catch {
+    // Ignore storage read errors
+  }
+}
+
+function flushKnownFilenameIndex(): void {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    const entries = Array.from(knownFilenameByArtworkId.entries()).slice(-MAX_CACHED_PNG_FILENAMES);
+    const obj: Record<string, string> = {};
+    for (const [id, name] of entries) {
+      obj[id] = name;
+    }
+    localStorage.setItem(PNG_FILENAME_INDEX_KEY, JSON.stringify(obj));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function rememberKnownPngFilename(artworkId: string, filename: string, persist = true): void {
+  if (!artworkId || !filename) return;
+  hydrateKnownFilenameIndex();
+  const prev = knownFilenameByArtworkId.get(artworkId);
+  if (prev === filename) return;
+  knownFilenameByArtworkId.delete(artworkId);
+  knownFilenameByArtworkId.set(artworkId, filename);
+  if (persist) {
+    flushKnownFilenameIndex();
+  }
+}
+
+function forgetKnownPngFilename(artworkId: string): void {
+  if (!artworkId) return;
+  hydrateKnownFilenameIndex();
+  if (!knownFilenameByArtworkId.delete(artworkId)) return;
+  flushKnownFilenameIndex();
+}
 
 function getNativeStorageHandler(): NativeStorageReplyHandler | null {
   if (typeof window === 'undefined') return null;
@@ -114,6 +169,7 @@ export function buildCanonicalPngFilename(artwork: SavedArtwork): string {
 }
 
 export function getKnownPngFilename(artworkId: string): string | undefined {
+  hydrateKnownFilenameIndex();
   return knownFilenameByArtworkId.get(artworkId);
 }
 
@@ -335,7 +391,7 @@ async function listOpfsPngFiles(dir: OpfsDirectoryHandle): Promise<StoredPngArtw
           }
         }
         if (!artwork) return null;
-        knownFilenameByArtworkId.set(artwork.id, handle.name);
+        rememberKnownPngFilename(artwork.id, handle.name, false);
         const effectiveModMs = modifiedAtMs || Number(artwork.updatedAtMs) || Date.now();
         return {
           filename: handle.name,
@@ -365,6 +421,7 @@ async function listOpfsPngFiles(dir: OpfsDirectoryHandle): Promise<StoredPngArtw
       revokeCachedObjectUrl(cachedName);
     }
   }
+  flushKnownFilenameIndex();
   return results;
 }
 
@@ -407,7 +464,7 @@ async function listIdbPngFiles(): Promise<StoredPngArtwork[]> {
           }
         }
         if (!artwork) return null;
-        knownFilenameByArtworkId.set(artwork.id, rec.filename);
+        rememberKnownPngFilename(artwork.id, rec.filename, false);
         return {
           filename: rec.filename,
           artwork,
@@ -436,6 +493,7 @@ async function listIdbPngFiles(): Promise<StoredPngArtwork[]> {
       revokeCachedObjectUrl(cachedName);
     }
   }
+  flushKnownFilenameIndex();
   return results;
 }
 
@@ -457,7 +515,7 @@ export async function listStoredPngArtworks(): Promise<StoredPngArtwork[]> {
       try {
         const artwork = await decodeEmbeddedArtworkText(entry.embeddedText);
         if (!artwork) continue;
-        knownFilenameByArtworkId.set(artwork.id, entry.filename);
+        rememberKnownPngFilename(artwork.id, entry.filename, false);
         results.push({
           filename: entry.filename,
           artwork,
@@ -470,6 +528,7 @@ export async function listStoredPngArtworks(): Promise<StoredPngArtwork[]> {
         // Skip unreadable PNG metadata gracefully
       }
     }
+    flushKnownFilenameIndex();
     return results;
   }
 
@@ -489,7 +548,7 @@ export async function writeStoredPngArtwork(
   artwork: SavedArtwork,
   pngBytes: Uint8Array,
 ): Promise<StoredPngArtwork> {
-  const existingFilename = knownFilenameByArtworkId.get(artwork.id);
+  const existingFilename = getKnownPngFilename(artwork.id);
   const filename = existingFilename ?? buildCanonicalPngFilename(artwork);
 
   const native = getNativeStorageHandler();
@@ -512,7 +571,7 @@ export async function writeStoredPngArtwork(
         });
     const savedName = reply?.filename || filename;
     const modifiedAtMs = reply?.modifiedAtMs ?? Date.now();
-    knownFilenameByArtworkId.set(artwork.id, savedName);
+    rememberKnownPngFilename(artwork.id, savedName);
     return {
       filename: savedName,
       artwork,
@@ -539,7 +598,7 @@ export async function writeStoredPngArtwork(
       revokeCachedObjectUrl(existingFilename);
     }
     const modifiedAtMs = Date.now();
-    knownFilenameByArtworkId.set(artwork.id, filename);
+    rememberKnownPngFilename(artwork.id, filename);
     decodedPngCache.set(filename, {
       modifiedAtMs,
       byteSize: pngBytes.byteLength,
@@ -579,7 +638,7 @@ export async function writeStoredPngArtwork(
   if (existingFilename && existingFilename !== filename) {
     revokeCachedObjectUrl(existingFilename);
   }
-  knownFilenameByArtworkId.set(artwork.id, filename);
+  rememberKnownPngFilename(artwork.id, filename);
   decodedPngCache.set(filename, {
     modifiedAtMs,
     byteSize: copy.byteLength,
@@ -642,7 +701,7 @@ export async function readStoredPngByFilename(filename: string): Promise<Uint8Ar
 export async function readStoredPngById(
   artworkId: string,
 ): Promise<{ filename: string; bytes: Uint8Array } | null> {
-  let filename = knownFilenameByArtworkId.get(artworkId);
+  let filename = getKnownPngFilename(artworkId);
   if (!filename) {
     const all = await listStoredPngArtworks();
     const match = all.find((item) => item.artwork.id === artworkId);
@@ -654,15 +713,114 @@ export async function readStoredPngById(
   return { filename, bytes };
 }
 
+/**
+ * O(1) startup lookup for a single stored PNG's embedded `SavedArtwork` without scanning
+ * or decoding every other drawing in My Book. Returns `null` on cache miss so callers
+ * can fall back to the full directory scan.
+ */
+export async function readStoredPngArtworkByIdFast(
+  artworkId: string,
+): Promise<SavedArtwork | null> {
+  if (!artworkId) return null;
+
+  const native = getNativeStorageHandler();
+  const androidPlugin = !native ? getAndroidNativeStoragePlugin() : null;
+  if (native || androidPlugin) {
+    const filename = getKnownPngFilename(artworkId);
+    if (!filename) return null;
+    const bytes = await readStoredPngByFilename(filename);
+    if (!bytes) return null;
+    const artwork = await extractArtworkFromPng(bytes);
+    if (!artwork || artwork.id !== artworkId) return null;
+    rememberKnownPngFilename(artwork.id, filename);
+    return artwork;
+  }
+
+  const opfsDir = await getOpfsArtworksDir();
+  if (opfsDir) {
+    const filename = getKnownPngFilename(artworkId);
+    if (!filename) return null;
+    try {
+      const handle = await opfsDir.getFileHandle(filename);
+      const file = await handle.getFile();
+      const byteSize = file.size;
+      const modifiedAtMs = file.lastModified || 0;
+      const cached = decodedPngCache.get(filename);
+      if (
+        cached &&
+        cached.modifiedAtMs === modifiedAtMs &&
+        cached.byteSize === byteSize &&
+        cached.artwork.id === artworkId
+      ) {
+        return cached.artwork;
+      }
+      const extracted = await extractArtworkFromPngFile(file);
+      if (!extracted || extracted.artwork.id !== artworkId) return null;
+      decodedPngCache.set(filename, {
+        modifiedAtMs,
+        byteSize,
+        artwork: extracted.artwork,
+        isLegacyChunk: extracted.isLegacyChunk,
+      });
+      rememberKnownPngFilename(extracted.artwork.id, filename);
+      return extracted.artwork;
+    } catch {
+      return null;
+    }
+  }
+
+  if (typeof indexedDB === 'undefined') return null;
+  try {
+    const db = await openPngFallbackDb();
+    const records = await new Promise<IdbPngRecord[]>((resolve, reject) => {
+      const tx = db.transaction(PNG_STORE_NAME, 'readonly');
+      const store = tx.objectStore(PNG_STORE_NAME);
+      const req = store.index('artworkId').getAll(artworkId);
+      req.onsuccess = () => resolve((req.result as IdbPngRecord[]) ?? []);
+      req.onerror = () => reject(req.error ?? new Error('Failed to query PNG fallback store'));
+    });
+    db.close();
+    if (records.length === 0) return null;
+    records.sort((a, b) => b.modifiedAtMs - a.modifiedAtMs);
+    for (const rec of records) {
+      const bytes =
+        rec.pngBytes instanceof Uint8Array ? rec.pngBytes : new Uint8Array(rec.pngBytes);
+      const cached = decodedPngCache.get(rec.filename);
+      if (
+        cached &&
+        cached.modifiedAtMs === rec.modifiedAtMs &&
+        cached.byteSize === bytes.byteLength &&
+        cached.artwork.id === artworkId
+      ) {
+        rememberKnownPngFilename(cached.artwork.id, rec.filename);
+        return cached.artwork;
+      }
+      const artwork = await extractArtworkFromPng(bytes);
+      if (!artwork || artwork.id !== artworkId) continue;
+      decodedPngCache.set(rec.filename, {
+        modifiedAtMs: rec.modifiedAtMs,
+        byteSize: bytes.byteLength,
+        artwork,
+        isLegacyChunk: hasLegacyArtworkChunk(bytes),
+      });
+      rememberKnownPngFilename(artwork.id, rec.filename);
+      return artwork;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 export async function deleteStoredPngById(artworkId: string): Promise<void> {
-  let filename = knownFilenameByArtworkId.get(artworkId);
+  let filename = getKnownPngFilename(artworkId);
   if (!filename) {
     const all = await listStoredPngArtworks();
     const match = all.find((item) => item.artwork.id === artworkId);
     filename = match?.filename;
   }
   if (!filename) return;
-  knownFilenameByArtworkId.delete(artworkId);
+  forgetKnownPngFilename(artworkId);
   revokeCachedObjectUrl(filename);
 
   const native = getNativeStorageHandler();

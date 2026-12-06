@@ -19,6 +19,7 @@ import { embedArtworkInPng, extractArtworkFromPng } from './pngArtwork';
 import {
   deleteStoredPngById,
   listStoredPngArtworks,
+  readStoredPngArtworkByIdFast,
   readStoredPngById,
   scheduleLegacyPngMigration,
   writeStoredPngArtwork,
@@ -169,7 +170,9 @@ export function isJournalNewerThanPng(journal: SavedArtwork, png: SavedArtwork):
   return (
     journal.cursor !== png.cursor ||
     journal.operations.length !== png.operations.length ||
-    journal.traceMode !== png.traceMode
+    journal.traceMode !== png.traceMode ||
+    journal.toolState?.activeTool !== png.toolState?.activeTool ||
+    journal.toolState?.color !== png.toolState?.color
   );
 }
 
@@ -739,9 +742,9 @@ async function listJournalArtworks(): Promise<SavedArtworkListItem[]> {
   return decoded;
 }
 
-export async function loadArtwork(id: string): Promise<SavedArtwork | null> {
-  let journalArt: SavedArtwork | null = null;
-  if (typeof indexedDB !== 'undefined') {
+async function loadJournalArtworkById(id: string): Promise<SavedArtwork | null> {
+  if (typeof indexedDB === 'undefined' || !id) return null;
+  try {
     const db = await openDb();
     const record = await new Promise<StoredRecord | undefined>((resolve, reject) => {
       const tx = db.transaction(STORE_NAME, 'readonly');
@@ -750,13 +753,34 @@ export async function loadArtwork(id: string): Promise<SavedArtwork | null> {
       req.onerror = () => reject(req.error ?? new Error('Failed to load artwork'));
     });
     db.close();
-
-    if (record?.payload) {
-      const bytes =
-        record.payload instanceof Uint8Array ? record.payload : new Uint8Array(record.payload);
-      journalArt = decodeArtwork(bytes);
-    }
+    if (!record?.payload) return null;
+    const bytes =
+      record.payload instanceof Uint8Array ? record.payload : new Uint8Array(record.payload);
+    return decodeArtwork(bytes);
+  } catch {
+    return null;
   }
+}
+
+/**
+ * Fast O(1) single-artwork load for cold startup: reads only the target IndexedDB journal
+ * record and its single PNG file without scanning or decoding the rest of My Book.
+ */
+export async function loadArtworkFast(id: string): Promise<SavedArtwork | null> {
+  if (!id) return null;
+  const [journalArt, pngArt] = await Promise.all([
+    loadJournalArtworkById(id),
+    readStoredPngArtworkByIdFast(id).catch(() => null),
+  ]);
+  if (journalArt && pngArt) {
+    return isJournalNewerThanPng(journalArt, pngArt) ? journalArt : pngArt;
+  }
+  return journalArt ?? pngArt;
+}
+
+export async function loadArtwork(id: string): Promise<SavedArtwork | null> {
+  const fast = await loadArtworkFast(id);
+  if (fast) return fast;
 
   let pngArt: SavedArtwork | null = null;
   try {
@@ -765,11 +789,7 @@ export async function loadArtwork(id: string): Promise<SavedArtwork | null> {
   } catch {
     pngArt = null;
   }
-
-  if (journalArt && pngArt) {
-    return isJournalNewerThanPng(journalArt, pngArt) ? journalArt : pngArt;
-  }
-  return journalArt ?? pngArt;
+  return pngArt;
 }
 
 export async function listArtworks(): Promise<SavedArtworkListItem[]> {

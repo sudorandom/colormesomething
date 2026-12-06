@@ -562,10 +562,17 @@ button:disabled {
 
 .paper-frame {
   position: relative;
-  background: #ffffff;
+  background: transparent;
   border-radius: 8px;
   box-shadow: var(--shadow-paper);
   overflow: hidden;
+}
+
+.paper-bg {
+  position: absolute;
+  inset: 0;
+  background: #ffffff;
+  pointer-events: none;
 }
 
 .coloring-canvas {
@@ -3847,6 +3854,11 @@ input.hex-input {
     height: auto !important;
     max-height: 95vh !important;
     margin: 0 auto !important;
+  }
+
+  .notes-shell:not([data-print-ready='true']) .paper-bg {
+    inset: 0 !important;
+    border-radius: 0 !important;
   }
 
   .notes-shell[data-print-ready='true'] > .print-sheet-stage {

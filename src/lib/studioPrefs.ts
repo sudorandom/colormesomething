@@ -45,6 +45,14 @@ export interface StoredStudioToolState {
   color: string;
   toolSizes: Record<SizedDockToolId, number>;
   toolOpacities: Record<DockToolId, number>;
+  /** Local wall-clock ms when written to localStorage (used to survive instant refresh before async PNG flush). */
+  savedAtMs?: number;
+  /** Cached sheet palette so startup renders the exact drawing palette without flashing defaults. */
+  paletteColors?: string[];
+  /** Cached Color/Trace mode so toggling Trace and immediately refreshing preserves mode. */
+  traceMode?: boolean;
+  /** Cached blank-page flag so startup knows whether the Color | Trace toggle applies. */
+  isBlankPage?: boolean;
 }
 
 interface StoredDrawingPrefsMap {
@@ -184,6 +192,10 @@ function parseEntry(raw: unknown): StoredStudioToolState | null {
     color: unknown;
     toolSizes: Record<string, unknown>;
     toolOpacities: Record<string, unknown>;
+    savedAtMs: unknown;
+    paletteColors: unknown;
+    traceMode: unknown;
+    isBlankPage: unknown;
   }>;
   if (!isDockToolId(parsed.dockTool)) return null;
   if (typeof parsed.color !== 'string' || !isValidHex(parsed.color)) return null;
@@ -208,11 +220,24 @@ function parseEntry(raw: unknown): StoredStudioToolState | null {
     }
   }
 
+  const paletteColors = Array.isArray(parsed.paletteColors)
+    ? parsed.paletteColors
+        .filter((hex): hex is string => typeof hex === 'string' && isValidHex(hex))
+        .map((hex) => normalizeHex(hex))
+    : undefined;
+
   return {
     dockTool: parsed.dockTool,
     color: normalizeHex(parsed.color),
     toolSizes,
     toolOpacities,
+    savedAtMs:
+      typeof parsed.savedAtMs === 'number' && Number.isFinite(parsed.savedAtMs)
+        ? parsed.savedAtMs
+        : 0,
+    ...(paletteColors && paletteColors.length > 0 ? { paletteColors } : {}),
+    ...(typeof parsed.traceMode === 'boolean' ? { traceMode: parsed.traceMode } : {}),
+    ...(typeof parsed.isBlankPage === 'boolean' ? { isBlankPage: parsed.isBlankPage } : {}),
   };
 }
 
@@ -271,11 +296,21 @@ export function writeStoredStudioToolState(
   if (!storage || !key) return;
   try {
     const map = readPrefsMap(storage);
+    const paletteColors =
+      state.paletteColors && state.paletteColors.length > 0
+        ? state.paletteColors
+            .filter((hex) => isValidHex(hex))
+            .map((hex) => normalizeHex(hex))
+        : undefined;
     map.byKey[key] = {
       dockTool: state.dockTool,
       color: normalizeHex(state.color),
       toolSizes: { ...state.toolSizes },
       toolOpacities: { ...state.toolOpacities },
+      savedAtMs: state.savedAtMs ?? Date.now(),
+      ...(paletteColors && paletteColors.length > 0 ? { paletteColors } : {}),
+      ...(typeof state.traceMode === 'boolean' ? { traceMode: state.traceMode } : {}),
+      ...(typeof state.isBlankPage === 'boolean' ? { isBlankPage: state.isBlankPage } : {}),
     };
     const nextOrder = map.order.filter((k) => k !== key);
     nextOrder.push(key);
@@ -306,6 +341,43 @@ export function deleteStoredStudioToolState(
   } catch {
     // Ignore storage errors
   }
+}
+
+/**
+ * Picks the freshest tool state between an artwork's embedded Protobuf `toolState`
+ * and this device's synchronous `localStorage` entry:
+ * - If the user changed tool/color locally right before a refresh (before async PNG flush finished),
+ *   `local.savedAtMs >= artworkUpdatedAtMs` so the instant local selection wins.
+ * - If the drawing was imported or updated on another device with a newer `updatedAtMs` (or no
+ *   local entry exists), the embedded Protobuf `toolState` wins.
+ */
+export function pickFreshestToolState(
+  proto: ToolState | undefined,
+  artworkUpdatedAtMs: bigint | number,
+  local: StoredStudioToolState | null,
+): StoredStudioToolState | null {
+  const fromProto = parseProtoToolState(proto);
+  if (!fromProto) return local;
+  if (!local) return fromProto;
+  const artMs = Number(artworkUpdatedAtMs) || 0;
+  const localMs = local.savedAtMs ?? 0;
+  return localMs > artMs ? local : fromProto;
+}
+
+/**
+ * Picks the freshest Color/Trace mode between an artwork's persisted `traceMode`
+ * and this device's synchronous `localStorage` entry so toggling Trace right before
+ * a refresh survives while newer cross-device PNG edits still win.
+ */
+export function pickFreshestTraceMode(
+  artworkTraceMode: boolean,
+  artworkUpdatedAtMs: bigint | number,
+  local: StoredStudioToolState | null,
+): boolean {
+  if (!local || typeof local.traceMode !== 'boolean') return artworkTraceMode;
+  const artMs = Number(artworkUpdatedAtMs) || 0;
+  const localMs = local.savedAtMs ?? 0;
+  return localMs > artMs ? local.traceMode : artworkTraceMode;
 }
 
 /**

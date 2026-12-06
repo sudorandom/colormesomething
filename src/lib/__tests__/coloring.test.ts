@@ -70,6 +70,8 @@ import {
   getStudioPrefsKey,
   isProtoToolStateEqual,
   parseProtoToolState,
+  pickFreshestToolState,
+  pickFreshestTraceMode,
   readStoredStudioToolState,
   resolveRestoredToolAndColor,
   writeStoredStudioToolState,
@@ -2725,6 +2727,9 @@ describe('Compact stroke compression, delta packing, and legacy PNG compatibilit
         color: '#38bdf8',
         toolSizes: { ...DEFAULT_TOOL_SIZES, crayon: 0.062 },
         toolOpacities: { ...DEFAULT_TOOL_OPACITIES, crayon: 0.9 },
+        paletteColors: ['#e63946', '#38bdf8', '#ffe14d'],
+        traceMode: true,
+        isBlankPage: false,
       },
       mockStorage,
     );
@@ -2745,6 +2750,9 @@ describe('Compact stroke compression, delta packing, and legacy PNG compatibilit
     expect(storedA?.color).toBe('#38BDF8');
     expect(storedA?.toolSizes.crayon).toBeCloseTo(0.062, 5);
     expect(storedA?.toolOpacities.crayon).toBeCloseTo(0.9, 5);
+    expect(storedA?.paletteColors).toEqual(['#E63946', '#38BDF8', '#FFE14D']);
+    expect(storedA?.traceMode).toBe(true);
+    expect(storedA?.isBlankPage).toBe(false);
     expect(storedB?.dockTool).toBe('fill');
     expect(storedB?.color).toBe('#EC4899');
     expect(readStoredStudioToolState(keyFresh, mockStorage)).toBeNull();
@@ -2784,5 +2792,22 @@ describe('Compact stroke compression, delta packing, and legacy PNG compatibilit
     expect(parsedTool!.color).toBe('#38BDF8');
     expect(parsedTool!.toolSizes.crayon).toBeCloseTo(0.068, 4);
     expect(parsedTool!.toolOpacities.crayon).toBeCloseTo(0.85, 4);
+
+    // Instant refresh before async PNG flush: fresher local entry beats older embedded proto toolState
+    const freshLocal = {
+      ...toolStateObj,
+      dockTool: 'marker' as const,
+      color: '#E63946',
+      traceMode: true,
+      savedAtMs: 2000,
+    };
+    expect(pickFreshestToolState(protoTool, 1000n, freshLocal)?.dockTool).toBe('marker');
+    expect(pickFreshestToolState(protoTool, 1000n, freshLocal)?.color).toBe('#E63946');
+    expect(pickFreshestTraceMode(false, 1000n, freshLocal)).toBe(true);
+    // Newer cross-device PNG (updatedAtMs > local savedAtMs) or fresh device (no local entry) uses proto state
+    expect(pickFreshestToolState(protoTool, 3000n, freshLocal)?.dockTool).toBe('crayon');
+    expect(pickFreshestToolState(protoTool, 1000n, null)?.dockTool).toBe('crayon');
+    expect(pickFreshestTraceMode(false, 3000n, freshLocal)).toBe(false);
+    expect(pickFreshestTraceMode(true, 1000n, null)).toBe(true);
   });
 });

@@ -110,7 +110,9 @@ import {
   decodeBackupBytes,
   deleteArtwork,
   extractArtworkUsedColors,
+  isJournalNewerThanPng,
   listArtworks,
+  loadArtworkFast,
   needsBaseSvgBackfill,
   saveArtwork,
   saveArtworkPngFile,
@@ -128,7 +130,8 @@ import {
   deleteStoredStudioToolState,
   getStudioPrefsKey,
   isProtoToolStateEqual,
-  parseProtoToolState,
+  pickFreshestToolState,
+  pickFreshestTraceMode,
   readStoredStudioToolState,
   resolveRestoredToolAndColor,
   writeStoredStudioToolState,
@@ -261,9 +264,44 @@ function resolveInitialStartupState(): InitialStartupState {
     };
   };
 
+  const buildCachedSavedShellState = (artworkId: string): InitialStartupState | null => {
+    const cached = readStoredStudioToolState(`art:${artworkId}`);
+    if (!cached) return null;
+    const isBlank = Boolean(cached.isBlankPage);
+    const effectiveTrace = isBlank ? false : Boolean(cached.traceMode);
+    const palette =
+      cached.paletteColors && cached.paletteColors.length > 0
+        ? cached.paletteColors
+        : DEFAULT_SHEET_PALETTE;
+    const restored = resolveRestoredToolAndColor({
+      palette,
+      fallbackTool: isBlank || effectiveTrace ? 'pencil' : 'fill',
+      fallbackColor: effectiveTrace ? TRACE_DEFAULT_COLOR : (palette[0] ?? DEFAULT_SHEET_PALETTE[0]),
+      fallbackSwatchIndex: effectiveTrace ? null : 0,
+      stored: cached,
+    });
+    return {
+      artwork: createNewArtwork({
+        sheetId: isBlank ? BLANK_SHEET_ID : DEFAULT_SHEET.id,
+        sheetTitle: isBlank ? BLANK_SHEET.title : DEFAULT_SHEET.title,
+        traceMode: effectiveTrace,
+        paletteColors: palette,
+      }),
+      traceMode: effectiveTrace,
+      dockTool: restored.dockTool,
+      color: restored.color,
+      selectedSwatchIndex: restored.selectedSwatchIndex,
+      storedToolState: cached,
+      ready: false,
+    };
+  };
+
   if (typeof window !== 'undefined') {
     const route = parseAppRoute(window.location.pathname, window.location.search);
-    if (route.view === 'sheet') {
+    if (route.view === 'drawing') {
+      const cached = buildCachedSavedShellState(route.artworkId);
+      if (cached) return cached;
+    } else if (route.view === 'sheet') {
       if (isBlankSheetId(route.sheetId)) {
         return buildLocalSheetState(BLANK_SHEET, false);
       }
@@ -273,7 +311,10 @@ function resolveInitialStartupState(): InitialStartupState {
       }
     } else if (route.view === 'home') {
       const lastOpened = readLastOpened();
-      if (lastOpened?.kind === 'sheet') {
+      if (lastOpened?.kind === 'saved') {
+        const cached = buildCachedSavedShellState(lastOpened.artworkId);
+        if (cached) return cached;
+      } else if (lastOpened?.kind === 'sheet') {
         if (isBlankSheetId(lastOpened.sheetId)) {
           return buildLocalSheetState(BLANK_SHEET, false);
         }
@@ -343,7 +384,7 @@ export function App() {
     tool: DockToolId;
     swatchIndex: number | null;
   }>({
-    sheetId: initialStartup.artwork.sheetId,
+    sheetId: initialStartup.ready ? initialStartup.artwork.sheetId : '',
     color: DEFAULT_SHEET_PALETTE[0],
     tool: 'fill' as DockToolId,
     swatchIndex: 0,
@@ -403,6 +444,7 @@ export function App() {
   const aboutPushedFromCanvasRef = useRef(false);
   const artworkRef = useRef(artwork);
   artworkRef.current = artwork;
+  const userInteractedRef = useRef(false);
   const customCategoriesRef = useRef(customCategories);
   customCategoriesRef.current = customCategories;
   const [galleryView, setGalleryView] = useState<GalleryViewState>(() => {
@@ -473,34 +515,62 @@ export function App() {
   const [isReplaying, setIsReplaying] = useState(false);
   const [savingTemplate, setSavingTemplate] = useState(false);
 
-  // Persist active tool, color, sizes, and opacities onto SavedArtwork.toolState (cross-device via PNG/protobuf)
-  // and keep a local fallback for unsaved fresh sheets before the first stroke.
+  // Persist active tool, color, sizes, opacities, and mode onto SavedArtwork.toolState
+  // (cross-device via PNG/protobuf) and keep a synchronous localStorage snapshot for instant reloads.
   useEffect(() => {
     if (!startupReady) return;
+    const isBlank = !artwork.customSheetSvg && isBlankSheetId(artwork.sheetId);
+    const effectiveTrace = isBlank ? false : traceMode;
+    const resolvedPalette =
+      artwork.paletteColors.length > 0
+        ? [...artwork.paletteColors]
+        : getDefaultPaletteForSheet(artwork.sheetId);
     const nextToolState: StoredStudioToolState = {
       dockTool: activeDockTool,
       color,
       toolSizes,
       toolOpacities,
+      paletteColors: resolvedPalette,
+      traceMode: effectiveTrace,
+      isBlankPage: isBlank,
     };
     const prefsKey = getStudioPrefsKey({
       id: artwork.id,
       sheetId: artwork.sheetId,
       hasEdits: artwork.operations.length > 0,
     });
-    writeStoredStudioToolState(prefsKey, nextToolState);
+    const needsProtoSync =
+      artwork.operations.length > 0 &&
+      (!isProtoToolStateEqual(artwork.toolState, nextToolState) ||
+        artwork.traceMode !== effectiveTrace);
 
-    if (artwork.operations.length > 0 && !isProtoToolStateEqual(artwork.toolState, nextToolState)) {
-      const withToolState = create(SavedArtworkSchema, {
-        ...artwork,
-        toolState: buildProtoToolState(nextToolState),
+    if (needsProtoSync) {
+      const nextUpdatedAtMs = Math.max(Date.now(), Number(artwork.updatedAtMs) + 1);
+      writeStoredStudioToolState(prefsKey, {
+        ...nextToolState,
+        savedAtMs: nextUpdatedAtMs,
       });
+      const withToolState = stampArtworkWrite(
+        create(SavedArtworkSchema, {
+          ...artwork,
+          traceMode: effectiveTrace,
+          toolState: buildProtoToolState(nextToolState),
+          updatedAtMs: BigInt(nextUpdatedAtMs),
+        }),
+      );
       setArtwork(withToolState);
       persistArtworkRef.current?.(withToolState);
+    } else {
+      writeStoredStudioToolState(prefsKey, {
+        ...nextToolState,
+        savedAtMs:
+          artwork.operations.length > 0 ? Number(artwork.updatedAtMs) || 0 : Date.now(),
+      });
     }
   }, [
     startupReady,
     artwork,
+    traceMode,
     activeDockTool,
     color,
     toolSizes,
@@ -767,28 +837,28 @@ export function App() {
           : getDefaultPaletteForSheet(latest.sheetId);
       setArtwork(latest);
       writeLastOpened({ kind: 'saved', artworkId: latest.id });
-      const stored =
-        parseProtoToolState(latest.toolState) ??
-        readStoredStudioToolState(
-          getStudioPrefsKey({
-            id: latest.id,
-            sheetId: latest.sheetId,
-            hasEdits: latest.operations.length > 0,
-          }),
-        );
+      const localStored = readStoredStudioToolState(
+        getStudioPrefsKey({
+          id: latest.id,
+          sheetId: latest.sheetId,
+          hasEdits: latest.operations.length > 0,
+        }),
+      );
+      const stored = pickFreshestToolState(latest.toolState, latest.updatedAtMs, localStored);
       const isBlankSaved = !latest.customSheetSvg && isBlankSheetId(latest.sheetId);
+      const effectiveTrace = isBlankSaved
+        ? false
+        : pickFreshestTraceMode(latest.traceMode, latest.updatedAtMs, localStored);
       const restored = resolveRestoredToolAndColor({
         palette: resolvedPalette,
-        fallbackTool: isBlankSaved || latest.traceMode ? 'pencil' : 'fill',
-        fallbackColor: latest.traceMode
+        fallbackTool: isBlankSaved || effectiveTrace ? 'pencil' : 'fill',
+        fallbackColor: effectiveTrace
           ? TRACE_DEFAULT_COLOR
           : (resolvedPalette[0] ?? DEFAULT_SHEET_PALETTE[0]),
-        fallbackSwatchIndex: latest.traceMode ? null : resolvedPalette.length > 0 ? 0 : null,
+        fallbackSwatchIndex: effectiveTrace ? null : resolvedPalette.length > 0 ? 0 : null,
         stored,
       });
-      if (isBlankSaved) {
-        setTraceMode(false);
-      } else if (latest.traceMode) {
+      if (effectiveTrace) {
         setTraceMode(true);
         setGuideVisible(true);
       } else {
@@ -943,6 +1013,85 @@ export function App() {
     let active = true;
 
     const hydrateStartup = async () => {
+      const initialRoute = parseAppRoute(window.location.pathname, window.location.search);
+      const initialLastOpened = readLastOpened();
+
+      const restoreRouteIfNotOverlay = (route: AppRoute) => {
+        if (
+          initialRoute.view !== 'pages' &&
+          initialRoute.view !== 'credits' &&
+          initialRoute.view !== 'about'
+        ) {
+          pushAppRoute(route, 'replace');
+        }
+      };
+
+      if (initialRoute.view === 'pages') {
+        galleryPushedFromCanvasRef.current = false;
+        setGalleryView((prev) => ({ ...prev, tab: initialRoute.tab }));
+        setGalleryOpen(true);
+      } else if (initialRoute.view === 'credits') {
+        creditsPushedFromCanvasRef.current = false;
+        setCreditsOpen(true);
+      } else if (initialRoute.view === 'about') {
+        aboutPushedFromCanvasRef.current = false;
+        setAboutOpen(true);
+      }
+
+      // Fast path 1: Local sheet was already hydrated synchronously on Frame 0.
+      // Never clobber Trace toggles or strokes made while My Book loads in the background.
+      const sheetLoadedSync =
+        initialStartup.ready &&
+        ((initialRoute.view === 'sheet' && artworkRef.current.sheetId === initialRoute.sheetId) ||
+          (initialRoute.view === 'home' &&
+            initialLastOpened?.kind === 'sheet' &&
+            artworkRef.current.sheetId === initialLastOpened.sheetId));
+
+      if (sheetLoadedSync) {
+        const curr = artworkRef.current;
+        if (curr.operations.length === 0) {
+          const effectiveTrace = isBlankSheetId(curr.sheetId) ? false : curr.traceMode;
+          writeLastOpened({ kind: 'sheet', sheetId: curr.sheetId, traceMode: effectiveTrace });
+          restoreRouteIfNotOverlay({
+            view: 'sheet',
+            sheetId: curr.sheetId,
+            traceMode: effectiveTrace,
+          });
+        }
+        const [items, cats] = await Promise.all([
+          refreshSavedList(),
+          listCustomCategories().catch(() => [] as CustomCategory[]),
+        ]);
+        if (!active) return;
+        setCustomCategories(cats);
+        void backfillSavedArtworks(items, cats, () => active).then(() => {
+          if (active) {
+            void migratePendingArtworksToPng(items, cats, () => active);
+          }
+        });
+        return;
+      }
+
+      // Fast path 2: Load the single target saved drawing directly (O(1)) before scanning all of My Book.
+      let fastOpenedArtwork: SavedArtwork | null = null;
+      const fastTargetId =
+        initialRoute.view === 'drawing'
+          ? initialRoute.artworkId
+          : initialRoute.view !== 'sheet' && initialLastOpened?.kind === 'saved'
+            ? initialLastOpened.artworkId
+            : null;
+
+      if (fastTargetId) {
+        const fastArt = await loadArtworkFast(fastTargetId);
+        if (!active) return;
+        if (fastArt && !userInteractedRef.current) {
+          fastOpenedArtwork = fastArt;
+          applyRestoredSavedArtwork(fastArt);
+          restoreRouteIfNotOverlay({ view: 'drawing', artworkId: fastArt.id });
+          setStartupReady(true);
+        }
+      }
+
       const [items, cats] = await Promise.all([
         refreshSavedList(),
         listCustomCategories().catch(() => [] as CustomCategory[]),
@@ -955,7 +1104,21 @@ export function App() {
         }
       });
 
-      const initialRoute = parseAppRoute(window.location.pathname, window.location.search);
+      if (fastOpenedArtwork) {
+        // Reconcile only if an external disk edit (e.g. Files app / iCloud) is strictly newer
+        // and the user has not interacted yet.
+        if (!userInteractedRef.current && artworkRef.current.id === fastOpenedArtwork.id) {
+          const match = items.find((item) => item.artwork.id === fastOpenedArtwork!.id);
+          if (match && isJournalNewerThanPng(match.artwork, fastOpenedArtwork)) {
+            applyRestoredSavedArtwork(match.artwork);
+          }
+        }
+        return;
+      }
+
+      if (userInteractedRef.current) {
+        return;
+      }
 
       // Direct deep links take priority over lastOpened
       if (initialRoute.view === 'drawing') {
@@ -966,20 +1129,6 @@ export function App() {
           return;
         }
       } else if (initialRoute.view === 'sheet') {
-        const alreadyLoadedSync =
-          initialStartup.ready &&
-          artworkRef.current.sheetId === initialRoute.sheetId &&
-          artworkRef.current.operations.length === 0 &&
-          artworkRef.current.traceMode === (isBlankSheetId(initialRoute.sheetId) ? false : Boolean(initialRoute.traceMode));
-        if (alreadyLoadedSync) {
-          writeLastOpened({
-            kind: 'sheet',
-            sheetId: initialRoute.sheetId,
-            traceMode: isBlankSheetId(initialRoute.sheetId) ? false : Boolean(initialRoute.traceMode),
-          });
-          pushAppRoute(initialRoute, 'replace');
-          return;
-        }
         if (
           await openSheetByIdNoHistory(
             initialRoute.sheetId,
@@ -991,20 +1140,7 @@ export function App() {
           pushAppRoute(initialRoute, 'replace');
           return;
         }
-      } else if (initialRoute.view === 'pages') {
-        galleryPushedFromCanvasRef.current = false;
-        setGalleryView((prev) => ({ ...prev, tab: initialRoute.tab }));
-        setGalleryOpen(true);
-      } else if (initialRoute.view === 'credits') {
-        creditsPushedFromCanvasRef.current = false;
-        setCreditsOpen(true);
       }
-
-      const restoreRouteIfNotOverlay = (route: AppRoute) => {
-        if (initialRoute.view !== 'pages' && initialRoute.view !== 'credits') {
-          pushAppRoute(route, 'replace');
-        }
-      };
 
       const lastOpened = readLastOpened();
       if (lastOpened?.kind === 'saved') {
@@ -1015,19 +1151,6 @@ export function App() {
           return;
         }
       } else if (lastOpened?.kind === 'sheet') {
-        const alreadyLoadedSync =
-          initialStartup.ready &&
-          artworkRef.current.sheetId === lastOpened.sheetId &&
-          artworkRef.current.operations.length === 0 &&
-          artworkRef.current.traceMode === (isBlankSheetId(lastOpened.sheetId) ? false : Boolean(lastOpened.traceMode));
-        if (alreadyLoadedSync) {
-          restoreRouteIfNotOverlay({
-            view: 'sheet',
-            sheetId: lastOpened.sheetId,
-            traceMode: lastOpened.traceMode,
-          });
-          return;
-        }
         if (
           await openSheetByIdNoHistory(
             lastOpened.sheetId,
@@ -1233,9 +1356,12 @@ export function App() {
   const switchTraceMode = useCallback(
     (wantsTrace: boolean) => {
       if (isBlankPage) return;
+      userInteractedRef.current = true;
       setEyedropperActive(false);
       closeAllPopovers();
 
+      let nextColor = color;
+      let nextTool = activeDockTool;
       if (wantsTrace && !traceMode) {
         savedColorModePrefs.current = {
           sheetId: artwork.sheetId,
@@ -1243,8 +1369,10 @@ export function App() {
           tool: activeDockTool,
           swatchIndex: selectedSwatchIndex,
         };
-        setColor(savedTraceModePrefs.current.color);
-        setActiveDockTool(savedTraceModePrefs.current.tool);
+        nextColor = savedTraceModePrefs.current.color;
+        nextTool = savedTraceModePrefs.current.tool;
+        setColor(nextColor);
+        setActiveDockTool(nextTool);
         setSelectedSwatchIndex(null);
         setGuideVisible(true);
         setTraceMode(true);
@@ -1256,35 +1384,65 @@ export function App() {
             ? artwork.paletteColors
             : getDefaultPaletteForSheet(artwork.sheetId);
         const hasSheetPrefs = prefs.sheetId === artwork.sheetId;
-        const nextColor = hasSheetPrefs ? prefs.color : (sheetPalette[0] ?? prefs.color);
+        nextColor = hasSheetPrefs ? prefs.color : (sheetPalette[0] ?? prefs.color);
         const nextSwatchIdx = hasSheetPrefs
           ? prefs.swatchIndex
           : sheetPalette.length > 0
             ? 0
             : null;
+        nextTool = prefs.tool;
         setColor(nextColor);
         setSelectedSwatchIndex(nextSwatchIdx);
-        setActiveDockTool(prefs.tool);
+        setActiveDockTool(nextTool);
         setTraceMode(false);
       }
 
-      setArtwork((prev) => {
-        const lastOpened = readLastOpened();
-        if (lastOpened?.kind === 'sheet' && lastOpened.sheetId === prev.sheetId) {
-          writeLastOpened({ kind: 'sheet', sheetId: prev.sheetId, traceMode: wantsTrace });
+      const prev = artworkRef.current;
+      const resolvedPalette =
+        prev.paletteColors.length > 0
+          ? [...prev.paletteColors]
+          : getDefaultPaletteForSheet(prev.sheetId);
+      const nextUpdatedAtMs = Math.max(Date.now(), Number(prev.updatedAtMs) + 1);
+      const nextToolState: StoredStudioToolState = {
+        dockTool: nextTool,
+        color: nextColor,
+        toolSizes: currentToolStateRef.current.toolSizes,
+        toolOpacities: currentToolStateRef.current.toolOpacities,
+        paletteColors: resolvedPalette,
+        traceMode: wantsTrace,
+        isBlankPage: false,
+        savedAtMs: nextUpdatedAtMs,
+      };
+      currentToolStateRef.current = nextToolState;
+
+      const prefsKey = getStudioPrefsKey({
+        id: prev.id,
+        sheetId: prev.sheetId,
+        hasEdits: prev.operations.length > 0,
+      });
+      writeStoredStudioToolState(prefsKey, nextToolState);
+
+      if (prev.operations.length === 0) {
+        writeLastOpened({ kind: 'sheet', sheetId: prev.sheetId, traceMode: wantsTrace });
+        if (!galleryOpenRef.current && !creditsOpenRef.current && !aboutOpenRef.current) {
+          pushAppRoute({ view: 'sheet', sheetId: prev.sheetId, traceMode: wantsTrace }, 'replace');
         }
-        if (prev.traceMode === wantsTrace) return prev;
+      }
+
+      if (prev.traceMode !== wantsTrace) {
         const updated = create(SavedArtworkSchema, {
           ...prev,
           traceMode: wantsTrace,
-          updatedAtMs: BigInt(Date.now()),
+          toolState: buildProtoToolState(nextToolState),
+          updatedAtMs: BigInt(nextUpdatedAtMs),
         });
         const next = prev.operations.length > 0 ? stampArtworkWrite(updated) : updated;
+        artworkRef.current = next;
+        setArtwork(next);
         if (prev.operations.length > 0) {
           persistArtwork(next);
         }
-        return next;
-      });
+      }
     },
     [
       isBlankPage,
@@ -1301,6 +1459,7 @@ export function App() {
 
   // Selecting an illustrated tool in the floating PencilKit dock (stays in Color or Trace mode)
   const handleSelectDockTool = useCallback((tool: DockToolId) => {
+    userInteractedRef.current = true;
     const current = activeDockToolRef.current;
     if (current !== tool) {
       previousDockToolRef.current = current;
@@ -1338,6 +1497,7 @@ export function App() {
 
   const handleCommitOperation = useCallback(
     (op: DrawingOperation) => {
+      userInteractedRef.current = true;
       setArtwork((prev) => {
         const baseOps = prev.operations.slice(0, prev.cursor);
         const nextOps = [...baseOps, op];
@@ -1672,6 +1832,7 @@ export function App() {
 
   const selectColor = useCallback(
     (hex: string, addToRecent = false, swatchIndex?: number | null) => {
+      userInteractedRef.current = true;
       const norm = normalizeHex(hex);
       setColor(norm);
       setEyedropperActive(false);
@@ -1913,6 +2074,7 @@ export function App() {
   }, [activePalette, traceMode, updatePagePalette]);
 
   const handleNewBlankPage = useCallback(() => {
+    userInteractedRef.current = true;
     canvasRef.current?.stopReplay();
     void flushPendingSave({ includePng: true });
     const blankPalette = getDefaultPaletteForSheet(BLANK_SHEET_ID);
@@ -1964,6 +2126,7 @@ export function App() {
 
   const handleSelectSheet = useCallback(
     (sheet: ColoringSheet) => {
+      userInteractedRef.current = true;
       if (isBlankSheetId(sheet.id)) {
         handleNewBlankPage();
         return;
@@ -2113,6 +2276,7 @@ export function App() {
 
   const handleSelectSaved = useCallback(
     (saved: SavedArtwork) => {
+      userInteractedRef.current = true;
       canvasRef.current?.stopReplay();
       void flushPendingSave({ includePng: true });
       const opened = stampArtworkRead(saved);
@@ -2129,28 +2293,32 @@ export function App() {
           ? saved.paletteColors
           : getDefaultPaletteForSheet(saved.sheetId);
       const savedIsBlank = !saved.customSheetSvg && isBlankSheetId(saved.sheetId);
-      const storedForDrawing =
-        parseProtoToolState(opened.toolState) ??
-        readStoredStudioToolState(
-          getStudioPrefsKey({
-            id: opened.id,
-            sheetId: opened.sheetId,
-            hasEdits: opened.operations.length > 0,
-          }),
-        );
+      const localStoredForDrawing = readStoredStudioToolState(
+        getStudioPrefsKey({
+          id: opened.id,
+          sheetId: opened.sheetId,
+          hasEdits: opened.operations.length > 0,
+        }),
+      );
+      const storedForDrawing = pickFreshestToolState(
+        opened.toolState,
+        opened.updatedAtMs,
+        localStoredForDrawing,
+      );
+      const effectiveTrace = savedIsBlank
+        ? false
+        : pickFreshestTraceMode(saved.traceMode, opened.updatedAtMs, localStoredForDrawing);
       if (storedForDrawing) {
         const restored = resolveRestoredToolAndColor({
           palette: savedPalette,
-          fallbackTool: savedIsBlank || saved.traceMode ? 'pencil' : 'fill',
-          fallbackColor: saved.traceMode
+          fallbackTool: savedIsBlank || effectiveTrace ? 'pencil' : 'fill',
+          fallbackColor: effectiveTrace
             ? TRACE_DEFAULT_COLOR
             : (savedPalette[0] ?? DEFAULT_SHEET_PALETTE[0]),
-          fallbackSwatchIndex: saved.traceMode ? null : savedPalette.length > 0 ? 0 : null,
+          fallbackSwatchIndex: effectiveTrace ? null : savedPalette.length > 0 ? 0 : null,
           stored: storedForDrawing,
         });
-        if (savedIsBlank) {
-          setTraceMode(false);
-        } else if (saved.traceMode) {
+        if (effectiveTrace) {
           setTraceMode(true);
           setGuideVisible(true);
           setGuideOpacity((prev) => (prev < 0.08 ? 0.28 : prev));
@@ -2657,6 +2825,7 @@ export function App() {
             } else {
               await saveArtwork(enriched, { skipWriteStamp: true });
             }
+            if (enriched.toolState) deleteStoredStudioToolState(enriched.id);
             savedItems.push(enriched);
           }
           await refreshSavedList();
@@ -2677,6 +2846,7 @@ export function App() {
           const stamped = await attachBaseSvgForPersistence(stampArtworkRead(embedded));
           const patched = await embedArtworkInPng(bytes, stamped);
           await saveArtworkPngFile(stamped, patched);
+          if (stamped.toolState) deleteStoredStudioToolState(stamped.id);
           await refreshSavedList();
           handleSelectSaved(stamped);
           showToast(`Opened "${stamped.sheetTitle}" from PNG`);
@@ -2738,6 +2908,7 @@ export function App() {
             const stamped = await attachBaseSvgForPersistence(stampArtworkRead(embedded));
             const patched = await embedArtworkInPng(bytes, stamped);
             await saveArtworkPngFile(stamped, patched);
+            if (stamped.toolState) deleteStoredStudioToolState(stamped.id);
             await refreshSavedList();
             setCreditsOpen(false);
             setAboutOpen(false);
@@ -3560,8 +3731,8 @@ export function App() {
         </div>
       )}
 
-      {/* Floating Movable Apple Notes / PencilKit Palette Dock (hidden during Replay playback) */}
-      {!isReplaying && (
+      {/* Floating Movable Apple Notes / PencilKit Palette Dock (hidden during Replay playback or before startup settles) */}
+      {startupReady && !isReplaying && (
         <PencilKitDock
           activeTool={activeDockTool}
           color={color}
