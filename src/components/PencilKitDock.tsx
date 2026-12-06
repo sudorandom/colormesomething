@@ -249,7 +249,7 @@ const FillBucketToolSvg: React.FC<{
                 : 'translate(2px, -3px) rotate(-36deg)'
               : isVerticalEdge
                 ? 'translate(1px, 2px) rotate(-14deg)'
-                : 'translate(1px, 11px) rotate(-14deg)',
+                : 'translate(1px, 4px) rotate(-14deg)',
           }}
         >
           <PaintBucketArtwork color={color} opacity={opacity} gradId="pk-bucket-grad" />
@@ -374,11 +374,11 @@ const MarkerToolSvg: React.FC<{ color: string; opacity: number }> = ({ color, op
         <stop offset="100%" stopColor="var(--pk-tool-barrel-lo)" />
       </linearGradient>
     </defs>
-    {/* Chisel felt nib */}
+    {/* Round bullet felt nib */}
     <path
-      d="M15 11 L24 5.5 L25.5 16 L14.5 16 Z"
+      d="M15 16 L15 10.5 C15 6.2 25 6.2 25 10.5 L25 16 Z"
       fill={color}
-      fillOpacity={Math.max(0.38, opacity)}
+      fillOpacity={Math.max(0.42, opacity)}
       stroke="var(--pk-tool-stroke)"
       strokeWidth="1.4"
       strokeLinejoin="round"

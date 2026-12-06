@@ -10,6 +10,7 @@ const DIST_DIR = path.join(ROOT, 'dist-app');
 const CAPTURE_DIR = path.join(ROOT, '.cache', 'store-captures');
 const STORE_DIR = path.join(ROOT, 'store-assets');
 const PUBLIC_DIR = path.join(ROOT, 'public');
+const README_SCREENSHOTS_DIR = path.join(ROOT, 'docs', 'screenshots');
 
 const SKIP_CAPTURE = process.argv.includes('--skip-capture');
 
@@ -1039,6 +1040,145 @@ async function captureViewportSuite(cdp, baseUrl, profile) {
   await capturePng(cdp, path.join(CAPTURE_DIR, `${name}-6-my-book.png`));
 }
 
+/**
+ * Captures the 4 desktop README screenshots under docs/screenshots/ (1440x900)
+ * covering light mode, dark mode with right-docked vertical palette, Trace Mode
+ * with the Tracing Guide popover open, and the interleaved Pages gallery.
+ */
+async function captureReadmeScreenshots(cdp, baseUrl) {
+  fs.mkdirSync(README_SCREENSHOTS_DIR, { recursive: true });
+  await cdp.send('Emulation.setDeviceMetricsOverride', {
+    width: 1440,
+    height: 900,
+    deviceScaleFactor: 1,
+    mobile: false,
+    screenWidth: 1440,
+    screenHeight: 900,
+  });
+
+  // Start from a clean origin so saved counts and dock state are deterministic
+  await cdp.send('Page.navigate', { url: 'about:blank' });
+  await sleep(140);
+  await cdp.send('Storage.clearDataForOrigin', {
+    origin: baseUrl,
+    storageTypes: 'all',
+  });
+  await sleep(120);
+
+  // 1) Light mode coloring studio (Squirrel with Acorn, bottom dock)
+  await cdp.send('Emulation.setEmulatedMedia', {
+    features: [{ name: 'prefers-color-scheme', value: 'light' }],
+  });
+  await cdp.send('Page.navigate', { url: `${baseUrl}/sheet/squirrel` });
+  await waitForCanvasReady(cdp);
+  await setDockAnchor(cdp, { rx: 0.5, ry: 1, edge: 'bottom', orientation: 'horizontal' });
+  await cdp.send('Page.navigate', { url: `${baseUrl}/sheet/squirrel` });
+  await waitForCanvasReady(cdp);
+
+  const squirrelTargets = await findFillTargetsWithBg(cdp, 80);
+  const squirrelPartial = squirrelTargets.interior.filter((r) => r.gy < 0.66);
+  console.log(`  [readme] Capturing coloring-light.png (${squirrelPartial.length} cells)`);
+  for (let i = 0; i < squirrelPartial.length; i++) {
+    const r = squirrelPartial[i];
+    const key =
+      r.gy > 0.72
+        ? r.count < 40
+          ? '5'
+          : '4'
+        : r.gx > 0.55 && r.gy > 0.40 && r.gy < 0.72
+          ? i % 2 === 0
+            ? '3'
+            : '2'
+          : i % 3 === 0
+            ? '2'
+            : '1';
+    await fillInteriorSafely(cdp, key, r.x, r.y);
+  }
+  await pressKey(cdp, '1');
+  await moveMouseOffCanvas(cdp);
+  await sleep(360);
+  await capturePng(cdp, path.join(README_SCREENSHOTS_DIR, 'coloring-light.png'));
+
+  // 2) Dark mode with right-docked vertical palette (Mountain Waterfall)
+  await cdp.send('Emulation.setEmulatedMedia', {
+    features: [{ name: 'prefers-color-scheme', value: 'dark' }],
+  });
+  await setDockAnchor(cdp, { rx: 1, ry: 0.5, edge: 'right', orientation: 'vertical' });
+  await cdp.send('Page.navigate', { url: `${baseUrl}/sheet/nature-mountain-waterfall` });
+  await waitForCanvasReady(cdp);
+
+  const waterfallRegions = await findFillTargets(cdp, 120);
+  const waterfallPartial = waterfallRegions.filter((r) => r.gy < 0.62 || r.gx < 0.48);
+  console.log(`  [readme] Capturing coloring-dark.png (${waterfallPartial.length} cells)`);
+  for (let i = 0; i < waterfallPartial.length; i++) {
+    const r = waterfallPartial[i];
+    let key;
+    if (r.gy < 0.28 && r.gx > 0.62) {
+      key = '4';
+    } else if (r.gy < 0.34) {
+      key = r.count < 35 ? '4' : '1';
+    } else if (r.gy < 0.56) {
+      key = Math.abs(r.gx - 0.5) < 0.16 ? '1' : i % 3 === 0 ? '6' : '2';
+    } else if (r.gx < 0.34 || r.gx > 0.68) {
+      key = i % 2 === 0 ? '3' : '5';
+    } else {
+      key = r.count > 70 ? '1' : '2';
+    }
+    await fillInteriorSafely(cdp, key, r.x, r.y);
+  }
+  await pressKey(cdp, '1');
+  await moveMouseOffCanvas(cdp);
+  await sleep(360);
+  await capturePng(cdp, path.join(README_SCREENSHOTS_DIR, 'coloring-dark.png'));
+
+  // 3) Light mode Trace Mode with adjustable Tracing Guide popover open
+  await cdp.send('Emulation.setEmulatedMedia', {
+    features: [{ name: 'prefers-color-scheme', value: 'light' }],
+  });
+  await setDockAnchor(cdp, { rx: 0.5, ry: 1, edge: 'bottom', orientation: 'horizontal' });
+  await cdp.send('Page.navigate', { url: `${baseUrl}/sheet/ipad-apple?mode=trace` });
+  await waitForCanvasReady(cdp);
+
+  const traceStrokes = await sampleSvgTraceStrokes(cdp, '/sheets/ipad-apple.svg');
+  console.log(`  [readme] Capturing trace-mode.png (${traceStrokes.length} strokes)`);
+  for (const pts of traceStrokes) {
+    await dragStroke(cdp, pts);
+    await sleep(16);
+  }
+  await evalJs(
+    cdp,
+    `(() => {
+      const btn = document.querySelector('button[aria-label="Tracing guide controls"]');
+      if (btn) btn.click();
+    })()`,
+  );
+  await moveMouseOffCanvas(cdp);
+  await sleep(320);
+  await capturePng(cdp, path.join(README_SCREENSHOTS_DIR, 'trace-mode.png'));
+
+  // 4) Light mode Pages gallery (interleaved All collection + My Pages special pill)
+  await evalJs(
+    cdp,
+    `(() => {
+      const btn = document.querySelector('.notes-pages-btn');
+      if (btn) btn.click();
+    })()`,
+  );
+  await sleep(420);
+  await evalJs(
+    cdp,
+    `(() => {
+      const pills = Array.from(document.querySelectorAll('.category-pill'));
+      const allPill = pills.find((el) => /^all$/i.test((el.textContent || '').trim()));
+      if (allPill) allPill.click();
+    })()`,
+  );
+  await sleep(280);
+  await waitForGalleryThumbsReady(cdp, 6);
+  console.log('  [readme] Capturing pages-gallery.png');
+  await capturePng(cdp, path.join(README_SCREENSHOTS_DIR, 'pages-gallery.png'));
+}
+
 function readDataUri(filePath) {
   const ext = path.extname(filePath).toLowerCase();
   const mime = ext === '.svg' ? 'image/svg+xml' : 'image/png';
@@ -1956,7 +2096,7 @@ async function main() {
     await cdp.send('Runtime.enable');
 
     if (!SKIP_CAPTURE) {
-      console.log('1/2 Capturing live app screens across desktop, iPad, iPhone, and Android phone...');
+      console.log('1/3 Capturing live app screens across desktop, iPad, iPhone, and Android phone...');
       await captureViewportSuite(cdp, baseUrl, {
         name: 'desktop',
         width: 1280,
@@ -1985,9 +2125,12 @@ async function main() {
         dpr: 2.5,
         mobile: true,
       });
+
+      console.log('2/3 Capturing desktop README screenshots (docs/screenshots/)...');
+      await captureReadmeScreenshots(cdp, baseUrl);
     }
 
-    console.log('2/2 Composing social OG image and store screenshots...');
+    console.log('3/3 Composing social OG images and store screenshots...');
     const iconDataUri = readDataUri(path.join(PUBLIC_DIR, 'icon-512.png'));
     const desktopColorUri = readDataUri(path.join(CAPTURE_DIR, 'desktop-2-color.png'));
     const desktopReplayUri = readDataUri(path.join(CAPTURE_DIR, 'desktop-3-replay.png'));
@@ -2197,7 +2340,7 @@ async function main() {
       console.log(`  Composed framed store slides for ${slide.slug}`);
     }
 
-    console.log('Done! Generated social image and all store screenshot sets.');
+    console.log('Done! Generated social images, README screenshots, and all store screenshot sets.');
   } finally {
     cdp.close();
     proc.kill('SIGTERM');

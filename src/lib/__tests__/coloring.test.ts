@@ -89,14 +89,11 @@ import {
   advanceInkSpeed,
   computeInkNibOffset,
   computeInkSpeedScale,
-  computeMarkerChiselOffset,
   computeStraightLineEndpoint,
   createSeededRng,
   getStrokePreviewDiameterPx,
   INK_DEFAULT_SPEED,
   INK_NIB_ANGLE,
-  MARKER_CHISEL_ANGLE,
-  MARKER_CHISEL_ASPECT,
   resolveNibAngle,
   samplePaperTooth,
 } from '../strokeRenderer';
@@ -670,31 +667,16 @@ describe('Color and deterministic RNG helpers', () => {
     expect(Math.hypot(perp.x, perp.y)).toBeGreaterThan(Math.hypot(parallel.x, parallel.y) * 2.5);
   });
 
-  it('gives Marker a broad chisel ribbon and Pencil deterministic paper tooth plus tilt shading', () => {
-    const major = 12;
-    const minor = major * MARKER_CHISEL_ASPECT;
-    const parallel = computeMarkerChiselOffset(
-      Math.cos(MARKER_CHISEL_ANGLE),
-      Math.sin(MARKER_CHISEL_ANGLE),
-      major,
-      minor,
-    );
-    const perp = computeMarkerChiselOffset(
-      -Math.sin(MARKER_CHISEL_ANGLE),
-      Math.cos(MARKER_CHISEL_ANGLE),
-      major,
-      minor,
-    );
-    // Sweeping perpendicular to the chisel produces a wider ribbon than sweeping along the edge
-    const normalParallelWidth = Math.abs(
-      parallel.x * -Math.sin(MARKER_CHISEL_ANGLE) + parallel.y * Math.cos(MARKER_CHISEL_ANGLE),
-    );
-    const normalPerpWidth = Math.abs(
-      perp.x * Math.cos(MARKER_CHISEL_ANGLE) + perp.y * Math.sin(MARKER_CHISEL_ANGLE),
-    );
-    expect(normalPerpWidth).toBeCloseTo(major, 4);
-    expect(normalParallelWidth).toBeCloseTo(minor, 4);
-    expect(normalPerpWidth).toBeGreaterThan(normalParallelWidth * 2);
+  it('gives Marker a steady round tip, Ink Pen a finer nib, and Pencil tight paper tooth plus tilt shading', () => {
+    const markerLow = getStrokePreviewDiameterPx(0.02, 1000, StrokeTool.MARKER, 0.2, 0);
+    const markerHigh = getStrokePreviewDiameterPx(0.02, 1000, StrokeTool.MARKER, 0.9, 0);
+    expect(markerHigh).toBeGreaterThan(markerLow);
+    expect(markerLow).toBeGreaterThan(14);
+
+    // Ink pen stays noticeably finer than Marker at the same brush size
+    const penDiam = getStrokePreviewDiameterPx(0.02, 1000, StrokeTool.PEN, 0.65, 0);
+    const markerDiam = getStrokePreviewDiameterPx(0.02, 1000, StrokeTool.MARKER, 0.65, 0);
+    expect(penDiam).toBeLessThan(markerDiam * 0.65);
 
     // Pencil paper tooth is deterministic at the same canvas coordinate and varies across paper
     const toothA = samplePaperTooth(123.4, 567.8);

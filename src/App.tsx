@@ -187,7 +187,7 @@ function writeLastOpened(next: LastOpenedState): void {
 
 const DEFAULT_TOOL_SIZES: Record<Exclude<DockToolId, 'fill'>, number> = {
   pencil: 0.016,
-  pen: 0.022,
+  pen: 0.014,
   marker: 0.032,
   crayon: 0.04,
   eraser: 0.044,

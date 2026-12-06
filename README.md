@@ -80,7 +80,7 @@ pnpm dev
 - `just build-web`: Build the web bundle (`dist/`)
 - `just build-app-web`: Build the store-safe native app web bundle (`dist-app/`)
 - `just icons`: Regenerate mobile app icons and splash screens from `public/favicon.svg`
-- `just screenshots`: Capture live app screenshots via headless Chrome and generate social images (`public/og-image.png`, `public/twitter-image.png`, `public/og-image-square.png`) plus store screenshots under `store-assets/`
+- `just screenshots`: Capture live app screenshots via headless Chrome and generate social images (`public/og-image.png`, `public/twitter-image.png`, `public/og-image-square.png`), README screenshots (`docs/screenshots/`), and store screenshots (`store-assets/`)
 - `just sync-mobile`: Sync Capacitor iOS/iPad (`ios/`) and Android (`android/`) projects
 
 ## Deployment (Cloudflare Workers)

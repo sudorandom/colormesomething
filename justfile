@@ -21,14 +21,14 @@ build-web:
 
 # Build store-safe app bundle (zero analytics, excludes third-party catalogs, dist-app/)
 build-app-web:
-    pnpm exec tsc -b
-    pnpm exec vite build --mode mobile
+    ./node_modules/.bin/tsc -b
+    ./node_modules/.bin/vite build --mode mobile
 
 # Generate mobile app icons and splash screens from public/favicon.svg
 icons:
     node scripts/generate-app-icons.mjs
 
-# Capture live app screenshots and compose social OG image + App Store / Google Play images
+# Capture live app screenshots for social OG images (public/), App Store / Google Play (store-assets/), and README (docs/screenshots/)
 screenshots: build-app-web
     node scripts/generate-store-assets.mjs
 
