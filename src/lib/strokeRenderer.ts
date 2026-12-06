@@ -308,6 +308,26 @@ const crayonTileCache = new Map<
 >();
 const MAX_CRAYON_CACHE_COLORS = 24;
 
+// [edge0, edge1, floorAlpha, maxAlpha] per crayon density tier:
+// 0: dry feathered outer edge (still deposits light wax so repeated passes fill in)
+// 1: soft velvety inner wax wash (visible paper tooth on 1 pass, builds up solid over 3-5 passes)
+// 2: medium directional wax ridge
+// 3: rich pressed core wax ridge (packs quickly into paper valleys)
+export const CRAYON_TIER_SPECS: ReadonlyArray<readonly [number, number, number, number]> = [
+  [0.34, 0.82, 0.04, 0.46],
+  [0.2, 0.72, 0.1, 0.6],
+  [0.16, 0.62, 0.16, 0.78],
+  [0.08, 0.48, 0.28, 0.92],
+];
+
+/**
+ * Computes normalized wax deposit alpha in [0, 1] for a crayon tier at paper height `height` in [0, 1].
+ */
+export function computeCrayonTileAlpha(tier: CrayonTier, height: number): number {
+  const [edge0, edge1, floorAlpha, maxAlpha] = CRAYON_TIER_SPECS[tier];
+  return floorAlpha + smoothstep(edge0, edge1, height) * (maxAlpha - floorAlpha);
+}
+
 function getCrayonPatternTiles(
   r: number,
   g: number,
@@ -320,20 +340,10 @@ function getCrayonPatternTiles(
 
   const size = CRAYON_TILE_SIZE;
   const field = getCrayonPaperHeightfield();
-  // [edge0, edge1, floorAlpha, maxAlpha] per density tier:
-  // 0: dry feathered outer edge (pure paper tooth valleys = 0)
-  // 1: soft velvety inner wax wash (creamy tinted valleys)
-  // 2: medium directional wax ridge
-  // 3: rich pressed core wax ridge
-  const tierSpecs: ReadonlyArray<[number, number, number, number]> = [
-    [0.36, 0.82, 0.0, 0.44],
-    [0.2, 0.72, 0.04, 0.56],
-    [0.16, 0.62, 0.08, 0.76],
-    [0.08, 0.48, 0.18, 0.9],
-  ];
 
   const tiles: HTMLCanvasElement[] = [];
-  for (const [edge0, edge1, floorAlpha, maxAlpha] of tierSpecs) {
+  for (let tierIdx = 0; tierIdx < CRAYON_TIER_SPECS.length; tierIdx++) {
+    const tier = tierIdx as CrayonTier;
     const canvas = document.createElement('canvas');
     canvas.width = size;
     canvas.height = size;
@@ -341,9 +351,8 @@ function getCrayonPatternTiles(
     if (!tctx) return null;
     const img = tctx.createImageData(size, size);
     const data = img.data;
-    const span = maxAlpha - floorAlpha;
     for (let i = 0; i < field.length; i++) {
-      const a = Math.round((floorAlpha + smoothstep(edge0, edge1, field[i]) * span) * 255);
+      const a = Math.round(computeCrayonTileAlpha(tier, field[i]) * 255);
       const off = i * 4;
       data[off] = r;
       data[off + 1] = g;
@@ -754,161 +763,6 @@ function drawCrayonSegment(
   }
 }
 
-interface CrayonStrokeBucket {
-  tier: CrayonTier;
-  width: number;
-  coords: number[];
-}
-
-/**
- * Accumulates crayon wash segments, directional wax ribs, and edge crumbs across an entire
- * stroke so replay flushes them in a handful of batched Canvas 2D draw calls instead of
- * thousands of per-segment state switches.
- */
-class CrayonStrokeBatcher {
-  private readonly washBuckets = new Map<number, CrayonStrokeBucket>();
-  private readonly ribBuckets = new Map<number, CrayonStrokeBucket>();
-  private readonly crumbsTier2: number[] = [];
-  private readonly crumbsTier3: number[] = [];
-
-  private addLine(
-    map: Map<number, CrayonStrokeBucket>,
-    tier: CrayonTier,
-    rawWidth: number,
-    x0: number,
-    y0: number,
-    x1: number,
-    y1: number,
-  ): void {
-    // Quantize line width to 1px buckets (0.5px for fine ribs) so nearly-identical segments batch together
-    const qWidth = rawWidth < 6 ? Math.max(1, Math.round(rawWidth * 2) * 0.5) : Math.round(rawWidth);
-    const key = tier * 4096 + Math.round(qWidth * 2);
-    let bucket = map.get(key);
-    if (!bucket) {
-      bucket = { tier, width: qWidth, coords: [] };
-      map.set(key, bucket);
-    }
-    bucket.coords.push(x0, y0, x1, y1);
-  }
-
-  addSegment(
-    ctx: CanvasRenderingContext2D,
-    x0: number,
-    y0: number,
-    r0: number,
-    p0: number,
-    t0: number,
-    x1: number,
-    y1: number,
-    r1: number,
-    p1: number,
-    t1: number,
-    styles: CrayonBrushStyles,
-    rng: () => number,
-  ): void {
-    const dx = x1 - x0;
-    const dy = y1 - y0;
-    const dist = Math.hypot(dx, dy);
-    const avgR = (r0 + r1) * 0.5;
-    const avgP = Number.isFinite(p0 + p1) ? Math.max(0.08, Math.min(1, (p0 + p1) * 0.5)) : 0.65;
-    const avgT = Number.isFinite(t0 + t1) ? Math.max(0, Math.min(1, (t0 + t1) * 0.5)) : 0;
-
-    if (dist < 0.4) {
-      drawCrayonDab(ctx, x0, y0, Math.max(r0, r1), avgP, avgT, styles, rng);
-      return;
-    }
-
-    const nx = -dy / dist;
-    const ny = dx / dist;
-
-    // 1. Soft velvety inner wax wash
-    const baseTier: CrayonTier = avgP > 0.78 && avgT < 0.35 ? 2 : avgP > 0.38 && avgT < 0.55 ? 1 : 0;
-    const baseWidth = Math.max(2, avgR * (1.16 - avgT * 0.16));
-    this.addLine(this.washBuckets, baseTier, baseWidth, x0, y0, x1, y1);
-
-    // 2. Directional wax-tip ribs
-    const tiltDrop = avgT > 0.45 ? 1 : 0;
-    const pressureBoost = avgP > 0.78 && avgT < 0.3 ? 1 : avgP < 0.35 ? -1 : 0;
-    for (let i = 0; i < CRAYON_WAX_RIBS.length; i++) {
-      const rib = CRAYON_WAX_RIBS[i];
-      if (rib.skipBias > 0 && avgP < 0.8 && rng() < rib.skipBias * (1 - avgP * 0.7)) {
-        continue;
-      }
-      const jitter = (rng() - 0.5) * avgR * 0.06;
-      const off0 = rib.offset * r0 + jitter;
-      const off1 = rib.offset * r1 + jitter;
-      const tier = Math.max(0, Math.min(3, rib.tier + pressureBoost - tiltDrop)) as CrayonTier;
-      this.addLine(
-        this.ribBuckets,
-        tier,
-        Math.max(1.2, avgR * rib.width),
-        x0 + nx * off0,
-        y0 + ny * off0,
-        x1 + nx * off1,
-        y1 + ny * off1,
-      );
-    }
-
-    // 3. Tooth-gated waxy edge texture
-    const crumbSteps = Math.max(1, Math.min(6, Math.ceil(dist / Math.max(7, avgR * 0.85))));
-    for (let i = 0; i < crumbSteps; i++) {
-      const f = (i + rng()) / crumbSteps;
-      const side = rng() < 0.5 ? -1 : 1;
-      const r = r0 + (r1 - r0) * f;
-      const reach = (0.76 + rng() * 0.24) * r * side;
-      const gx = x0 + dx * f + nx * reach;
-      const gy = y0 + dy * f + ny * reach;
-      const tooth = sampleCrayonPaperTooth(gx, gy);
-      if (tooth < 0.54) continue;
-      const s = Math.max(1.1, Math.min(2.6, r * (0.075 + rng() * 0.06)));
-      const target = tooth > 0.76 ? this.crumbsTier3 : this.crumbsTier2;
-      target.push(gx - s * 0.5, gy - s * 0.5, s);
-    }
-  }
-
-  flush(ctx: CanvasRenderingContext2D, styles: CrayonBrushStyles): void {
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-
-    const flushMap = (map: Map<number, CrayonStrokeBucket>) => {
-      for (const bucket of map.values()) {
-        const coords = bucket.coords;
-        if (coords.length === 0) continue;
-        ctx.strokeStyle = styles.patterns[bucket.tier];
-        ctx.lineWidth = bucket.width;
-        ctx.beginPath();
-        for (let i = 0; i < coords.length; i += 4) {
-          ctx.moveTo(coords[i], coords[i + 1]);
-          ctx.lineTo(coords[i + 2], coords[i + 3]);
-        }
-        ctx.stroke();
-      }
-    };
-
-    flushMap(this.washBuckets);
-    flushMap(this.ribBuckets);
-
-    if (this.crumbsTier2.length > 0) {
-      ctx.fillStyle = styles.solids[2];
-      ctx.beginPath();
-      for (let i = 0; i < this.crumbsTier2.length; i += 3) {
-        const s = this.crumbsTier2[i + 2];
-        ctx.rect(this.crumbsTier2[i], this.crumbsTier2[i + 1], s, s);
-      }
-      ctx.fill();
-    }
-    if (this.crumbsTier3.length > 0) {
-      ctx.fillStyle = styles.solids[3];
-      ctx.beginPath();
-      for (let i = 0; i < this.crumbsTier3.length; i += 3) {
-        const s = this.crumbsTier3[i + 2];
-        ctx.rect(this.crumbsTier3[i], this.crumbsTier3[i + 1], s, s);
-      }
-      ctx.fill();
-    }
-  }
-}
-
 /**
  * Renders a complete StrokeOperation onto an isolated transparent scratch canvas at full internal alpha.
  * The caller then composites that scratch canvas onto the paint canvas ONCE at `op.opacity`
@@ -932,7 +786,6 @@ export function renderStrokeToScratch(
   const pencilStyles = tool === StrokeTool.PENCIL && rgb ? makePencilStyles(rgb.r, rgb.g, rgb.b) : null;
   const rng =
     tool === StrokeTool.CRAYON || tool === StrokeTool.PENCIL ? createSeededRng(op.seed || 1) : null;
-  const crayonBatcher = tool === StrokeTool.CRAYON ? new CrayonStrokeBatcher() : null;
 
   const ptX = (p: StrokePoint) => p.x * width;
   const ptY = (p: StrokePoint) => p.y * height;
@@ -1008,22 +861,8 @@ export function renderStrokeToScratch(
         const np = inv * prevP + t * midP;
         const nt = inv * prevT + t * midT;
 
-        if (tool === StrokeTool.CRAYON && crayonBatcher && crayonStyles && rng) {
-          crayonBatcher.addSegment(
-            scratchCtx,
-            sx,
-            sy,
-            sr,
-            sp,
-            st,
-            nx,
-            ny,
-            nr,
-            np,
-            nt,
-            crayonStyles,
-            rng,
-          );
+        if (tool === StrokeTool.CRAYON && crayonStyles && rng) {
+          drawCrayonSegment(scratchCtx, sx, sy, sr, sp, st, nx, ny, nr, np, nt, crayonStyles, rng);
         } else if (tool === StrokeTool.PENCIL && pencilStyles && rng) {
           drawPencilSegment(scratchCtx, sx, sy, sr, sp, st, nx, ny, nr, np, nt, pencilStyles, rng);
         } else if (tool === StrokeTool.PEN) {
@@ -1055,8 +894,8 @@ export function renderStrokeToScratch(
       prevP = midP;
       prevT = midT;
     } else {
-      if (tool === StrokeTool.CRAYON && crayonBatcher && crayonStyles && rng) {
-        crayonBatcher.addSegment(
+      if (tool === StrokeTool.CRAYON && crayonStyles && rng) {
+        drawCrayonSegment(
           scratchCtx,
           prevX,
           prevY,
@@ -1108,10 +947,6 @@ export function renderStrokeToScratch(
       prevP = currP;
       prevT = currT;
     }
-  }
-
-  if (crayonBatcher && crayonStyles) {
-    crayonBatcher.flush(scratchCtx, crayonStyles);
   }
 }
 

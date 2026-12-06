@@ -113,6 +113,36 @@ message SaveMetadata {
   repeated string seen_versions = 7;
 }
 
+enum DockTool {
+  DOCK_TOOL_UNSPECIFIED = 0;
+  DOCK_TOOL_FILL = 1;
+  DOCK_TOOL_PENCIL = 2;
+  DOCK_TOOL_PEN = 3;
+  DOCK_TOOL_MARKER = 4;
+  DOCK_TOOL_CRAYON = 5;
+  DOCK_TOOL_ERASER = 6;
+}
+
+// Per-drawing active tool, color, brush size, and opacity state persisted with SavedArtwork.
+message ToolState {
+  DockTool active_tool = 1;
+  // Active hex color string like "#38BDF8".
+  string color = 2;
+  // Per-tool brush diameters normalized relative to canonical canvas width.
+  float pencil_size = 3;
+  float pen_size = 4;
+  float marker_size = 5;
+  float crayon_size = 6;
+  float eraser_size = 7;
+  // Per-tool opacities in (0, 1].
+  float fill_opacity = 8;
+  float pencil_opacity = 9;
+  float pen_opacity = 10;
+  float marker_opacity = 11;
+  float crayon_opacity = 12;
+  float eraser_opacity = 13;
+}
+
 // Persisted coloring artwork. Stores only the ordered sequence of strokes and fills,
 // never a flattened raster image.
 message SavedArtwork {
@@ -134,6 +164,8 @@ message SavedArtwork {
   repeated string palette_colors = 10;
   // Debugging metadata (app versions that created, read, and wrote this save).
   SaveMetadata metadata = 11;
+  // Last active tool, selected color, and per-tool brush sizes & opacities for this drawing.
+  ToolState tool_state = 12;
 }
 
 // Container message for exporting/importing a user's local coloring book archive.

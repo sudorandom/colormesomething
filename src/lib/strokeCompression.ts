@@ -73,7 +73,8 @@ export function simplifyStrokePoints(
   options?: SimplifyStrokeOptions,
 ): StrokePointLike[] {
   const n = points.length;
-  if (n <= 2) {
+  // Preserve raw Crayon point cadence so per-segment wax overlap matches live drawing identically
+  if (n <= 2 || tool === StrokeTool.CRAYON) {
     return points.map((pt) => ({ ...pt }));
   }
 

@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file coloring/v1/artwork.proto.
  */
 export const file_coloring_v1_artwork: GenFile = /*@__PURE__*/
-  fileDesc("Chljb2xvcmluZy92MS9hcnR3b3JrLnByb3RvEgtjb2xvcmluZy52MSJhCgtTdHJva2VQb2ludBIJCgF4GAEgASgCEgkKAXkYAiABKAISEAoIcHJlc3N1cmUYAyABKAISDAoEdGlsdBgEIAEoAhINCgVkdF9tcxgFIAEoAhINCgV0d2lzdBgGIAEoAiLnAQoSUGFja2VkU3Ryb2tlUG9pbnRzEhMKC2Nvb3JkX3NjYWxlGAEgASgNEhIKCmF0dHJfc2NhbGUYAiABKA0SDQoFY291bnQYAyABKA0SCwoDZGR4GAQgAygREgsKA2RkeRgFIAMoERIKCgJkcBgGIAMoERINCgVkdGlsdBgHIAMoERINCgVkdF9tcxgIIAMoDRIOCgZkdHdpc3QYCSADKBESGAoQZGVmYXVsdF9wcmVzc3VyZRgKIAEoDRIUCgxkZWZhdWx0X3RpbHQYCyABKA0SFQoNZGVmYXVsdF90d2lzdBgMIAEoDSLWAQoPU3Ryb2tlT3BlcmF0aW9uEiUKBHRvb2wYASABKA4yFy5jb2xvcmluZy52MS5TdHJva2VUb29sEg0KBWNvbG9yGAIgASgJEg8KB29wYWNpdHkYAyABKAISDAoEc2l6ZRgEIAEoAhIMCgRzZWVkGAUgASgNEigKBnBvaW50cxgGIAMoCzIYLmNvbG9yaW5nLnYxLlN0cm9rZVBvaW50EjYKDXBhY2tlZF9wb2ludHMYByABKAsyHy5jb2xvcmluZy52MS5QYWNrZWRTdHJva2VQb2ludHMiXwoNRmlsbE9wZXJhdGlvbhIJCgF4GAEgASgCEgkKAXkYAiABKAISDQoFY29sb3IYAyABKAkSDwoHb3BhY2l0eRgEIAEoAhIYChBkeW5hbWljX2JvdW5kYXJ5GAUgASgIIpoBChBEcmF3aW5nT3BlcmF0aW9uEgoKAmlkGAEgASgJEhQKDHRpbWVzdGFtcF9tcxgCIAEoAxIuCgZzdHJva2UYAyABKAsyHC5jb2xvcmluZy52MS5TdHJva2VPcGVyYXRpb25IABIqCgRmaWxsGAQgASgLMhouY29sb3JpbmcudjEuRmlsbE9wZXJhdGlvbkgAQggKBmFjdGlvbiLMAQoMU2F2ZU1ldGFkYXRhEhoKEmNyZWF0ZWRfYnlfdmVyc2lvbhgBIAEoCRIfChdsYXN0X3dyaXR0ZW5fYnlfdmVyc2lvbhgCIAEoCRIcChRsYXN0X3JlYWRfYnlfdmVyc2lvbhgDIAEoCRIXCg9sYXN0X3JlYWRfYXRfbXMYBCABKAMSEgoKc2F2ZV9jb3VudBgFIAEoDRIdChVsYXN0X3dyaXR0ZW5fcGxhdGZvcm0YBiABKAkSFQoNc2Vlbl92ZXJzaW9ucxgHIAMoCSKlAgoMU2F2ZWRBcnR3b3JrEgoKAmlkGAEgASgJEhAKCHNoZWV0X2lkGAIgASgJEhMKC3NoZWV0X3RpdGxlGAMgASgJEhgKEGN1c3RvbV9zaGVldF9zdmcYBCABKAkSMQoKb3BlcmF0aW9ucxgFIAMoCzIdLmNvbG9yaW5nLnYxLkRyYXdpbmdPcGVyYXRpb24SDgoGY3Vyc29yGAYgASgNEhUKDWNyZWF0ZWRfYXRfbXMYByABKAMSFQoNdXBkYXRlZF9hdF9tcxgIIAEoAxISCgp0cmFjZV9tb2RlGAkgASgIEhYKDnBhbGV0dGVfY29sb3JzGAogAygJEisKCG1ldGFkYXRhGAsgASgLMhkuY29sb3JpbmcudjEuU2F2ZU1ldGFkYXRhIo8BChNDb2xvcmluZ0Jvb2tBcmNoaXZlEhYKDnNjaGVtYV92ZXJzaW9uGAEgASgNEisKCGFydHdvcmtzGAIgAygLMhkuY29sb3JpbmcudjEuU2F2ZWRBcnR3b3JrEhsKE2V4cG9ydGVkX2J5X3ZlcnNpb24YAyABKAkSFgoOZXhwb3J0ZWRfYXRfbXMYBCABKAMqngEKClN0cm9rZVRvb2wSGwoXU1RST0tFX1RPT0xfVU5TUEVDSUZJRUQQABIWChJTVFJPS0VfVE9PTF9NQVJLRVIQARIWChJTVFJPS0VfVE9PTF9DUkFZT04QAhIWChJTVFJPS0VfVE9PTF9FUkFTRVIQAxIWChJTVFJPS0VfVE9PTF9QRU5DSUwQBBITCg9TVFJPS0VfVE9PTF9QRU4QBWIGcHJvdG8z");
+  fileDesc("Chljb2xvcmluZy92MS9hcnR3b3JrLnByb3RvEgtjb2xvcmluZy52MSJhCgtTdHJva2VQb2ludBIJCgF4GAEgASgCEgkKAXkYAiABKAISEAoIcHJlc3N1cmUYAyABKAISDAoEdGlsdBgEIAEoAhINCgVkdF9tcxgFIAEoAhINCgV0d2lzdBgGIAEoAiLnAQoSUGFja2VkU3Ryb2tlUG9pbnRzEhMKC2Nvb3JkX3NjYWxlGAEgASgNEhIKCmF0dHJfc2NhbGUYAiABKA0SDQoFY291bnQYAyABKA0SCwoDZGR4GAQgAygREgsKA2RkeRgFIAMoERIKCgJkcBgGIAMoERINCgVkdGlsdBgHIAMoERINCgVkdF9tcxgIIAMoDRIOCgZkdHdpc3QYCSADKBESGAoQZGVmYXVsdF9wcmVzc3VyZRgKIAEoDRIUCgxkZWZhdWx0X3RpbHQYCyABKA0SFQoNZGVmYXVsdF90d2lzdBgMIAEoDSLWAQoPU3Ryb2tlT3BlcmF0aW9uEiUKBHRvb2wYASABKA4yFy5jb2xvcmluZy52MS5TdHJva2VUb29sEg0KBWNvbG9yGAIgASgJEg8KB29wYWNpdHkYAyABKAISDAoEc2l6ZRgEIAEoAhIMCgRzZWVkGAUgASgNEigKBnBvaW50cxgGIAMoCzIYLmNvbG9yaW5nLnYxLlN0cm9rZVBvaW50EjYKDXBhY2tlZF9wb2ludHMYByABKAsyHy5jb2xvcmluZy52MS5QYWNrZWRTdHJva2VQb2ludHMiXwoNRmlsbE9wZXJhdGlvbhIJCgF4GAEgASgCEgkKAXkYAiABKAISDQoFY29sb3IYAyABKAkSDwoHb3BhY2l0eRgEIAEoAhIYChBkeW5hbWljX2JvdW5kYXJ5GAUgASgIIpoBChBEcmF3aW5nT3BlcmF0aW9uEgoKAmlkGAEgASgJEhQKDHRpbWVzdGFtcF9tcxgCIAEoAxIuCgZzdHJva2UYAyABKAsyHC5jb2xvcmluZy52MS5TdHJva2VPcGVyYXRpb25IABIqCgRmaWxsGAQgASgLMhouY29sb3JpbmcudjEuRmlsbE9wZXJhdGlvbkgAQggKBmFjdGlvbiLMAQoMU2F2ZU1ldGFkYXRhEhoKEmNyZWF0ZWRfYnlfdmVyc2lvbhgBIAEoCRIfChdsYXN0X3dyaXR0ZW5fYnlfdmVyc2lvbhgCIAEoCRIcChRsYXN0X3JlYWRfYnlfdmVyc2lvbhgDIAEoCRIXCg9sYXN0X3JlYWRfYXRfbXMYBCABKAMSEgoKc2F2ZV9jb3VudBgFIAEoDRIdChVsYXN0X3dyaXR0ZW5fcGxhdGZvcm0YBiABKAkSFQoNc2Vlbl92ZXJzaW9ucxgHIAMoCSK3AgoJVG9vbFN0YXRlEioKC2FjdGl2ZV90b29sGAEgASgOMhUuY29sb3JpbmcudjEuRG9ja1Rvb2wSDQoFY29sb3IYAiABKAkSEwoLcGVuY2lsX3NpemUYAyABKAISEAoIcGVuX3NpemUYBCABKAISEwoLbWFya2VyX3NpemUYBSABKAISEwoLY3JheW9uX3NpemUYBiABKAISEwoLZXJhc2VyX3NpemUYByABKAISFAoMZmlsbF9vcGFjaXR5GAggASgCEhYKDnBlbmNpbF9vcGFjaXR5GAkgASgCEhMKC3Blbl9vcGFjaXR5GAogASgCEhYKDm1hcmtlcl9vcGFjaXR5GAsgASgCEhYKDmNyYXlvbl9vcGFjaXR5GAwgASgCEhYKDmVyYXNlcl9vcGFjaXR5GA0gASgCItECCgxTYXZlZEFydHdvcmsSCgoCaWQYASABKAkSEAoIc2hlZXRfaWQYAiABKAkSEwoLc2hlZXRfdGl0bGUYAyABKAkSGAoQY3VzdG9tX3NoZWV0X3N2ZxgEIAEoCRIxCgpvcGVyYXRpb25zGAUgAygLMh0uY29sb3JpbmcudjEuRHJhd2luZ09wZXJhdGlvbhIOCgZjdXJzb3IYBiABKA0SFQoNY3JlYXRlZF9hdF9tcxgHIAEoAxIVCg11cGRhdGVkX2F0X21zGAggASgDEhIKCnRyYWNlX21vZGUYCSABKAgSFgoOcGFsZXR0ZV9jb2xvcnMYCiADKAkSKwoIbWV0YWRhdGEYCyABKAsyGS5jb2xvcmluZy52MS5TYXZlTWV0YWRhdGESKgoKdG9vbF9zdGF0ZRgMIAEoCzIWLmNvbG9yaW5nLnYxLlRvb2xTdGF0ZSKPAQoTQ29sb3JpbmdCb29rQXJjaGl2ZRIWCg5zY2hlbWFfdmVyc2lvbhgBIAEoDRIrCghhcnR3b3JrcxgCIAMoCzIZLmNvbG9yaW5nLnYxLlNhdmVkQXJ0d29yaxIbChNleHBvcnRlZF9ieV92ZXJzaW9uGAMgASgJEhYKDmV4cG9ydGVkX2F0X21zGAQgASgDKp4BCgpTdHJva2VUb29sEhsKF1NUUk9LRV9UT09MX1VOU1BFQ0lGSUVEEAASFgoSU1RST0tFX1RPT0xfTUFSS0VSEAESFgoSU1RST0tFX1RPT0xfQ1JBWU9OEAISFgoSU1RST0tFX1RPT0xfRVJBU0VSEAMSFgoSU1RST0tFX1RPT0xfUEVOQ0lMEAQSEwoPU1RST0tFX1RPT0xfUEVOEAUqpAEKCERvY2tUb29sEhkKFURPQ0tfVE9PTF9VTlNQRUNJRklFRBAAEhIKDkRPQ0tfVE9PTF9GSUxMEAESFAoQRE9DS19UT09MX1BFTkNJTBACEhEKDURPQ0tfVE9PTF9QRU4QAxIUChBET0NLX1RPT0xfTUFSS0VSEAQSFAoQRE9DS19UT09MX0NSQVlPThAFEhQKEERPQ0tfVE9PTF9FUkFTRVIQBmIGcHJvdG8z");
 
 /**
  * Normalized point along a freehand stroke.
@@ -373,6 +373,91 @@ export const SaveMetadataSchema: GenMessage<SaveMetadata> = /*@__PURE__*/
   messageDesc(file_coloring_v1_artwork, 5);
 
 /**
+ * Per-drawing active tool, color, brush size, and opacity state persisted with SavedArtwork.
+ *
+ * @generated from message coloring.v1.ToolState
+ */
+export type ToolState = Message<"coloring.v1.ToolState"> & {
+  /**
+   * @generated from field: coloring.v1.DockTool active_tool = 1;
+   */
+  activeTool: DockTool;
+
+  /**
+   * Active hex color string like "#38BDF8".
+   *
+   * @generated from field: string color = 2;
+   */
+  color: string;
+
+  /**
+   * Per-tool brush diameters normalized relative to canonical canvas width.
+   *
+   * @generated from field: float pencil_size = 3;
+   */
+  pencilSize: number;
+
+  /**
+   * @generated from field: float pen_size = 4;
+   */
+  penSize: number;
+
+  /**
+   * @generated from field: float marker_size = 5;
+   */
+  markerSize: number;
+
+  /**
+   * @generated from field: float crayon_size = 6;
+   */
+  crayonSize: number;
+
+  /**
+   * @generated from field: float eraser_size = 7;
+   */
+  eraserSize: number;
+
+  /**
+   * Per-tool opacities in (0, 1].
+   *
+   * @generated from field: float fill_opacity = 8;
+   */
+  fillOpacity: number;
+
+  /**
+   * @generated from field: float pencil_opacity = 9;
+   */
+  pencilOpacity: number;
+
+  /**
+   * @generated from field: float pen_opacity = 10;
+   */
+  penOpacity: number;
+
+  /**
+   * @generated from field: float marker_opacity = 11;
+   */
+  markerOpacity: number;
+
+  /**
+   * @generated from field: float crayon_opacity = 12;
+   */
+  crayonOpacity: number;
+
+  /**
+   * @generated from field: float eraser_opacity = 13;
+   */
+  eraserOpacity: number;
+};
+
+/**
+ * Describes the message coloring.v1.ToolState.
+ * Use `create(ToolStateSchema)` to create a new message.
+ */
+export const ToolStateSchema: GenMessage<ToolState> = /*@__PURE__*/
+  messageDesc(file_coloring_v1_artwork, 6);
+
+/**
  * Persisted coloring artwork. Stores only the ordered sequence of strokes and fills,
  * never a flattened raster image.
  *
@@ -446,6 +531,13 @@ export type SavedArtwork = Message<"coloring.v1.SavedArtwork"> & {
    * @generated from field: coloring.v1.SaveMetadata metadata = 11;
    */
   metadata?: SaveMetadata | undefined;
+
+  /**
+   * Last active tool, selected color, and per-tool brush sizes & opacities for this drawing.
+   *
+   * @generated from field: coloring.v1.ToolState tool_state = 12;
+   */
+  toolState?: ToolState | undefined;
 };
 
 /**
@@ -453,7 +545,7 @@ export type SavedArtwork = Message<"coloring.v1.SavedArtwork"> & {
  * Use `create(SavedArtworkSchema)` to create a new message.
  */
 export const SavedArtworkSchema: GenMessage<SavedArtwork> = /*@__PURE__*/
-  messageDesc(file_coloring_v1_artwork, 6);
+  messageDesc(file_coloring_v1_artwork, 7);
 
 /**
  * Container message for exporting/importing a user's local coloring book archive.
@@ -491,7 +583,7 @@ export type ColoringBookArchive = Message<"coloring.v1.ColoringBookArchive"> & {
  * Use `create(ColoringBookArchiveSchema)` to create a new message.
  */
 export const ColoringBookArchiveSchema: GenMessage<ColoringBookArchive> = /*@__PURE__*/
-  messageDesc(file_coloring_v1_artwork, 7);
+  messageDesc(file_coloring_v1_artwork, 8);
 
 /**
  * @generated from enum coloring.v1.StrokeTool
@@ -533,4 +625,50 @@ export enum StrokeTool {
  */
 export const StrokeToolSchema: GenEnum<StrokeTool> = /*@__PURE__*/
   enumDesc(file_coloring_v1_artwork, 0);
+
+/**
+ * @generated from enum coloring.v1.DockTool
+ */
+export enum DockTool {
+  /**
+   * @generated from enum value: DOCK_TOOL_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: DOCK_TOOL_FILL = 1;
+   */
+  FILL = 1,
+
+  /**
+   * @generated from enum value: DOCK_TOOL_PENCIL = 2;
+   */
+  PENCIL = 2,
+
+  /**
+   * @generated from enum value: DOCK_TOOL_PEN = 3;
+   */
+  PEN = 3,
+
+  /**
+   * @generated from enum value: DOCK_TOOL_MARKER = 4;
+   */
+  MARKER = 4,
+
+  /**
+   * @generated from enum value: DOCK_TOOL_CRAYON = 5;
+   */
+  CRAYON = 5,
+
+  /**
+   * @generated from enum value: DOCK_TOOL_ERASER = 6;
+   */
+  ERASER = 6,
+}
+
+/**
+ * Describes the enum coloring.v1.DockTool.
+ */
+export const DockToolSchema: GenEnum<DockTool> = /*@__PURE__*/
+  enumDesc(file_coloring_v1_artwork, 1);
 

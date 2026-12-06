@@ -122,6 +122,19 @@ import {
   type SavedArtworkListItem,
 } from './lib/storage';
 import {
+  buildProtoToolState,
+  DEFAULT_TOOL_OPACITIES,
+  DEFAULT_TOOL_SIZES,
+  deleteStoredStudioToolState,
+  getStudioPrefsKey,
+  isProtoToolStateEqual,
+  parseProtoToolState,
+  readStoredStudioToolState,
+  resolveRestoredToolAndColor,
+  writeStoredStudioToolState,
+  type StoredStudioToolState,
+} from './lib/studioPrefs';
+import {
   BLANK_SHEET,
   BLANK_SHEET_ID,
   COLORING_SHEETS,
@@ -186,23 +199,6 @@ function writeLastOpened(next: LastOpenedState): void {
   }
 }
 
-const DEFAULT_TOOL_SIZES: Record<Exclude<DockToolId, 'fill'>, number> = {
-  pencil: 0.016,
-  pen: 0.014,
-  marker: 0.032,
-  crayon: 0.04,
-  eraser: 0.044,
-};
-
-const DEFAULT_TOOL_OPACITIES: Record<DockToolId, number> = {
-  fill: 1,
-  pencil: 0.75,
-  pen: 0.75,
-  marker: 0.75,
-  crayon: 0.75,
-  eraser: 1,
-};
-
 function dockToolToStrokeTool(tool: Exclude<DockToolId, 'fill'>): StrokeTool {
   if (tool === 'pencil') return StrokeTool.PENCIL;
   if (tool === 'pen') return StrokeTool.PEN;
@@ -229,6 +225,7 @@ interface InitialStartupState {
   dockTool: DockToolId;
   color: string;
   selectedSwatchIndex: number | null;
+  storedToolState: StoredStudioToolState | null;
   ready: boolean;
 }
 
@@ -240,6 +237,14 @@ function resolveInitialStartupState(): InitialStartupState {
         : getDefaultPaletteForSheet(sheet.id);
     const isBlank = isBlankSheetId(sheet.id);
     const effectiveTrace = isBlank ? false : wantsTrace;
+    const storedToolState = readStoredStudioToolState(`sheet:${sheet.id}`);
+    const restored = resolveRestoredToolAndColor({
+      palette: sheetPalette,
+      fallbackTool: isBlank || effectiveTrace ? 'pencil' : 'fill',
+      fallbackColor: effectiveTrace ? TRACE_DEFAULT_COLOR : (sheetPalette[0] ?? DEFAULT_SHEET_PALETTE[0]),
+      fallbackSwatchIndex: effectiveTrace ? null : 0,
+      stored: storedToolState,
+    });
     return {
       artwork: createNewArtwork({
         sheetId: sheet.id,
@@ -248,9 +253,10 @@ function resolveInitialStartupState(): InitialStartupState {
         paletteColors: sheetPalette,
       }),
       traceMode: effectiveTrace,
-      dockTool: isBlank || effectiveTrace ? 'pencil' : 'fill',
-      color: effectiveTrace ? TRACE_DEFAULT_COLOR : (sheetPalette[0] ?? DEFAULT_SHEET_PALETTE[0]),
-      selectedSwatchIndex: effectiveTrace ? null : 0,
+      dockTool: restored.dockTool,
+      color: restored.color,
+      selectedSwatchIndex: restored.selectedSwatchIndex,
+      storedToolState,
       ready: true,
     };
   };
@@ -289,6 +295,7 @@ function resolveInitialStartupState(): InitialStartupState {
     dockTool: 'fill',
     color: DEFAULT_SHEET_PALETTE[0],
     selectedSwatchIndex: 0,
+    storedToolState: null,
     ready: false,
   };
 }
@@ -315,15 +322,16 @@ export function App() {
   const [traceMode, setTraceMode] = useState<boolean>(initialStartup.traceMode);
   const [activeDockTool, setActiveDockTool] = useState<DockToolId>(initialStartup.dockTool);
   const [toolSizes, setToolSizes] = useState<Record<Exclude<DockToolId, 'fill'>, number>>(
-    DEFAULT_TOOL_SIZES,
+    () => initialStartup.storedToolState?.toolSizes ?? DEFAULT_TOOL_SIZES,
   );
   const [color, setColor] = useState<string>(initialStartup.color);
   const [selectedSwatchIndex, setSelectedSwatchIndex] = useState<number | null>(
     initialStartup.selectedSwatchIndex,
   );
   const [editingSwatchIndex, setEditingSwatchIndex] = useState<number | null>(null);
-  const [toolOpacities, setToolOpacities] =
-    useState<Record<DockToolId, number>>(DEFAULT_TOOL_OPACITIES);
+  const [toolOpacities, setToolOpacities] = useState<Record<DockToolId, number>>(
+    () => initialStartup.storedToolState?.toolOpacities ?? DEFAULT_TOOL_OPACITIES,
+  );
   const [guideOpacity, setGuideOpacity] = useState<number>(0.28);
   const [guideVisible, setGuideVisible] = useState<boolean>(true);
   const [recentColors, setRecentColors] = useState<string[]>([]);
@@ -441,6 +449,18 @@ export function App() {
   });
   const activeDockToolRef = useRef<DockToolId>(activeDockTool);
   activeDockToolRef.current = activeDockTool;
+  const currentToolStateRef = useRef<StoredStudioToolState>({
+    dockTool: activeDockTool,
+    color,
+    toolSizes,
+    toolOpacities,
+  });
+  currentToolStateRef.current = {
+    dockTool: activeDockTool,
+    color,
+    toolSizes,
+    toolOpacities,
+  };
   const previousDockToolRef = useRef<DockToolId>('pencil');
   const previousNonEraserToolRef = useRef<DockToolId>(
     activeDockTool === 'eraser' ? 'pencil' : activeDockTool,
@@ -452,6 +472,40 @@ export function App() {
   const [soundEnabled, setSoundEnabled] = useState<boolean>(() => readSoundPreference());
   const [isReplaying, setIsReplaying] = useState(false);
   const [savingTemplate, setSavingTemplate] = useState(false);
+
+  // Persist active tool, color, sizes, and opacities onto SavedArtwork.toolState (cross-device via PNG/protobuf)
+  // and keep a local fallback for unsaved fresh sheets before the first stroke.
+  useEffect(() => {
+    if (!startupReady) return;
+    const nextToolState: StoredStudioToolState = {
+      dockTool: activeDockTool,
+      color,
+      toolSizes,
+      toolOpacities,
+    };
+    const prefsKey = getStudioPrefsKey({
+      id: artwork.id,
+      sheetId: artwork.sheetId,
+      hasEdits: artwork.operations.length > 0,
+    });
+    writeStoredStudioToolState(prefsKey, nextToolState);
+
+    if (artwork.operations.length > 0 && !isProtoToolStateEqual(artwork.toolState, nextToolState)) {
+      const withToolState = create(SavedArtworkSchema, {
+        ...artwork,
+        toolState: buildProtoToolState(nextToolState),
+      });
+      setArtwork(withToolState);
+      persistArtworkRef.current?.(withToolState);
+    }
+  }, [
+    startupReady,
+    artwork,
+    activeDockTool,
+    color,
+    toolSizes,
+    toolOpacities,
+  ]);
 
   useEffect(() => {
     applyResolvedTheme(resolveTheme('system'));
@@ -713,23 +767,39 @@ export function App() {
           : getDefaultPaletteForSheet(latest.sheetId);
       setArtwork(latest);
       writeLastOpened({ kind: 'saved', artworkId: latest.id });
-      if (!latest.customSheetSvg && isBlankSheetId(latest.sheetId)) {
+      const stored =
+        parseProtoToolState(latest.toolState) ??
+        readStoredStudioToolState(
+          getStudioPrefsKey({
+            id: latest.id,
+            sheetId: latest.sheetId,
+            hasEdits: latest.operations.length > 0,
+          }),
+        );
+      const isBlankSaved = !latest.customSheetSvg && isBlankSheetId(latest.sheetId);
+      const restored = resolveRestoredToolAndColor({
+        palette: resolvedPalette,
+        fallbackTool: isBlankSaved || latest.traceMode ? 'pencil' : 'fill',
+        fallbackColor: latest.traceMode
+          ? TRACE_DEFAULT_COLOR
+          : (resolvedPalette[0] ?? DEFAULT_SHEET_PALETTE[0]),
+        fallbackSwatchIndex: latest.traceMode ? null : resolvedPalette.length > 0 ? 0 : null,
+        stored,
+      });
+      if (isBlankSaved) {
         setTraceMode(false);
-        setActiveDockTool('pencil');
-        if (resolvedPalette.length > 0) {
-          setColor(resolvedPalette[0]);
-          setSelectedSwatchIndex(0);
-        }
       } else if (latest.traceMode) {
         setTraceMode(true);
         setGuideVisible(true);
-        setActiveDockTool('pencil');
-        setColor(TRACE_DEFAULT_COLOR);
-        setSelectedSwatchIndex(null);
-      } else if (resolvedPalette.length > 0) {
+      } else {
         setTraceMode(false);
-        setColor(resolvedPalette[0]);
-        setSelectedSwatchIndex(0);
+      }
+      setActiveDockTool(restored.dockTool);
+      setColor(restored.color);
+      setSelectedSwatchIndex(restored.selectedSwatchIndex);
+      if (stored) {
+        setToolSizes(stored.toolSizes);
+        setToolOpacities(stored.toolOpacities);
       }
     },
     [backfillSingleArtworkInBackground],
@@ -757,18 +827,28 @@ export function App() {
       });
       setArtwork(fresh);
       writeLastOpened({ kind: 'sheet', sheetId: sheet.id, traceMode: wantsTrace });
+      const stored = readStoredStudioToolState(`sheet:${sheet.id}`);
+      const restored = resolveRestoredToolAndColor({
+        palette: sheetPalette,
+        fallbackTool: wantsTrace ? 'pencil' : 'fill',
+        fallbackColor: wantsTrace
+          ? TRACE_DEFAULT_COLOR
+          : (sheetPalette[0] ?? DEFAULT_SHEET_PALETTE[0]),
+        fallbackSwatchIndex: wantsTrace ? null : sheetPalette.length > 0 ? 0 : null,
+        stored,
+      });
       if (wantsTrace) {
         setTraceMode(true);
         setGuideVisible(true);
-        setActiveDockTool('pencil');
-        setColor(TRACE_DEFAULT_COLOR);
-        setSelectedSwatchIndex(null);
       } else {
         setTraceMode(false);
-        if (sheetPalette.length > 0) {
-          setColor(sheetPalette[0]);
-          setSelectedSwatchIndex(0);
-        }
+      }
+      setActiveDockTool(restored.dockTool);
+      setColor(restored.color);
+      setSelectedSwatchIndex(restored.selectedSwatchIndex);
+      if (stored) {
+        setToolSizes(stored.toolSizes);
+        setToolOpacities(stored.toolOpacities);
       }
     },
     [],
@@ -793,10 +873,20 @@ export function App() {
         );
         writeLastOpened({ kind: 'sheet', sheetId: BLANK_SHEET_ID, traceMode: false });
         setTraceMode(false);
-        setActiveDockTool('pencil');
-        if (blankPalette.length > 0) {
-          setColor(blankPalette[0]);
-          setSelectedSwatchIndex(0);
+        const stored = readStoredStudioToolState(`sheet:${BLANK_SHEET_ID}`);
+        const restored = resolveRestoredToolAndColor({
+          palette: blankPalette,
+          fallbackTool: 'pencil',
+          fallbackColor: blankPalette[0] ?? DEFAULT_SHEET_PALETTE[0],
+          fallbackSwatchIndex: blankPalette.length > 0 ? 0 : null,
+          stored,
+        });
+        setActiveDockTool(restored.dockTool);
+        setColor(restored.color);
+        setSelectedSwatchIndex(restored.selectedSwatchIndex);
+        if (stored) {
+          setToolSizes(stored.toolSizes);
+          setToolOpacities(stored.toolOpacities);
         }
         return true;
       }
@@ -1038,13 +1128,24 @@ export function App() {
     [attachBaseSvgForPersistence, flushPendingPng],
   );
 
+  const persistArtworkRef = useRef<((next: SavedArtwork, immediate?: boolean) => void) | null>(
+    null,
+  );
+
   const persistArtwork = useCallback(
     (next: SavedArtwork, immediate = false) => {
-      pendingSaveRef.current = next;
-      pendingPngRef.current = next;
-      writeLastOpened({ kind: 'saved', artworkId: next.id });
+      const currentTool = currentToolStateRef.current;
+      const enrichedNext = isProtoToolStateEqual(next.toolState, currentTool)
+        ? next
+        : create(SavedArtworkSchema, {
+            ...next,
+            toolState: buildProtoToolState(currentTool),
+          });
+      pendingSaveRef.current = enrichedNext;
+      pendingPngRef.current = enrichedNext;
+      writeLastOpened({ kind: 'saved', artworkId: enrichedNext.id });
       if (!galleryOpenRef.current && !creditsOpenRef.current) {
-        pushAppRoute({ view: 'drawing', artworkId: next.id }, 'replace');
+        pushAppRoute({ view: 'drawing', artworkId: enrichedNext.id }, 'replace');
       }
 
       if (saveTimerRef.current !== null) {
@@ -1071,6 +1172,7 @@ export function App() {
     },
     [flushPendingSave, flushPendingPng],
   );
+  persistArtworkRef.current = persistArtwork;
 
   useEffect(() => {
     const onVisibilityChange = () => {
@@ -2027,7 +2129,40 @@ export function App() {
           ? saved.paletteColors
           : getDefaultPaletteForSheet(saved.sheetId);
       const savedIsBlank = !saved.customSheetSvg && isBlankSheetId(saved.sheetId);
-      if (savedIsBlank) {
+      const storedForDrawing =
+        parseProtoToolState(opened.toolState) ??
+        readStoredStudioToolState(
+          getStudioPrefsKey({
+            id: opened.id,
+            sheetId: opened.sheetId,
+            hasEdits: opened.operations.length > 0,
+          }),
+        );
+      if (storedForDrawing) {
+        const restored = resolveRestoredToolAndColor({
+          palette: savedPalette,
+          fallbackTool: savedIsBlank || saved.traceMode ? 'pencil' : 'fill',
+          fallbackColor: saved.traceMode
+            ? TRACE_DEFAULT_COLOR
+            : (savedPalette[0] ?? DEFAULT_SHEET_PALETTE[0]),
+          fallbackSwatchIndex: saved.traceMode ? null : savedPalette.length > 0 ? 0 : null,
+          stored: storedForDrawing,
+        });
+        if (savedIsBlank) {
+          setTraceMode(false);
+        } else if (saved.traceMode) {
+          setTraceMode(true);
+          setGuideVisible(true);
+          setGuideOpacity((prev) => (prev < 0.08 ? 0.28 : prev));
+        } else {
+          setTraceMode(false);
+        }
+        setActiveDockTool(restored.dockTool);
+        setColor(restored.color);
+        setSelectedSwatchIndex(restored.selectedSwatchIndex);
+        setToolSizes(storedForDrawing.toolSizes);
+        setToolOpacities(storedForDrawing.toolOpacities);
+      } else if (savedIsBlank) {
         setTraceMode(false);
         setActiveDockTool((prev) => (prev === 'fill' || prev === 'eraser' ? 'pencil' : prev));
         if (savedPalette.length > 0) {
@@ -2066,6 +2201,7 @@ export function App() {
         return;
       }
       await deleteArtwork(id);
+      deleteStoredStudioToolState(id);
       const remaining = await refreshSavedList();
       if (id === artwork.id) {
         if (remaining.length > 0) {

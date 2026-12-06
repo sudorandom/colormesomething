@@ -62,6 +62,18 @@ import {
 import { buildCanonicalPngFilename } from '../pngStore';
 import { createZipArchive, extractZipArchive, isZipBytes } from '../zipArchive';
 import { resolveTheme } from '../theme';
+import {
+  buildProtoToolState,
+  DEFAULT_TOOL_OPACITIES,
+  DEFAULT_TOOL_SIZES,
+  deleteStoredStudioToolState,
+  getStudioPrefsKey,
+  isProtoToolStateEqual,
+  parseProtoToolState,
+  readStoredStudioToolState,
+  resolveRestoredToolAndColor,
+  writeStoredStudioToolState,
+} from '../studioPrefs';
 import { computeStrokeAcousticTargets, strokeToolToSoundInstrument } from '../soundEffects';
 import {
   anchorFromDragCenter,
@@ -103,9 +115,11 @@ import {
 } from '../storage';
 import {
   advanceInkSpeed,
+  computeCrayonTileAlpha,
   computeInkNibOffset,
   computeInkSpeedScale,
   computeStraightLineEndpoint,
+  CRAYON_TIER_SPECS,
   createSeededRng,
   getStrokePreviewDiameterPx,
   INK_DEFAULT_SPEED,
@@ -862,9 +876,7 @@ describe('Color and deterministic RNG helpers', () => {
     }
   });
 
-  it('batches crayon stroke replay into a small fixed number of Canvas 2D draw calls', () => {
-    let strokeCalls = 0;
-    let fillCalls = 0;
+  it('caches crayon patterns per context and skips crayon pattern setup for non-crayon tools', () => {
     let createPatternCalls = 0;
     const mockCtx = {
       lineCap: 'round',
@@ -881,25 +893,33 @@ describe('Color and deterministic RNG helpers', () => {
       lineTo: () => {},
       rect: () => {},
       arc: () => {},
-      stroke: () => {
-        strokeCalls += 1;
-      },
-      fill: () => {
-        fillCalls += 1;
-      },
-      fillRect: () => {
-        fillCalls += 1;
-      },
+      stroke: () => {},
+      fill: () => {},
+      fillRect: () => {},
     } as unknown as CanvasRenderingContext2D;
 
-    const points = Array.from({ length: 300 }, (_, i) => ({
-      x: 0.1 + (i / 299) * 0.8,
-      y: 0.5 + Math.sin(i * 0.08) * 0.12,
+    const points = Array.from({ length: 20 }, (_, i) => ({
+      x: 0.1 + (i / 19) * 0.5,
+      y: 0.5 + Math.sin(i * 0.2) * 0.08,
       pressure: 0.65,
       tilt: 0.1,
       dtMs: 8,
     }));
 
+    // Non-crayon strokes never allocate crayon patterns
+    const markerOp = createStrokeOp({
+      tool: StrokeTool.MARKER,
+      color: '#38BDF8',
+      opacity: 1,
+      size: 0.03,
+      seed: 99,
+      points,
+    });
+    if (markerOp.action.case !== 'stroke') throw new Error('Expected stroke');
+    renderStrokeToScratch(mockCtx, markerOp.action.value, 1200, 1200);
+    expect(createPatternCalls).toBe(0);
+
+    // Repeated crayon strokes with the same color reuse cached patterns instead of rebuilding them
     const crayonOp = createStrokeOp({
       tool: StrokeTool.CRAYON,
       color: '#EC4899',
@@ -909,26 +929,103 @@ describe('Color and deterministic RNG helpers', () => {
       points,
     });
     if (crayonOp.action.case !== 'stroke') throw new Error('Expected stroke');
-
-    // A 300-point crayon stroke previously issued ~3,000+ stroke() calls; batching keeps it tiny
     renderStrokeToScratch(mockCtx, crayonOp.action.value, 1200, 1200);
-    expect(strokeCalls).toBeGreaterThan(0);
-    expect(strokeCalls).toBeLessThan(30);
-    expect(fillCalls).toBeLessThan(10);
+    const afterFirstCrayon = createPatternCalls;
+    renderStrokeToScratch(mockCtx, crayonOp.action.value, 1200, 1200);
+    expect(createPatternCalls).toBe(afterFirstCrayon);
+  });
 
-    // Non-crayon strokes never allocate crayon patterns
-    const beforeMarkerPatterns = createPatternCalls;
-    const markerOp = createStrokeOp({
-      tool: StrokeTool.MARKER,
-      color: '#38BDF8',
-      opacity: 1,
-      size: 0.03,
-      seed: 99,
-      points: points.slice(0, 20),
+  it('preserves per-segment crayon replay, source-over compositing, raw crayon points, and valley build-up', () => {
+    let strokeCalls = 0;
+    let currentGco = 'source-over';
+    const compositeOps: string[] = [];
+    const mockCtx = {
+      lineCap: 'round',
+      lineJoin: 'round',
+      lineWidth: 1,
+      strokeStyle: '',
+      fillStyle: '',
+      get globalCompositeOperation() {
+        return currentGco;
+      },
+      set globalCompositeOperation(v: string) {
+        currentGco = v;
+        compositeOps.push(v);
+      },
+      createPattern: () => ({}) as CanvasPattern,
+      beginPath: () => {},
+      moveTo: () => {},
+      lineTo: () => {},
+      rect: () => {},
+      arc: () => {},
+      stroke: () => {
+        strokeCalls += 1;
+      },
+      fill: () => {},
+      fillRect: () => {},
+    } as unknown as CanvasRenderingContext2D;
+
+    const collinearCrayonPoints = Array.from({ length: 60 }, (_, i) => ({
+      x: 0.1 + (i / 59) * 0.7,
+      y: 0.5,
+      pressure: 0.65,
+      tilt: 0.15,
+      dtMs: 8,
+    }));
+
+    // Crayon skips point simplification so per-segment wax overlap matches live drawing identically
+    const afterSimplify = simplifyStrokePoints(collinearCrayonPoints, StrokeTool.CRAYON);
+    expect(afterSimplify).toHaveLength(60);
+
+    // Replay issues per-segment strokes (never collapsed into one flat non-compounding batch)
+    // and never mutates globalCompositeOperation away from source-over
+    const crayonOp = createStrokeOp({
+      tool: StrokeTool.CRAYON,
+      color: '#F77F00',
+      opacity: 0.9,
+      size: 0.04,
+      seed: 123,
+      points: afterSimplify,
     });
-    if (markerOp.action.case !== 'stroke') throw new Error('Expected stroke');
-    renderStrokeToScratch(mockCtx, markerOp.action.value, 1200, 1200);
-    expect(createPatternCalls).toBe(beforeMarkerPatterns);
+    if (crayonOp.action.case !== 'stroke') throw new Error('Expected stroke');
+    renderStrokeToScratch(mockCtx, crayonOp.action.value, 1200, 1200);
+    expect(strokeCalls).toBeGreaterThan(200);
+    expect(compositeOps.every((op) => op === 'source-over')).toBe(true);
+
+    // Compact delta encode/decode preserves crayon metadata and point count faithfully
+    const art = create(SavedArtworkSchema, {
+      ...createNewArtwork({ sheetId: 'shapes-torus', sheetTitle: 'Torus' }),
+      operations: [crayonOp],
+      cursor: 1,
+    });
+    const roundTripped = decodeArtwork(encodeArtwork(art));
+    expect(roundTripped.operations).toHaveLength(1);
+    const rtAction = roundTripped.operations[0].action;
+    expect(rtAction.case).toBe('stroke');
+    if (rtAction.case === 'stroke') {
+      expect(rtAction.value.tool).toBe(StrokeTool.CRAYON);
+      expect(rtAction.value.color).toBe('#F77F00');
+      expect(rtAction.value.opacity).toBeCloseTo(0.9, 4);
+      expect(rtAction.value.seed).toBe(123);
+      expect(rtAction.value.points).toHaveLength(60);
+      expect(rtAction.value.points[10].tilt).toBeCloseTo(0.15, 3);
+    }
+
+    // Crayon paper-tooth tiers keep crisp valley-vs-peak texture on 1 pass AND fill valleys
+    // solidly when stroked over repeatedly (no permanent zero-alpha white pinholes)
+    for (let t = 0; t < CRAYON_TIER_SPECS.length; t++) {
+      const tier = t as 0 | 1 | 2 | 3;
+      const valley = computeCrayonTileAlpha(tier, 0);
+      const peak = computeCrayonTileAlpha(tier, 1);
+      expect(valley).toBeGreaterThan(0);
+      expect(peak).toBeGreaterThan(valley * 3);
+    }
+    // Inner wax wash (tier 1) builds up smoothly in deep paper valleys to >95% coverage over repeated passes
+    const tier1Valley = computeCrayonTileAlpha(1, 0);
+    const singleStrokeValley = 1 - Math.pow(1 - tier1Valley, 4);
+    expect(singleStrokeValley).toBeLessThan(0.5); // visible paper grain on a single stroke
+    const multiPassValley = 1 - Math.pow(1 - singleStrokeValley, 8);
+    expect(multiPassValley).toBeGreaterThan(0.95); // fills white spaces solidly when re-stroked
   });
 
   it('parses GitHub repo, folder, blob, and raw manifest URLs for custom category packs', () => {
@@ -2602,5 +2699,90 @@ describe('Compact stroke compression, delta packing, and legacy PNG compatibilit
     expect(ids.has('people-powerpuff-bubbles')).toBe(true);
     expect(ids.has('people-powerpuff-buttercup')).toBe(true);
     expect(ids.has('people-powerpuff-blossom')).toBe(true);
+  });
+
+  it('persists and restores selected dock tool, color, swatch index, sizes, and opacities per drawing', () => {
+    const store = new Map<string, string>();
+    const mockStorage = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        store.set(k, v);
+      },
+    };
+
+    const keyA = getStudioPrefsKey({ id: 'art-torus', sheetId: 'shapes-torus', hasEdits: true });
+    const keyB = getStudioPrefsKey({ id: 'art-bubbles', sheetId: 'people-powerpuff-bubbles', hasEdits: true });
+    const keyFresh = getStudioPrefsKey({ id: 'tmp-1', sheetId: 'ipad-apple', hasEdits: false });
+
+    expect(keyA).toBe('art:art-torus');
+    expect(keyFresh).toBe('sheet:ipad-apple');
+    expect(readStoredStudioToolState(keyA, mockStorage)).toBeNull();
+
+    writeStoredStudioToolState(
+      keyA,
+      {
+        dockTool: 'crayon',
+        color: '#38bdf8',
+        toolSizes: { ...DEFAULT_TOOL_SIZES, crayon: 0.062 },
+        toolOpacities: { ...DEFAULT_TOOL_OPACITIES, crayon: 0.9 },
+      },
+      mockStorage,
+    );
+    writeStoredStudioToolState(
+      keyB,
+      {
+        dockTool: 'fill',
+        color: '#ec4899',
+        toolSizes: { ...DEFAULT_TOOL_SIZES },
+        toolOpacities: { ...DEFAULT_TOOL_OPACITIES },
+      },
+      mockStorage,
+    );
+
+    const storedA = readStoredStudioToolState(keyA, mockStorage);
+    const storedB = readStoredStudioToolState(keyB, mockStorage);
+    expect(storedA?.dockTool).toBe('crayon');
+    expect(storedA?.color).toBe('#38BDF8');
+    expect(storedA?.toolSizes.crayon).toBeCloseTo(0.062, 5);
+    expect(storedA?.toolOpacities.crayon).toBeCloseTo(0.9, 5);
+    expect(storedB?.dockTool).toBe('fill');
+    expect(storedB?.color).toBe('#EC4899');
+    expect(readStoredStudioToolState(keyFresh, mockStorage)).toBeNull();
+
+    // Matches swatch index when stored color is in the restored page's palette
+    const matched = resolveRestoredToolAndColor({
+      palette: ['#E63946', '#38BDF8', '#FFE14D'],
+      fallbackTool: 'fill',
+      fallbackColor: '#E63946',
+      fallbackSwatchIndex: 0,
+      stored: storedA,
+    });
+    expect(matched).toEqual({ dockTool: 'crayon', color: '#38BDF8', selectedSwatchIndex: 1 });
+
+    // Deleting a drawing cleans up its stored prefs without affecting others
+    deleteStoredStudioToolState('art-torus', mockStorage);
+    expect(readStoredStudioToolState(keyA, mockStorage)).toBeNull();
+    expect(readStoredStudioToolState(keyB, mockStorage)?.color).toBe('#EC4899');
+
+    // ToolState embeds inside SavedArtwork Protobuf & PNGs for cross-device persistence
+    const toolStateObj = {
+      dockTool: 'crayon' as const,
+      color: '#38BDF8',
+      toolSizes: { ...DEFAULT_TOOL_SIZES, crayon: 0.068 },
+      toolOpacities: { ...DEFAULT_TOOL_OPACITIES, crayon: 0.85 },
+    };
+    const protoTool = buildProtoToolState(toolStateObj);
+    expect(isProtoToolStateEqual(protoTool, toolStateObj)).toBe(true);
+    const artWithTool = create(SavedArtworkSchema, {
+      ...createNewArtwork({ sheetId: 'shapes-torus', sheetTitle: 'Torus' }),
+      toolState: protoTool,
+    });
+    const decodedArt = decodeArtwork(encodeArtwork(artWithTool));
+    const parsedTool = parseProtoToolState(decodedArt.toolState);
+    expect(parsedTool).not.toBeNull();
+    expect(parsedTool!.dockTool).toBe('crayon');
+    expect(parsedTool!.color).toBe('#38BDF8');
+    expect(parsedTool!.toolSizes.crayon).toBeCloseTo(0.068, 4);
+    expect(parsedTool!.toolOpacities.crayon).toBeCloseTo(0.85, 4);
   });
 });
