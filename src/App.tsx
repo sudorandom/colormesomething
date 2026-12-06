@@ -1248,6 +1248,19 @@ export function App() {
   const pngFlushTimerRef = useRef<number | null>(null);
   const pendingPngRef = useRef<SavedArtwork | null>(null);
 
+  const cancelPendingSaves = useCallback(() => {
+    if (saveTimerRef.current !== null) {
+      window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    if (pngFlushTimerRef.current !== null) {
+      window.clearTimeout(pngFlushTimerRef.current);
+      pngFlushTimerRef.current = null;
+    }
+    pendingSaveRef.current = null;
+    pendingPngRef.current = null;
+  }, []);
+
   const flushPendingPng = useCallback(async () => {
     if (pngFlushTimerRef.current !== null) {
       window.clearTimeout(pngFlushTimerRef.current);
@@ -4094,7 +4107,14 @@ export function App() {
       {creditsOpen && <CreditsView onClose={closeCredits} />}
 
       {/* Standalone About View (/about) */}
-      {aboutOpen && <AboutView onOpenCredits={openCredits} onClose={closeAbout} />}
+      {aboutOpen && (
+        <AboutView
+          savedCount={savedArtworksLoaded ? savedArtworks.length : (savedCountHint ?? 0)}
+          onBeforeClearWebData={cancelPendingSaves}
+          onOpenCredits={openCredits}
+          onClose={closeAbout}
+        />
+      )}
 
       {isDraggingFile && (
         <div className="file-drop-overlay" aria-hidden="true">

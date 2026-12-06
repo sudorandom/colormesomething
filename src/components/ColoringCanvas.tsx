@@ -166,6 +166,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
     } | null>(null);
     const [engineVersion, setEngineVersion] = useState(0);
     const [loading, setLoading] = useState(true);
+    const [slowLoad, setSlowLoad] = useState(false);
     const [loadError, setLoadError] = useState<string | null>(null);
     const [loadRetryCount, setLoadRetryCount] = useState(0);
 
@@ -310,6 +311,15 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       fitToStage,
       loadRetryCount,
     ]);
+
+    useEffect(() => {
+      if (!loading) {
+        setSlowLoad(false);
+        return;
+      }
+      const timer = window.setTimeout(() => setSlowLoad(true), 3000);
+      return () => window.clearTimeout(timer);
+    }, [loading, sheetCacheKey, loadRetryCount]);
 
     // Bind ArtworkEngine directly to the visible GPU-composited paint & scratch <canvas> elements
     useEffect(() => {
@@ -2007,9 +2017,31 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         }}
       >
         {loading && (
-          <div className="stage-loading" role="status">
+          <div
+            className="stage-loading"
+            role="status"
+            onPointerDown={(e) => e.stopPropagation()}
+          >
             <div className="spinner" />
             <span>{isBlankPage ? 'Preparing blank page...' : 'Preparing coloring sheet...'}</span>
+            {slowLoad && (
+              <>
+                <span className="stage-loading-hint">
+                  Still loading {artwork.sheetTitle || artwork.sheetId} ({artwork.sheetId})
+                </span>
+                {onOpenPages && (
+                  <div className="stage-loading-actions">
+                    <button
+                      type="button"
+                      className="stage-loading-btn"
+                      onClick={onOpenPages}
+                    >
+                      Open Pages
+                    </button>
+                  </div>
+                )}
+              </>
+            )}
           </div>
         )}
 

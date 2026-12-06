@@ -617,6 +617,14 @@ button:disabled {
   margin-top: 2px;
 }
 
+.stage-loading-hint {
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: var(--ink-muted);
+  opacity: 0.85;
+  word-break: break-word;
+}
+
 .stage-loading-btn {
   height: 34px;
   padding: 0 14px;
@@ -3230,6 +3238,97 @@ input.hex-input {
 
 .about-link-pill.primary:hover {
   filter: brightness(1.06);
+}
+
+.about-link-pill.danger-outline {
+  color: #dc2626;
+  border-color: rgba(220, 38, 38, 0.35);
+  background: rgba(220, 38, 38, 0.08);
+  cursor: pointer;
+}
+
+.about-link-pill.danger-outline:hover {
+  background: rgba(220, 38, 38, 0.14);
+  border-color: rgba(220, 38, 38, 0.5);
+}
+
+.about-link-pill.danger {
+  background: #dc2626;
+  border-color: #dc2626;
+  color: #ffffff;
+  cursor: pointer;
+}
+
+.about-link-pill.danger:hover:not(:disabled) {
+  background: #b91c1c;
+  border-color: #b91c1c;
+}
+
+.about-link-pill:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.about-danger-card .about-section-title svg {
+  color: #dc2626;
+}
+
+.about-confirm-box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: rgba(220, 38, 38, 0.08);
+  border: 1px solid rgba(220, 38, 38, 0.28);
+}
+
+.about-confirm-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: #dc2626;
+}
+
+.about-confirm-check {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.about-confirm-check input[type='checkbox'] {
+  width: 17px;
+  height: 17px;
+  accent-color: #dc2626;
+  flex-shrink: 0;
+}
+
+.about-confirm-error {
+  color: #dc2626 !important;
+  font-size: 0.84rem !important;
+  font-weight: 600;
+}
+
+:root[data-theme='dark'] .about-link-pill.danger-outline,
+:root[data-theme='dark'] .about-danger-card .about-section-title svg,
+:root[data-theme='dark'] .about-confirm-heading,
+:root[data-theme='dark'] .about-confirm-error {
+  color: #f87171;
+}
+
+:root[data-theme='dark'] .about-confirm-error {
+  color: #f87171 !important;
+}
+
+:root[data-theme='dark'] .about-confirm-box {
+  background: rgba(248, 113, 113, 0.12);
+  border-color: rgba(248, 113, 113, 0.32);
 }
 
 /* =========================================================

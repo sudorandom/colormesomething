@@ -49,6 +49,7 @@ import {
   subscribeAppErrors,
   type AppErrorReport,
 } from '../errorReporter';
+import { clearAllWebAppData, WEB_INDEXED_DB_NAMES, WEB_OPFS_DIR_NAME } from '../webDataReset';
 import {
   crc32,
   decodeEmbeddedArtworkText,
@@ -2956,5 +2957,65 @@ describe('Compact stroke compression, delta packing, and legacy PNG compatibilit
     const preparedExisting = prepareSvgForImageLoad(withXmlns, 1200, 1200);
     expect((preparedExisting.match(/xmlns=/g) || []).length).toBe(1);
     expect(preparedExisting).toContain('width="1200" height="1200"');
+  });
+
+  it('clears localStorage, sessionStorage, IndexedDB, OPFS, and Cache Storage during web reset', async () => {
+    let lsCleared = false;
+    let ssCleared = false;
+    const deletedDbs: string[] = [];
+    const removedOpfs: Array<{ name: string; recursive?: boolean }> = [];
+    const deletedCaches: string[] = [];
+
+    const mockIdb = {
+      databases: async () => [{ name: 'extra-legacy-db' }],
+      deleteDatabase(name: string) {
+        deletedDbs.push(name);
+        const req = {} as IDBOpenDBRequest;
+        queueMicrotask(() => {
+          req.onsuccess?.call(req, new Event('success'));
+        });
+        return req;
+      },
+    } as unknown as IDBFactory;
+
+    const result = await clearAllWebAppData({
+      localStorage: {
+        clear() {
+          lsCleared = true;
+        },
+      },
+      sessionStorage: {
+        clear() {
+          ssCleared = true;
+        },
+      },
+      indexedDB: mockIdb,
+      getOpfsDirectory: async () => ({
+        async removeEntry(name: string, options?: { recursive?: boolean }) {
+          removedOpfs.push({ name, recursive: options?.recursive });
+        },
+      }),
+      caches: {
+        keys: async () => ['v1-cache'],
+        delete: async (k: string) => {
+          deletedCaches.push(k);
+          return true;
+        },
+      },
+    });
+
+    expect(lsCleared).toBe(true);
+    expect(ssCleared).toBe(true);
+    expect(result.clearedLocalStorage).toBe(true);
+    expect(result.clearedSessionStorage).toBe(true);
+    expect(result.clearedOpfs).toBe(true);
+    expect(result.clearedCaches).toBe(true);
+    expect(result.errors).toEqual([]);
+    for (const dbName of WEB_INDEXED_DB_NAMES) {
+      expect(deletedDbs).toContain(dbName);
+    }
+    expect(deletedDbs).toContain('extra-legacy-db');
+    expect(removedOpfs).toEqual([{ name: WEB_OPFS_DIR_NAME, recursive: true }]);
+    expect(deletedCaches).toEqual(['v1-cache']);
   });
 });

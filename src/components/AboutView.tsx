@@ -1,13 +1,50 @@
-import React, { useEffect, useRef } from 'react';
-import { ExternalLink, Heart, Palette, ShieldCheck, Sparkles } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  ExternalLink,
+  Heart,
+  Palette,
+  ShieldCheck,
+  Sparkles,
+  Trash2,
+} from 'lucide-react';
+import { reportAppError } from '../lib/errorReporter';
+import { clearAllWebAppData, isWebBrowserRuntime } from '../lib/webDataReset';
 
 interface AboutViewProps {
+  savedCount?: number;
+  onBeforeClearWebData?: () => void;
   onOpenCredits: () => void;
   onClose: () => void;
 }
 
-export const AboutView: React.FC<AboutViewProps> = ({ onOpenCredits, onClose }) => {
+export const AboutView: React.FC<AboutViewProps> = ({
+  savedCount = 0,
+  onBeforeClearWebData,
+  onOpenCredits,
+  onClose,
+}) => {
   const bodyRef = useRef<HTMLDivElement>(null);
+  const isWeb = isWebBrowserRuntime();
+  const [confirmingReset, setConfirmingReset] = useState(false);
+  const [resetAcknowledged, setResetAcknowledged] = useState(false);
+  const [clearingData, setClearingData] = useState(false);
+  const [resetError, setResetError] = useState<string | null>(null);
+
+  const handleConfirmClearWebData = async () => {
+    if (!resetAcknowledged || clearingData) return;
+    setClearingData(true);
+    setResetError(null);
+    try {
+      onBeforeClearWebData?.();
+      await clearAllWebAppData();
+      window.location.replace('/');
+    } catch (err) {
+      reportAppError('Reset data', err);
+      setResetError(err instanceof Error ? err.message : 'Could not clear browser data');
+      setClearingData(false);
+    }
+  };
 
   useEffect(() => {
     const el = bodyRef.current;
@@ -202,6 +239,91 @@ export const AboutView: React.FC<AboutViewProps> = ({ onOpenCredits, onClose }) 
               </a>
             </div>
           </section>
+
+          {isWeb && (
+            <section className="about-card about-danger-card" aria-label="Browser storage reset">
+              <h3 className="about-section-title">
+                <Trash2 size={16} aria-hidden="true" />
+                <span>Browser Storage</span>
+              </h3>
+              <p>
+                Your drawings, custom pages, and tool settings are stored locally in this browser.
+                Clear browser data to reset the app to a fresh state if a saved session ever gets
+                stuck.
+              </p>
+
+              {!confirmingReset ? (
+                <div className="about-links">
+                  <button
+                    type="button"
+                    className="about-link-pill danger-outline"
+                    onClick={() => {
+                      setConfirmingReset(true);
+                      setResetAcknowledged(false);
+                      setResetError(null);
+                    }}
+                  >
+                    <Trash2 size={14} aria-hidden="true" />
+                    <span>Clear Browser Data...</span>
+                  </button>
+                </div>
+              ) : (
+                <div className="about-confirm-box" role="alert">
+                  <div className="about-confirm-heading">
+                    <AlertTriangle size={16} aria-hidden="true" />
+                    <span>Permanently clear all data in this browser?</span>
+                  </div>
+                  <p>
+                    This removes{' '}
+                    {savedCount > 0 ? (
+                      <strong>
+                        {savedCount} saved {savedCount === 1 ? 'drawing' : 'drawings'}
+                      </strong>
+                    ) : (
+                      <strong>all saved drawings</strong>
+                    )}
+                    , custom categories, imported pages, and tool preferences on this browser. Export
+                    a backup from My Book first if you want to keep your artwork.
+                  </p>
+                  <label className="about-confirm-check">
+                    <input
+                      type="checkbox"
+                      checked={resetAcknowledged}
+                      disabled={clearingData}
+                      onChange={(e) => setResetAcknowledged(e.target.checked)}
+                    />
+                    <span>I understand this cannot be undone.</span>
+                  </label>
+                  {resetError && <p className="about-confirm-error">{resetError}</p>}
+                  <div className="about-links">
+                    <button
+                      type="button"
+                      className="about-link-pill"
+                      disabled={clearingData}
+                      onClick={() => {
+                        setConfirmingReset(false);
+                        setResetAcknowledged(false);
+                        setResetError(null);
+                      }}
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      className="about-link-pill danger"
+                      disabled={!resetAcknowledged || clearingData}
+                      onClick={() => {
+                        void handleConfirmClearWebData();
+                      }}
+                    >
+                      <Trash2 size={14} aria-hidden="true" />
+                      <span>{clearingData ? 'Clearing...' : 'Erase All Data & Reload'}</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+            </section>
+          )}
         </div>
       </div>
     </div>
