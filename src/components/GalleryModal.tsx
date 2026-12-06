@@ -49,6 +49,7 @@ import {
   type SavedArtworkListItem,
 } from '../lib/storage';
 import {
+  CATEGORY_ORDERED_SHEETS,
   COLORING_SHEETS,
   getSheetById,
   INCLUDE_POKEMON,
@@ -539,6 +540,11 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
     [customSheets],
   );
 
+  const categoryOrderedSheets = useMemo(
+    () => [...CATEGORY_ORDERED_SHEETS, ...customSheets],
+    [customSheets],
+  );
+
   const activeCustomCategory = useMemo(() => {
     const found = customCategories.find((c) => c.id === category);
     if (found) return found;
@@ -597,7 +603,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
     const byCategory =
       category === 'all'
         ? allSheets
-        : allSheets.filter((s) => s.category === category);
+        : categoryOrderedSheets.filter((s) => s.category === category);
     if (!normalizedQuery) return byCategory;
     return byCategory.filter((s) => {
       const catLabel = (categoryLabelMap.get(s.category) ?? s.category).toLowerCase();
@@ -608,7 +614,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
         s.author.toLowerCase().includes(normalizedQuery)
       );
     });
-  }, [allSheets, category, categoryLabelMap, normalizedQuery]);
+  }, [allSheets, categoryOrderedSheets, category, categoryLabelMap, normalizedQuery]);
 
   const visibleFilteredSheets = useMemo(
     () => filteredSheets.slice(0, visibleSheetCount),

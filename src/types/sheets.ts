@@ -67,6 +67,36 @@ const ALL_ROUND_ROBIN_ORDER: BuiltInCategory[] = [
   'shapes',
 ];
 
+function createDeterministicRng(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function hashCategorySeed(label: string, salt: number): number {
+  let h = salt >>> 0;
+  for (let i = 0; i < label.length; i++) {
+    h = Math.imul(h ^ label.charCodeAt(i), 16777619) >>> 0;
+  }
+  return h || 1;
+}
+
+function deterministicShuffle<T>(items: readonly T[], seed: number): T[] {
+  const out = items.slice();
+  const rng = createDeterministicRng(seed);
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    const tmp = out[i];
+    out[i] = out[j];
+    out[j] = tmp;
+  }
+  return out;
+}
+
 function spreadStainedGlass(list: ColoringSheet[]): ColoringSheet[] {
   const regular: ColoringSheet[] = [];
   const stained: ColoringSheet[] = [];
@@ -90,71 +120,166 @@ function spreadStainedGlass(list: ColoringSheet[]): ColoringSheet[] {
   return out;
 }
 
+export const FEATURED_ALL_IDS_BY_CATEGORY: Partial<Record<BuiltInCategory, readonly string[]>> = {
+  food: ['ipad-apple', 'food-sushi-platter'],
+  ...(INCLUDE_POKEMON ? { pokemon: ['pokemon-dw-25', 'pokemon-dw-471'] } : {}),
+  shapes: ['shapes-octagon', 'shapes-sierpinski-triangle'],
+  holidays: ['gingerbread-man', 'holiday-valentine-bear'],
+  nature: ['nature-stained-glass-monarch', 'long-neck-dino'],
+  space: ['space-black-hole', 'ringed-planet'],
+  people: ['people-soccer-player', 'chibi-princess'],
+  everyday: ['everyday-hand-fan', 'helicopter'],
+  mythical: ['mythical-sleeping-dragon', 'mythical-three-tailed-fox'],
+};
+
 /**
- * Builds a balanced, varied `All` ordering by pinning the default starter page first,
- * spreading stained-glass sheets inside each category, and round-robin interleaving
- * across categories so no single theme (e.g. dragons or basic shapes) dominates the top.
+ * Builds an organic, random-feeling `All` ordering with a curated top showcase:
+ * - Pins the starter page (`ipad-apple`) first.
+ * - Emits the curated featured picks (2 per core category) across the top showcase rows
+ *   in shuffled category order without back-to-back category repeats.
+ * - Deterministically shuffles the remaining items inside every category (so numbered or
+ *   alphabetical series like Pokémon or Open Archive never march in sequential order in `All`).
+ * - Shuffles category order on every subsequent round with an anti-adjacent guard.
  */
 function buildInterleavedSheets(all: ColoringSheet[]): ColoringSheet[] {
-  const starterIdx = all.findIndex((s) => s.id === 'ipad-apple');
-  const starter = starterIdx >= 0 ? all[starterIdx] : null;
+  const byId = new Map<string, ColoringSheet>();
+  for (const sheet of all) {
+    if (!byId.has(sheet.id)) byId.set(sheet.id, sheet);
+  }
 
+  const usedIds = new Set<string>();
+  const result: ColoringSheet[] = [];
+
+  const starter = byId.get('ipad-apple');
+  if (starter) {
+    result.push(starter);
+    usedIds.add(starter.id);
+  }
+
+  // Emit curated featured picks across the top showcase rounds (1 per category in round 0,
+  // 2nd pick per category in round 1) so every featured page sits near the top of "All".
+  const featuredEntries = Object.entries(FEATURED_ALL_IDS_BY_CATEGORY) as [
+    BuiltInCategory,
+    readonly string[],
+  ][];
+  const featuredQueues = new Map<string, ColoringSheet[]>();
+  for (const [cat, ids] of featuredEntries) {
+    const queue: ColoringSheet[] = [];
+    for (const id of ids) {
+      if (usedIds.has(id)) continue;
+      const sheet = byId.get(id);
+      if (sheet) {
+        queue.push(sheet);
+        usedIds.add(sheet.id);
+      }
+    }
+    if (queue.length > 0) {
+      featuredQueues.set(cat, queue);
+    }
+  }
+
+  const emitShuffledRound = (
+    keys: string[],
+    seed: number,
+    pullNext: (key: string) => ColoringSheet | undefined,
+  ): boolean => {
+    if (keys.length === 0) return false;
+    const roundOrder = deterministicShuffle(keys, seed);
+    const lastCat = result.length > 0 ? result[result.length - 1].category : null;
+    if (lastCat && roundOrder.length > 1 && roundOrder[0] === lastCat) {
+      const swapIdx = roundOrder.findIndex((k) => k !== lastCat);
+      if (swapIdx > 0) {
+        const tmp = roundOrder[0];
+        roundOrder[0] = roundOrder[swapIdx];
+        roundOrder[swapIdx] = tmp;
+      }
+    }
+    let emitted = false;
+    for (const key of roundOrder) {
+      const next = pullNext(key);
+      if (next) {
+        result.push(next);
+        emitted = true;
+      }
+    }
+    return emitted;
+  };
+
+  // Round 0 of featured showcase: every featured category that hasn't emitted its first pick yet
+  const starterCategory = starter?.category ?? null;
+  const featuredRound0Keys = Array.from(featuredQueues.keys()).filter((k) => k !== starterCategory);
+  emitShuffledRound(featuredRound0Keys, 0x517cc1b7, (key) => featuredQueues.get(key)?.shift());
+
+  // Remaining featured showcase rounds (including food's 2nd pick `food-sushi-platter`)
+  let featuredRound = 1;
+  while (true) {
+    const remainingFeaturedKeys = Array.from(featuredQueues.keys()).filter(
+      (k) => (featuredQueues.get(k)?.length ?? 0) > 0,
+    );
+    if (remainingFeaturedKeys.length === 0) break;
+    emitShuffledRound(
+      remainingFeaturedKeys,
+      (0x517cc1b7 ^ Math.imul(featuredRound + 1, 0x9e3779b1)) >>> 0,
+      (key) => featuredQueues.get(key)?.shift(),
+    );
+    featuredRound++;
+  }
+
+  // Remaining non-featured sheets across all categories (including open-archive and pastelki)
   const buckets = new Map<string, ColoringSheet[]>();
   for (const cat of ALL_ROUND_ROBIN_ORDER) {
     buckets.set(cat, []);
   }
-  for (let i = 0; i < all.length; i++) {
-    if (i === starterIdx) continue;
-    const sheet = all[i];
+  for (const sheet of all) {
+    if (usedIds.has(sheet.id)) continue;
     const bucket = buckets.get(sheet.category);
     if (bucket) bucket.push(sheet);
     else buckets.set(sheet.category, [sheet]);
   }
 
   for (const [cat, list] of buckets.entries()) {
-    buckets.set(cat, spreadStainedGlass(list));
+    const shuffled = deterministicShuffle(list, hashCategorySeed(cat, 0x9e3779b9));
+    buckets.set(cat, spreadStainedGlass(shuffled));
   }
 
   const orderedKeys = Array.from(buckets.keys());
   const cursors = new Map<string, number>(orderedKeys.map((k) => [k, 0]));
-  const result: ColoringSheet[] = starter ? [starter] : [];
 
   let round = 0;
-  let progressed = true;
-  while (progressed) {
-    progressed = false;
-    for (const key of orderedKeys) {
-      // Keep basic geometric shapes out of the first 2 showcase rounds of "All"
-      if (key === 'shapes' && round < 2) continue;
-      const list = buckets.get(key)!;
-      const idx = cursors.get(key)!;
-      if (idx < list.length) {
-        result.push(list[idx]);
-        cursors.set(key, idx + 1);
-        progressed = true;
-      }
-    }
-    round++;
-  }
+  while (true) {
+    const eligibleKeys = orderedKeys.filter(
+      (key) => (cursors.get(key) ?? 0) < (buckets.get(key)?.length ?? 0),
+    );
+    if (eligibleKeys.length === 0) break;
 
-  // Append any deferred shapes if all other buckets were smaller than 2 rounds
-  for (const key of orderedKeys) {
-    const list = buckets.get(key)!;
-    let idx = cursors.get(key)!;
-    while (idx < list.length) {
-      result.push(list[idx++]);
-    }
+    emitShuffledRound(
+      eligibleKeys,
+      (0x27d4eb2d ^ Math.imul(round + 1, 0x85ebca6b)) >>> 0,
+      (key) => {
+        const list = buckets.get(key)!;
+        const idx = cursors.get(key)!;
+        if (idx >= list.length) return undefined;
+        cursors.set(key, idx + 1);
+        return list[idx];
+      },
+    );
+    round++;
   }
 
   return result;
 }
 
-export const COLORING_SHEETS: ColoringSheet[] = buildInterleavedSheets([
+const RAW_COLORING_SHEETS: ColoringSheet[] = [
   ...LOCAL_SHEETS,
   ...(INCLUDE_POKEMON ? pokemonSheets : []),
   ...openArchiveSheets,
   ...pastelkiSheets,
-]);
+];
+
+/** Natural per-category sheet order (e.g. Pokédex order inside the Pokémon tab) */
+export const CATEGORY_ORDERED_SHEETS: ColoringSheet[] = RAW_COLORING_SHEETS;
+
+export const COLORING_SHEETS: ColoringSheet[] = buildInterleavedSheets(RAW_COLORING_SHEETS);
 
 export const SHEET_CATEGORIES: { id: BuiltInCategory; label: string }[] = [
   { id: 'all', label: 'All Pages' },

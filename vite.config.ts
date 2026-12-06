@@ -103,6 +103,20 @@ export default defineConfig(({ mode }) => {
     },
     build: {
       outDir,
+      chunkSizeWarningLimit: 900,
+      rollupOptions: {
+        output: {
+          manualChunks(id) {
+            if (id.includes('virtual:external-catalogs') || id.includes('/src/data/sheets.json')) {
+              return 'catalog-data';
+            }
+            if (id.includes('node_modules')) {
+              return 'vendor';
+            }
+            return undefined;
+          },
+        },
+      },
     },
     server: {
       host: true,

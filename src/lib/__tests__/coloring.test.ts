@@ -100,7 +100,9 @@ import {
 import {
   BLANK_SHEET,
   BLANK_SHEET_ID,
+  CATEGORY_ORDERED_SHEETS,
   COLORING_SHEETS,
+  FEATURED_ALL_IDS_BY_CATEGORY,
   getDefaultPaletteForSheet,
   getSheetById,
   INCLUDE_POKEMON,
@@ -1976,16 +1978,39 @@ describe('Marching Squares Bezier line-art vectorization', () => {
     });
   });
 
-  it('interleaves categories in All so no single category dominates the top rows', () => {
+  it('pins curated featured picks at the top of All and interleaves remaining categories organically', () => {
+    expect(COLORING_SHEETS.length).toBe(CATEGORY_ORDERED_SHEETS.length);
+    expect(new Set(COLORING_SHEETS.map((s) => s.id)).size).toBe(COLORING_SHEETS.length);
     expect(COLORING_SHEETS[0].id).toBe('ipad-apple');
-    const top18 = COLORING_SHEETS.slice(0, 18);
-    const counts = new Map<string, number>();
-    for (const sheet of top18) {
-      counts.set(sheet.category, (counts.get(sheet.category) ?? 0) + 1);
+
+    const expectedFeaturedIds = Object.values(FEATURED_ALL_IDS_BY_CATEGORY).flat();
+    const showcase = COLORING_SHEETS.slice(0, expectedFeaturedIds.length);
+    const showcaseIds = new Set(showcase.map((s) => s.id));
+    for (const id of expectedFeaturedIds) {
+      expect(showcaseIds.has(id), `featured sheet ${id} should be pinned in the top showcase`).toBe(true);
     }
-    expect(counts.size).toBeGreaterThanOrEqual(7);
-    for (const [cat, count] of counts.entries()) {
-      expect(count, `category ${cat} overrepresented in top 18`).toBeLessThanOrEqual(3);
+
+    // Never place two sheets from the same category back-to-back in the top rows
+    const top24 = COLORING_SHEETS.slice(0, 24);
+    for (let i = 1; i < top24.length; i++) {
+      expect(top24[i].category).not.toBe(top24[i - 1].category);
+    }
+
+    // When Pokémon are enabled, Pikachu and Glaceon lead All and remaining Pokémon are not sequential
+    if (INCLUDE_POKEMON) {
+      const allPokemonInAll = COLORING_SHEETS.filter((s) => s.category === 'pokemon');
+      expect(allPokemonInAll.slice(0, 2).map((s) => s.id)).toEqual([
+        'pokemon-dw-25',
+        'pokemon-dw-471',
+      ]);
+      const nextFiveTitles = allPokemonInAll.slice(2, 7).map((s) => s.title.toLowerCase());
+      expect(nextFiveTitles).not.toEqual([
+        'bulbasaur',
+        'ivysaur',
+        'venusaur',
+        'charmander',
+        'charmeleon',
+      ]);
     }
   });
 
