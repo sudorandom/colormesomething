@@ -1,12 +1,14 @@
 import React from 'react';
 import { X } from 'lucide-react';
 import type { DockToolId } from './PencilKitDock';
+import { PointerRangeSlider } from './PointerRangeSlider';
 
 interface ToolOptionsPopoverProps {
   tool: DockToolId;
   color: string;
   brushSize: number;
   opacity: number;
+  pencilOnly?: boolean;
   style?: React.CSSProperties;
   onChangeSize: (size: number) => void;
   onChangeOpacity: (opacity: number) => void;
@@ -37,6 +39,7 @@ export const ToolOptionsPopover: React.FC<ToolOptionsPopoverProps> = ({
   color,
   brushSize,
   opacity,
+  pencilOnly = false,
   style,
   onChangeSize,
   onChangeOpacity,
@@ -97,15 +100,14 @@ export const ToolOptionsPopover: React.FC<ToolOptionsPopoverProps> = ({
 
           <div className="ios-slider-row">
             <span className="ios-slider-caption">Size</span>
-            <input
-              type="range"
-              className="ios-range"
+            <PointerRangeSlider
               min={0.008}
               max={0.085}
               step={0.002}
               value={brushSize}
-              aria-label="Fine-tune stroke size"
-              onChange={(e) => onChangeSize(parseFloat(e.target.value))}
+              pencilOnly={pencilOnly}
+              ariaLabel="Fine-tune stroke size"
+              onChange={onChangeSize}
             />
             <span className="ios-slider-readout">{Math.round(brushSize * 1000)}</span>
           </div>
@@ -116,24 +118,17 @@ export const ToolOptionsPopover: React.FC<ToolOptionsPopoverProps> = ({
       <div className="tool-opacity-section">
         <div className="ios-slider-row">
           <span className="ios-slider-caption">Opacity</span>
-          <div className="opacity-slider-wrap ios-opacity-track">
-            <div
-              className="opacity-slider-fill"
-              style={{
-                background: `linear-gradient(to right, transparent, ${previewTint})`,
-              }}
-            />
-            <input
-              type="range"
-              className="ios-range opacity-range"
-              min={0.1}
-              max={1}
-              step={0.05}
-              value={opacity}
-              aria-label="Color opacity"
-              onChange={(e) => onChangeOpacity(parseFloat(e.target.value))}
-            />
-          </div>
+          <PointerRangeSlider
+            min={0.1}
+            max={1}
+            step={0.05}
+            value={opacity}
+            pencilOnly={pencilOnly}
+            ariaLabel="Color opacity"
+            variant="opacity"
+            fillGradient={`linear-gradient(to right, transparent, ${previewTint})`}
+            onChange={onChangeOpacity}
+          />
           <span className="ios-slider-readout">{opacityPct}%</span>
         </div>
 

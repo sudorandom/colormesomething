@@ -1,9 +1,11 @@
 import React from 'react';
 import { Eye, EyeOff, X } from 'lucide-react';
+import { PointerRangeSlider } from './PointerRangeSlider';
 
 interface TraceGuidePopoverProps {
   guideVisible: boolean;
   guideOpacity: number;
+  pencilOnly?: boolean;
   style?: React.CSSProperties;
   onToggleVisible: () => void;
   onChangeOpacity: (opacity: number) => void;
@@ -15,6 +17,7 @@ const GUIDE_OPACITY_PRESETS = [0.15, 0.28, 0.5, 0.75];
 export const TraceGuidePopover: React.FC<TraceGuidePopoverProps> = ({
   guideVisible,
   guideOpacity,
+  pencilOnly = false,
   style,
   onToggleVisible,
   onChangeOpacity,
@@ -56,16 +59,15 @@ export const TraceGuidePopover: React.FC<TraceGuidePopoverProps> = ({
       <div className="tool-opacity-section">
         <div className="ios-slider-row">
           <span className="ios-slider-caption">Strength</span>
-          <input
-            type="range"
-            className="ios-range"
+          <PointerRangeSlider
             min={0.08}
             max={0.8}
             step={0.04}
             value={guideOpacity}
             disabled={!guideVisible}
-            aria-label="Tracing guide opacity"
-            onChange={(e) => onChangeOpacity(parseFloat(e.target.value))}
+            pencilOnly={pencilOnly}
+            ariaLabel="Tracing guide opacity"
+            onChange={onChangeOpacity}
           />
           <span className="ios-slider-readout">{guideVisible ? `${pct}%` : 'Off'}</span>
         </div>

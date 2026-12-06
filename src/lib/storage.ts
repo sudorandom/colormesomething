@@ -14,6 +14,7 @@ import {
 } from '../gen/coloring/v1/artwork_pb';
 import { isBlankSheetId } from '../types/sheets';
 import { getAppVersion } from './appVersion';
+import { isValidHex, normalizeHex } from './color';
 import { embedArtworkInPng, extractArtworkFromPng } from './pngArtwork';
 import {
   deleteStoredPngById,
@@ -768,6 +769,37 @@ export function countArtworkOps(artwork: SavedArtwork): { strokes: number; fills
     else if (action === 'fill') fills++;
   }
   return { strokes, fills };
+}
+
+/**
+ * Extracts the distinct normalized hex colors currently painted on the picture (up to the undo cursor,
+ * ignoring eraser strokes), ordered from most-used to least-used with fills weighted more heavily.
+ */
+export function extractArtworkUsedColors(artwork: SavedArtwork): string[] {
+  const weights = new Map<string, number>();
+  const lastSeen = new Map<string, number>();
+  const activeCount = Math.min(artwork.cursor, artwork.operations.length);
+  for (let i = 0; i < activeCount; i++) {
+    const op = artwork.operations[i];
+    if (op.action.case === 'fill') {
+      const raw = op.action.value.color;
+      if (isValidHex(raw)) {
+        const hex = normalizeHex(raw);
+        weights.set(hex, (weights.get(hex) ?? 0) + 2);
+        lastSeen.set(hex, i);
+      }
+    } else if (op.action.case === 'stroke' && op.action.value.tool !== StrokeTool.ERASER) {
+      const raw = op.action.value.color;
+      if (isValidHex(raw)) {
+        const hex = normalizeHex(raw);
+        weights.set(hex, (weights.get(hex) ?? 0) + 1);
+        lastSeen.set(hex, i);
+      }
+    }
+  }
+  return Array.from(weights.entries())
+    .sort((a, b) => b[1] - a[1] || (lastSeen.get(b[0]) ?? 0) - (lastSeen.get(a[0]) ?? 0))
+    .map(([hex]) => hex);
 }
 
 function generateId(): string {

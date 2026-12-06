@@ -7,7 +7,20 @@ import {
   computeLoadRevealStepCount,
   LOAD_REVEAL_MAX_MS,
 } from '../artworkEngine';
-import { hexToHsv, hexToRgb, hsvToHex, normalizeHex, rgbToHex } from '../color';
+import {
+  COLOR_PICKER_GRID,
+  colorDistance,
+  getHarmoniesForColor,
+  hexToHsl,
+  hexToHsv,
+  hexToRgb,
+  hslToHex,
+  hsvToHex,
+  normalizeHex,
+  parseColorPickerPrefs,
+  rgbToHex,
+  suggestComplementaryColors,
+} from '../color';
 import { formatAppRouteUrl, parseAppRoute } from '../appRoutes';
 import {
   canvasToStagePoint,
@@ -40,9 +53,12 @@ import { computeStrokeAcousticTargets, strokeToolToSoundInstrument } from '../so
 import {
   anchorFromDragCenter,
   computeClampedDockRect,
+  computeCrossOrientationPressure,
   computePopoverStyleForDock,
   detectDockEdgeForDrag,
   detectDockEdgeForPoint,
+  DOCK_BEZEL_MIN_PUSH_PX,
+  DOCK_EDGE_FLIP_PRESSURE_PX,
 } from '../dockLayout';
 import {
   computeThumbnailKey,
@@ -61,6 +77,7 @@ import {
   encodeArtwork,
   encodeArtworkGzippedJson,
   encodeArtworkJson,
+  extractArtworkUsedColors,
   isGzipBytes,
   isJournalNewerThanPng,
   mergeStoredPngsAndJournal,
@@ -92,6 +109,20 @@ import {
   SHEET_CATEGORIES,
 } from '../../types/sheets';
 import { humanizeFilename, inferTcgCardCropPreset, parsePackSourceUrl } from '../customPacks';
+import {
+  extractFileFromClipboardData,
+  fileFromImageDataUrl,
+  resolveImportedSheetTitle,
+} from '../clipboardImport';
+import {
+  computeRangeValueFromClientX,
+  isPalmLikeTouch,
+  PALM_CONTACT_PX,
+  PEN_LOCKOUT_MS,
+  shouldDismissPopoversOnOutsidePointerDown,
+  shouldIgnoreControlTouch,
+  shouldSuppressCanvasTouch,
+} from '../pencilInteraction';
 
 describe('Protobuf operation-log save model', () => {
   it('round-trips ordered strokes, fills, opacity, pressure, tilt, and undo cursor', () => {
@@ -1243,6 +1274,56 @@ describe('PNG embedded stroke data', () => {
     expect(detectDockEdgeForDrag(312, 350, 700, 66, 330, 383, vp, 'bottom')).toBe('bottom');
     // Pushing pointer to the right edge flips cleanly to vertical right
     expect(detectDockEdgeForDrag(312, 350, 700, 66, 995, 383, vp, 'bottom')).toBe('right');
+    // Wall pressure: pushing the horizontal bar's right edge firmly against the right wall flips
+    // vertical even when the cursor is still on the far-left drag handle (330px vs 1012px edge)
+    expect(
+      detectDockEdgeForDrag(312, 350, 700, 66, 330, 383, vp, 'bottom', {
+        right: DOCK_EDGE_FLIP_PRESSURE_PX - 10,
+      }),
+    ).toBe('bottom');
+    expect(
+      detectDockEdgeForDrag(312, 350, 700, 66, 330, 383, vp, 'bottom', {
+        right: DOCK_EDGE_FLIP_PRESSURE_PX,
+      }),
+    ).toBe('right');
+    // Wall pressure: pushing a vertical bar's bottom edge firmly into the bottom wall flips
+    // horizontal even while grabbing the top drag handle
+    expect(
+      detectDockEdgeForDrag(946, 196, 66, 560, 975, 210, vp, 'right', {
+        bottom: DOCK_EDGE_FLIP_PRESSURE_PX - 12,
+      }),
+    ).toBe('right');
+    expect(
+      detectDockEdgeForDrag(946, 196, 66, 560, 975, 210, vp, 'right', {
+        bottom: DOCK_EDGE_FLIP_PRESSURE_PX,
+      }),
+    ).toBe('bottom');
+    // Near-handle bezel press: grabbing the left handle of a horizontal bar and pressing into the
+    // left screen edge flips vertical once minimum bezel push is reached (even when screen edge limits overscroll)
+    expect(
+      detectDockEdgeForDrag(12, 350, 700, 66, 18, 383, vp, 'bottom', { left: 4 }),
+    ).toBe('bottom');
+    expect(
+      detectDockEdgeForDrag(12, 350, 700, 66, 18, 383, vp, 'bottom', {
+        left: DOCK_BEZEL_MIN_PUSH_PX,
+      }),
+    ).toBe('left');
+    // Corner stability under wall pressure: pushing harder down than right keeps horizontal bottom
+    expect(
+      detectDockEdgeForDrag(312, 690, 700, 66, 600, 720, vp, 'bottom', {
+        right: DOCK_EDGE_FLIP_PRESSURE_PX,
+        bottom: DOCK_EDGE_FLIP_PRESSURE_PX + 10,
+      }),
+    ).toBe('bottom');
+    // Cross-orientation pressure helper reports normalized visual feedback ratio
+    expect(
+      computeCrossOrientationPressure('bottom', {
+        left: 0,
+        right: DOCK_EDGE_FLIP_PRESSURE_PX / 2,
+        top: 0,
+        bottom: 40,
+      }),
+    ).toEqual({ edge: 'right', ratio: 0.5 });
     // Dragging into bottom-right corner keeps current orientation (no ping-pong)
     expect(detectDockEdgeForDrag(312, 690, 700, 66, 1002, 748, vp, 'bottom')).toBe('bottom');
     expect(detectDockEdgeForDrag(946, 196, 66, 560, 1002, 748, vp, 'right')).toBe('right');
@@ -1413,5 +1494,356 @@ describe('PNG embedded stroke data', () => {
     const fromText = await decodeEmbeddedArtworkText(rawText);
     expect(fromText?.id).toBe(newerJournalA.id);
     expect(fromText?.operations.length).toBe(1);
+  });
+});
+
+describe('Apple Pencil only mode & wrist-rejection interaction rules', () => {
+  it('suppresses resting wrist touches on the canvas while popovers, eyedropper, or pencil are active', () => {
+    expect(isPalmLikeTouch('touch', PALM_CONTACT_PX + 1, 20)).toBe(true);
+    expect(isPalmLikeTouch('touch', 30, 30)).toBe(false);
+    expect(isPalmLikeTouch('pen', 120, 120)).toBe(false);
+
+    // Resting wrist while Tool Options or Color Picker popover is open in Apple Pencil Only mode
+    expect(
+      shouldSuppressCanvasTouch({
+        pencilOnly: true,
+        controlsOpen: true,
+        eyedropperActive: false,
+        penActive: false,
+        lastPenUpAt: 0,
+        now: 5000,
+        width: 1,
+        height: 1,
+        activeTouchCount: 0,
+      }),
+    ).toBe(true);
+
+    // Resting wrist while Eyedropper is active in Apple Pencil Only mode
+    expect(
+      shouldSuppressCanvasTouch({
+        pencilOnly: true,
+        controlsOpen: false,
+        eyedropperActive: true,
+        penActive: false,
+        lastPenUpAt: 0,
+        now: 5000,
+        width: 1,
+        height: 1,
+        activeTouchCount: 0,
+      }),
+    ).toBe(true);
+
+    // Resting wrist while Apple Pencil is down anywhere on screen or within lockout grace window
+    expect(
+      shouldSuppressCanvasTouch({
+        pencilOnly: true,
+        controlsOpen: false,
+        eyedropperActive: false,
+        penActive: true,
+        lastPenUpAt: 0,
+        now: 5000,
+        width: 1,
+        height: 1,
+        activeTouchCount: 0,
+      }),
+    ).toBe(true);
+    expect(
+      shouldSuppressCanvasTouch({
+        pencilOnly: true,
+        controlsOpen: false,
+        eyedropperActive: false,
+        penActive: false,
+        lastPenUpAt: 4900,
+        now: 4900 + PEN_LOCKOUT_MS - 10,
+        width: 20,
+        height: 20,
+        activeTouchCount: 0,
+      }),
+    ).toBe(true);
+
+    // Intentional finger pan/pinch in Apple Pencil Only mode still works when no popover or pen is active
+    expect(
+      shouldSuppressCanvasTouch({
+        pencilOnly: true,
+        controlsOpen: false,
+        eyedropperActive: false,
+        penActive: false,
+        lastPenUpAt: 1000,
+        now: 1000 + PEN_LOCKOUT_MS + 100,
+        width: 24,
+        height: 24,
+        activeTouchCount: 0,
+      }),
+    ).toBe(false);
+  });
+
+  it('prevents resting wrist touches from dismissing popovers or hijacking controls', () => {
+    // In Apple Pencil Only mode, touch on canvas never dismisses open popovers, while pen and mouse do
+    expect(
+      shouldDismissPopoversOnOutsidePointerDown({
+        pencilOnly: true,
+        pointerType: 'touch',
+        width: 1,
+        height: 1,
+        penActive: false,
+      }),
+    ).toBe(false);
+    expect(
+      shouldDismissPopoversOnOutsidePointerDown({
+        pencilOnly: true,
+        pointerType: 'pen',
+        width: 1,
+        height: 1,
+        penActive: true,
+      }),
+    ).toBe(true);
+    expect(
+      shouldDismissPopoversOnOutsidePointerDown({
+        pencilOnly: true,
+        pointerType: 'mouse',
+        width: 1,
+        height: 1,
+        penActive: false,
+      }),
+    ).toBe(true);
+
+    // When Apple Pencil Only mode is OFF, deliberate finger taps dismiss popovers, but palms do not
+    expect(
+      shouldDismissPopoversOnOutsidePointerDown({
+        pencilOnly: false,
+        pointerType: 'touch',
+        width: 24,
+        height: 24,
+        penActive: false,
+      }),
+    ).toBe(true);
+    expect(
+      shouldDismissPopoversOnOutsidePointerDown({
+        pencilOnly: false,
+        pointerType: 'touch',
+        width: 72,
+        height: 72,
+        penActive: false,
+      }),
+    ).toBe(false);
+
+    // Controls always accept pen, ignore touch during pen activity/lockout, and still allow deliberate finger taps
+    expect(
+      shouldIgnoreControlTouch({
+        pencilOnly: true,
+        pointerType: 'pen',
+        width: 1,
+        height: 1,
+        penActive: true,
+        lastPenUpAt: 0,
+        now: 1000,
+      }),
+    ).toBe(false);
+    expect(
+      shouldIgnoreControlTouch({
+        pencilOnly: true,
+        pointerType: 'touch',
+        width: 20,
+        height: 20,
+        penActive: true,
+        lastPenUpAt: 0,
+        now: 1000,
+      }),
+    ).toBe(true);
+    expect(
+      shouldIgnoreControlTouch({
+        pencilOnly: true,
+        pointerType: 'touch',
+        width: 20,
+        height: 20,
+        penActive: false,
+        lastPenUpAt: 1000,
+        now: 1000 + PEN_LOCKOUT_MS + 50,
+      }),
+    ).toBe(false);
+  });
+
+  it('maps pointer-driven range slider positions cleanly to stepped brush size and opacity values', () => {
+    // Brush size slider: min 0.008, max 0.085, step 0.002, track width 224px with 12px thumb radius (usable 200px)
+    expect(
+      computeRangeValueFromClientX({
+        clientX: 112,
+        rectLeft: 100,
+        rectWidth: 224,
+        min: 0.008,
+        max: 0.085,
+        step: 0.002,
+        thumbRadiusPx: 12,
+      }),
+    ).toBe(0.008);
+    expect(
+      computeRangeValueFromClientX({
+        clientX: 312,
+        rectLeft: 100,
+        rectWidth: 224,
+        min: 0.008,
+        max: 0.085,
+        step: 0.002,
+        thumbRadiusPx: 12,
+      }),
+    ).toBe(0.085);
+    expect(
+      computeRangeValueFromClientX({
+        clientX: 212,
+        rectLeft: 100,
+        rectWidth: 224,
+        min: 0.008,
+        max: 0.085,
+        step: 0.002,
+        thumbRadiusPx: 12,
+      }),
+    ).toBe(0.046);
+
+    // Opacity slider: min 0.1, max 1, step 0.05 (no float drift like 0.30000000000000004)
+    expect(
+      computeRangeValueFromClientX({
+        clientX: 100 + 12 + 200 * ((0.3 - 0.1) / 0.9),
+        rectLeft: 100,
+        rectWidth: 224,
+        min: 0.1,
+        max: 1,
+        step: 0.05,
+        thumbRadiusPx: 12,
+      }),
+    ).toBe(0.3);
+  });
+});
+
+describe('Mathematical complementary color suggestions & picture color extraction', () => {
+  it('round-trips HSL and computes mathematically complementary suggestions distinct from existing colors', () => {
+    const hsl = hexToHsl('#E63946');
+    expect(colorDistance(hslToHex(hsl.h, hsl.s, hsl.l), '#E63946')).toBeLessThan(3);
+    expect(COLOR_PICKER_GRID).toHaveLength(70);
+
+    // Pure warm red (#FF3333, hue ~0°) -> first suggestion must be its 180° cyan complement (~180°)
+    const fromRed = suggestComplementaryColors(['#FF3333'], { count: 8 });
+    expect(fromRed).toHaveLength(8);
+    const firstHue = hexToHsl(fromRed[0].hex).h;
+    expect(Math.abs(firstHue - 180)).toBeLessThan(6);
+
+    // Palette + picture suggestions never duplicate excluded existing colors and stay mutually distinct
+    const existingPalette = ['#E63946', '#F4A261', '#E9C46A', '#2A9D8F', '#264653', '#FFFFFF'];
+    const suggestions = suggestComplementaryColors(existingPalette, {
+      excludeColors: existingPalette,
+      count: 8,
+    });
+    expect(suggestions).toHaveLength(8);
+    for (const s of suggestions) {
+      expect(existingPalette).not.toContain(s.hex);
+    }
+    const uniqueHexes = new Set(suggestions.map((s) => s.hex));
+    expect(uniqueHexes.size).toBe(8);
+
+    // Live single-color harmonies start with the exact 180° complement
+    const blueHarmonies = getHarmoniesForColor('#2563EB');
+    expect(blueHarmonies.length).toBeGreaterThanOrEqual(6);
+    const blueHue = hexToHsl('#2563EB').h;
+    const compHue = hexToHsl(blueHarmonies[0].hex).h;
+    const hueDiff = Math.abs((((compHue - blueHue) % 360) + 360) % 360 - 180);
+    expect(hueDiff).toBeLessThan(5);
+
+    // Neutral-only sources still return a full set of vibrant complementary accents
+    expect(suggestComplementaryColors(['#1C1C1E', '#FFFFFF'], { count: 6 })).toHaveLength(6);
+
+    // Persisted color picker view preferences parse cleanly and fall back safely on invalid values
+    expect(parseColorPickerPrefs(JSON.stringify({ mode: 'suggested', suggestionSource: 'page' }))).toEqual({
+      mode: 'suggested',
+      suggestionSource: 'page',
+    });
+    expect(parseColorPickerPrefs(JSON.stringify({ mode: 'sliders', suggestionSource: 'palette' }))).toEqual({
+      mode: 'sliders',
+      suggestionSource: 'palette',
+    });
+    expect(parseColorPickerPrefs('{"mode":"invalid","suggestionSource":"nope"}')).toEqual({
+      mode: 'spectrum',
+      suggestionSource: 'auto',
+    });
+    expect(parseColorPickerPrefs(null)).toEqual({
+      mode: 'spectrum',
+      suggestionSource: 'auto',
+    });
+  });
+
+  it('extracts colors used on the picture weighted by fills, ignoring eraser strokes and undone ops', () => {
+    const base = createNewArtwork({ sheetId: 'squirrel', sheetTitle: 'Squirrel' });
+    const artwork = create(SavedArtworkSchema, {
+      ...base,
+      operations: [
+        createStrokeOp({
+          tool: StrokeTool.PENCIL,
+          color: '#2B9348',
+          opacity: 1,
+          size: 0.02,
+          seed: 1,
+          points: [{ x: 0.2, y: 0.2, pressure: 0.5, tilt: 0 }],
+        }),
+        createFillOp({ x: 0.5, y: 0.5, color: '#E63946', opacity: 1 }),
+        createStrokeOp({
+          tool: StrokeTool.ERASER,
+          color: '#000000',
+          opacity: 1,
+          size: 0.04,
+          seed: 2,
+          points: [{ x: 0.3, y: 0.3, pressure: 0.5, tilt: 0 }],
+        }),
+        // Undone op beyond cursor (should be ignored)
+        createFillOp({ x: 0.6, y: 0.6, color: '#8338EC', opacity: 1 }),
+      ],
+      cursor: 3,
+    });
+
+    const used = extractArtworkUsedColors(artwork);
+    // Fill (#E63946, weight 2) ranks ahead of Pencil (#2B9348, weight 1); Eraser and undone op excluded
+    expect(used).toEqual(['#E63946', '#2B9348']);
+  });
+});
+
+describe('Clipboard image paste extraction', () => {
+  it('extracts image files, inline SVG text, and HTML data-URL images from clipboard data', async () => {
+    const samplePng = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], 'image.png', {
+      type: 'image/png',
+    });
+
+    // 1. Direct image item in clipboardData.items (e.g. screenshot or Copy Image)
+    const fromItems = extractFileFromClipboardData({
+      items: [{ kind: 'file', type: 'image/png', getAsFile: () => samplePng }],
+    });
+    expect(fromItems).toBe(samplePng);
+
+    // 2. Inline SVG markup pasted as plain text
+    const svgText = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><circle cx="5" cy="5" r="4"/></svg>';
+    const fromSvgText = extractFileFromClipboardData({
+      getData: (fmt) => (fmt === 'text/plain' ? svgText : ''),
+    });
+    expect(fromSvgText?.type).toBe('image/svg+xml');
+    expect(await fromSvgText?.text()).toBe(svgText);
+
+    // 3. HTML <img src="data:image/png;base64,..."> fallback
+    const b64Png = 'iVBORw0KGgo=';
+    const fromHtml = extractFileFromClipboardData({
+      getData: (fmt) =>
+        fmt === 'text/html' ? `<img src="data:image/png;base64,${b64Png}" alt="copy" />` : '',
+    });
+    expect(fromHtml?.type).toBe('image/png');
+    expect(fromHtml?.size).toBe(8);
+
+    // 4. Plain non-image text returns null (does not hijack normal text paste)
+    expect(
+      extractFileFromClipboardData({
+        getData: (fmt) => (fmt === 'text/plain' ? 'just some text' : ''),
+      }),
+    ).toBeNull();
+
+    // 5. Direct data URL decoding & clean title normalization
+    const decoded = fileFromImageDataUrl(`data:image/webp;base64,${b64Png}`);
+    expect(decoded?.name).toBe('pasted-image.webp');
+    expect(resolveImportedSheetTitle('image.png', 'paste')).toBe('Pasted Page');
+    expect(resolveImportedSheetTitle('happy_dragon.png', 'paste')).toBe('happy dragon');
+    expect(resolveImportedSheetTitle('', 'drop')).toBe('Custom Page');
   });
 });

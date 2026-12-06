@@ -24,6 +24,12 @@ import {
   type CanvasView,
 } from '../lib/canvasTransform';
 import { getCachedLineArt, prepareLineArt, type PreparedLineArt } from '../lib/lineArt';
+import {
+  isPalmLikeTouch,
+  penInteraction,
+  shouldSuppressCanvasTouch,
+  TOUCH_PAN_DEADZONE_PX,
+} from '../lib/pencilInteraction';
 import { instrumentSound } from '../lib/soundEffects';
 import { createFillOp, createStrokeOp } from '../lib/storage';
 import {
@@ -68,6 +74,7 @@ interface ColoringCanvasProps {
   guideVisible: boolean;
   eyedropperActive: boolean;
   pencilOnly: boolean;
+  controlsOpen?: boolean;
   suspended?: boolean;
   onCommitOperation: (op: DrawingOperation) => void;
   onPickColor: (hex: string) => void;
@@ -121,6 +128,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       guideVisible,
       eyedropperActive,
       pencilOnly,
+      controlsOpen = false,
       suspended = false,
       onCommitOperation,
       onPickColor,
@@ -222,6 +230,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
     const maxTouchCountRef = useRef(0);
     const gestureStartTimeRef = useRef(0);
     const wasMultiTouchRef = useRef(false);
+    const touchSuppressedRef = useRef(false);
     const pendingFillTapRef = useRef<{
       pointerId: number;
       startX: number;
@@ -245,6 +254,8 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       startY: number;
       viewX: number;
       viewY: number;
+      activated: boolean;
+      isTouch: boolean;
     } | null>(null);
     const eyedropperPointerRef = useRef<number | null>(null);
     const penSeenRef = useRef(false);
@@ -1110,6 +1121,37 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
 
     useEffect(() => () => instrumentSound.endStroke(), []);
 
+    // Whenever Apple Pencil touches ANYWHERE (canvas, dock, popovers, header), immediately cancel
+    // any resting-wrist pan/pinch/tap on the canvas so the wrist never interferes with controls or strokes.
+    useEffect(() => {
+      return penInteraction.subscribePenDown(() => {
+        if (panDragRef.current?.isTouch) {
+          panDragRef.current = null;
+          setIsPanning(false);
+        }
+        pinchStartRef.current = null;
+        pendingFillTapRef.current = null;
+        if (touchPointersRef.current.size > 0) {
+          touchSuppressedRef.current = true;
+        }
+      });
+    }, []);
+
+    // When a control popover opens in Apple Pencil Only mode, suppress any already-resting wrist
+    // on the drawing area so adjusting color or brush width never drifts or zooms the canvas.
+    useEffect(() => {
+      if (!pencilOnly || !controlsOpen) return;
+      if (panDragRef.current?.isTouch) {
+        panDragRef.current = null;
+        setIsPanning(false);
+      }
+      pinchStartRef.current = null;
+      pendingFillTapRef.current = null;
+      if (touchPointersRef.current.size > 0) {
+        touchSuppressedRef.current = true;
+      }
+    }, [pencilOnly, controlsOpen]);
+
     const showBrushCursor = Boolean(
       lineArt &&
         !loading &&
@@ -1175,15 +1217,30 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       }
 
       if (native.pointerType === 'touch') {
-        // Ignore only massive palm rests when no other finger is active; never drop a 2nd pinch finger
-        if (touchPointersRef.current.size === 0 && (native.width > 96 || native.height > 96)) {
+        const now = performance.now();
+        const penActive =
+          activeStrokeRef.current?.pointerType === 'pen' || penInteraction.isPenActive();
+        if (
+          touchSuppressedRef.current ||
+          shouldSuppressCanvasTouch({
+            pencilOnly,
+            controlsOpen,
+            eyedropperActive,
+            penActive,
+            lastPenUpAt: penInteraction.getLastPenUpAt(),
+            now,
+            width: native.width,
+            height: native.height,
+            activeTouchCount: touchPointersRef.current.size,
+          })
+        ) {
           return;
         }
 
-        const now = performance.now();
         if (touchPointersRef.current.size === 0) {
           maxTouchCountRef.current = 0;
           wasMultiTouchRef.current = false;
+          touchSuppressedRef.current = false;
           gestureStartTimeRef.current = now;
         }
 
@@ -1244,13 +1301,15 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           return;
         }
 
-        if (pencilOnly && !eyedropperActive) {
+        if (pencilOnly) {
           panDragRef.current = {
             pointerId: native.pointerId,
             startX: native.clientX,
             startY: native.clientY,
             viewX: viewRef.current.x,
             viewY: viewRef.current.y,
+            activated: false,
+            isTouch: true,
           };
           return;
         }
@@ -1263,6 +1322,8 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           startY: native.clientY,
           viewX: viewRef.current.x,
           viewY: viewRef.current.y,
+          activated: true,
+          isTouch: false,
         };
         setIsPanning(true);
         try {
@@ -1282,7 +1343,11 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         if (!coords.inside) return;
         flushLoadReveal();
         eyedropperPointerRef.current = native.pointerId;
-        e.currentTarget.setPointerCapture(native.pointerId);
+        try {
+          e.currentTarget.setPointerCapture(native.pointerId);
+        } catch {
+          // Ignore synthetic pointer capture errors
+        }
         const sampled = engineRef.current.sampleColorAt(coords.px, coords.py);
         const nextLoupe = { x: native.clientX, y: native.clientY, hex: sampled };
         loupeRef.current = nextLoupe;
@@ -1426,6 +1491,20 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         existing.x = native.clientX;
         existing.y = native.clientY;
 
+        if (
+          touchSuppressedRef.current ||
+          (pencilOnly && controlsOpen) ||
+          activeStrokeRef.current?.pointerType === 'pen' ||
+          penInteraction.isPenActive()
+        ) {
+          if (panDragRef.current?.isTouch) {
+            panDragRef.current = null;
+            setIsPanning(false);
+          }
+          pinchStartRef.current = null;
+          return;
+        }
+
         if (touchPointersRef.current.size === 2 && pinchStartRef.current && stageRef.current) {
           const pts = Array.from(touchPointersRef.current.values());
           const dist = Math.max(8, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y));
@@ -1476,6 +1555,36 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
 
       const activePan = panDragRef.current;
       if (activePan && activePan.pointerId === native.pointerId) {
+        if (activePan.isTouch) {
+          if (
+            touchSuppressedRef.current ||
+            (pencilOnly && controlsOpen) ||
+            activeStrokeRef.current?.pointerType === 'pen' ||
+            penInteraction.isPenActive()
+          ) {
+            panDragRef.current = null;
+            return;
+          }
+          if (!activePan.activated) {
+            if (isPalmLikeTouch('touch', native.width, native.height)) {
+              panDragRef.current = null;
+              return;
+            }
+            const dist = Math.hypot(
+              native.clientX - activePan.startX,
+              native.clientY - activePan.startY,
+            );
+            if (dist < TOUCH_PAN_DEADZONE_PX) {
+              return;
+            }
+            activePan.activated = true;
+            activePan.startX = native.clientX;
+            activePan.startY = native.clientY;
+            activePan.viewX = viewRef.current.x;
+            activePan.viewY = viewRef.current.y;
+            return;
+          }
+        }
         const nextX = activePan.viewX + (native.clientX - activePan.startX);
         const nextY = activePan.viewY + (native.clientY - activePan.startY);
         setView((v) => ({
@@ -1569,7 +1678,12 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         }
 
         if (touchPointersRef.current.size === 0) {
-          if (!cancelled) {
+          if (
+            !cancelled &&
+            !touchSuppressedRef.current &&
+            !(pencilOnly && controlsOpen) &&
+            !penInteraction.isPenActive()
+          ) {
             const duration = performance.now() - gestureStartTimeRef.current;
             if (duration < 280 && moveDist < 20) {
               if (maxTouchCountRef.current === 2) {
@@ -1581,6 +1695,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           }
           maxTouchCountRef.current = 0;
           wasMultiTouchRef.current = false;
+          touchSuppressedRef.current = false;
         }
       }
 
@@ -1611,6 +1726,13 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
 
       if (eyedropperPointerRef.current === native.pointerId) {
         eyedropperPointerRef.current = null;
+        try {
+          if (e.currentTarget.hasPointerCapture(native.pointerId)) {
+            e.currentTarget.releasePointerCapture(native.pointerId);
+          }
+        } catch {
+          // Ignore synthetic pointer capture errors
+        }
         const currentLoupe = loupeRef.current;
         if (!cancelled && currentLoupe) {
           onPickColor(currentLoupe.hex);

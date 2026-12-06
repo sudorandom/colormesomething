@@ -15,16 +15,20 @@ import {
 } from 'lucide-react';
 import { StrokeTool } from '../gen/coloring/v1/artwork_pb';
 import { isLightColor } from '../lib/color';
+import { penInteraction, shouldIgnoreControlTouch } from '../lib/pencilInteraction';
 import {
   anchorFromDockRect,
   computeClampedDockRect,
+  computeCrossOrientationPressure,
   detectDockEdgeForDrag,
   getSafeBounds,
   orientationForEdge,
   readViewportRect,
+  ZERO_DOCK_PRESSURE,
   type ClampedDockRect,
   type DockAnchor,
   type DockEdge,
+  type DockEdgePressure,
   type ViewportRect,
 } from '../lib/dockLayout';
 
@@ -46,6 +50,7 @@ interface PencilKitDockProps {
   guideVisible: boolean;
   guideOpacity: number;
   guidePopoverOpen: boolean;
+  pencilOnly?: boolean;
   onChangeDockAnchor: (next: DockAnchor) => void;
   onDockRectChange?: (rect: ClampedDockRect) => void;
   onSelectTool: (tool: DockToolId) => void;
@@ -502,6 +507,7 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
   guideVisible,
   guideOpacity,
   guidePopoverOpen,
+  pencilOnly = false,
   onChangeDockAnchor,
   onDockRectChange,
   onSelectTool,
@@ -517,6 +523,7 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
   onToggleGuidePopover,
 }) => {
   const longPressTimerRef = useRef<number | null>(null);
+  const longPressPointerIdRef = useRef<number | null>(null);
   const longPressTriggeredRef = useRef(false);
 
   const dockRef = useRef<HTMLDivElement>(null);
@@ -549,10 +556,13 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
     height: number;
     edge: DockEdge;
     orientation: 'horizontal' | 'vertical';
+    pressEdge: DockEdge | null;
+    pressRatio: number;
   } | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const dragRef = useRef<{
     pointerId: number;
+    pointerType: string;
     startX: number;
     startY: number;
     offsetX: number;
@@ -565,6 +575,7 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
     liveEdge: DockEdge;
     lastLeft: number;
     lastTop: number;
+    wallPush: DockEdgePressure;
   } | null>(null);
   const suppressClickRef = useRef(false);
 
@@ -648,6 +659,24 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
   const startDockDrag = useCallback(
     (e: React.PointerEvent<HTMLElement>) => {
       if (e.pointerType === 'mouse' && e.button !== 0) return;
+      if (
+        shouldIgnoreControlTouch({
+          pencilOnly,
+          pointerType: e.pointerType,
+          width: e.width,
+          height: e.height,
+          penActive: dragRef.current?.pointerType === 'pen' || penInteraction.isPenActive(),
+          lastPenUpAt: penInteraction.getLastPenUpAt(),
+          now: performance.now(),
+        })
+      ) {
+        return;
+      }
+      if (dragRef.current && dragRef.current.pointerId !== e.pointerId) {
+        if (e.pointerType !== 'pen' || dragRef.current.pointerType === 'pen') {
+          return;
+        }
+      }
       const el = dockRef.current;
       const rect = el?.getBoundingClientRect() ?? e.currentTarget.getBoundingClientRect();
       const offsetX = e.clientX - rect.left;
@@ -659,6 +688,7 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
 
       dragRef.current = {
         pointerId: e.pointerId,
+        pointerType: e.pointerType,
         startX: e.clientX,
         startY: e.clientY,
         offsetX,
@@ -671,6 +701,7 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
         liveEdge: dockAnchor.edge,
         lastLeft: rect.left,
         lastTop: rect.top,
+        wallPush: { ...ZERO_DOCK_PRESSURE },
       };
       suppressClickRef.current = false;
       try {
@@ -679,7 +710,7 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
         // Ignore synthetic pointer capture errors
       }
     },
-    [dockAnchor],
+    [dockAnchor, pencilOnly],
   );
 
   const moveDockDrag = useCallback((e: React.PointerEvent<HTMLElement>) => {
@@ -709,29 +740,66 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
     const liveH = liveRectMatchesOrientation ? liveRect.height : drag.height;
 
     // On the first move after React has actually rendered the flipped bar, sync grab offset
-    // to the exact rendered dimensions so the bar stays glued right under the pointer.
+    // to the exact rendered dimensions while keeping the bar pinned to its newly-flipped wall.
     if (drag.justFlipped && liveRectMatchesOrientation) {
       drag.justFlipped = false;
       drag.width = liveW;
       drag.height = liveH;
-      const syncedLeft = Math.min(Math.max(drag.lastLeft, minX), Math.max(minX, maxX - liveW));
-      const syncedTop = Math.min(Math.max(drag.lastTop, minY), Math.max(minY, maxY - liveH));
-      drag.offsetX = Math.max(8, Math.min(Math.max(8, liveW - 8), e.clientX - syncedLeft));
-      drag.offsetY = Math.max(8, Math.min(Math.max(8, liveH - 8), e.clientY - syncedTop));
+      const pinnedLeft =
+        drag.liveEdge === 'left'
+          ? minX
+          : drag.liveEdge === 'right'
+            ? Math.max(minX, maxX - liveW)
+            : drag.lastLeft;
+      const pinnedTop =
+        drag.liveEdge === 'top'
+          ? minY
+          : drag.liveEdge === 'bottom'
+            ? Math.max(minY, maxY - liveH)
+            : drag.lastTop;
+      const syncedLeft = Math.min(Math.max(pinnedLeft, minX), Math.max(minX, maxX - liveW));
+      const syncedTop = Math.min(Math.max(pinnedTop, minY), Math.max(minY, maxY - liveH));
+      drag.offsetX = e.clientX - syncedLeft;
+      drag.offsetY = e.clientY - syncedTop;
     }
 
+    const maxLeft = Math.max(minX, maxX - liveW);
+    const maxTop = Math.max(minY, maxY - liveH);
     const rawLeft = e.clientX - drag.offsetX;
     const rawTop = e.clientY - drag.offsetY;
-    const clampedLeft = Math.min(Math.max(rawLeft, minX), Math.max(minX, maxX - liveW));
-    const clampedTop = Math.min(Math.max(rawTop, minY), Math.max(minY, maxY - liveH));
+    const clampedLeft = Math.min(Math.max(rawLeft, minX), maxLeft);
+    const clampedTop = Math.min(Math.max(rawTop, minY), maxTop);
 
-    // Eliminate wall slack: when the bar is stopped by a screen edge, let the grab offset slide
-    // smoothly within the bar so pulling back responds immediately and reaching the edge feels natural.
+    // Accumulate overscroll "wall pressure" whenever the bar's edge is pushed into a viewport wall,
+    // and clear pressure as soon as the bar pulls away from that wall.
+    if (rawLeft < minX) {
+      drag.wallPush.left += minX - rawLeft;
+      drag.wallPush.right = 0;
+    } else if (rawLeft > maxLeft) {
+      drag.wallPush.right += rawLeft - maxLeft;
+      drag.wallPush.left = 0;
+    } else {
+      if (clampedLeft > minX + 3) drag.wallPush.left = 0;
+      if (clampedLeft < maxLeft - 3) drag.wallPush.right = 0;
+    }
+
+    if (rawTop < minY) {
+      drag.wallPush.top += minY - rawTop;
+      drag.wallPush.bottom = 0;
+    } else if (rawTop > maxTop) {
+      drag.wallPush.bottom += rawTop - maxTop;
+      drag.wallPush.top = 0;
+    } else {
+      if (clampedTop > minY + 3) drag.wallPush.top = 0;
+      if (clampedTop < maxTop - 3) drag.wallPush.bottom = 0;
+    }
+
+    // Eliminate wall slack while preserving relative pointer offset across pressure-triggered flips
     if (rawLeft !== clampedLeft) {
-      drag.offsetX = Math.max(0, Math.min(liveW, e.clientX - clampedLeft));
+      drag.offsetX = e.clientX - clampedLeft;
     }
     if (rawTop !== clampedTop) {
-      drag.offsetY = Math.max(0, Math.min(liveH, e.clientY - clampedTop));
+      drag.offsetY = e.clientY - clampedTop;
     }
 
     const nextEdge = detectDockEdgeForDrag(
@@ -743,6 +811,7 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
       e.clientY,
       vp,
       drag.liveEdge,
+      drag.wallPush,
     );
     const prevOrientation = orientationForEdge(drag.liveEdge);
     const nextOrientation = orientationForEdge(nextEdge);
@@ -754,6 +823,7 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
       drag.width = estW;
       drag.height = estH;
       drag.justFlipped = !collapsed;
+      drag.wallPush = { ...ZERO_DOCK_PRESSURE };
 
       let flippedLeft: number;
       let flippedTop: number;
@@ -773,8 +843,9 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
 
       const clampedFlippedLeft = Math.min(Math.max(flippedLeft, minX), Math.max(minX, maxX - estW));
       const clampedFlippedTop = Math.min(Math.max(flippedTop, minY), Math.max(minY, maxY - estH));
-      drag.offsetX = Math.max(8, Math.min(Math.max(8, estW - 8), e.clientX - clampedFlippedLeft));
-      drag.offsetY = Math.max(8, Math.min(Math.max(8, estH - 8), e.clientY - clampedFlippedTop));
+      // Keep exact relative offset from pointer so flipping from the far handle never teleports the bar
+      drag.offsetX = e.clientX - clampedFlippedLeft;
+      drag.offsetY = e.clientY - clampedFlippedTop;
       drag.liveEdge = nextEdge;
       drag.lastLeft = clampedFlippedLeft;
       drag.lastTop = clampedFlippedTop;
@@ -786,10 +857,13 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
         height: estH,
         edge: nextEdge,
         orientation: nextOrientation,
+        pressEdge: null,
+        pressRatio: 0,
       });
       return;
     }
 
+    const press = computeCrossOrientationPressure(nextEdge, drag.wallPush);
     drag.liveEdge = nextEdge;
     drag.lastLeft = clampedLeft;
     drag.lastTop = clampedTop;
@@ -800,6 +874,8 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
       height: liveH,
       edge: nextEdge,
       orientation: nextOrientation,
+      pressEdge: press.edge,
+      pressRatio: press.ratio,
     });
   }, [collapsed]);
 
@@ -857,6 +933,36 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
       <ChevronDown size={16} />
     );
 
+  const pressStyle: React.CSSProperties | undefined = (() => {
+    const edge = liveDragPos?.pressEdge;
+    const ratio = liveDragPos?.pressRatio ?? 0;
+    if (!edge || ratio <= 0.01) return undefined;
+    const nudge = (ratio * 5).toFixed(2);
+    const squeeze = (1 - ratio * 0.035).toFixed(4);
+    if (edge === 'left') {
+      return {
+        transformOrigin: 'left center',
+        transform: `translate3d(-${nudge}px, 0, 0) scaleX(${squeeze})`,
+      };
+    }
+    if (edge === 'right') {
+      return {
+        transformOrigin: 'right center',
+        transform: `translate3d(${nudge}px, 0, 0) scaleX(${squeeze})`,
+      };
+    }
+    if (edge === 'top') {
+      return {
+        transformOrigin: 'center top',
+        transform: `translate3d(0, -${nudge}px, 0) scaleY(${squeeze})`,
+      };
+    }
+    return {
+      transformOrigin: 'center bottom',
+      transform: `translate3d(0, ${nudge}px, 0) scaleY(${squeeze})`,
+    };
+  })();
+
   if (collapsed) {
     return (
       <div
@@ -869,6 +975,7 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
         <button
           type="button"
           className={`pk-minimized-btn ${isDragging ? 'dragging' : ''}`}
+          data-pen-draggable="true"
           onPointerDown={(e) => {
             e.stopPropagation();
             startDockDrag(e);
@@ -936,6 +1043,7 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
     >
       <div
         className={`pk-capsule ${isVertical ? 'vertical' : 'horizontal'} ${isBlankPage ? 'blank-page' : ''} ${isDragging ? 'dragging' : ''}`}
+        style={pressStyle}
         role="toolbar"
         aria-label="Drawing tools and colors"
         aria-orientation={effectiveOrientation}
@@ -1074,29 +1182,50 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
                       ? 'inset 0 0 0 1px rgba(0, 0, 0, 0.16)'
                       : 'inset 0 0 0 1px var(--border-strong)',
                   }}
-                  onPointerDown={() => {
+                  onPointerDown={(e) => {
+                    if (
+                      shouldIgnoreControlTouch({
+                        pencilOnly,
+                        pointerType: e.pointerType,
+                        width: e.width,
+                        height: e.height,
+                        penActive: penInteraction.isPenActive(),
+                        lastPenUpAt: penInteraction.getLastPenUpAt(),
+                        now: performance.now(),
+                      })
+                    ) {
+                      return;
+                    }
                     longPressTriggeredRef.current = false;
+                    longPressPointerIdRef.current = e.pointerId;
                     if (longPressTimerRef.current !== null) {
                       window.clearTimeout(longPressTimerRef.current);
                     }
                     longPressTimerRef.current = window.setTimeout(() => {
                       longPressTriggeredRef.current = true;
+                      longPressPointerIdRef.current = null;
                       onEditSwatch(hex, index);
                     }, 420);
                   }}
-                  onPointerUp={() => {
+                  onPointerUp={(e) => {
+                    if (longPressPointerIdRef.current !== e.pointerId) return;
+                    longPressPointerIdRef.current = null;
                     if (longPressTimerRef.current !== null) {
                       window.clearTimeout(longPressTimerRef.current);
                       longPressTimerRef.current = null;
                     }
                   }}
-                  onPointerLeave={() => {
+                  onPointerLeave={(e) => {
+                    if (longPressPointerIdRef.current !== e.pointerId) return;
+                    longPressPointerIdRef.current = null;
                     if (longPressTimerRef.current !== null) {
                       window.clearTimeout(longPressTimerRef.current);
                       longPressTimerRef.current = null;
                     }
                   }}
-                  onPointerCancel={() => {
+                  onPointerCancel={(e) => {
+                    if (longPressPointerIdRef.current !== e.pointerId) return;
+                    longPressPointerIdRef.current = null;
                     if (longPressTimerRef.current !== null) {
                       window.clearTimeout(longPressTimerRef.current);
                       longPressTimerRef.current = null;

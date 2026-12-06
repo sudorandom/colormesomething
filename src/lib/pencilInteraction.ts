@@ -1,0 +1,432 @@
+import { clamp } from './color';
+
+/**
+ * Contact dimension (CSS px) above which a touch pointer is treated as a resting palm/wrist
+ * rather than an intentional fingertip.
+ */
+export const PALM_CONTACT_PX = 56;
+
+/**
+ * Fallback palm threshold when Apple Pencil Only mode is OFF (preserves generous multi-finger pinch).
+ */
+export const RELAXED_PALM_CONTACT_PX = 96;
+
+/**
+ * Grace window (ms) after an Apple Pencil lifts during which resting/shifting wrist touches
+ * on the canvas or controls remain suppressed.
+ */
+export const PEN_LOCKOUT_MS = 320;
+
+/**
+ * Minimum finger travel (CSS px) before single-finger touch panning starts in Apple Pencil Only mode.
+ * Prevents subtle resting-wrist shifts from drifting the canvas.
+ */
+export const TOUCH_PAN_DEADZONE_PX = 14;
+
+/**
+ * Maximum pen tip travel (CSS px) during a tap on a button to still count as an intentional tap.
+ */
+export const PEN_TAP_MAX_MOVE_PX = 14;
+
+/**
+ * Tighter tap travel threshold for draggable buttons (e.g. minimized floating dock bubble).
+ */
+export const PEN_DRAGGABLE_TAP_MAX_MOVE_PX = 6;
+
+/**
+ * Duration (ms) to suppress a duplicate browser-native `click` after synthesizing a pen tap click.
+ */
+export const PEN_CLICK_SUPPRESS_MS = 450;
+
+export function isPalmLikeTouch(
+  pointerType: string,
+  width: number,
+  height: number,
+  thresholdPx = PALM_CONTACT_PX,
+): boolean {
+  return pointerType === 'touch' && (width > thresholdPx || height > thresholdPx);
+}
+
+export interface ControlTouchCheck {
+  pencilOnly: boolean;
+  pointerType: string;
+  width: number;
+  height: number;
+  penActive: boolean;
+  lastPenUpAt: number;
+  now: number;
+}
+
+/**
+ * Determines whether a touch pointer targeting a UI control (dock drag, swatch hold, slider, color pad)
+ * should be ignored to prevent resting-wrist interference.
+ */
+export function shouldIgnoreControlTouch(input: ControlTouchCheck): boolean {
+  if (input.pointerType !== 'touch') return false;
+  if (input.penActive) return true;
+  if (isPalmLikeTouch(input.pointerType, input.width, input.height)) return true;
+  if (input.pencilOnly && input.lastPenUpAt > 0 && input.now - input.lastPenUpAt < PEN_LOCKOUT_MS) {
+    return true;
+  }
+  return false;
+}
+
+export interface CanvasTouchCheck {
+  pencilOnly: boolean;
+  controlsOpen: boolean;
+  eyedropperActive: boolean;
+  penActive: boolean;
+  lastPenUpAt: number;
+  now: number;
+  width: number;
+  height: number;
+  activeTouchCount: number;
+}
+
+/**
+ * Determines whether a touch pointer landing on the drawing canvas should be suppressed.
+ * Keeps Apple Pencil Only mode immune to resting wrists while drawing, sampling colors,
+ * or adjusting controls in open popovers, without breaking intentional finger pan/zoom.
+ */
+export function shouldSuppressCanvasTouch(input: CanvasTouchCheck): boolean {
+  if (input.penActive) return true;
+
+  if (input.pencilOnly) {
+    if (input.controlsOpen) return true;
+    if (input.eyedropperActive) return true;
+    if (input.lastPenUpAt > 0 && input.now - input.lastPenUpAt < PEN_LOCKOUT_MS) {
+      return true;
+    }
+    if (input.activeTouchCount === 0 && isPalmLikeTouch('touch', input.width, input.height)) {
+      return true;
+    }
+    return false;
+  }
+
+  // Touch & Pencil mode: only drop massive single-contact palm rests so 2-finger pinch always works
+  if (
+    input.activeTouchCount === 0 &&
+    isPalmLikeTouch('touch', input.width, input.height, RELAXED_PALM_CONTACT_PX)
+  ) {
+    return true;
+  }
+  return false;
+}
+
+export interface OutsidePopoverDismissCheck {
+  pencilOnly: boolean;
+  pointerType: string;
+  width: number;
+  height: number;
+  penActive: boolean;
+}
+
+/**
+ * Determines whether a pointerdown on the canvas/background outside popovers should close
+ * open popovers (Color Picker, Tool Options, Trace Guide, Overflow Menu).
+ */
+export function shouldDismissPopoversOnOutsidePointerDown(
+  input: OutsidePopoverDismissCheck,
+): boolean {
+  if (input.pointerType !== 'touch') return true;
+  if (input.pencilOnly) return false;
+  if (input.penActive) return false;
+  if (isPalmLikeTouch(input.pointerType, input.width, input.height)) return false;
+  return true;
+}
+
+export interface RangeMappingInput {
+  clientX: number;
+  rectLeft: number;
+  rectWidth: number;
+  min: number;
+  max: number;
+  step: number;
+  thumbRadiusPx?: number;
+}
+
+function decimalsForStep(step: number): number {
+  if (!Number.isFinite(step) || step <= 0) return 0;
+  const text = String(step);
+  const dot = text.indexOf('.');
+  return dot >= 0 ? text.length - dot - 1 : 0;
+}
+
+/**
+ * Maps a pointer's horizontal position along a slider track to a clamped, step-snapped value.
+ */
+export function computeRangeValueFromClientX(input: RangeMappingInput): number {
+  const { clientX, rectLeft, rectWidth, min, max, step, thumbRadiusPx = 0 } = input;
+  if (max <= min) return min;
+  const usableWidth = rectWidth > thumbRadiusPx * 2 ? rectWidth - thumbRadiusPx * 2 : rectWidth;
+  const startX = rectWidth > thumbRadiusPx * 2 ? rectLeft + thumbRadiusPx : rectLeft;
+  const ratio = usableWidth > 0 ? clamp((clientX - startX) / usableWidth, 0, 1) : 0;
+  const raw = min + ratio * (max - min);
+  if (step <= 0) return clamp(raw, min, max);
+  const snapped = min + Math.round((raw - min) / step) * step;
+  const clamped = clamp(snapped, min, max);
+  const decimals = decimalsForStep(step);
+  return decimals > 0 ? Number(clamped.toFixed(decimals)) : Math.round(clamped);
+}
+
+type PenDownListener = () => void;
+
+interface PendingPenTap {
+  pointerId: number;
+  button: HTMLButtonElement;
+  startX: number;
+  startY: number;
+  maxMove: number;
+  moved: boolean;
+}
+
+interface PendingPenInputFocus {
+  pointerId: number;
+  input: HTMLInputElement;
+  startX: number;
+  startY: number;
+  moved: boolean;
+}
+
+interface SuppressedTrustedClick {
+  button: HTMLButtonElement;
+  clientX: number;
+  clientY: number;
+  until: number;
+}
+
+/**
+ * Global coordinator for Apple Pencil / stylus activity across the entire viewport.
+ *
+ * Solves two iPadOS Safari / WKWebView issues when a wrist rests on the canvas:
+ * 1. Immediately notifies the canvas whenever a pen touches ANY control (dock, popovers, header),
+ *    cancelling any resting-wrist pan/pinch/gesture in progress.
+ * 2. Synthesizes reliable button activation on pen `pointerup` when WebKit suppresses native `click`
+ *    because a resting wrist touch is simultaneously active elsewhere on screen, while swallowing
+ *    any duplicate native `click` to prevent double-triggering.
+ */
+export class PenInteractionCoordinator {
+  private activePenIds = new Set<number>();
+  private lastPenUpAt = 0;
+  private penDownListeners = new Set<PenDownListener>();
+  private installedCount = 0;
+  private pendingTap: PendingPenTap | null = null;
+  private pendingInputFocus: PendingPenInputFocus | null = null;
+  private suppressedClick: SuppressedTrustedClick | null = null;
+
+  isPenActive(): boolean {
+    return this.activePenIds.size > 0;
+  }
+
+  getLastPenUpAt(): number {
+    return this.lastPenUpAt;
+  }
+
+  subscribePenDown(listener: PenDownListener): () => void {
+    this.penDownListeners.add(listener);
+    return () => {
+      this.penDownListeners.delete(listener);
+    };
+  }
+
+  install(targetWindow: Window = window): () => void {
+    this.installedCount += 1;
+    if (this.installedCount === 1) {
+      targetWindow.addEventListener('pointerdown', this.onPointerDownCapture, { capture: true });
+      targetWindow.addEventListener('pointermove', this.onPointerMoveCapture, { capture: true });
+      targetWindow.addEventListener('pointercancel', this.onPointerCancelCapture, { capture: true });
+      targetWindow.addEventListener('pointerup', this.onPointerUpBubble, { capture: false });
+      targetWindow.addEventListener('click', this.onClickCapture, { capture: true });
+      targetWindow.addEventListener('blur', this.onWindowBlur);
+    }
+
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      this.installedCount = Math.max(0, this.installedCount - 1);
+      if (this.installedCount === 0) {
+        targetWindow.removeEventListener('pointerdown', this.onPointerDownCapture, { capture: true });
+        targetWindow.removeEventListener('pointermove', this.onPointerMoveCapture, { capture: true });
+        targetWindow.removeEventListener('pointercancel', this.onPointerCancelCapture, {
+          capture: true,
+        });
+        targetWindow.removeEventListener('pointerup', this.onPointerUpBubble, { capture: false });
+        targetWindow.removeEventListener('click', this.onClickCapture, { capture: true });
+        targetWindow.removeEventListener('blur', this.onWindowBlur);
+        this.resetState();
+      }
+    };
+  }
+
+  private resetState(): void {
+    this.activePenIds.clear();
+    this.pendingTap = null;
+    this.pendingInputFocus = null;
+    this.suppressedClick = null;
+  }
+
+  private notifyPenDown(): void {
+    for (const listener of this.penDownListeners) {
+      listener();
+    }
+  }
+
+  private readonly onPointerDownCapture = (e: PointerEvent): void => {
+    if (e.pointerType !== 'touch') {
+      this.suppressedClick = null;
+    }
+    if (e.pointerType !== 'pen') return;
+    if (e.button !== 0 && e.button !== -1) return;
+
+    this.activePenIds.add(e.pointerId);
+    this.notifyPenDown();
+
+    const target = e.target;
+    if (!(target instanceof Element)) return;
+
+    const button = target.closest('button');
+    if (button instanceof HTMLButtonElement && !button.disabled && !button.closest('[data-pen-tap="ignore"]')) {
+      const maxMove = button.hasAttribute('data-pen-draggable')
+        ? PEN_DRAGGABLE_TAP_MAX_MOVE_PX
+        : PEN_TAP_MAX_MOVE_PX;
+      this.pendingTap = {
+        pointerId: e.pointerId,
+        button,
+        startX: e.clientX,
+        startY: e.clientY,
+        maxMove,
+        moved: false,
+      };
+      this.pendingInputFocus = null;
+      return;
+    }
+
+    if (target instanceof HTMLInputElement && target.type === 'text' && !target.disabled) {
+      this.pendingInputFocus = {
+        pointerId: e.pointerId,
+        input: target,
+        startX: e.clientX,
+        startY: e.clientY,
+        moved: false,
+      };
+      this.pendingTap = null;
+    }
+  };
+
+  private readonly onPointerMoveCapture = (e: PointerEvent): void => {
+    if (e.pointerType !== 'pen') return;
+
+    // Guard against missed pointerup on iPadOS if Apple Pencil hover reports buttons === 0
+    if (e.buttons === 0 && this.activePenIds.has(e.pointerId)) {
+      this.activePenIds.delete(e.pointerId);
+      this.lastPenUpAt = performance.now();
+    }
+
+    if (this.pendingTap && this.pendingTap.pointerId === e.pointerId) {
+      if (
+        Math.hypot(e.clientX - this.pendingTap.startX, e.clientY - this.pendingTap.startY) >
+        this.pendingTap.maxMove
+      ) {
+        this.pendingTap.moved = true;
+      }
+    }
+
+    if (this.pendingInputFocus && this.pendingInputFocus.pointerId === e.pointerId) {
+      if (
+        Math.hypot(
+          e.clientX - this.pendingInputFocus.startX,
+          e.clientY - this.pendingInputFocus.startY,
+        ) > PEN_TAP_MAX_MOVE_PX
+      ) {
+        this.pendingInputFocus.moved = true;
+      }
+    }
+  };
+
+  private readonly onPointerCancelCapture = (e: PointerEvent): void => {
+    if (e.pointerType !== 'pen') return;
+    if (this.activePenIds.delete(e.pointerId)) {
+      this.lastPenUpAt = performance.now();
+    }
+    if (this.pendingTap && this.pendingTap.pointerId === e.pointerId) {
+      this.pendingTap = null;
+    }
+    if (this.pendingInputFocus && this.pendingInputFocus.pointerId === e.pointerId) {
+      this.pendingInputFocus = null;
+    }
+  };
+
+  private readonly onPointerUpBubble = (e: PointerEvent): void => {
+    if (e.pointerType !== 'pen') return;
+    if (this.activePenIds.delete(e.pointerId)) {
+      this.lastPenUpAt = performance.now();
+    }
+
+    const tap = this.pendingTap;
+    if (tap && tap.pointerId === e.pointerId) {
+      this.pendingTap = null;
+      const moveDist = Math.hypot(e.clientX - tap.startX, e.clientY - tap.startY);
+      if (!tap.moved && moveDist <= tap.maxMove && tap.button.isConnected && !tap.button.disabled) {
+        const rect = tap.button.getBoundingClientRect();
+        const slop = 14;
+        const withinButton =
+          rect.width > 0 &&
+          rect.height > 0 &&
+          e.clientX >= rect.left - slop &&
+          e.clientX <= rect.right + slop &&
+          e.clientY >= rect.top - slop &&
+          e.clientY <= rect.bottom + slop;
+        if (withinButton) {
+          this.suppressedClick = {
+            button: tap.button,
+            clientX: e.clientX,
+            clientY: e.clientY,
+            until: performance.now() + PEN_CLICK_SUPPRESS_MS,
+          };
+          tap.button.click();
+        }
+      }
+    }
+
+    const inp = this.pendingInputFocus;
+    if (inp && inp.pointerId === e.pointerId) {
+      this.pendingInputFocus = null;
+      const moveDist = Math.hypot(e.clientX - inp.startX, e.clientY - inp.startY);
+      if (!inp.moved && moveDist <= PEN_TAP_MAX_MOVE_PX && inp.input.isConnected && !inp.input.disabled) {
+        inp.input.focus();
+      }
+    }
+  };
+
+  private readonly onClickCapture = (e: MouseEvent): void => {
+    if (!e.isTrusted) return;
+    const suppressed = this.suppressedClick;
+    if (!suppressed) return;
+
+    if (performance.now() > suppressed.until) {
+      this.suppressedClick = null;
+      return;
+    }
+
+    const matchesConnectedButton =
+      suppressed.button.isConnected &&
+      e.target instanceof Node &&
+      suppressed.button.contains(e.target);
+    const matchesUnmountedPoint =
+      !suppressed.button.isConnected &&
+      Math.hypot(e.clientX - suppressed.clientX, e.clientY - suppressed.clientY) <= 18;
+
+    if (matchesConnectedButton || matchesUnmountedPoint) {
+      this.suppressedClick = null;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    }
+  };
+
+  private readonly onWindowBlur = (): void => {
+    this.resetState();
+  };
+}
+
+export const penInteraction = new PenInteractionCoordinator();

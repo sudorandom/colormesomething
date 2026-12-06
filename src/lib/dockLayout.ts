@@ -42,6 +42,55 @@ export const DEFAULT_DOCK_ANCHOR: DockAnchor = {
 const NAV_CLEARANCE = 56;
 const EDGE_MARGIN = 12;
 
+/**
+ * Overscroll push distance (CSS px) past a viewport edge required to flip dock orientation
+ * (horizontal <-> vertical) from anywhere along the bar.
+ */
+export const DOCK_EDGE_FLIP_PRESSURE_PX = 56;
+
+/**
+ * Minimum push distance (CSS px) when the pointer itself is pressed directly against the
+ * physical edge bezel (e.g. grabbing the near drag handle and pushing into the adjacent wall).
+ */
+export const DOCK_BEZEL_MIN_PUSH_PX = 12;
+
+export interface DockEdgePressure {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}
+
+export const ZERO_DOCK_PRESSURE: DockEdgePressure = {
+  left: 0,
+  right: 0,
+  top: 0,
+  bottom: 0,
+};
+
+/**
+ * Returns the dominant cross-orientation wall pressure in [0, 1] for subtle visual feedback
+ * while pushing the dock against a side wall before it flips orientation.
+ */
+export function computeCrossOrientationPressure(
+  currentEdge: DockEdge,
+  pressure: DockEdgePressure,
+): { edge: DockEdge | null; ratio: number } {
+  const orientation = orientationForEdge(currentEdge);
+  if (orientation === 'horizontal') {
+    if (pressure.left <= 0 && pressure.right <= 0) return { edge: null, ratio: 0 };
+    if (pressure.left >= pressure.right) {
+      return { edge: 'left', ratio: Math.min(1, pressure.left / DOCK_EDGE_FLIP_PRESSURE_PX) };
+    }
+    return { edge: 'right', ratio: Math.min(1, pressure.right / DOCK_EDGE_FLIP_PRESSURE_PX) };
+  }
+  if (pressure.top <= 0 && pressure.bottom <= 0) return { edge: null, ratio: 0 };
+  if (pressure.top >= pressure.bottom) {
+    return { edge: 'top', ratio: Math.min(1, pressure.top / DOCK_EDGE_FLIP_PRESSURE_PX) };
+  }
+  return { edge: 'bottom', ratio: Math.min(1, pressure.bottom / DOCK_EDGE_FLIP_PRESSURE_PX) };
+}
+
 let safeInsetProbeEl: HTMLDivElement | null = null;
 
 /**
@@ -94,8 +143,10 @@ export function getSafeBounds(vp: ViewportRect) {
  * Determines the dock edge & orientation while dragging.
  * - Same-orientation inversion (left <-> right when vertical, top <-> bottom when horizontal)
  *   happens immediately whenever the bar touches the opposite edge (no room on the outside).
- * - Cross-orientation flip (horizontal <-> vertical) requires BOTH the bar to touch that side
- *   AND the pointer to reach the edge band, with corner hysteresis so corners never oscillate.
+ * - Cross-orientation flip (horizontal <-> vertical) triggers when the bar's edge is pushed
+ *   firmly into that side of the viewport (accumulated wall pressure >= DOCK_EDGE_FLIP_PRESSURE_PX)
+ *   even if the pointer is far from the wall (e.g. holding the opposite handle), OR when the
+ *   pointer itself presses into the edge bezel.
  */
 export function detectDockEdgeForDrag(
   clampedLeft: number,
@@ -106,6 +157,7 @@ export function detectDockEdgeForDrag(
   pointerY: number,
   vp: ViewportRect,
   currentEdge: DockEdge,
+  edgePressure?: Partial<DockEdgePressure>,
 ): DockEdge {
   const { minX, maxX, minY, maxY } = getSafeBounds(vp);
   const clampedRight = clampedLeft + width;
@@ -123,15 +175,41 @@ export function detectDockEdgeForDrag(
   const touchTop = clampedTop <= minY + touchTol;
   const touchBottom = clampedBottom >= maxY - touchTol;
 
-  // Edge band narrower than the 66px bar thickness so flipping never teleports away from the pointer
+  const hasPressureData = edgePressure !== undefined;
+  const pushLeft = edgePressure?.left ?? 0;
+  const pushRight = edgePressure?.right ?? 0;
+  const pushTop = edgePressure?.top ?? 0;
+  const pushBottom = edgePressure?.bottom ?? 0;
+
+  // Edge band narrower than the 66px bar thickness so bezel presses feel crisp without corner oscillation
   const flipZone = 42;
+  const bezelZone = 16;
   const cornerHysteresis = 16;
 
   if (currentOrientation === 'horizontal') {
     const dCurAxis = Math.min(dTop, dBottom);
-    const canFlipLeft = touchLeft && dLeft <= flipZone && dLeft + cornerHysteresis < dCurAxis;
-    const canFlipRight = touchRight && dRight <= flipZone && dRight + cornerHysteresis < dCurAxis;
+    const curAxisPush = Math.max(pushTop, pushBottom);
+    const pressureFlipLeft =
+      touchLeft && pushLeft >= DOCK_EDGE_FLIP_PRESSURE_PX && pushLeft > curAxisPush;
+    const pressureFlipRight =
+      touchRight && pushRight >= DOCK_EDGE_FLIP_PRESSURE_PX && pushRight > curAxisPush;
+    const pointerFlipLeft =
+      touchLeft &&
+      dLeft + cornerHysteresis < dCurAxis &&
+      (hasPressureData
+        ? dLeft <= bezelZone && pushLeft >= DOCK_BEZEL_MIN_PUSH_PX && pushLeft > curAxisPush
+        : dLeft <= flipZone);
+    const pointerFlipRight =
+      touchRight &&
+      dRight + cornerHysteresis < dCurAxis &&
+      (hasPressureData
+        ? dRight <= bezelZone && pushRight >= DOCK_BEZEL_MIN_PUSH_PX && pushRight > curAxisPush
+        : dRight <= flipZone);
+
+    const canFlipLeft = pressureFlipLeft || pointerFlipLeft;
+    const canFlipRight = pressureFlipRight || pointerFlipRight;
     if (canFlipLeft && canFlipRight) {
+      if (pushLeft !== pushRight) return pushLeft > pushRight ? 'left' : 'right';
       return dLeft <= dRight ? 'left' : 'right';
     }
     if (canFlipLeft) return 'left';
@@ -146,9 +224,28 @@ export function detectDockEdgeForDrag(
 
   // Currently vertical
   const dCurAxis = Math.min(dLeft, dRight);
-  const canFlipTop = touchTop && dTop <= flipZone && dTop + cornerHysteresis < dCurAxis;
-  const canFlipBottom = touchBottom && dBottom <= flipZone && dBottom + cornerHysteresis < dCurAxis;
+  const curAxisPush = Math.max(pushLeft, pushRight);
+  const pressureFlipTop =
+    touchTop && pushTop >= DOCK_EDGE_FLIP_PRESSURE_PX && pushTop > curAxisPush;
+  const pressureFlipBottom =
+    touchBottom && pushBottom >= DOCK_EDGE_FLIP_PRESSURE_PX && pushBottom > curAxisPush;
+  const pointerFlipTop =
+    touchTop &&
+    dTop + cornerHysteresis < dCurAxis &&
+    (hasPressureData
+      ? dTop <= bezelZone && pushTop >= DOCK_BEZEL_MIN_PUSH_PX && pushTop > curAxisPush
+      : dTop <= flipZone);
+  const pointerFlipBottom =
+    touchBottom &&
+    dBottom + cornerHysteresis < dCurAxis &&
+    (hasPressureData
+      ? dBottom <= bezelZone && pushBottom >= DOCK_BEZEL_MIN_PUSH_PX && pushBottom > curAxisPush
+      : dBottom <= flipZone);
+
+  const canFlipTop = pressureFlipTop || pointerFlipTop;
+  const canFlipBottom = pressureFlipBottom || pointerFlipBottom;
   if (canFlipTop && canFlipBottom) {
+    if (pushTop !== pushBottom) return pushTop > pushBottom ? 'top' : 'bottom';
     return dTop <= dBottom ? 'top' : 'bottom';
   }
   if (canFlipTop) return 'top';

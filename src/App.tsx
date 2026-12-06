@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { create } from '@bufbuild/protobuf';
 import {
   BookOpen,
+  ClipboardPaste,
   Download,
   FilePlus2,
   ImagePlus,
@@ -60,8 +61,17 @@ import {
   type PopoverAnchor,
 } from './lib/nativeBridge';
 import { parseAppRoute, pushAppRoute, type AppRoute } from './lib/appRoutes';
+import {
+  penInteraction,
+  shouldDismissPopoversOnOutsidePointerDown,
+} from './lib/pencilInteraction';
 import { renderArtworkPreviewCanvas } from './lib/artworkEngine';
 import { normalizeHex } from './lib/color';
+import {
+  extractFileFromClipboardData,
+  readFileFromAsyncClipboard,
+  resolveImportedSheetTitle,
+} from './lib/clipboardImport';
 import {
   convertUploadedFileToSvg,
   fetchRemoteSheetAsLineArt,
@@ -95,6 +105,7 @@ import {
   createNewArtwork,
   decodeBackupBytes,
   deleteArtwork,
+  extractArtworkUsedColors,
   listArtworks,
   needsBaseSvgBackfill,
   saveArtwork,
@@ -406,6 +417,10 @@ export function App() {
     });
   }, []);
   const [pencilOnly, setPencilOnly] = useState(false);
+
+  // Install global Apple Pencil priority & tap-to-click bridge so resting a wrist on the
+  // drawing area never suppresses Pencil taps on buttons or lets the wrist interfere with controls
+  useEffect(() => penInteraction.install(), []);
   const [soundEnabled, setSoundEnabled] = useState<boolean>(() => readSoundPreference());
   const [themePref, setThemePref] = useState<ThemePreference>(() => readThemePreference());
   const [isReplaying, setIsReplaying] = useState(false);
@@ -1635,12 +1650,16 @@ export function App() {
         updatePagePalette(next);
         setColor(norm);
         setSelectedSwatchIndex(index);
+        setEyedropperActive(false);
+        setActiveDockTool((prev) =>
+          prev === 'eraser' ? (traceMode ? 'pencil' : 'marker') : prev,
+        );
         if (!silent) {
           showToast(`Updated color #${index + 1}`);
         }
       }
     },
-    [activePalette, updatePagePalette, showToast],
+    [activePalette, traceMode, updatePagePalette, showToast],
   );
 
   const handleAddSwatch = useCallback(
@@ -2331,10 +2350,13 @@ export function App() {
   const menuImportRef = useRef<HTMLInputElement>(null);
 
   const handleFileDrop = useCallback(
-    async (file: File) => {
+    async (file: File, source: 'drop' | 'paste' = 'drop') => {
       try {
         const bytes = new Uint8Array(await file.arrayBuffer());
         if (isZipBytes(bytes)) {
+          setCreditsOpen(false);
+          setAboutOpen(false);
+          closeAllPopovers();
           await handleImportArchive(file);
           return;
         }
@@ -2345,6 +2367,9 @@ export function App() {
             const patched = await embedArtworkInPng(bytes, stamped);
             await saveArtworkPngFile(stamped, patched);
             await refreshSavedList();
+            setCreditsOpen(false);
+            setAboutOpen(false);
+            closeAllPopovers();
             handleSelectSaved(stamped);
             showToast(`Opened "${stamped.sheetTitle}" from PNG`);
             return;
@@ -2359,24 +2384,37 @@ export function App() {
           lower.endsWith('.pb') ||
           lower.endsWith('.bin')
         ) {
+          setCreditsOpen(false);
+          setAboutOpen(false);
+          closeAllPopovers();
           await handleImportArchive(file);
           return;
         }
 
         if (
           file.type.startsWith('image/') ||
-          /\.(png|jpe?g|webp|svg)$/i.test(lower)
+          /\.(png|jpe?g|webp|svg|gif)$/i.test(lower)
         ) {
           const svg = await convertUploadedFileToSvg(file);
-          const cleanName =
-            file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim() || 'Custom Page';
+          const cleanName = resolveImportedSheetTitle(file.name, source);
+          setCreditsOpen(false);
+          setAboutOpen(false);
+          closeAllPopovers();
           handleUploadCustomSheet(cleanName, svg);
           return;
         }
 
-        showToast('Drop a saved PNG, backup file, or image to open it');
+        showToast(
+          source === 'paste'
+            ? 'Copy an image or saved PNG to paste it onto a page'
+            : 'Drop a saved PNG, backup file, or image to open it',
+        );
       } catch {
-        showToast('Could not open that dropped file');
+        showToast(
+          source === 'paste'
+            ? 'Could not open that pasted image'
+            : 'Could not open that dropped file',
+        );
       }
     },
     [
@@ -2385,9 +2423,53 @@ export function App() {
       handleImportArchive,
       handleUploadCustomSheet,
       attachBaseSvgForPersistence,
+      closeAllPopovers,
       showToast,
     ],
   );
+
+  // Global clipboard paste (Cmd+V / Ctrl+V / Edit > Paste) works just like drag-and-drop
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent) => {
+      const target = e.target;
+      if (
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        target instanceof HTMLSelectElement ||
+        (target instanceof HTMLElement && target.isContentEditable)
+      ) {
+        return;
+      }
+      const file = extractFileFromClipboardData(e.clipboardData);
+      if (!file) return;
+      e.preventDefault();
+      void handleFileDrop(file, 'paste');
+    };
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
+  }, [handleFileDrop]);
+
+  const handlePasteFromMenu = useCallback(async () => {
+    setMenuOpen(false);
+    if (
+      typeof navigator === 'undefined' ||
+      !navigator.clipboard ||
+      typeof navigator.clipboard.read !== 'function'
+    ) {
+      showToast('Press Cmd+V or Ctrl+V to paste an image');
+      return;
+    }
+    try {
+      const file = await readFileFromAsyncClipboard();
+      if (!file) {
+        showToast('No image found on the clipboard');
+        return;
+      }
+      await handleFileDrop(file, 'paste');
+    } catch {
+      showToast('Clipboard access blocked. Try Cmd+V or Ctrl+V to paste');
+    }
+  }, [handleFileDrop, showToast]);
 
   const togglePencilOnly = useCallback(() => {
     setPencilOnly((prev) => {
@@ -2416,6 +2498,10 @@ export function App() {
   const currentSheet = resolveSheetById(artwork.sheetId);
   const { strokes, fills } = countArtworkOps(artwork);
   const totalSteps = strokes + fills;
+  const pictureColors = useMemo(
+    () => extractArtworkUsedColors(artwork),
+    [artwork.operations, artwork.cursor],
+  );
 
   const popoverViewport = readViewportRect();
 
@@ -2525,8 +2611,17 @@ export function App() {
     <div
       ref={shellRef}
       className="notes-shell"
-      onPointerDown={() => {
-        if (colorPickerOpen || toolOptionsOpen || guidePopoverOpen || menuOpen) {
+      onPointerDown={(e) => {
+        if (
+          (colorPickerOpen || toolOptionsOpen || guidePopoverOpen || menuOpen) &&
+          shouldDismissPopoversOnOutsidePointerDown({
+            pencilOnly,
+            pointerType: e.pointerType,
+            width: e.width,
+            height: e.height,
+            penActive: penInteraction.isPenActive(),
+          })
+        ) {
           closeAllPopovers();
         }
       }}
@@ -2672,9 +2767,11 @@ export function App() {
           guideVisible={guideVisible}
           eyedropperActive={eyedropperActive}
           pencilOnly={pencilOnly}
+          controlsOpen={colorPickerOpen || toolOptionsOpen || guidePopoverOpen || menuOpen}
           suspended={galleryOpen || creditsOpen || aboutOpen}
           onCommitOperation={handleCommitOperation}
           onPickColor={(hex) => {
+            setEyedropperActive(false);
             if (editingSwatchIndex !== null) {
               handleReplaceSwatch(editingSwatchIndex, hex);
               setEditingSwatchIndex(null);
@@ -2729,6 +2826,7 @@ export function App() {
           guideVisible={guideVisible}
           guideOpacity={guideOpacity}
           guidePopoverOpen={guidePopoverOpen}
+          pencilOnly={pencilOnly}
           onChangeDockAnchor={handleChangeDockAnchor}
           onDockRectChange={setDockRect}
           onSelectTool={handleSelectDockTool}
@@ -2780,6 +2878,7 @@ export function App() {
           color={color}
           brushSize={activeBrushSize}
           opacity={activeOpacity}
+          pencilOnly={pencilOnly}
           style={makeDockedPopoverStyle(310, activeDockTool === 'fill' ? 168 : 268)}
           onChangeSize={handleChangeCurrentToolSize}
           onChangeOpacity={handleChangeCurrentToolOpacity}
@@ -2792,6 +2891,7 @@ export function App() {
         <TraceGuidePopover
           guideVisible={guideVisible}
           guideOpacity={guideOpacity}
+          pencilOnly={pencilOnly}
           style={makeDockedPopoverStyle(282, 210)}
           onToggleVisible={() => setGuideVisible((prev) => !prev)}
           onChangeOpacity={setGuideOpacity}
@@ -2803,11 +2903,14 @@ export function App() {
       {colorPickerOpen && (
         <ColorPickerPopover
           color={color}
+          paletteColors={activePalette}
+          pictureColors={pictureColors}
           recentColors={recentColors}
           editingSwatchIndex={editingSwatchIndex}
           canRemoveSwatch={activePalette.length > 3}
           sheetTitle={artwork.sheetTitle}
-          style={makeDockedPopoverStyle(326, recentColors.length > 0 ? 452 : 396)}
+          pencilOnly={pencilOnly}
+          style={makeDockedPopoverStyle(326, recentColors.length > 0 ? 446 : 404)}
           onChange={(hex) => {
             if (editingSwatchIndex !== null) {
               handleReplaceSwatch(editingSwatchIndex, hex, true);
@@ -2984,6 +3087,18 @@ export function App() {
           >
             <ImagePlus size={17} />
             <span>Import Image</span>
+          </button>
+
+          <button
+            type="button"
+            className="menu-item"
+            role="menuitem"
+            onClick={() => {
+              void handlePasteFromMenu();
+            }}
+          >
+            <ClipboardPaste size={17} />
+            <span>Paste Image</span>
           </button>
 
           <button
