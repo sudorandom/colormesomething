@@ -21,6 +21,69 @@
     "adapted": false
   },
   {
+    "id": "people-powerpuff-bubbles",
+    "title": "Powerpuff Bubbles",
+    "category": "people",
+    "difficulty": "easy",
+    "suggestedColors": [
+      "#38BDF8",
+      "#FFE14D",
+      "#FDBA74",
+      "#EC4899",
+      "#2563EB",
+      "#2B2D42"
+    ],
+    "svgUrl": "/sheets/people-powerpuff-bubbles.svg",
+    "sourceName": "Hand-Drawn Original",
+    "author": "colormesomething.com",
+    "license": "Fan Art",
+    "licenseUrl": "",
+    "sourceUrl": "https://colormesomething.com/sheets/people-powerpuff-bubbles.svg",
+    "adapted": true
+  },
+  {
+    "id": "people-powerpuff-buttercup",
+    "title": "Powerpuff Buttercup",
+    "category": "people",
+    "difficulty": "easy",
+    "suggestedColors": [
+      "#2B9348",
+      "#8AC926",
+      "#2B2D42",
+      "#FDBA74",
+      "#EC4899",
+      "#FFE14D"
+    ],
+    "svgUrl": "/sheets/people-powerpuff-buttercup.svg",
+    "sourceName": "Hand-Drawn Original",
+    "author": "colormesomething.com",
+    "license": "Fan Art",
+    "licenseUrl": "",
+    "sourceUrl": "https://colormesomething.com/sheets/people-powerpuff-buttercup.svg",
+    "adapted": true
+  },
+  {
+    "id": "people-powerpuff-blossom",
+    "title": "Powerpuff Blossom",
+    "category": "people",
+    "difficulty": "easy",
+    "suggestedColors": [
+      "#EC4899",
+      "#E63946",
+      "#F77F00",
+      "#FDBA74",
+      "#F9A8D4",
+      "#2B2D42"
+    ],
+    "svgUrl": "/sheets/people-powerpuff-blossom.svg",
+    "sourceName": "Hand-Drawn Original",
+    "author": "colormesomething.com",
+    "license": "Fan Art",
+    "licenseUrl": "",
+    "sourceUrl": "https://colormesomething.com/sheets/people-powerpuff-blossom.svg",
+    "adapted": true
+  },
+  {
     "id": "space-rocket-moon",
     "title": "Rocket Ship & Smiling Moon",
     "category": "space",

@@ -10,6 +10,7 @@ import {
 import {
   base64ToUint8Array,
   decodeEmbeddedArtworkText,
+  decodeEmbeddedArtworkZtxt,
   extractArtworkFromPng,
   uint8ArrayToBase64,
 } from './pngArtwork';
@@ -201,21 +202,27 @@ async function extractArtworkFromPngFile(file: File): Promise<SavedArtwork | nul
       headerBytes[7],
     );
 
-    if (type === 'tEXt' && length > 0 && offset + 12 + length <= file.size) {
+    if ((type === 'zTXt' || type === 'tEXt') && length > 0 && offset + 12 + length <= file.size) {
       const payload = new Uint8Array(await file.slice(offset + 8, offset + 8 + length).arrayBuffer());
       const nullIdx = payload.indexOf(0);
       if (nullIdx > 0) {
         const keyword = String.fromCharCode(...payload.subarray(0, nullIdx));
         if (keyword === 'squirrel-coloring-v1') {
-          const textBytes = payload.subarray(nullIdx + 1);
-          const chunkSize = 0x8000;
-          const parts: string[] = [];
-          for (let i = 0; i < textBytes.length; i += chunkSize) {
-            parts.push(
-              String.fromCharCode(...textBytes.subarray(i, Math.min(i + chunkSize, textBytes.length))),
-            );
+          if (type === 'zTXt') {
+            if (nullIdx + 1 < payload.length && payload[nullIdx + 1] === 0) {
+              return decodeEmbeddedArtworkZtxt(payload.subarray(nullIdx + 2));
+            }
+          } else {
+            const textBytes = payload.subarray(nullIdx + 1);
+            const chunkSize = 0x8000;
+            const parts: string[] = [];
+            for (let i = 0; i < textBytes.length; i += chunkSize) {
+              parts.push(
+                String.fromCharCode(...textBytes.subarray(i, Math.min(i + chunkSize, textBytes.length))),
+              );
+            }
+            return decodeEmbeddedArtworkText(parts.join(''));
           }
-          return decodeEmbeddedArtworkText(parts.join(''));
         }
       }
     }

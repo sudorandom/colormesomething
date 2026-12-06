@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file coloring/v1/artwork.proto.
  */
 export const file_coloring_v1_artwork: GenFile = /*@__PURE__*/
-  fileDesc("Chljb2xvcmluZy92MS9hcnR3b3JrLnByb3RvEgtjb2xvcmluZy52MSJhCgtTdHJva2VQb2ludBIJCgF4GAEgASgCEgkKAXkYAiABKAISEAoIcHJlc3N1cmUYAyABKAISDAoEdGlsdBgEIAEoAhINCgVkdF9tcxgFIAEoAhINCgV0d2lzdBgGIAEoAiKeAQoPU3Ryb2tlT3BlcmF0aW9uEiUKBHRvb2wYASABKA4yFy5jb2xvcmluZy52MS5TdHJva2VUb29sEg0KBWNvbG9yGAIgASgJEg8KB29wYWNpdHkYAyABKAISDAoEc2l6ZRgEIAEoAhIMCgRzZWVkGAUgASgNEigKBnBvaW50cxgGIAMoCzIYLmNvbG9yaW5nLnYxLlN0cm9rZVBvaW50Il8KDUZpbGxPcGVyYXRpb24SCQoBeBgBIAEoAhIJCgF5GAIgASgCEg0KBWNvbG9yGAMgASgJEg8KB29wYWNpdHkYBCABKAISGAoQZHluYW1pY19ib3VuZGFyeRgFIAEoCCKaAQoQRHJhd2luZ09wZXJhdGlvbhIKCgJpZBgBIAEoCRIUCgx0aW1lc3RhbXBfbXMYAiABKAMSLgoGc3Ryb2tlGAMgASgLMhwuY29sb3JpbmcudjEuU3Ryb2tlT3BlcmF0aW9uSAASKgoEZmlsbBgEIAEoCzIaLmNvbG9yaW5nLnYxLkZpbGxPcGVyYXRpb25IAEIICgZhY3Rpb24izAEKDFNhdmVNZXRhZGF0YRIaChJjcmVhdGVkX2J5X3ZlcnNpb24YASABKAkSHwoXbGFzdF93cml0dGVuX2J5X3ZlcnNpb24YAiABKAkSHAoUbGFzdF9yZWFkX2J5X3ZlcnNpb24YAyABKAkSFwoPbGFzdF9yZWFkX2F0X21zGAQgASgDEhIKCnNhdmVfY291bnQYBSABKA0SHQoVbGFzdF93cml0dGVuX3BsYXRmb3JtGAYgASgJEhUKDXNlZW5fdmVyc2lvbnMYByADKAkipQIKDFNhdmVkQXJ0d29yaxIKCgJpZBgBIAEoCRIQCghzaGVldF9pZBgCIAEoCRITCgtzaGVldF90aXRsZRgDIAEoCRIYChBjdXN0b21fc2hlZXRfc3ZnGAQgASgJEjEKCm9wZXJhdGlvbnMYBSADKAsyHS5jb2xvcmluZy52MS5EcmF3aW5nT3BlcmF0aW9uEg4KBmN1cnNvchgGIAEoDRIVCg1jcmVhdGVkX2F0X21zGAcgASgDEhUKDXVwZGF0ZWRfYXRfbXMYCCABKAMSEgoKdHJhY2VfbW9kZRgJIAEoCBIWCg5wYWxldHRlX2NvbG9ycxgKIAMoCRIrCghtZXRhZGF0YRgLIAEoCzIZLmNvbG9yaW5nLnYxLlNhdmVNZXRhZGF0YSKPAQoTQ29sb3JpbmdCb29rQXJjaGl2ZRIWCg5zY2hlbWFfdmVyc2lvbhgBIAEoDRIrCghhcnR3b3JrcxgCIAMoCzIZLmNvbG9yaW5nLnYxLlNhdmVkQXJ0d29yaxIbChNleHBvcnRlZF9ieV92ZXJzaW9uGAMgASgJEhYKDmV4cG9ydGVkX2F0X21zGAQgASgDKp4BCgpTdHJva2VUb29sEhsKF1NUUk9LRV9UT09MX1VOU1BFQ0lGSUVEEAASFgoSU1RST0tFX1RPT0xfTUFSS0VSEAESFgoSU1RST0tFX1RPT0xfQ1JBWU9OEAISFgoSU1RST0tFX1RPT0xfRVJBU0VSEAMSFgoSU1RST0tFX1RPT0xfUEVOQ0lMEAQSEwoPU1RST0tFX1RPT0xfUEVOEAViBnByb3RvMw");
+  fileDesc("Chljb2xvcmluZy92MS9hcnR3b3JrLnByb3RvEgtjb2xvcmluZy52MSJhCgtTdHJva2VQb2ludBIJCgF4GAEgASgCEgkKAXkYAiABKAISEAoIcHJlc3N1cmUYAyABKAISDAoEdGlsdBgEIAEoAhINCgVkdF9tcxgFIAEoAhINCgV0d2lzdBgGIAEoAiLnAQoSUGFja2VkU3Ryb2tlUG9pbnRzEhMKC2Nvb3JkX3NjYWxlGAEgASgNEhIKCmF0dHJfc2NhbGUYAiABKA0SDQoFY291bnQYAyABKA0SCwoDZGR4GAQgAygREgsKA2RkeRgFIAMoERIKCgJkcBgGIAMoERINCgVkdGlsdBgHIAMoERINCgVkdF9tcxgIIAMoDRIOCgZkdHdpc3QYCSADKBESGAoQZGVmYXVsdF9wcmVzc3VyZRgKIAEoDRIUCgxkZWZhdWx0X3RpbHQYCyABKA0SFQoNZGVmYXVsdF90d2lzdBgMIAEoDSLWAQoPU3Ryb2tlT3BlcmF0aW9uEiUKBHRvb2wYASABKA4yFy5jb2xvcmluZy52MS5TdHJva2VUb29sEg0KBWNvbG9yGAIgASgJEg8KB29wYWNpdHkYAyABKAISDAoEc2l6ZRgEIAEoAhIMCgRzZWVkGAUgASgNEigKBnBvaW50cxgGIAMoCzIYLmNvbG9yaW5nLnYxLlN0cm9rZVBvaW50EjYKDXBhY2tlZF9wb2ludHMYByABKAsyHy5jb2xvcmluZy52MS5QYWNrZWRTdHJva2VQb2ludHMiXwoNRmlsbE9wZXJhdGlvbhIJCgF4GAEgASgCEgkKAXkYAiABKAISDQoFY29sb3IYAyABKAkSDwoHb3BhY2l0eRgEIAEoAhIYChBkeW5hbWljX2JvdW5kYXJ5GAUgASgIIpoBChBEcmF3aW5nT3BlcmF0aW9uEgoKAmlkGAEgASgJEhQKDHRpbWVzdGFtcF9tcxgCIAEoAxIuCgZzdHJva2UYAyABKAsyHC5jb2xvcmluZy52MS5TdHJva2VPcGVyYXRpb25IABIqCgRmaWxsGAQgASgLMhouY29sb3JpbmcudjEuRmlsbE9wZXJhdGlvbkgAQggKBmFjdGlvbiLMAQoMU2F2ZU1ldGFkYXRhEhoKEmNyZWF0ZWRfYnlfdmVyc2lvbhgBIAEoCRIfChdsYXN0X3dyaXR0ZW5fYnlfdmVyc2lvbhgCIAEoCRIcChRsYXN0X3JlYWRfYnlfdmVyc2lvbhgDIAEoCRIXCg9sYXN0X3JlYWRfYXRfbXMYBCABKAMSEgoKc2F2ZV9jb3VudBgFIAEoDRIdChVsYXN0X3dyaXR0ZW5fcGxhdGZvcm0YBiABKAkSFQoNc2Vlbl92ZXJzaW9ucxgHIAMoCSKlAgoMU2F2ZWRBcnR3b3JrEgoKAmlkGAEgASgJEhAKCHNoZWV0X2lkGAIgASgJEhMKC3NoZWV0X3RpdGxlGAMgASgJEhgKEGN1c3RvbV9zaGVldF9zdmcYBCABKAkSMQoKb3BlcmF0aW9ucxgFIAMoCzIdLmNvbG9yaW5nLnYxLkRyYXdpbmdPcGVyYXRpb24SDgoGY3Vyc29yGAYgASgNEhUKDWNyZWF0ZWRfYXRfbXMYByABKAMSFQoNdXBkYXRlZF9hdF9tcxgIIAEoAxISCgp0cmFjZV9tb2RlGAkgASgIEhYKDnBhbGV0dGVfY29sb3JzGAogAygJEisKCG1ldGFkYXRhGAsgASgLMhkuY29sb3JpbmcudjEuU2F2ZU1ldGFkYXRhIo8BChNDb2xvcmluZ0Jvb2tBcmNoaXZlEhYKDnNjaGVtYV92ZXJzaW9uGAEgASgNEisKCGFydHdvcmtzGAIgAygLMhkuY29sb3JpbmcudjEuU2F2ZWRBcnR3b3JrEhsKE2V4cG9ydGVkX2J5X3ZlcnNpb24YAyABKAkSFgoOZXhwb3J0ZWRfYXRfbXMYBCABKAMqngEKClN0cm9rZVRvb2wSGwoXU1RST0tFX1RPT0xfVU5TUEVDSUZJRUQQABIWChJTVFJPS0VfVE9PTF9NQVJLRVIQARIWChJTVFJPS0VfVE9PTF9DUkFZT04QAhIWChJTVFJPS0VfVE9PTF9FUkFTRVIQAxIWChJTVFJPS0VfVE9PTF9QRU5DSUwQBBITCg9TVFJPS0VfVE9PTF9QRU4QBWIGcHJvdG8z");
 
 /**
  * Normalized point along a freehand stroke.
@@ -66,6 +66,108 @@ export const StrokePointSchema: GenMessage<StrokePoint> = /*@__PURE__*/
   messageDesc(file_coloring_v1_artwork, 0);
 
 /**
+ * Compact, quantized delta-encoded representation of a stroke's point stream.
+ * Coordinates use 2nd-order delta encoding on a fixed-point grid (`coord_scale`)
+ * so smooth segments cluster near zero and compress tightly with varints + zlib.
+ * Attribute streams (pressure, tilt, dt_ms, twist) are omitted when unused by
+ * the tool or constant across the stroke (falling back to default_* scalars).
+ *
+ * @generated from message coloring.v1.PackedStrokePoints
+ */
+export type PackedStrokePoints = Message<"coloring.v1.PackedStrokePoints"> & {
+  /**
+   * Fixed-point grid scale for normalized x and y (e.g. 16384 -> ~0.07px at 1200px).
+   *
+   * @generated from field: uint32 coord_scale = 1;
+   */
+  coordScale: number;
+
+  /**
+   * Fixed-point scale for normalized pressure and tilt (e.g. 255).
+   *
+   * @generated from field: uint32 attr_scale = 2;
+   */
+  attrScale: number;
+
+  /**
+   * Total number of points encoded.
+   *
+   * @generated from field: uint32 count = 3;
+   */
+  count: number;
+
+  /**
+   * 2nd-order delta-encoded x coordinates (i=0: qx[0]; i>=1: dx - prev_dx).
+   *
+   * @generated from field: repeated sint32 ddx = 4;
+   */
+  ddx: number[];
+
+  /**
+   * 2nd-order delta-encoded y coordinates (i=0: qy[0]; i>=1: dy - prev_dy).
+   *
+   * @generated from field: repeated sint32 ddy = 5;
+   */
+  ddy: number[];
+
+  /**
+   * 1st-order delta-encoded pressure in [0, attr_scale]; empty when constant.
+   *
+   * @generated from field: repeated sint32 dp = 6;
+   */
+  dp: number[];
+
+  /**
+   * 1st-order delta-encoded tilt in [0, attr_scale]; empty when constant or unused.
+   *
+   * @generated from field: repeated sint32 dtilt = 7;
+   */
+  dtilt: number[];
+
+  /**
+   * Rounded elapsed milliseconds per point; empty when unused (non-PEN tools).
+   *
+   * @generated from field: repeated uint32 dt_ms = 8;
+   */
+  dtMs: number[];
+
+  /**
+   * 1st-order delta-encoded barrel roll degrees; empty when constant or unused.
+   *
+   * @generated from field: repeated sint32 dtwist = 9;
+   */
+  dtwist: number[];
+
+  /**
+   * Constant scaled pressure fallback when `dp` is empty.
+   *
+   * @generated from field: uint32 default_pressure = 10;
+   */
+  defaultPressure: number;
+
+  /**
+   * Constant scaled tilt fallback when `dtilt` is empty.
+   *
+   * @generated from field: uint32 default_tilt = 11;
+   */
+  defaultTilt: number;
+
+  /**
+   * Constant twist degrees fallback when `dtwist` is empty.
+   *
+   * @generated from field: uint32 default_twist = 12;
+   */
+  defaultTwist: number;
+};
+
+/**
+ * Describes the message coloring.v1.PackedStrokePoints.
+ * Use `create(PackedStrokePointsSchema)` to create a new message.
+ */
+export const PackedStrokePointsSchema: GenMessage<PackedStrokePoints> = /*@__PURE__*/
+  messageDesc(file_coloring_v1_artwork, 1);
+
+/**
  * @generated from message coloring.v1.StrokeOperation
  */
 export type StrokeOperation = Message<"coloring.v1.StrokeOperation"> & {
@@ -106,6 +208,13 @@ export type StrokeOperation = Message<"coloring.v1.StrokeOperation"> & {
    * @generated from field: repeated coloring.v1.StrokePoint points = 6;
    */
   points: StrokePoint[];
+
+  /**
+   * Compact quantized delta-encoded points (preferred for storage; hydrated into `points` on decode).
+   *
+   * @generated from field: coloring.v1.PackedStrokePoints packed_points = 7;
+   */
+  packedPoints?: PackedStrokePoints | undefined;
 };
 
 /**
@@ -113,7 +222,7 @@ export type StrokeOperation = Message<"coloring.v1.StrokeOperation"> & {
  * Use `create(StrokeOperationSchema)` to create a new message.
  */
 export const StrokeOperationSchema: GenMessage<StrokeOperation> = /*@__PURE__*/
-  messageDesc(file_coloring_v1_artwork, 1);
+  messageDesc(file_coloring_v1_artwork, 2);
 
 /**
  * @generated from message coloring.v1.FillOperation
@@ -159,7 +268,7 @@ export type FillOperation = Message<"coloring.v1.FillOperation"> & {
  * Use `create(FillOperationSchema)` to create a new message.
  */
 export const FillOperationSchema: GenMessage<FillOperation> = /*@__PURE__*/
-  messageDesc(file_coloring_v1_artwork, 2);
+  messageDesc(file_coloring_v1_artwork, 3);
 
 /**
  * @generated from message coloring.v1.DrawingOperation
@@ -198,7 +307,7 @@ export type DrawingOperation = Message<"coloring.v1.DrawingOperation"> & {
  * Use `create(DrawingOperationSchema)` to create a new message.
  */
 export const DrawingOperationSchema: GenMessage<DrawingOperation> = /*@__PURE__*/
-  messageDesc(file_coloring_v1_artwork, 3);
+  messageDesc(file_coloring_v1_artwork, 4);
 
 /**
  * Debugging and provenance metadata recorded alongside a saved artwork.
@@ -261,7 +370,7 @@ export type SaveMetadata = Message<"coloring.v1.SaveMetadata"> & {
  * Use `create(SaveMetadataSchema)` to create a new message.
  */
 export const SaveMetadataSchema: GenMessage<SaveMetadata> = /*@__PURE__*/
-  messageDesc(file_coloring_v1_artwork, 4);
+  messageDesc(file_coloring_v1_artwork, 5);
 
 /**
  * Persisted coloring artwork. Stores only the ordered sequence of strokes and fills,
@@ -344,7 +453,7 @@ export type SavedArtwork = Message<"coloring.v1.SavedArtwork"> & {
  * Use `create(SavedArtworkSchema)` to create a new message.
  */
 export const SavedArtworkSchema: GenMessage<SavedArtwork> = /*@__PURE__*/
-  messageDesc(file_coloring_v1_artwork, 5);
+  messageDesc(file_coloring_v1_artwork, 6);
 
 /**
  * Container message for exporting/importing a user's local coloring book archive.
@@ -382,7 +491,7 @@ export type ColoringBookArchive = Message<"coloring.v1.ColoringBookArchive"> & {
  * Use `create(ColoringBookArchiveSchema)` to create a new message.
  */
 export const ColoringBookArchiveSchema: GenMessage<ColoringBookArchive> = /*@__PURE__*/
-  messageDesc(file_coloring_v1_artwork, 6);
+  messageDesc(file_coloring_v1_artwork, 7);
 
 /**
  * @generated from enum coloring.v1.StrokeTool

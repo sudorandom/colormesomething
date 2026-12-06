@@ -50,7 +50,15 @@ import {
   isPngBytes,
   PNG_ARTWORK_KEYWORD,
   PNG_SIGNATURE,
+  uint8ArrayToBase64,
 } from '../pngArtwork';
+import {
+  compactArtworkForStorage,
+  hydrateArtworkFromStorage,
+  packStrokePoints,
+  simplifyStrokePoints,
+  unpackStrokePoints,
+} from '../strokeCompression';
 import { buildCanonicalPngFilename } from '../pngStore';
 import { createZipArchive, extractZipArchive, isZipBytes } from '../zipArchive';
 import { resolveTheme } from '../theme';
@@ -1157,7 +1165,7 @@ function buildMinimal1x1Png(): Uint8Array {
 }
 
 describe('PNG embedded stroke data', () => {
-  it('embeds and round-trips SavedArtwork inside a valid PNG tEXt chunk before IEND', async () => {
+  it('embeds and round-trips SavedArtwork inside a valid PNG zTXt chunk before IEND', async () => {
     const basePng = buildMinimal1x1Png();
     expect(isPngBytes(basePng)).toBe(true);
     expect(await extractArtworkFromPng(basePng)).toBeNull();
@@ -1214,7 +1222,7 @@ describe('PNG embedded stroke data', () => {
       offset += 12 + len;
     }
     expect(offset).toBe(embeddedPng.length);
-    expect(chunkTypes).toEqual(['IHDR', 'IDAT', 'tEXt', 'IEND']);
+    expect(chunkTypes).toEqual(['IHDR', 'IDAT', 'zTXt', 'IEND']);
 
     const extracted = await extractArtworkFromPng(embeddedPng);
     expect(extracted).not.toBeNull();
@@ -1529,24 +1537,24 @@ describe('PNG embedded stroke data', () => {
     expect(decoded?.id).toBe(newerJournalA.id);
     expect(decoded?.cursor).toBe(1);
 
-    // Extract raw text chunk payload as Swift's NativePngStorage.extractEmbeddedText does
+    // Extract raw zTXt payload as Swift's NativePngStorage.extractEmbeddedText does (`ztxtb64:<b64>`)
     const view = new DataView(embeddedPng.buffer, embeddedPng.byteOffset, embeddedPng.byteLength);
     let offset = 8;
     let rawText = '';
     while (offset + 12 <= embeddedPng.length) {
       const len = view.getUint32(offset, false);
       const type = String.fromCharCode(...embeddedPng.subarray(offset + 4, offset + 8));
-      if (type === 'tEXt') {
+      if (type === 'zTXt') {
         const data = embeddedPng.subarray(offset + 8, offset + 8 + len);
         const nullIdx = data.indexOf(0);
         const kw = String.fromCharCode(...data.subarray(0, nullIdx));
-        if (kw === PNG_ARTWORK_KEYWORD) {
-          rawText = String.fromCharCode(...data.subarray(nullIdx + 1));
+        if (kw === PNG_ARTWORK_KEYWORD && data[nullIdx + 1] === 0) {
+          rawText = `ztxtb64:${uint8ArrayToBase64(data.subarray(nullIdx + 2))}`;
         }
       }
       offset += 12 + len;
     }
-    expect(rawText.startsWith('gzb64:')).toBe(true);
+    expect(rawText.startsWith('ztxtb64:')).toBe(true);
     const fromText = await decodeEmbeddedArtworkText(rawText);
     expect(fromText?.id).toBe(newerJournalA.id);
     expect(fromText?.operations.length).toBe(1);
@@ -2370,5 +2378,130 @@ describe('Marching Squares Bezier line-art vectorization', () => {
       ),
     ).toBe(false);
     expect(sent).toHaveLength(1);
+  });
+});
+
+describe('Compact stroke compression, delta packing, and legacy PNG compatibility', () => {
+  it('simplifies dense collinear strokes while preserving corners, pressure spikes, and Pen timing', () => {
+    // 100-point straight line with a pressure spike in the middle
+    const pts = Array.from({ length: 100 }, (_, i) => ({
+      x: 0.1 + (i / 99) * 0.8,
+      y: 0.5,
+      pressure: i === 50 ? 0.95 : 0.4,
+      tilt: 0.1,
+      dtMs: i === 0 ? 0 : 8,
+      twist: 0,
+    }));
+
+    const simplified = simplifyStrokePoints(pts, StrokeTool.PEN);
+    expect(simplified.length).toBeLessThan(15);
+    expect(simplified[0].x).toBeCloseTo(0.1, 6);
+    expect(simplified[simplified.length - 1].x).toBeCloseTo(0.9, 6);
+    // Preserves the pressure peak at x = 0.5
+    expect(simplified.some((p) => p.pressure > 0.9)).toBe(true);
+    // Preserves total elapsed time across dropped intermediate points
+    const totalDtBefore = pts.reduce((acc, p) => acc + p.dtMs, 0);
+    const totalDtAfter = simplified.reduce((acc, p) => acc + (p.dtMs ?? 0), 0);
+    expect(totalDtAfter).toBeCloseTo(totalDtBefore, 3);
+  });
+
+  it('packs and unpacks 2nd-order delta coordinates accurately and elides unused/constant streams', () => {
+    const markerPts = Array.from({ length: 60 }, (_, i) => ({
+      x: 0.1 + Math.cos(i * 0.08) * 0.25 + 0.3,
+      y: 0.5 + Math.sin(i * 0.08) * 0.25,
+      pressure: 0.65,
+      tilt: 0.3,
+      dtMs: 12,
+      twist: 45,
+    }));
+
+    const packedMarker = packStrokePoints(markerPts, StrokeTool.MARKER);
+    expect(packedMarker.count).toBe(60);
+    expect(packedMarker.dp).toHaveLength(0); // constant pressure elided
+    expect(packedMarker.dtilt).toHaveLength(0); // marker ignores tilt
+    expect(packedMarker.dtMs).toHaveLength(0); // marker ignores dtMs
+    expect(packedMarker.dtwist).toHaveLength(0); // marker ignores twist
+
+    const unpacked = unpackStrokePoints(packedMarker);
+    expect(unpacked).toHaveLength(60);
+    for (let i = 0; i < markerPts.length; i++) {
+      expect(Math.abs(unpacked[i].x - markerPts[i].x)).toBeLessThan(1 / 16384);
+      expect(Math.abs(unpacked[i].y - markerPts[i].y)).toBeLessThan(1 / 16384);
+      expect(unpacked[i].pressure).toBeCloseTo(0.65, 3);
+    }
+
+    // Pen preserves tilt, dtMs, and barrel roll twist
+    const penPts = [
+      { x: 0.2, y: 0.2, pressure: 0.3, tilt: 0.15, dtMs: 0, twist: 350 },
+      { x: 0.3, y: 0.25, pressure: 0.7, tilt: 0.45, dtMs: 14, twist: 10 },
+      { x: 0.45, y: 0.35, pressure: 0.5, tilt: 0.25, dtMs: 22, twist: 30 },
+    ];
+    const unpackedPen = unpackStrokePoints(packStrokePoints(penPts, StrokeTool.PEN));
+    expect(unpackedPen[0].twist).toBe(350);
+    expect(unpackedPen[1].twist).toBe(10);
+    expect(unpackedPen[2].twist).toBe(30);
+    expect(unpackedPen[1].dtMs).toBe(14);
+    expect(unpackedPen[2].dtMs).toBe(22);
+    expect(unpackedPen[1].tilt).toBeCloseTo(0.45, 3);
+  });
+
+  it('shrinks dense stroke PNGs dramatically vs legacy gzb64 ProtoJSON and still decodes legacy chunks', async () => {
+    const basePng = buildMinimal1x1Png();
+    const base = createNewArtwork({ sheetId: 'blank-page', sheetTitle: 'Dense Drawing' });
+    const ops = Array.from({ length: 12 }, (_, s) => {
+      const points = Array.from({ length: 400 }, (_, i) => {
+        const t = i / 399;
+        return {
+          x: 0.1 + t * 0.8,
+          y: 0.1 + s * 0.06 + Math.sin(t * Math.PI * 4) * 0.03,
+          pressure: 0.5 + Math.sin(t * Math.PI) * 0.35,
+          tilt: 0.2,
+          dtMs: i === 0 ? 0 : 8,
+          twist: 0,
+        };
+      });
+      return createStrokeOp({
+        tool: StrokeTool.PENCIL,
+        color: '#1C1C1E',
+        opacity: 1,
+        size: 0.02,
+        seed: 100 + s,
+        points,
+      });
+    });
+
+    const artwork = create(SavedArtworkSchema, {
+      ...base,
+      operations: ops,
+      cursor: ops.length,
+    });
+
+    // Compare compact zTXt PNG vs legacy gzb64 ProtoJSON size
+    const legacyGz = await encodeArtworkGzippedJson(artwork);
+    const legacyB64Len = Math.ceil((legacyGz.byteLength * 4) / 3);
+    const embeddedPng = await embedArtworkInPng(basePng, artwork);
+    const ztxtOverhead = embeddedPng.byteLength - basePng.byteLength;
+    expect(ztxtOverhead).toBeLessThan(legacyB64Len / 4);
+
+    // Round-trip compact storage and hydrate seamlessly
+    const compact = compactArtworkForStorage(artwork);
+    const hydrated = hydrateArtworkFromStorage(compact);
+    expect(hydrated.operations).toHaveLength(12);
+    if (hydrated.operations[0].action.case === 'stroke') {
+      expect(hydrated.operations[0].action.value.points).toHaveLength(400);
+    }
+
+    // Legacy gzb64 tEXt text payload remains decodable
+    const legacyText = `gzb64:${uint8ArrayToBase64(legacyGz)}`;
+    const fromLegacy = await decodeEmbeddedArtworkText(legacyText);
+    expect(fromLegacy?.id).toBe(artwork.id);
+    expect(fromLegacy?.operations).toHaveLength(12);
+  });
+
+  it('includes the three Powerpuff Girls sheets in the built-in collection', () => {
+    const ids = new Set(COLORING_SHEETS.map((s) => s.id));
+    expect(ids.has('people-powerpuff-bubbles')).toBe(true);
+    expect(ids.has('people-powerpuff-buttercup')).toBe(true);
+    expect(ids.has('people-powerpuff-blossom')).toBe(true);
   });
 });

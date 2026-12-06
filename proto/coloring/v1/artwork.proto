@@ -26,6 +26,38 @@ message StrokePoint {
   float twist = 6;
 }
 
+// Compact, quantized delta-encoded representation of a stroke's point stream.
+// Coordinates use 2nd-order delta encoding on a fixed-point grid (`coord_scale`)
+// so smooth segments cluster near zero and compress tightly with varints + zlib.
+// Attribute streams (pressure, tilt, dt_ms, twist) are omitted when unused by
+// the tool or constant across the stroke (falling back to default_* scalars).
+message PackedStrokePoints {
+  // Fixed-point grid scale for normalized x and y (e.g. 16384 -> ~0.07px at 1200px).
+  uint32 coord_scale = 1;
+  // Fixed-point scale for normalized pressure and tilt (e.g. 255).
+  uint32 attr_scale = 2;
+  // Total number of points encoded.
+  uint32 count = 3;
+  // 2nd-order delta-encoded x coordinates (i=0: qx[0]; i>=1: dx - prev_dx).
+  repeated sint32 ddx = 4;
+  // 2nd-order delta-encoded y coordinates (i=0: qy[0]; i>=1: dy - prev_dy).
+  repeated sint32 ddy = 5;
+  // 1st-order delta-encoded pressure in [0, attr_scale]; empty when constant.
+  repeated sint32 dp = 6;
+  // 1st-order delta-encoded tilt in [0, attr_scale]; empty when constant or unused.
+  repeated sint32 dtilt = 7;
+  // Rounded elapsed milliseconds per point; empty when unused (non-PEN tools).
+  repeated uint32 dt_ms = 8;
+  // 1st-order delta-encoded barrel roll degrees; empty when constant or unused.
+  repeated sint32 dtwist = 9;
+  // Constant scaled pressure fallback when `dp` is empty.
+  uint32 default_pressure = 10;
+  // Constant scaled tilt fallback when `dtilt` is empty.
+  uint32 default_tilt = 11;
+  // Constant twist degrees fallback when `dtwist` is empty.
+  uint32 default_twist = 12;
+}
+
 message StrokeOperation {
   StrokeTool tool = 1;
   // Hex color string like "#E63946".
@@ -37,6 +69,8 @@ message StrokeOperation {
   // Deterministic PRNG seed used for textured brushes (e.g. crayon) during replay.
   uint32 seed = 5;
   repeated StrokePoint points = 6;
+  // Compact quantized delta-encoded points (preferred for storage; hydrated into `points` on decode).
+  PackedStrokePoints packed_points = 7;
 }
 
 message FillOperation {

@@ -105,7 +105,7 @@ public class ColorMeStoragePlugin extends Plugin {
     }
 
     /**
-     * Reads only the `squirrel-coloring-v1` `tEXt` chunk from a PNG file by seeking past `IDAT`
+     * Reads only the `squirrel-coloring-v1` `zTXt` or legacy `tEXt` chunk from a PNG file by seeking past `IDAT`
      * pixel chunks so listing dozens of drawings stays fast and low-memory.
      */
     private static String extractEmbeddedText(File file) {
@@ -131,7 +131,7 @@ public class ColorMeStoragePlugin extends Plugin {
                     ((long) (header[3] & 0xFF));
                 String type = new String(header, 4, 4, StandardCharsets.US_ASCII);
 
-                if ("tEXt".equals(type) && length > 0 && length < 32L * 1024L * 1024L && offset + 12 + length <= fileLength) {
+                if (("zTXt".equals(type) || "tEXt".equals(type)) && length > 0 && length < 32L * 1024L * 1024L && offset + 12 + length <= fileLength) {
                     byte[] payload = new byte[(int) length];
                     raf.readFully(payload);
                     int nullIdx = -1;
@@ -144,12 +144,24 @@ public class ColorMeStoragePlugin extends Plugin {
                     if (nullIdx > 0) {
                         String keyword = new String(payload, 0, nullIdx, StandardCharsets.US_ASCII);
                         if (EMBEDDED_KEYWORD.equals(keyword)) {
-                            return new String(
-                                payload,
-                                nullIdx + 1,
-                                payload.length - (nullIdx + 1),
-                                StandardCharsets.ISO_8859_1
-                            );
+                            if ("zTXt".equals(type)) {
+                                if (nullIdx + 1 < payload.length && payload[nullIdx + 1] == 0) {
+                                    String b64 = Base64.encodeToString(
+                                        payload,
+                                        nullIdx + 2,
+                                        payload.length - (nullIdx + 2),
+                                        Base64.NO_WRAP
+                                    );
+                                    return "ztxtb64:" + b64;
+                                }
+                            } else {
+                                return new String(
+                                    payload,
+                                    nullIdx + 1,
+                                    payload.length - (nullIdx + 1),
+                                    StandardCharsets.ISO_8859_1
+                                );
+                            }
                         }
                     }
                 }

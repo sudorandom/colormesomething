@@ -38,7 +38,7 @@ private enum NativePngStorage {
         return base.isEmpty || base.hasPrefix(".") ? fallback : base
     }
 
-    /// Reads only the `squirrel-coloring-v1` `tEXt` chunk from a PNG file without loading pixel `IDAT` chunks.
+    /// Reads only the `squirrel-coloring-v1` `zTXt` or legacy `tEXt` chunk from a PNG file without loading pixel `IDAT` chunks.
     static func extractEmbeddedText(at url: URL) -> String? {
         guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? handle.close() }
@@ -57,16 +57,24 @@ private enum NativePngStorage {
             let length = UInt32(header[0]) << 24 | UInt32(header[1]) << 16 | UInt32(header[2]) << 8 | UInt32(header[3])
             let chunkType = String(bytes: header[4..<8], encoding: .ascii) ?? ""
 
-            if chunkType == "tEXt", length > 0, length < 32 * 1024 * 1024 {
+            if (chunkType == "zTXt" || chunkType == "tEXt"), length > 0, length < 32 * 1024 * 1024 {
                 if let payload = try? handle.read(upToCount: Int(length)),
                    payload.count == Int(length),
                    let nullIdx = payload.firstIndex(of: 0) {
                     let keywordData = payload[payload.startIndex..<nullIdx]
                     if let keyword = String(data: keywordData, encoding: .ascii),
                        keyword == embeddedKeyword {
-                        let textStart = payload.index(after: nullIdx)
-                        let textData = payload[textStart..<payload.endIndex]
-                        return String(data: textData, encoding: .isoLatin1)
+                        let afterNull = payload.index(after: nullIdx)
+                        if chunkType == "zTXt" {
+                            if afterNull < payload.endIndex, payload[afterNull] == 0 {
+                                let compressedStart = payload.index(after: afterNull)
+                                let compressedData = payload[compressedStart..<payload.endIndex]
+                                return "ztxtb64:" + compressedData.base64EncodedString()
+                            }
+                        } else {
+                            let textData = payload[afterNull..<payload.endIndex]
+                            return String(data: textData, encoding: .isoLatin1)
+                        }
                     }
                 }
                 offset += UInt64(12) + UInt64(length)

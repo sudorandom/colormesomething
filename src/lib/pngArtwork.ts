@@ -1,17 +1,25 @@
 import type { SavedArtwork } from '../gen/coloring/v1/artwork_pb';
 import {
+  decodeArtwork,
   decodeArtworkJson,
   decodeBackupBytes,
-  encodeArtworkGzippedJson,
-  encodeArtworkJson,
+  deflateBytes,
+  encodeArtwork,
+  gunzipBytes,
+  gzipBytes,
+  inflateBytes,
 } from './storage';
 
 export const PNG_SIGNATURE = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 export const PNG_ARTWORK_KEYWORD = 'squirrel-coloring-v1';
 
+const ZTXT_B64_PREFIX = 'ztxtb64:';
+const PBGZB64_PREFIX = 'pbgzb64:';
+const PBB64_PREFIX = 'pbb64:';
 const GZB64_PREFIX = 'gzb64:';
 const JSONB64_PREFIX = 'jsonb64:';
 const JSON_PREFIX = 'json:';
+const PB2_MAGIC = new Uint8Array([0x70, 0x62, 0x32, 0x3a]); // "pb2:"
 
 const CRC32_TABLE = (() => {
   const table = new Uint32Array(256);
@@ -94,14 +102,58 @@ function buildTextChunk(keyword: string, text: string): Uint8Array {
   return chunk;
 }
 
-async function encodeArtworkTextPayload(artwork: SavedArtwork): Promise<string> {
+function buildZtxtChunk(keyword: string, compressedBytes: Uint8Array): Uint8Array {
+  const dataLength = keyword.length + 2 + compressedBytes.length;
+  const chunk = new Uint8Array(12 + dataLength);
+  const view = new DataView(chunk.buffer, chunk.byteOffset, chunk.byteLength);
+
+  view.setUint32(0, dataLength, false);
+  writeAscii(chunk, 4, 'zTXt');
+  writeAscii(chunk, 8, keyword);
+  chunk[8 + keyword.length] = 0; // null separator
+  chunk[9 + keyword.length] = 0; // compression method 0 (zlib/deflate)
+  chunk.set(compressedBytes, 10 + keyword.length);
+
+  const checksum = crc32(chunk, 4, 8 + dataLength);
+  view.setUint32(8 + dataLength, checksum, false);
+  return chunk;
+}
+
+function hasPb2Magic(bytes: Uint8Array): boolean {
+  return (
+    bytes.length >= PB2_MAGIC.length &&
+    bytes[0] === PB2_MAGIC[0] &&
+    bytes[1] === PB2_MAGIC[1] &&
+    bytes[2] === PB2_MAGIC[2] &&
+    bytes[3] === PB2_MAGIC[3]
+  );
+}
+
+async function buildArtworkChunk(artwork: SavedArtwork): Promise<Uint8Array> {
+  const pbBytes = encodeArtwork(artwork);
   try {
-    const gzBytes = await encodeArtworkGzippedJson(artwork);
-    return `${GZB64_PREFIX}${uint8ArrayToBase64(gzBytes)}`;
+    const framed = new Uint8Array(PB2_MAGIC.length + pbBytes.length);
+    framed.set(PB2_MAGIC, 0);
+    framed.set(pbBytes, PB2_MAGIC.length);
+    const compressed = await deflateBytes(framed);
+    return buildZtxtChunk(PNG_ARTWORK_KEYWORD, compressed);
   } catch {
-    const jsonBytes = new TextEncoder().encode(encodeArtworkJson(artwork));
-    return `${JSONB64_PREFIX}${uint8ArrayToBase64(jsonBytes)}`;
+    try {
+      const gzBytes = await gzipBytes(pbBytes);
+      return buildTextChunk(PNG_ARTWORK_KEYWORD, `${PBGZB64_PREFIX}${uint8ArrayToBase64(gzBytes)}`);
+    } catch {
+      return buildTextChunk(PNG_ARTWORK_KEYWORD, `${PBB64_PREFIX}${uint8ArrayToBase64(pbBytes)}`);
+    }
   }
+}
+
+export async function decodeEmbeddedArtworkZtxt(compressedBytes: Uint8Array): Promise<SavedArtwork | null> {
+  const inflated = await inflateBytes(compressedBytes);
+  if (hasPb2Magic(inflated)) {
+    return decodeArtwork(inflated.subarray(PB2_MAGIC.length));
+  }
+  const text = new TextDecoder().decode(inflated);
+  return decodeEmbeddedArtworkText(text);
 }
 
 export function dataUrlToUint8Array(dataUrl: string): Uint8Array {
@@ -113,8 +165,9 @@ export function dataUrlToUint8Array(dataUrl: string): Uint8Array {
 }
 
 /**
- * Embeds a gzipped ProtoJSON copy of `artwork` inside a standard PNG `tEXt` chunk
- * right before `IEND`. Any prior `squirrel-coloring-v1` chunk is replaced.
+ * Embeds a compact zlib-compressed binary Protobuf copy of `artwork` inside a standard PNG
+ * `zTXt` chunk right before `IEND`. Any prior `squirrel-coloring-v1` `tEXt` or `zTXt` chunk
+ * is replaced cleanly.
  */
 export async function embedArtworkInPng(
   pngBytes: Uint8Array,
@@ -124,8 +177,7 @@ export async function embedArtworkInPng(
     throw new Error('Input bytes are not a valid PNG image');
   }
 
-  const payloadText = await encodeArtworkTextPayload(artwork);
-  const artworkChunk = buildTextChunk(PNG_ARTWORK_KEYWORD, payloadText);
+  const artworkChunk = await buildArtworkChunk(artwork);
 
   const view = new DataView(pngBytes.buffer, pngBytes.byteOffset, pngBytes.byteLength);
   const parts: Uint8Array[] = [PNG_SIGNATURE];
@@ -141,7 +193,7 @@ export async function embedArtworkInPng(
     }
 
     const type = readAscii(pngBytes, offset + 4, offset + 8);
-    if (type === 'tEXt') {
+    if (type === 'tEXt' || type === 'zTXt') {
       const dataStart = offset + 8;
       const dataEnd = dataStart + dataLength;
       const nullIdx = pngBytes.indexOf(0, dataStart);
@@ -190,6 +242,19 @@ export async function embedArtworkInPngBlob(pngBlob: Blob, artwork: SavedArtwork
 }
 
 export async function decodeEmbeddedArtworkText(text: string): Promise<SavedArtwork | null> {
+  if (text.startsWith(ZTXT_B64_PREFIX)) {
+    const compressedBytes = base64ToUint8Array(text.slice(ZTXT_B64_PREFIX.length));
+    return decodeEmbeddedArtworkZtxt(compressedBytes);
+  }
+  if (text.startsWith(PBGZB64_PREFIX)) {
+    const gzBytes = base64ToUint8Array(text.slice(PBGZB64_PREFIX.length));
+    const pbBytes = await gunzipBytes(gzBytes);
+    return decodeArtwork(pbBytes);
+  }
+  if (text.startsWith(PBB64_PREFIX)) {
+    const pbBytes = base64ToUint8Array(text.slice(PBB64_PREFIX.length));
+    return decodeArtwork(pbBytes);
+  }
   if (text.startsWith(GZB64_PREFIX)) {
     const gzBytes = base64ToUint8Array(text.slice(GZB64_PREFIX.length));
     const decoded = await decodeBackupBytes(gzBytes);
@@ -206,7 +271,7 @@ export async function decodeEmbeddedArtworkText(text: string): Promise<SavedArtw
 }
 
 /**
- * Extracts an embedded `SavedArtwork` from a PNG's `squirrel-coloring-v1` `tEXt` chunk.
+ * Extracts an embedded `SavedArtwork` from a PNG's `squirrel-coloring-v1` `zTXt` or legacy `tEXt` chunk.
  * Returns `null` for plain PNGs or non-PNG files.
  */
 export async function extractArtworkFromPng(pngBytes: Uint8Array): Promise<SavedArtwork | null> {
@@ -221,15 +286,22 @@ export async function extractArtworkFromPng(pngBytes: Uint8Array): Promise<Saved
     if (chunkEnd > pngBytes.length) return null;
 
     const type = readAscii(pngBytes, offset + 4, offset + 8);
-    if (type === 'tEXt') {
+    if (type === 'zTXt' || type === 'tEXt') {
       const dataStart = offset + 8;
       const dataEnd = dataStart + dataLength;
       const nullIdx = pngBytes.indexOf(0, dataStart);
       if (nullIdx >= dataStart && nullIdx < dataEnd) {
         const keyword = readAscii(pngBytes, dataStart, nullIdx);
         if (keyword === PNG_ARTWORK_KEYWORD) {
-          const text = readAscii(pngBytes, nullIdx + 1, dataEnd);
-          return decodeEmbeddedArtworkText(text);
+          if (type === 'zTXt') {
+            const methodIdx = nullIdx + 1;
+            if (methodIdx < dataEnd && pngBytes[methodIdx] === 0) {
+              return decodeEmbeddedArtworkZtxt(pngBytes.subarray(methodIdx + 1, dataEnd));
+            }
+          } else {
+            const text = readAscii(pngBytes, nullIdx + 1, dataEnd);
+            return decodeEmbeddedArtworkText(text);
+          }
         }
       }
     }

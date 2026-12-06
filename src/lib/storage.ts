@@ -23,6 +23,7 @@ import {
   writeStoredPngArtwork,
   type StoredPngArtwork,
 } from './pngStore';
+import { compactArtworkForStorage, hydrateArtworkFromStorage } from './strokeCompression';
 
 const DB_NAME = 'squirrel-coloring-db';
 const DB_VERSION = 1;
@@ -357,11 +358,11 @@ export function createStrokeOp(params: {
 }
 
 export function encodeArtwork(artwork: SavedArtwork): Uint8Array {
-  return toBinary(SavedArtworkSchema, artwork);
+  return toBinary(SavedArtworkSchema, compactArtworkForStorage(artwork));
 }
 
 export function decodeArtwork(bytes: Uint8Array): SavedArtwork {
-  return fromBinary(SavedArtworkSchema, bytes);
+  return hydrateArtworkFromStorage(fromBinary(SavedArtworkSchema, bytes));
 }
 
 export function encodeArtworkJson(artwork: SavedArtwork): string {
@@ -369,13 +370,15 @@ export function encodeArtworkJson(artwork: SavedArtwork): string {
 }
 
 export function decodeArtworkJson(json: string): SavedArtwork {
-  return fromJsonString(SavedArtworkSchema, json, { ignoreUnknownFields: true });
+  return hydrateArtworkFromStorage(
+    fromJsonString(SavedArtworkSchema, json, { ignoreUnknownFields: true }),
+  );
 }
 
 export function encodeArchive(artworks: SavedArtwork[]): Uint8Array {
   const archive = create(ColoringBookArchiveSchema, {
     schemaVersion: 1,
-    artworks,
+    artworks: artworks.map((art) => compactArtworkForStorage(art)),
     exportedByVersion: getAppVersion(),
     exportedAtMs: BigInt(Date.now()),
   });
@@ -384,7 +387,7 @@ export function encodeArchive(artworks: SavedArtwork[]): Uint8Array {
 
 export function decodeArchive(bytes: Uint8Array): SavedArtwork[] {
   const archive = fromBinary(ColoringBookArchiveSchema, bytes);
-  return archive.artworks;
+  return archive.artworks.map((art) => hydrateArtworkFromStorage(art));
 }
 
 export function encodeArchiveJson(artworks: SavedArtwork[]): string {
@@ -401,7 +404,7 @@ export function decodeArchiveOrArtworkJson(json: string): SavedArtwork[] {
   const parsed = JSON.parse(json) as Record<string, unknown>;
   if (Array.isArray(parsed.artworks)) {
     const archive = fromJsonString(ColoringBookArchiveSchema, json, { ignoreUnknownFields: true });
-    return archive.artworks;
+    return archive.artworks.map((art) => hydrateArtworkFromStorage(art));
   }
   return [decodeArtworkJson(json)];
 }
@@ -410,18 +413,45 @@ export function isGzipBytes(bytes: Uint8Array): boolean {
   return bytes.length >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b;
 }
 
-export async function gzipText(text: string): Promise<Uint8Array> {
-  const input = new TextEncoder().encode(text);
-  const stream = new Blob([input]).stream().pipeThrough(new CompressionStream('gzip'));
+export async function gzipBytes(bytes: Uint8Array): Promise<Uint8Array> {
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  const stream = new Blob([copy]).stream().pipeThrough(new CompressionStream('gzip'));
   const ab = await new Response(stream).arrayBuffer();
   return new Uint8Array(ab);
 }
 
-export async function gunzipToText(bytes: Uint8Array): Promise<string> {
+export async function gunzipBytes(bytes: Uint8Array): Promise<Uint8Array> {
   const copy = new Uint8Array(bytes.byteLength);
   copy.set(bytes);
   const stream = new Blob([copy]).stream().pipeThrough(new DecompressionStream('gzip'));
-  return new Response(stream).text();
+  const ab = await new Response(stream).arrayBuffer();
+  return new Uint8Array(ab);
+}
+
+export async function deflateBytes(bytes: Uint8Array): Promise<Uint8Array> {
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  const stream = new Blob([copy]).stream().pipeThrough(new CompressionStream('deflate'));
+  const ab = await new Response(stream).arrayBuffer();
+  return new Uint8Array(ab);
+}
+
+export async function inflateBytes(bytes: Uint8Array): Promise<Uint8Array> {
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  const stream = new Blob([copy]).stream().pipeThrough(new DecompressionStream('deflate'));
+  const ab = await new Response(stream).arrayBuffer();
+  return new Uint8Array(ab);
+}
+
+export async function gzipText(text: string): Promise<Uint8Array> {
+  return gzipBytes(new TextEncoder().encode(text));
+}
+
+export async function gunzipToText(bytes: Uint8Array): Promise<string> {
+  const raw = await gunzipBytes(bytes);
+  return new TextDecoder().decode(raw);
 }
 
 export async function encodeArtworkGzippedJson(artwork: SavedArtwork): Promise<Uint8Array> {
@@ -434,8 +464,12 @@ export async function encodeArchiveGzippedJson(artworks: SavedArtwork[]): Promis
 
 export async function decodeBackupBytes(bytes: Uint8Array): Promise<SavedArtwork[]> {
   if (isGzipBytes(bytes)) {
-    const text = await gunzipToText(bytes);
-    return decodeArchiveOrArtworkJson(text);
+    const raw = await gunzipBytes(bytes);
+    const text = new TextDecoder().decode(raw);
+    if (text.trimStart().startsWith('{')) {
+      return decodeArchiveOrArtworkJson(text);
+    }
+    return decodeArchive(raw);
   }
   const text = new TextDecoder().decode(bytes);
   if (text.trimStart().startsWith('{')) {

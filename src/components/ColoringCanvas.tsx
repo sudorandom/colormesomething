@@ -32,6 +32,7 @@ import {
 } from '../lib/pencilInteraction';
 import { instrumentSound } from '../lib/soundEffects';
 import { createFillOp, createStrokeOp } from '../lib/storage';
+import { simplifyStrokePoints } from '../lib/strokeCompression';
 import {
   advanceInkSpeed,
   computeStraightLineEndpoint,
@@ -2002,7 +2003,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           opacity: active.opacity,
           size: active.size,
           seed: active.seed,
-          points: active.points,
+          points: simplifyStrokePoints(active.points, active.tool),
         });
         onCommitOperation(op);
       }
