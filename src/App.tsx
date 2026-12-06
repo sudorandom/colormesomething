@@ -45,6 +45,11 @@ import {
   type DockAnchor,
 } from './lib/dockLayout';
 import { applyResolvedTheme, resolveTheme } from './lib/theme';
+import {
+  reportAppError,
+  subscribeAppErrors,
+  type AppErrorReport,
+} from './lib/errorReporter';
 import { instrumentSound, readSoundPreference } from './lib/soundEffects';
 import {
   getElementAnchor,
@@ -585,16 +590,55 @@ export function App() {
     mql.addEventListener('change', onChange);
     return () => mql.removeEventListener('change', onChange);
   }, []);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<{
+    message: string;
+    kind: 'info' | 'error';
+    detail?: string;
+    copied?: boolean;
+  } | null>(null);
 
   const toastTimerRef = useRef<number | null>(null);
+  const dismissToast = useCallback(() => {
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = null;
+    }
+    setToast(null);
+  }, []);
+
   const showToast = useCallback((message: string) => {
-    setToast(message);
+    setToast({ message, kind: 'info' });
     if (toastTimerRef.current !== null) {
       window.clearTimeout(toastTimerRef.current);
     }
     toastTimerRef.current = window.setTimeout(() => setToast(null), 2200);
   }, []);
+
+  const showErrorToast = useCallback((report: AppErrorReport) => {
+    const label = report.source === 'Error' ? report.summary : `${report.source}: ${report.summary}`;
+    setToast({ message: label, kind: 'error', detail: report.detail, copied: false });
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => setToast(null), 9000);
+  }, []);
+
+  const copyErrorToastDetail = useCallback(() => {
+    const detail = toast?.detail || toast?.message;
+    if (!detail || typeof navigator === 'undefined' || !navigator.clipboard?.writeText) return;
+    void navigator.clipboard
+      .writeText(detail)
+      .then(() => {
+        setToast((prev) => (prev && prev.kind === 'error' ? { ...prev, copied: true } : prev));
+      })
+      .catch(() => {
+        // Ignore clipboard errors in restricted browsers
+      });
+  }, [toast]);
+
+  useEffect(() => {
+    return subscribeAppErrors(showErrorToast);
+  }, [showErrorToast]);
 
   const refreshSavedList = useCallback(async () => {
     try {
@@ -1176,9 +1220,13 @@ export function App() {
       }
     };
 
-    void hydrateStartup().finally(() => {
-      if (active) setStartupReady(true);
-    });
+    void hydrateStartup()
+      .catch((err) => {
+        reportAppError('Startup', err);
+      })
+      .finally(() => {
+        if (active) setStartupReady(true);
+      });
 
     return () => {
       active = false;
@@ -3598,6 +3646,7 @@ export function App() {
             }
           }}
           onRestoreCursor={handleRestoreCursor}
+          onOpenPages={() => openGallery('sheets')}
         />
       ) : (
         <div className="canvas-stage" aria-busy="true" />
@@ -4074,11 +4123,33 @@ export function App() {
         <img ref={printImgRef} alt={artwork.sheetTitle} />
       </div>
 
-      {toast && (
-        <div className="toast" role="status" aria-live="polite">
-          {toast}
-        </div>
-      )}
+      {toast &&
+        (toast.kind === 'error' ? (
+          <div className="toast toast-error" role="alert" aria-live="assertive">
+            <span className="toast-error-text">{toast.message}</span>
+            {toast.detail && (
+              <button
+                type="button"
+                className="toast-action-btn"
+                onClick={copyErrorToastDetail}
+              >
+                {toast.copied ? 'Copied' : 'Copy'}
+              </button>
+            )}
+            <button
+              type="button"
+              className="toast-dismiss-btn"
+              onClick={dismissToast}
+              aria-label="Dismiss error"
+            >
+              <X size={14} strokeWidth={2.4} />
+            </button>
+          </div>
+        ) : (
+          <div className="toast" role="status" aria-live="polite">
+            {toast.message}
+          </div>
+        ))}
     </div>
   );
 }

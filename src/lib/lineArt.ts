@@ -18,9 +18,33 @@ export interface PreparedLineArt {
 
 const CANONICAL_MAX_DIM = 1200;
 const MAX_CACHED_SHEETS = 8;
+const SHEET_FETCH_TIMEOUT_MS = 15_000;
+const IMAGE_LOAD_TIMEOUT_MS = 12_000;
+const IMAGE_DECODE_TIMEOUT_MS = 1500;
 const preparedCache = new Map<string, Promise<PreparedLineArt>>();
 const resolvedCache = new Map<string, PreparedLineArt>();
 const svgTextCache = new Map<string, string>();
+
+async function fetchWithTimeout(
+  url: string,
+  timeoutMs = SHEET_FETCH_TIMEOUT_MS,
+): Promise<Response> {
+  if (typeof AbortController === 'undefined') {
+    return fetch(url);
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { signal: controller.signal });
+  } catch (err) {
+    if (controller.signal.aborted) {
+      throw new Error(`Timed out loading coloring sheet (${Math.round(timeoutMs / 1000)}s)`);
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 function storeSvgTextCache(key: string, svg: string): void {
   svgTextCache.delete(key);
@@ -45,7 +69,7 @@ export async function resolveSheetSvgText(
     const remote = await fetchRemoteSheetAsLineArt(svgUrl, cropPreset);
     svgText = remote.svg;
   } else {
-    const res = await fetch(svgUrl);
+    const res = await fetchWithTimeout(svgUrl);
     if (!res.ok) throw new Error(`Failed to load sheet: ${res.status}`);
     const rawSvg = await res.text();
     const { svg, converted } = convertColoredSvgToLineArt(rawSvg);
@@ -63,6 +87,28 @@ export function getCachedLineArt(cacheKey: string): PreparedLineArt | undefined 
     resolvedCache.set(cacheKey, hit);
   }
   return hit;
+}
+
+export function clearCachedLineArt(cacheKey: string): void {
+  preparedCache.delete(cacheKey);
+  const evicted = resolvedCache.get(cacheKey);
+  resolvedCache.delete(cacheKey);
+  if (evicted) {
+    evicted.lineOverlayCanvas.width = 0;
+    evicted.lineOverlayCanvas.height = 0;
+    evicted.traceGuideCanvas.width = 0;
+    evicted.traceGuideCanvas.height = 0;
+  }
+}
+
+export function prepareSvgForImageLoad(svgText: string, width: number, height: number): string {
+  return svgText.replace(/<svg\b([^>]*)>/i, (_m, attrs: string) => {
+    const stripped = attrs
+      .replace(/\bwidth\s*=\s*["'][^"']*["']/gi, '')
+      .replace(/\bheight\s*=\s*["'][^"']*["']/gi, '');
+    const xmlnsAttr = /\bxmlns\s*=/i.test(stripped) ? '' : ' xmlns="http://www.w3.org/2000/svg"';
+    return `<svg${stripped}${xmlnsAttr} width="${width}" height="${height}">`;
+  });
 }
 
 function storeCachedLineArt(cacheKey: string, prepared: PreparedLineArt): void {
@@ -105,24 +151,54 @@ function parseSvgAspectRatio(svgMarkup: string): { w: number; h: number } {
   return { w: 1, h: 1 };
 }
 
-async function loadImage(src: string): Promise<HTMLImageElement> {
+async function loadImage(
+  src: string,
+  timeoutMs = IMAGE_LOAD_TIMEOUT_MS,
+): Promise<HTMLImageElement> {
   const img = await new Promise<HTMLImageElement>((resolve, reject) => {
     const el = new Image();
+    let settled = false;
+    const finish = (cb: () => void) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      el.onload = null;
+      el.onerror = null;
+      cb();
+    };
+    const timer = setTimeout(() => {
+      finish(() => {
+        el.src = '';
+        reject(new Error('Timed out decoding coloring sheet image'));
+      });
+    }, timeoutMs);
+
     // Avoid setting crossOrigin on blob:/data: URLs, which can fail on some iOS Safari versions
     if (src.startsWith('http://') || src.startsWith('https://')) {
       el.crossOrigin = 'anonymous';
     }
-    el.onload = () => resolve(el);
-    el.onerror = () => reject(new Error('Failed to decode coloring sheet image'));
+    el.onload = () => finish(() => resolve(el));
+    el.onerror = () => finish(() => reject(new Error('Failed to decode coloring sheet image')));
     el.src = src;
   });
 
-  // Wait for WebKit's async SVG rasterizer to finish before ctx.drawImage runs
+  // Wait briefly for WebKit/Gecko's async SVG rasterizer before ctx.drawImage runs,
+  // but cap decode() because mobile Firefox/WebKit can stall decode() on blob: SVGs.
   if (typeof img.decode === 'function') {
+    let decodeTimer: ReturnType<typeof setTimeout> | undefined;
     try {
-      await img.decode();
+      await Promise.race([
+        img.decode(),
+        new Promise<void>((resolve) => {
+          decodeTimer = setTimeout(resolve, IMAGE_DECODE_TIMEOUT_MS);
+        }),
+      ]);
     } catch {
       // Fallback: onload already fired
+    } finally {
+      if (decodeTimer !== undefined) {
+        clearTimeout(decodeTimer);
+      }
     }
   }
   return img;
@@ -412,19 +488,24 @@ export async function prepareLineArt(
       width = Math.round(CANONICAL_MAX_DIM * ratio);
     }
 
-    // Ensure explicit pixel width/height on root <svg> so all browsers rasterize crisply at target resolution
-    const sizedSvg = svgText.replace(/<svg\b([^>]*)>/i, (_m, attrs: string) => {
-      const stripped = attrs
-        .replace(/\bwidth\s*=\s*["'][^"']*["']/gi, '')
-        .replace(/\bheight\s*=\s*["'][^"']*["']/gi, '');
-      return `<svg${stripped} width="${width}" height="${height}">`;
-    });
+    // Ensure explicit pixel width/height and xmlns on root <svg> so all browsers rasterize crisply
+    const sizedSvg = prepareSvgForImageLoad(svgText, width, height);
 
-    const blob = new Blob([sizedSvg], { type: 'image/svg+xml;charset=utf-8' });
-    const objectUrl = URL.createObjectURL(blob);
-
+    let objectUrl: string | null = null;
     try {
-      const img = await loadImage(objectUrl);
+      let img: HTMLImageElement;
+      try {
+        const blob = new Blob([sizedSvg], { type: 'image/svg+xml;charset=utf-8' });
+        objectUrl = URL.createObjectURL(blob);
+        img = await loadImage(objectUrl);
+        if (img.naturalWidth === 0 || img.naturalHeight === 0) {
+          throw new Error('SVG decoded with zero dimensions');
+        }
+      } catch {
+        // Fallback for mobile Firefox / WebKit sessions where blob: SVG decoding fails or stalls
+        const dataUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(sizedSvg)}`;
+        img = await loadImage(dataUrl);
+      }
       const rasterCanvas = document.createElement('canvas');
       rasterCanvas.width = width;
       rasterCanvas.height = height;
@@ -445,7 +526,9 @@ export async function prepareLineArt(
       storeCachedLineArt(cacheKey, prepared);
       return prepared;
     } finally {
-      URL.revokeObjectURL(objectUrl);
+      if (objectUrl) {
+        URL.revokeObjectURL(objectUrl);
+      }
     }
   })();
 
@@ -2159,7 +2242,7 @@ export function fetchRemoteSheetAsLineArt(
       return convertRasterImageToLineArtSvg(img, crop);
     }
 
-    const res = await fetch(url);
+    const res = await fetchWithTimeout(url);
     if (!res.ok) {
       throw new Error(`HTTP ${res.status}`);
     }

@@ -23,7 +23,13 @@ import {
   type CanvasView,
   type PinchRotationState,
 } from '../lib/canvasTransform';
-import { getCachedLineArt, prepareLineArt, type PreparedLineArt } from '../lib/lineArt';
+import {
+  clearCachedLineArt,
+  getCachedLineArt,
+  prepareLineArt,
+  type PreparedLineArt,
+} from '../lib/lineArt';
+import { reportAppError } from '../lib/errorReporter';
 import {
   isPalmLikeTouch,
   penInteraction,
@@ -83,6 +89,7 @@ interface ColoringCanvasProps {
   onPenDetected: () => void;
   onReplayStateChange: (replaying: boolean) => void;
   onRestoreCursor?: (cursor: number) => void;
+  onOpenPages?: () => void;
 }
 
 interface ActiveStrokeState {
@@ -139,6 +146,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       onPenDetected,
       onReplayStateChange,
       onRestoreCursor,
+      onOpenPages,
     },
     ref,
   ) => {
@@ -159,6 +167,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
     const [engineVersion, setEngineVersion] = useState(0);
     const [loading, setLoading] = useState(true);
     const [loadError, setLoadError] = useState<string | null>(null);
+    const [loadRetryCount, setLoadRetryCount] = useState(0);
 
     const sheetCacheKey = artwork.customSheetSvg
       ? `custom:${artwork.id}:${artwork.customSheetSvg.length}`
@@ -283,14 +292,24 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         })
         .catch((err) => {
           if (cancelled) return;
-          setLoadError(err instanceof Error ? err.message : 'Could not load coloring page');
+          const message = err instanceof Error ? err.message : 'Could not load coloring page';
+          reportAppError('Sheet load', err);
+          setLoadError(message);
           setLoading(false);
         });
 
       return () => {
         cancelled = true;
       };
-    }, [sheetCacheKey, artwork.customSheetSvg, sheetSvgUrl, sheetCropPreset, isBlankPage, fitToStage]);
+    }, [
+      sheetCacheKey,
+      artwork.customSheetSvg,
+      sheetSvgUrl,
+      sheetCropPreset,
+      isBlankPage,
+      fitToStage,
+      loadRetryCount,
+    ]);
 
     // Bind ArtworkEngine directly to the visible GPU-composited paint & scratch <canvas> elements
     useEffect(() => {
@@ -1995,8 +2014,33 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         )}
 
         {loadError && (
-          <div className="stage-loading" role="alert">
+          <div
+            className="stage-loading"
+            role="alert"
+            onPointerDown={(e) => e.stopPropagation()}
+          >
             <span>{loadError}</span>
+            <div className="stage-loading-actions">
+              <button
+                type="button"
+                className="stage-loading-btn primary"
+                onClick={() => {
+                  clearCachedLineArt(sheetCacheKey);
+                  setLoadRetryCount((c) => c + 1);
+                }}
+              >
+                Retry
+              </button>
+              {onOpenPages && (
+                <button
+                  type="button"
+                  className="stage-loading-btn"
+                  onClick={onOpenPages}
+                >
+                  Open Pages
+                </button>
+              )}
+            </div>
           </div>
         )}
 

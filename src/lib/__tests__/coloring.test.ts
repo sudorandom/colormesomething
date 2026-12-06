@@ -39,7 +39,16 @@ import {
   extractPaletteFromSvg,
   hollowThickDarkRegions,
   isShadedOrColoredRaster,
+  prepareSvgForImageLoad,
 } from '../lineArt';
+import {
+  formatAppError,
+  reportAppError,
+  resetErrorReporterForTests,
+  shouldIgnoreAppError,
+  subscribeAppErrors,
+  type AppErrorReport,
+} from '../errorReporter';
 import {
   crc32,
   decodeEmbeddedArtworkText,
@@ -2899,5 +2908,53 @@ describe('Compact stroke compression, delta packing, and legacy PNG compatibilit
     expect(pickFreshestToolState(protoTool, 1000n, null)?.dockTool).toBe('crayon');
     expect(pickFreshestTraceMode(false, 3000n, freshLocal)).toBe(false);
     expect(pickFreshestTraceMode(true, 1000n, null)).toBe(true);
+  });
+
+  it('formats, buffers, deduplicates, and filters global unhandled app errors', () => {
+    resetErrorReporterForTests();
+
+    const formattedErr = formatAppError(new TypeError('Cannot read properties of null'));
+    expect(formattedErr.summary).toBe('TypeError: Cannot read properties of null');
+    expect(formattedErr.detail).toContain('Cannot read properties of null');
+
+    expect(shouldIgnoreAppError('ResizeObserver loop completed with undelivered notifications.')).toBe(true);
+    expect(shouldIgnoreAppError('TypeError: Failed to fetch')).toBe(false);
+
+    // Buffered before UI subscribes, then replayed once subscribed
+    const buffered = reportAppError('Startup', new Error('IndexedDB unavailable'), 1000);
+    expect(buffered).not.toBeNull();
+    // Duplicate within 3s dedupe window is dropped
+    expect(reportAppError('Startup', new Error('IndexedDB unavailable'), 2000)).toBeNull();
+    // Ignored ResizeObserver noise returns null
+    expect(
+      reportAppError('Error', 'ResizeObserver loop limit exceeded', 2500),
+    ).toBeNull();
+
+    const seen: AppErrorReport[] = [];
+    const unsubscribe = subscribeAppErrors((report) => seen.push(report));
+    expect(seen).toHaveLength(1);
+    expect(seen[0].source).toBe('Startup');
+    expect(seen[0].summary).toBe('IndexedDB unavailable');
+
+    // After dedupe window expires, identical error is reported again
+    reportAppError('Startup', new Error('IndexedDB unavailable'), 5000);
+    expect(seen).toHaveLength(2);
+
+    unsubscribe();
+    resetErrorReporterForTests();
+  });
+
+  it('ensures SVG markup includes xmlns and explicit pixel dimensions for Firefox image rasterization', () => {
+    const missingXmlns = '<svg viewBox="0 0 100 200" width="100%" height="100%"><circle cx="50" cy="100" r="40"/></svg>';
+    const prepared = prepareSvgForImageLoad(missingXmlns, 600, 1200);
+    expect(prepared).toContain('xmlns="http://www.w3.org/2000/svg"');
+    expect(prepared).toContain('width="600"');
+    expect(prepared).toContain('height="1200"');
+    expect(prepared).not.toContain('100%');
+
+    const withXmlns = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="10" height="10"/></svg>';
+    const preparedExisting = prepareSvgForImageLoad(withXmlns, 1200, 1200);
+    expect((preparedExisting.match(/xmlns=/g) || []).length).toBe(1);
+    expect(preparedExisting).toContain('width="1200" height="1200"');
   });
 });

@@ -596,6 +596,8 @@ button:disabled {
   align-items: center;
   gap: 12px;
   padding: 24px 32px;
+  max-width: min(calc(100vw - 32px), 380px);
+  text-align: center;
   border-radius: var(--radius-lg);
   background: var(--glass-strong);
   backdrop-filter: blur(20px);
@@ -604,6 +606,33 @@ button:disabled {
   font-weight: 600;
   font-size: 0.92rem;
   color: var(--ink-muted);
+}
+
+.stage-loading-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 2px;
+}
+
+.stage-loading-btn {
+  height: 34px;
+  padding: 0 14px;
+  border-radius: var(--radius-pill);
+  border: 0.5px solid var(--border);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.stage-loading-btn.primary {
+  border-color: transparent;
+  background: var(--ink);
+  color: var(--ink-on-solid);
 }
 
 .spinner {
@@ -3001,6 +3030,7 @@ input.hex-input {
   top: calc(60px + var(--safe-top));
   left: 50%;
   transform: translateX(-50%);
+  max-width: min(calc(100vw - 24px), 440px);
   padding: 8px 16px;
   border-radius: var(--radius-pill);
   background: var(--toast-bg);
@@ -3013,6 +3043,50 @@ input.hex-input {
   z-index: 90;
   pointer-events: none;
   animation: toastIn 0.16s ease-out;
+}
+
+.toast.toast-error {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px 10px 14px;
+  border-radius: 14px;
+  background: rgba(153, 27, 27, 0.94);
+  border: 0.5px solid rgba(254, 202, 202, 0.3);
+  font-size: 0.8rem;
+  line-height: 1.35;
+  pointer-events: auto;
+  z-index: 120;
+}
+
+.toast-error-text {
+  word-break: break-word;
+}
+
+.toast-action-btn,
+.toast-dismiss-btn {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-pill);
+  border: 0.5px solid rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.toast-action-btn {
+  height: 26px;
+  padding: 0 10px;
+}
+
+.toast-dismiss-btn {
+  width: 26px;
+  height: 26px;
+  padding: 0;
 }
 
 @keyframes toastIn {
