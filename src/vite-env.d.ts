@@ -2,6 +2,7 @@
 
 declare const __APP_VERSION__: string | undefined;
 declare const __INCLUDE_POKEMON__: boolean | undefined;
+declare const __ENABLE_WEB_ANALYTICS__: boolean | undefined;
 
 declare module 'virtual:external-catalogs' {
   import type { ColoringSheet } from './types/sheets';

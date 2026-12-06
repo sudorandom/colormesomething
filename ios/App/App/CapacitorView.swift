@@ -978,6 +978,12 @@ private final class NativePencilInteractionDelegate: NSObject, UIPencilInteracti
     }
 }
 
+private final class NativeScribbleDisableDelegate: NSObject, UIScribbleInteractionDelegate {
+    func scribbleInteraction(_ interaction: UIScribbleInteraction, shouldBeginAt location: CGPoint) -> Bool {
+        false
+    }
+}
+
 final class ColorMeSomethingBridgeViewController: CAPBridgeViewController {
     private static let nativeBridgeName = "colorMeNative"
     private static let storageBridgeName = "colorMeStorage"
@@ -985,6 +991,20 @@ final class ColorMeSomethingBridgeViewController: CAPBridgeViewController {
     private var storageHandler: NativeStorageMessageHandler?
     private var dropDelegate: NativeDropInteractionDelegate?
     private var pencilDelegate: NativePencilInteractionDelegate?
+    private var scribbleDelegate: NativeScribbleDisableDelegate?
+
+    private func disableScribble(in view: UIView, delegate: NativeScribbleDisableDelegate) {
+        let alreadyAttached = view.interactions.contains { interaction in
+            guard let scribble = interaction as? UIScribbleInteraction else { return false }
+            return scribble.delegate === delegate
+        }
+        if !alreadyAttached {
+            view.addInteraction(UIScribbleInteraction(delegate: delegate))
+        }
+        for subview in view.subviews {
+            disableScribble(in: subview, delegate: delegate)
+        }
+    }
 
     override func capacitorDidLoad() {
         super.capacitorDidLoad()
@@ -1013,6 +1033,17 @@ final class ColorMeSomethingBridgeViewController: CAPBridgeViewController {
         pencilInteraction.delegate = pencil
         webView.addInteraction(pencilInteraction)
         pencil.syncSystemPreferences()
+
+        let scribble = NativeScribbleDisableDelegate()
+        scribbleDelegate = scribble
+        disableScribble(in: webView, delegate: scribble)
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        if let webView = self.webView, let scribble = self.scribbleDelegate {
+            disableScribble(in: webView, delegate: scribble)
+        }
     }
 }
 

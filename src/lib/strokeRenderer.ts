@@ -219,44 +219,240 @@ function drawPencilSegment(
   }
 }
 
+const CRAYON_TILE_SIZE = 256;
+let cachedCrayonHeightfield: Float32Array | null = null;
+
+function periodicHash2D(ix: number, iy: number, period: number, salt: number): number {
+  const x = ((ix % period) + period) % period;
+  const y = ((iy % period) + period) % period;
+  let h = (Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(salt, 1442695041)) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
+function periodicValueNoise2D(u: number, v: number, period: number, salt: number): number {
+  const gx = u * period;
+  const gy = v * period;
+  const x0 = Math.floor(gx);
+  const y0 = Math.floor(gy);
+  const fx = gx - x0;
+  const fy = gy - y0;
+  const sx = fx * fx * (3 - 2 * fx);
+  const sy = fy * fy * (3 - 2 * fy);
+
+  const n00 = periodicHash2D(x0, y0, period, salt);
+  const n10 = periodicHash2D(x0 + 1, y0, period, salt);
+  const n01 = periodicHash2D(x0, y0 + 1, period, salt);
+  const n11 = periodicHash2D(x0 + 1, y0 + 1, period, salt);
+
+  const nx0 = n00 + (n10 - n00) * sx;
+  const nx1 = n01 + (n11 - n01) * sx;
+  return nx0 + (nx1 - nx0) * sy;
+}
+
+function smoothstep(edge0: number, edge1: number, x: number): number {
+  const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+  return t * t * (3 - 2 * t);
+}
+
+function getCrayonPaperHeightfield(): Float32Array {
+  if (cachedCrayonHeightfield) return cachedCrayonHeightfield;
+  const size = CRAYON_TILE_SIZE;
+  const field = new Float32Array(size * size);
+  for (let y = 0; y < size; y++) {
+    const v = y / size;
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      // Seamless 3-octave fine cold-press drawing paper tooth:
+      // gentle paper undulation + fine cold-press dimples (~2.6px) + crisp micro-fiber grit (~1.3px)
+      const coarse = periodicValueNoise2D(u, v, 24, 11);
+      const medium = periodicValueNoise2D(u, v, 96, 37);
+      const fine = periodicValueNoise2D(u, v, 192, 73);
+      const raw = coarse * 0.24 + medium * 0.44 + fine * 0.32;
+      field[y * size + x] = Math.max(0, Math.min(1, (raw - 0.16) / 0.68));
+    }
+  }
+  cachedCrayonHeightfield = field;
+  return field;
+}
+
 /**
- * Stamps a single textured waxy crayon dab onto the target context using the deterministic RNG.
- * Uses pre-built fill styles to minimize allocations during 120Hz Apple Pencil strokes.
+ * Deterministic world-space cold-press paper height in [0, 1] at canvas pixel (x, y)
+ * shared by the waxy Crayon renderer so overlapping strokes build on the exact same paper tooth.
+ */
+export function sampleCrayonPaperTooth(x: number, y: number): number {
+  const field = getCrayonPaperHeightfield();
+  const size = CRAYON_TILE_SIZE;
+  const ix = ((Math.floor(x) % size) + size) % size;
+  const iy = ((Math.floor(y) % size) + size) % size;
+  return field[iy * size + ix];
+}
+
+type CrayonTier = 0 | 1 | 2 | 3;
+
+interface CrayonBrushStyles {
+  /** World-space cold-press paper patterns for [dry-edge, soft-wash, medium-rib, heavy-core] wax */
+  patterns: [
+    CanvasPattern | string,
+    CanvasPattern | string,
+    CanvasPattern | string,
+    CanvasPattern | string,
+  ];
+  /** Solid rgba fallbacks for subtle wax rim crumbs & headless tests */
+  solids: [string, string, string, string];
+}
+
+const crayonTileCache = new Map<
+  string,
+  [HTMLCanvasElement, HTMLCanvasElement, HTMLCanvasElement, HTMLCanvasElement]
+>();
+const MAX_CRAYON_CACHE_COLORS = 24;
+
+function getCrayonPatternTiles(
+  r: number,
+  g: number,
+  b: number,
+): [HTMLCanvasElement, HTMLCanvasElement, HTMLCanvasElement, HTMLCanvasElement] | null {
+  if (typeof document === 'undefined') return null;
+  const key = `${r},${g},${b}`;
+  const existing = crayonTileCache.get(key);
+  if (existing) return existing;
+
+  const size = CRAYON_TILE_SIZE;
+  const field = getCrayonPaperHeightfield();
+  // [edge0, edge1, floorAlpha, maxAlpha] per density tier:
+  // 0: dry feathered outer edge (pure paper tooth valleys = 0)
+  // 1: soft velvety inner wax wash (creamy tinted valleys)
+  // 2: medium directional wax ridge
+  // 3: rich pressed core wax ridge
+  const tierSpecs: ReadonlyArray<[number, number, number, number]> = [
+    [0.36, 0.82, 0.0, 0.44],
+    [0.2, 0.72, 0.04, 0.56],
+    [0.16, 0.62, 0.08, 0.76],
+    [0.08, 0.48, 0.18, 0.9],
+  ];
+
+  const tiles: HTMLCanvasElement[] = [];
+  for (const [edge0, edge1, floorAlpha, maxAlpha] of tierSpecs) {
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const tctx = canvas.getContext('2d');
+    if (!tctx) return null;
+    const img = tctx.createImageData(size, size);
+    const data = img.data;
+    const span = maxAlpha - floorAlpha;
+    for (let i = 0; i < field.length; i++) {
+      const a = Math.round((floorAlpha + smoothstep(edge0, edge1, field[i]) * span) * 255);
+      const off = i * 4;
+      data[off] = r;
+      data[off + 1] = g;
+      data[off + 2] = b;
+      data[off + 3] = a;
+    }
+    tctx.putImageData(img, 0, 0);
+    tiles.push(canvas);
+  }
+
+  if (crayonTileCache.size >= MAX_CRAYON_CACHE_COLORS) {
+    const oldest = crayonTileCache.keys().next().value;
+    if (oldest !== undefined) crayonTileCache.delete(oldest);
+  }
+  const quad = tiles as [
+    HTMLCanvasElement,
+    HTMLCanvasElement,
+    HTMLCanvasElement,
+    HTMLCanvasElement,
+  ];
+  crayonTileCache.set(key, quad);
+  return quad;
+}
+
+function makeCrayonStyles(
+  ctx: CanvasRenderingContext2D,
+  r: number,
+  g: number,
+  b: number,
+): CrayonBrushStyles {
+  const solids: [string, string, string, string] = [
+    `rgba(${r},${g},${b},0.28)`,
+    `rgba(${r},${g},${b},0.46)`,
+    `rgba(${r},${g},${b},0.68)`,
+    `rgba(${r},${g},${b},0.88)`,
+  ];
+  const tiles = getCrayonPatternTiles(r, g, b);
+  if (tiles && typeof ctx.createPattern === 'function') {
+    const p0 = ctx.createPattern(tiles[0], 'repeat');
+    const p1 = ctx.createPattern(tiles[1], 'repeat');
+    const p2 = ctx.createPattern(tiles[2], 'repeat');
+    const p3 = ctx.createPattern(tiles[3], 'repeat');
+    if (p0 && p1 && p2 && p3) {
+      return { patterns: [p0, p1, p2, p3], solids };
+    }
+  }
+  return { patterns: solids, solids };
+}
+
+// 8 directional worn-crayon ribs across [-0.84r .. +0.84r] with lighter grooves between wax ridges
+// Produces velvety directional striations and soft feathered waxy borders along strokes.
+const CRAYON_WAX_RIBS: ReadonlyArray<{
+  offset: number;
+  width: number;
+  tier: CrayonTier;
+  skipBias: number;
+}> = [
+  { offset: -0.84, width: 0.22, tier: 0, skipBias: 0.3 },
+  { offset: -0.6, width: 0.26, tier: 1, skipBias: 0.14 },
+  { offset: -0.38, width: 0.28, tier: 2, skipBias: 0.04 },
+  { offset: -0.14, width: 0.3, tier: 3, skipBias: 0.0 },
+  { offset: 0.1, width: 0.26, tier: 2, skipBias: 0.02 },
+  { offset: 0.34, width: 0.3, tier: 3, skipBias: 0.03 },
+  { offset: 0.6, width: 0.26, tier: 1, skipBias: 0.14 },
+  { offset: 0.84, width: 0.2, tier: 0, skipBias: 0.32 },
+];
+
+/**
+ * Stamps a single textured cold-press wax crayon dab (used for single taps).
  */
 function drawCrayonDab(
   ctx: CanvasRenderingContext2D,
   x: number,
   y: number,
   radius: number,
-  styles: [string, string, string],
+  pressure: number,
+  tilt: number,
+  styles: CrayonBrushStyles,
   rng: () => number,
 ) {
-  // Subtle solid core for color presence
-  ctx.fillStyle = styles[0];
+  const p = Number.isFinite(pressure) ? Math.max(0.08, Math.min(1, pressure)) : 0.65;
+  const t = Number.isFinite(tilt) ? Math.max(0, Math.min(1, tilt)) : 0;
+
+  // Soft outer dry-tooth rim + velvety wax core locked to world-space paper tooth
+  const outerTier: CrayonTier = p > 0.72 && t < 0.35 ? 1 : 0;
+  ctx.fillStyle = styles.patterns[outerTier];
   ctx.beginPath();
-  ctx.arc(x, y, radius * 0.56, 0, Math.PI * 2);
+  ctx.arc(x, y, radius * 0.94, 0, Math.PI * 2);
   ctx.fill();
 
-  // Granular waxy speckles that mimic paper tooth (capped for silky 120fps on iPad)
-  const grains = Math.max(6, Math.min(20, Math.floor(radius * 1.45)));
-  const scale = Math.min(2.3, radius / 8.5);
-  for (let i = 0; i < grains; i++) {
+  const coreTier: CrayonTier = p > 0.78 && t < 0.35 ? 3 : p > 0.38 && t < 0.55 ? 2 : 1;
+  ctx.fillStyle = styles.patterns[coreTier];
+  ctx.beginPath();
+  ctx.arc(x, y, radius * 0.68, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Tight organic wax-edge micro-tooth (strictly contained inside 1.0r, zero stray splatter)
+  const crumbs = Math.max(4, Math.min(10, Math.floor(radius * 0.55)));
+  for (let i = 0; i < crumbs; i++) {
     const angle = rng() * Math.PI * 2;
-    const dist = Math.sqrt(rng()) * radius;
+    const dist = (0.72 + rng() * 0.28) * radius;
     const gx = x + Math.cos(angle) * dist;
     const gy = y + Math.sin(angle) * dist;
-    const grainSize = Math.max(1.3, (0.9 + rng() * 1.9) * scale);
-    ctx.fillStyle = rng() > 0.45 ? styles[2] : styles[1];
-    ctx.fillRect(gx - grainSize * 0.5, gy - grainSize * 0.5, grainSize, grainSize);
+    const tooth = sampleCrayonPaperTooth(gx, gy);
+    if (tooth < 0.54) continue;
+    const s = Math.max(1.1, Math.min(2.6, radius * (0.08 + rng() * 0.06)));
+    ctx.fillStyle = tooth > 0.76 ? styles.solids[3] : styles.solids[2];
+    ctx.fillRect(gx - s * 0.5, gy - s * 0.5, s, s);
   }
-}
-
-function makeCrayonStyles(r: number, g: number, b: number): [string, string, string] {
-  return [
-    `rgba(${r},${g},${b},0.36)`,
-    `rgba(${r},${g},${b},0.62)`,
-    `rgba(${r},${g},${b},0.92)`,
-  ];
 }
 
 export function getStrokePreviewDiameterPx(
@@ -452,32 +648,86 @@ function drawSmoothSegment(
 }
 
 /**
- * Draws a crayon segment between two points using deterministic grain stamping.
+ * Draws a rich cold-press wax crayon segment using a world-space paper-tooth pattern
+ * combined with directional wax-tip bristle striations along the stroke path.
  */
 function drawCrayonSegment(
   ctx: CanvasRenderingContext2D,
   x0: number,
   y0: number,
   r0: number,
+  p0: number,
+  t0: number,
   x1: number,
   y1: number,
   r1: number,
-  styles: [string, string, string],
+  p1: number,
+  t1: number,
+  styles: CrayonBrushStyles,
   rng: () => number,
 ) {
   const dx = x1 - x0;
   const dy = y1 - y0;
   const dist = Math.hypot(dx, dy);
   const avgR = (r0 + r1) * 0.5;
-  const step = Math.max(2.6, avgR * 0.45);
-  const steps = Math.max(1, Math.ceil(dist / step));
+  const avgP = Number.isFinite(p0 + p1) ? Math.max(0.08, Math.min(1, (p0 + p1) * 0.5)) : 0.65;
+  const avgT = Number.isFinite(t0 + t1) ? Math.max(0, Math.min(1, (t0 + t1) * 0.5)) : 0;
 
-  for (let i = 0; i <= steps; i++) {
-    const t = i / steps;
-    const px = x0 + dx * t;
-    const py = y0 + dy * t;
-    const pr = r0 + (r1 - r0) * t;
-    drawCrayonDab(ctx, px, py, pr, styles, rng);
+  if (dist < 0.4) {
+    drawCrayonDab(ctx, x0, y0, Math.max(r0, r1), avgP, avgT, styles, rng);
+    return;
+  }
+
+  // Unit perpendicular vector for parallel directional wax striations
+  const nx = -dy / dist;
+  const ny = dx / dist;
+
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  // 1. Soft velvety inner wax wash so the interior feels creamy without hard tube borders
+  const baseTier: CrayonTier = avgP > 0.78 && avgT < 0.35 ? 2 : avgP > 0.38 && avgT < 0.55 ? 1 : 0;
+  ctx.strokeStyle = styles.patterns[baseTier];
+  ctx.lineWidth = Math.max(2, avgR * (1.16 - avgT * 0.16));
+  ctx.beginPath();
+  ctx.moveTo(x0, y0);
+  ctx.lineTo(x1, y1);
+  ctx.stroke();
+
+  // 2. Continuous directional wax-tip ribs creating parallel waxy grain streaks and feathered edges
+  const tiltDrop = avgT > 0.45 ? 1 : 0;
+  const pressureBoost = avgP > 0.78 && avgT < 0.3 ? 1 : avgP < 0.35 ? -1 : 0;
+  for (let i = 0; i < CRAYON_WAX_RIBS.length; i++) {
+    const rib = CRAYON_WAX_RIBS[i];
+    if (rib.skipBias > 0 && avgP < 0.8 && rng() < rib.skipBias * (1 - avgP * 0.7)) {
+      continue;
+    }
+    const jitter = (rng() - 0.5) * avgR * 0.06;
+    const off0 = rib.offset * r0 + jitter;
+    const off1 = rib.offset * r1 + jitter;
+    const tier = Math.max(0, Math.min(3, rib.tier + pressureBoost - tiltDrop)) as CrayonTier;
+    ctx.strokeStyle = styles.patterns[tier];
+    ctx.lineWidth = Math.max(1.2, avgR * rib.width);
+    ctx.beginPath();
+    ctx.moveTo(x0 + nx * off0, y0 + ny * off0);
+    ctx.lineTo(x1 + nx * off1, y1 + ny * off1);
+    ctx.stroke();
+  }
+
+  // 3. Subtle tooth-gated waxy edge texture hugging the stroke rim (<= 1.0r, zero stray splatter)
+  const crumbSteps = Math.max(1, Math.min(6, Math.ceil(dist / Math.max(7, avgR * 0.85))));
+  for (let i = 0; i < crumbSteps; i++) {
+    const f = (i + rng()) / crumbSteps;
+    const side = rng() < 0.5 ? -1 : 1;
+    const r = r0 + (r1 - r0) * f;
+    const reach = (0.76 + rng() * 0.24) * r * side;
+    const gx = x0 + dx * f + nx * reach;
+    const gy = y0 + dy * f + ny * reach;
+    const tooth = sampleCrayonPaperTooth(gx, gy);
+    if (tooth < 0.54) continue;
+    const s = Math.max(1.1, Math.min(2.6, r * (0.075 + rng() * 0.06)));
+    ctx.fillStyle = tooth > 0.76 ? styles.solids[3] : styles.solids[2];
+    ctx.fillRect(gx - s * 0.5, gy - s * 0.5, s, s);
   }
 }
 
@@ -499,7 +749,7 @@ export function renderStrokeToScratch(
   const tool = op.tool;
   const drawColor = tool === StrokeTool.ERASER ? '#000000' : op.color;
   const rgb = hexToRgb(drawColor);
-  const crayonStyles = makeCrayonStyles(rgb.r, rgb.g, rgb.b);
+  const crayonStyles = makeCrayonStyles(scratchCtx, rgb.r, rgb.g, rgb.b);
   const pencilStyles = makePencilStyles(rgb.r, rgb.g, rgb.b);
   const rng = createSeededRng(op.seed || 1);
 
@@ -521,7 +771,7 @@ export function renderStrokeToScratch(
     const y = ptY(points[0]);
     const r = radii[0];
     if (tool === StrokeTool.CRAYON) {
-      drawCrayonDab(scratchCtx, x, y, r, crayonStyles, rng);
+      drawCrayonDab(scratchCtx, x, y, r, points[0].pressure, points[0].tilt, crayonStyles, rng);
     } else if (tool === StrokeTool.PENCIL) {
       drawPencilDab(scratchCtx, x, y, r, points[0].pressure, points[0].tilt, pencilStyles, rng);
     } else if (tool === StrokeTool.PEN) {
@@ -578,7 +828,7 @@ export function renderStrokeToScratch(
         const nt = inv * prevT + t * midT;
 
         if (tool === StrokeTool.CRAYON) {
-          drawCrayonSegment(scratchCtx, sx, sy, sr, nx, ny, nr, crayonStyles, rng);
+          drawCrayonSegment(scratchCtx, sx, sy, sr, sp, st, nx, ny, nr, np, nt, crayonStyles, rng);
         } else if (tool === StrokeTool.PENCIL) {
           drawPencilSegment(scratchCtx, sx, sy, sr, sp, st, nx, ny, nr, np, nt, pencilStyles, rng);
         } else if (tool === StrokeTool.PEN) {
@@ -611,7 +861,21 @@ export function renderStrokeToScratch(
       prevT = midT;
     } else {
       if (tool === StrokeTool.CRAYON) {
-        drawCrayonSegment(scratchCtx, prevX, prevY, prevR, currX, currY, currR, crayonStyles, rng);
+        drawCrayonSegment(
+          scratchCtx,
+          prevX,
+          prevY,
+          prevR,
+          prevP,
+          prevT,
+          currX,
+          currY,
+          currR,
+          currP,
+          currT,
+          crayonStyles,
+          rng,
+        );
       } else if (tool === StrokeTool.PENCIL) {
         drawPencilSegment(
           scratchCtx,
@@ -682,7 +946,21 @@ export function renderLiveSegmentToScratch(
 
   if (tool === StrokeTool.CRAYON) {
     const rgb = hexToRgb(drawColor);
-    drawCrayonSegment(scratchCtx, x0, y0, r0, x1, y1, r1, makeCrayonStyles(rgb.r, rgb.g, rgb.b), rng);
+    drawCrayonSegment(
+      scratchCtx,
+      x0,
+      y0,
+      r0,
+      prev.pressure,
+      prev.tilt,
+      x1,
+      y1,
+      r1,
+      curr.pressure,
+      curr.tilt,
+      makeCrayonStyles(scratchCtx, rgb.r, rgb.g, rgb.b),
+      rng,
+    );
   } else if (tool === StrokeTool.PENCIL) {
     const rgb = hexToRgb(drawColor);
     drawPencilSegment(

@@ -175,6 +175,8 @@ export const ReplayTimeline: React.FC<ReplayTimelineProps> = ({
           aria-valuenow={step}
           aria-valuetext={`Step ${step} of ${total}: ${opLabel}`}
           onPointerDown={(e) => {
+            if (e.pointerType === 'mouse' && e.button !== 0) return;
+            e.preventDefault();
             e.stopPropagation();
             scrubbingPointerRef.current = e.pointerId;
             try {
@@ -186,14 +188,26 @@ export const ReplayTimeline: React.FC<ReplayTimelineProps> = ({
           }}
           onPointerMove={(e) => {
             if (scrubbingPointerRef.current !== e.pointerId) return;
+            e.preventDefault();
             e.stopPropagation();
             scrubFromClientX(e.clientX);
           }}
           onPointerUp={(e) => {
             if (scrubbingPointerRef.current !== e.pointerId) return;
             scrubbingPointerRef.current = null;
+            try {
+              if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                e.currentTarget.releasePointerCapture(e.pointerId);
+              }
+            } catch {
+              // Ignore synthetic pointer capture errors
+            }
           }}
           onPointerCancel={(e) => {
+            if (scrubbingPointerRef.current !== e.pointerId) return;
+            scrubbingPointerRef.current = null;
+          }}
+          onLostPointerCapture={(e) => {
             if (scrubbingPointerRef.current !== e.pointerId) return;
             scrubbingPointerRef.current = null;
           }}

@@ -1647,6 +1647,10 @@ button:disabled {
   display: flex;
   flex-direction: column;
   gap: 11px;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .color-mode-seg {
@@ -1682,6 +1686,9 @@ button:disabled {
   border-radius: 13px;
   overflow: hidden;
   touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
   cursor: crosshair;
   border: 0.5px solid var(--border);
 }
@@ -1693,6 +1700,9 @@ button:disabled {
   overflow: hidden;
   border: 0.5px solid var(--border);
   touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .color-grid-cell {
@@ -1765,6 +1775,9 @@ button:disabled {
     #ff0000 100%
   );
   touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
   cursor: pointer;
   border: 0.5px solid var(--border);
 }
@@ -1803,9 +1816,22 @@ button:disabled {
   border-radius: 10px;
   border: 1px solid var(--border);
   background: rgba(118, 118, 128, 0.08);
+  color: var(--ink);
   font-weight: 600;
   font-size: 0.88rem;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+input.hex-input {
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.hex-input-btn {
+  display: flex;
+  align-items: center;
+  text-align: left;
+  cursor: text;
 }
 
 .palette-edit-actions {

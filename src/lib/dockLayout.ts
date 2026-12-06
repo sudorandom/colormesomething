@@ -54,6 +54,31 @@ export const DOCK_EDGE_FLIP_PRESSURE_PX = 56;
  */
 export const DOCK_BEZEL_MIN_PUSH_PX = 12;
 
+/**
+ * Cooldown (ms) and minimum pointer escape travel (CSS px) required after a cross-orientation
+ * dock flip (horizontal <-> vertical) before another cross-orientation flip can trigger.
+ * Prevents rapid strobing near corners or narrow mobile viewports.
+ */
+export const DOCK_FLIP_COOLDOWN_MS = 320;
+export const DOCK_FLIP_ESCAPE_PX = 44;
+
+export interface DockFlipGuard {
+  /** Timestamp (ms) of the last cross-orientation flip, or 0 if none yet */
+  lastFlipAt: number;
+  /** Pointer X when the last cross-orientation flip happened */
+  lastFlipX: number;
+  /** Pointer Y when the last cross-orientation flip happened */
+  lastFlipY: number;
+  /** Current timestamp (ms) */
+  now: number;
+  /**
+   * When true (after a wall-pressure flip while the pointer is still in the opposite axis's
+   * proximity zone), suppress proximity-only flips until the pointer leaves that zone or pushes
+   * firmly into a perpendicular wall.
+   */
+  suppressProximityFlip?: boolean;
+}
+
 export interface DockEdgePressure {
   left: number;
   right: number;
@@ -139,14 +164,37 @@ export function getSafeBounds(vp: ViewportRect) {
   return { minX, maxX, minY, maxY };
 }
 
+export function isPointerInOppositeAxisZone(
+  pointerX: number,
+  pointerY: number,
+  vp: ViewportRect,
+  currentEdge: DockEdge,
+): boolean {
+  const { minX, maxX, minY, maxY } = getSafeBounds(vp);
+  const safeW = Math.max(1, maxX - minX);
+  const safeH = Math.max(1, maxY - minY);
+  const nxLeft = Math.max(0, Math.min(1, (pointerX - minX) / safeW));
+  const nxRight = Math.max(0, Math.min(1, (maxX - pointerX) / safeW));
+  const nyTop = Math.max(0, Math.min(1, (pointerY - minY) / safeH));
+  const nyBottom = Math.max(0, Math.min(1, (maxY - pointerY) / safeH));
+  const minXNorm = Math.min(nxLeft, nxRight);
+  const minYNorm = Math.min(nyTop, nyBottom);
+  const hysteresis = 0.065;
+  return orientationForEdge(currentEdge) === 'horizontal'
+    ? minXNorm + hysteresis < minYNorm
+    : minYNorm + hysteresis < minXNorm;
+}
+
 /**
  * Determines the dock edge & orientation while dragging.
  * - Cross-orientation flips (horizontal <-> vertical) ONLY happen once the bar actually
  *   touches the target side of the safe viewport, and only when the pointer is closer to
  *   that side than to the current orientation's walls (or pushed firmly into that wall).
+ * - Enforces a post-flip cooldown, pointer escape distance, and wall-pressure rebound guard
+ *   so the dock can never rapidly oscillate between horizontal and vertical.
  * - Never flips mid-air while floating inside the canvas.
  * - Same-orientation inversion (top <-> bottom when horizontal, left <-> right when vertical)
- *   flips cleanly when the bar touches the opposite edge.
+ *   flips cleanly when the bar crosses screen center.
  */
 export function detectDockEdgeForDrag(
   clampedLeft: number,
@@ -158,6 +206,7 @@ export function detectDockEdgeForDrag(
   vp: ViewportRect,
   currentEdge: DockEdge,
   edgePressure?: Partial<DockEdgePressure>,
+  flipGuard?: DockFlipGuard,
 ): DockEdge {
   const { minX, maxX, minY, maxY } = getSafeBounds(vp);
   const safeW = Math.max(1, maxX - minX);
@@ -185,17 +234,32 @@ export function detectDockEdgeForDrag(
   const minYNorm = Math.min(nyTop, nyBottom);
   const barNx = (clampedLeft + width / 2 - minX) / safeW;
   const barNy = (clampedTop + height / 2 - minY) / safeH;
-  const hysteresis = 0.04;
+  const hysteresis = 0.065;
   const centerHysteresis = 0.02;
+
+  const crossFlipLocked = Boolean(
+    flipGuard &&
+      flipGuard.lastFlipAt > 0 &&
+      (flipGuard.now - flipGuard.lastFlipAt < DOCK_FLIP_COOLDOWN_MS ||
+        Math.hypot(pointerX - flipGuard.lastFlipX, pointerY - flipGuard.lastFlipY) <
+          DOCK_FLIP_ESCAPE_PX),
+  );
+  const allowProximityFlip = !crossFlipLocked && !flipGuard?.suppressProximityFlip;
 
   if (currentOrientation === 'horizontal') {
     const curAxisPush = Math.max(pushTop, pushBottom);
-    const closerToSide = minXNorm + hysteresis < minYNorm;
+    const fullWidthSpan = touchLeft && touchRight;
+    const closerToSide =
+      allowProximityFlip &&
+      minXNorm + hysteresis < minYNorm &&
+      (!fullWidthSpan || minXNorm < 0.22);
     const canFlipLeft =
+      !crossFlipLocked &&
       touchLeft &&
       ((closerToSide && nxLeft <= nxRight) ||
         (pushLeft >= DOCK_EDGE_FLIP_PRESSURE_PX && pushLeft > curAxisPush));
     const canFlipRight =
+      !crossFlipLocked &&
       touchRight &&
       ((closerToSide && nxRight <= nxLeft) ||
         (pushRight >= DOCK_EDGE_FLIP_PRESSURE_PX && pushRight > curAxisPush));
@@ -214,12 +278,18 @@ export function detectDockEdgeForDrag(
 
   // Currently vertical
   const curAxisPush = Math.max(pushLeft, pushRight);
-  const closerToTopBottom = minYNorm + hysteresis < minXNorm;
+  const fullHeightSpan = touchTop && touchBottom;
+  const closerToTopBottom =
+    allowProximityFlip &&
+    minYNorm + hysteresis < minXNorm &&
+    (!fullHeightSpan || minYNorm < 0.22);
   const canFlipTop =
+    !crossFlipLocked &&
     touchTop &&
     ((closerToTopBottom && nyTop <= nyBottom) ||
       (pushTop >= DOCK_EDGE_FLIP_PRESSURE_PX && pushTop > curAxisPush));
   const canFlipBottom =
+    !crossFlipLocked &&
     touchBottom &&
     ((closerToTopBottom && nyBottom <= nyTop) ||
       (pushBottom >= DOCK_EDGE_FLIP_PRESSURE_PX && pushBottom > curAxisPush));

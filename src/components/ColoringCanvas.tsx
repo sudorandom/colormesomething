@@ -1032,6 +1032,37 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       setView((v) => rotateViewAroundPivot(v, 0, rect.width * 0.5, rect.height * 0.5));
     }, []);
 
+    const resetTouchGestures = useCallback(() => {
+      touchPointersRef.current.clear();
+      pinchStartRef.current = null;
+      pendingFillTapRef.current = null;
+      maxTouchCountRef.current = 0;
+      wasMultiTouchRef.current = false;
+      touchSuppressedRef.current = false;
+      if (panDragRef.current?.isTouch) {
+        panDragRef.current = null;
+        setIsPanning(false);
+      }
+    }, []);
+
+    const cancelActiveStroke = useCallback(() => {
+      instrumentSound.endStroke();
+      const engine = engineRef.current;
+      if (strokeRafRef.current !== null) {
+        cancelAnimationFrame(strokeRafRef.current);
+        strokeRafRef.current = null;
+      }
+      if (activeStrokeRef.current && engine) {
+        const wasEraser = activeStrokeRef.current.tool === StrokeTool.ERASER;
+        activeStrokeRef.current = null;
+        if (wasEraser) {
+          engine.cancelLiveEraser();
+        } else {
+          engine.scratchCtx.clearRect(0, 0, engine.lineArt.width, engine.lineArt.height);
+        }
+      }
+    }, []);
+
     // Non-passive Safari gesture, touchmove, and trackpad-pinch wheel listeners so iPadOS/iOS Safari
     // never hijacks 2-finger pinch-to-zoom or cancels our touch pointers.
     useEffect(() => {
@@ -1115,6 +1146,58 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         e.preventDefault();
       };
 
+      const onTouchStartReconcile = (e: TouchEvent) => {
+        // OS ground truth: if only 1 physical finger is down, prune any stale ghost pointers
+        if (e.touches.length === 1 && touchPointersRef.current.size > 1) {
+          let newestId: number | null = null;
+          let newestTime = -Infinity;
+          for (const [id, info] of touchPointersRef.current.entries()) {
+            if (info.startTime >= newestTime) {
+              newestTime = info.startTime;
+              newestId = id;
+            }
+          }
+          for (const id of Array.from(touchPointersRef.current.keys())) {
+            if (id !== newestId) {
+              touchPointersRef.current.delete(id);
+            }
+          }
+          pinchStartRef.current = null;
+          wasMultiTouchRef.current = false;
+          maxTouchCountRef.current = touchPointersRef.current.size;
+        }
+      };
+
+      const onWindowTouchEndOrCancel = (e: TouchEvent) => {
+        // When zero physical fingers remain on screen, sweep any ghost pointer whose pointerup was dropped
+        if (e.touches.length === 0 && touchPointersRef.current.size > 0) {
+          resetTouchGestures();
+        }
+      };
+
+      const onWindowDeactivate = () => {
+        gestureStartView = null;
+        resetTouchGestures();
+        if (panDragRef.current) {
+          panDragRef.current = null;
+          setIsPanning(false);
+        }
+        if (eyedropperPointerRef.current !== null || loupeRef.current) {
+          eyedropperPointerRef.current = null;
+          loupeRef.current = null;
+          setLoupe(null);
+        }
+        if (activeStrokeRef.current) {
+          cancelActiveStroke();
+        }
+      };
+
+      const onVisibilityChange = () => {
+        if (document.hidden) {
+          onWindowDeactivate();
+        }
+      };
+
       const onNativeWheel = (e: WheelEvent) => {
         e.preventDefault();
         let dx = e.deltaX;
@@ -1157,35 +1240,27 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       stage.addEventListener('gesturestart', onGestureStart, { passive: false });
       stage.addEventListener('gesturechange', onGestureChange, { passive: false });
       stage.addEventListener('gestureend', onGestureEnd, { passive: false });
+      stage.addEventListener('touchstart', onTouchStartReconcile, { passive: true });
       stage.addEventListener('touchmove', onTouchMove, { passive: false });
       stage.addEventListener('wheel', onNativeWheel, { passive: false });
+      window.addEventListener('touchend', onWindowTouchEndOrCancel, { passive: true });
+      window.addEventListener('touchcancel', onWindowTouchEndOrCancel, { passive: true });
+      window.addEventListener('blur', onWindowDeactivate);
+      document.addEventListener('visibilitychange', onVisibilityChange);
 
       return () => {
         stage.removeEventListener('gesturestart', onGestureStart);
         stage.removeEventListener('gesturechange', onGestureChange);
         stage.removeEventListener('gestureend', onGestureEnd);
+        stage.removeEventListener('touchstart', onTouchStartReconcile);
         stage.removeEventListener('touchmove', onTouchMove);
         stage.removeEventListener('wheel', onNativeWheel);
+        window.removeEventListener('touchend', onWindowTouchEndOrCancel);
+        window.removeEventListener('touchcancel', onWindowTouchEndOrCancel);
+        window.removeEventListener('blur', onWindowDeactivate);
+        document.removeEventListener('visibilitychange', onVisibilityChange);
       };
-    }, [zoomByFactor]);
-
-    const cancelActiveStroke = useCallback(() => {
-      instrumentSound.endStroke();
-      const engine = engineRef.current;
-      if (strokeRafRef.current !== null) {
-        cancelAnimationFrame(strokeRafRef.current);
-        strokeRafRef.current = null;
-      }
-      if (activeStrokeRef.current && engine) {
-        const wasEraser = activeStrokeRef.current.tool === StrokeTool.ERASER;
-        activeStrokeRef.current = null;
-        if (wasEraser) {
-          engine.cancelLiveEraser();
-        } else {
-          engine.scratchCtx.clearRect(0, 0, engine.lineArt.width, engine.lineArt.height);
-        }
-      }
-    }, []);
+    }, [zoomByFactor, resetTouchGestures, cancelActiveStroke]);
 
     useEffect(() => () => instrumentSound.endStroke(), []);
 
@@ -1291,6 +1366,11 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
 
       if (native.pointerType === 'touch') {
         const now = performance.now();
+        // A primary touch pointerdown means zero other fingers are physically down on iOS/WebKit,
+        // so any lingering entries in touchPointersRef are dead ghost pointers from a dropped pointerup.
+        if (native.isPrimary && touchPointersRef.current.size > 0) {
+          resetTouchGestures();
+        }
         const penActive =
           activeStrokeRef.current?.pointerType === 'pen' || penInteraction.isPenActive();
         if (
@@ -1467,7 +1547,14 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       }
 
       // FREEHAND / TRACE MODE: direct GPU-layered Apple Pencil & touch stroke
-      e.currentTarget.setPointerCapture(native.pointerId);
+      if (activeStrokeRef.current) {
+        cancelActiveStroke();
+      }
+      try {
+        e.currentTarget.setPointerCapture(native.pointerId);
+      } catch {
+        // Ignore capture errors on synthetic pointers
+      }
       const { pressure, tilt, twist } = extractPressureAndTilt(native);
       const seed = (Math.floor(Math.random() * 0xffffffff) >>> 0) || 1;
       const rng = createSeededRng(seed);
@@ -1960,6 +2047,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         onPointerMove={handlePointerMove}
         onPointerUp={(e) => finishPointer(e, false)}
         onPointerCancel={(e) => finishPointer(e, true)}
+        onLostPointerCapture={(e) => finishPointer(e, true)}
         onPointerLeave={() => {
           brushCursorPosRef.current = null;
           hideBrushCursor();

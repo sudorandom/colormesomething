@@ -23,6 +23,11 @@ import {
 } from '../color';
 import { formatAppRouteUrl, parseAppRoute } from '../appRoutes';
 import {
+  ACTIVE_SHEET_MIN_OPS,
+  resetReportedActiveSheetsForTests,
+  trackActiveSheetUsage,
+} from '../analytics';
+import {
   canvasToStagePoint,
   computePinchRotateView,
   rotateViewAroundPivot,
@@ -58,6 +63,9 @@ import {
   detectDockEdgeForDrag,
   detectDockEdgeForPoint,
   DOCK_EDGE_FLIP_PRESSURE_PX,
+  DOCK_FLIP_COOLDOWN_MS,
+  DOCK_FLIP_ESCAPE_PX,
+  isPointerInOppositeAxisZone,
 } from '../dockLayout';
 import {
   computeThumbnailKey,
@@ -95,6 +103,7 @@ import {
   INK_DEFAULT_SPEED,
   INK_NIB_ANGLE,
   resolveNibAngle,
+  sampleCrayonPaperTooth,
   samplePaperTooth,
 } from '../strokeRenderer';
 import {
@@ -142,6 +151,7 @@ import {
   shouldDismissPopoversOnOutsidePointerDown,
   shouldIgnoreControlTouch,
   shouldSuppressCanvasTouch,
+  shouldTakeControlPointer,
 } from '../pencilInteraction';
 
 describe('Protobuf operation-log save model', () => {
@@ -687,6 +697,17 @@ describe('Color and deterministic RNG helpers', () => {
     expect(toothA).toBeLessThanOrEqual(1);
     const samples = new Set(Array.from({ length: 20 }, (_, i) => samplePaperTooth(i * 7.3, i * 11.1)));
     expect(samples.size).toBeGreaterThan(10);
+
+    // Crayon cold-press paper tooth is deterministic, tileable (256px), and smoothly varied in [0, 1]
+    const crayonA = sampleCrayonPaperTooth(123.4, 567.8);
+    expect(crayonA).toBe(sampleCrayonPaperTooth(123.4, 567.8));
+    expect(crayonA).toBe(sampleCrayonPaperTooth(123.4 + 256, 567.8 + 256));
+    expect(crayonA).toBeGreaterThanOrEqual(0);
+    expect(crayonA).toBeLessThanOrEqual(1);
+    const crayonSamples = new Set(
+      Array.from({ length: 24 }, (_, i) => Math.round(sampleCrayonPaperTooth(i * 9.7, i * 13.3) * 1000)),
+    );
+    expect(crayonSamples.size).toBeGreaterThan(12);
 
     // Tilting Pencil widens it substantially for side shading
     const uprightPencil = getStrokePreviewDiameterPx(0.02, 1000, StrokeTool.PENCIL, 0.5, 0);
@@ -1327,6 +1348,49 @@ describe('PNG embedded stroke data', () => {
     expect(detectDockEdgeForDrag(160, 260, 700, 66, 510, 293, vp, 'bottom')).toBe('top');
     expect(detectDockEdgeForDrag(160, 480, 700, 66, 510, 513, vp, 'top')).toBe('bottom');
 
+    // Anti-oscillation: right after a wall-pressure flip (e.g. vertical right -> horizontal bottom
+    // while holding the top handle near the right edge), immediate frames cannot snap back
+    expect(isPointerInOppositeAxisZone(975, 210, vp, 'bottom')).toBe(true);
+    expect(
+      detectDockEdgeForDrag(312, 177, 700, 66, 975, 211, vp, 'bottom', undefined, {
+        lastFlipAt: 1000,
+        lastFlipX: 975,
+        lastFlipY: 210,
+        now: 1016,
+        suppressProximityFlip: true,
+      }),
+    ).toBe('top'); // stays horizontal (no vertical snap-back!)
+    // Even after cooldown + travel, rebound guard keeps it horizontal until leaving the side zone
+    expect(
+      detectDockEdgeForDrag(312, 500, 700, 66, 975, 530, vp, 'bottom', undefined, {
+        lastFlipAt: 1000,
+        lastFlipX: 975,
+        lastFlipY: 210,
+        now: 1000 + DOCK_FLIP_COOLDOWN_MS + 100,
+        suppressProximityFlip: true,
+      }),
+    ).toBe('bottom');
+    // Within cooldown or escape radius, proximity cannot strobe back across orientations
+    expect(
+      detectDockEdgeForDrag(12, 350, 700, 66, 200, 383, vp, 'bottom', undefined, {
+        lastFlipAt: 1000,
+        lastFlipX: 200,
+        lastFlipY: 383,
+        now: 1000 + DOCK_FLIP_COOLDOWN_MS - 10,
+      }),
+    ).toBe('top');
+    expect(
+      detectDockEdgeForDrag(12, 350, 700, 66, 200 + DOCK_FLIP_ESCAPE_PX - 10, 383, vp, 'bottom', undefined, {
+        lastFlipAt: 1000,
+        lastFlipX: 200,
+        lastFlipY: 383,
+        now: 1000 + DOCK_FLIP_COOLDOWN_MS + 100,
+      }),
+    ).toBe('top');
+    // Narrow iPhone full-width bar stays horizontal while dragging vertically away from side edges
+    const iphoneVp = { width: 390, height: 844 };
+    expect(detectDockEdgeForDrag(12, 460, 366, 66, 140, 493, iphoneVp, 'bottom')).toBe('bottom');
+
     // Dragging collapsed bubble into extreme bottom-right corner clamps cleanly inside viewport
     const cornerAnchor = anchorFromDragCenter(1018, 420, vp, 'bottom', true);
     expect(cornerAnchor.edge).toBe('right');
@@ -1664,6 +1728,15 @@ describe('Apple Pencil only mode & wrist-rejection interaction rules', () => {
         now: 1000,
       }),
     ).toBe(true);
+
+    // A fresh stylus or primary touch pointerdown recovers cleanly from stale pointers,
+    // while secondary/stray finger touches never hijack an active pointer on color pickers or sliders
+    expect(shouldTakeControlPointer(null, { id: 1, type: 'touch', isPrimary: true })).toBe(true);
+    expect(shouldTakeControlPointer({ id: 1, type: 'touch' }, { id: 2, type: 'pen', isPrimary: true })).toBe(true);
+    expect(shouldTakeControlPointer({ id: 2, type: 'pen' }, { id: 3, type: 'pen', isPrimary: true })).toBe(true);
+    expect(shouldTakeControlPointer({ id: 2, type: 'pen' }, { id: 4, type: 'touch', isPrimary: true })).toBe(false);
+    expect(shouldTakeControlPointer({ id: 1, type: 'touch' }, { id: 5, type: 'touch', isPrimary: false })).toBe(false);
+    expect(shouldTakeControlPointer({ id: 1, type: 'touch' }, { id: 5, type: 'touch', isPrimary: true })).toBe(true);
   });
 
   it('maps pointer-driven range slider positions cleanly to stepped brush size and opacity values', () => {
@@ -1990,6 +2063,24 @@ describe('Marching Squares Bezier line-art vectorization', () => {
       expect(showcaseIds.has(id), `featured sheet ${id} should be pinned in the top showcase`).toBe(true);
     }
 
+    // New artwork leads individual category tabs (with ipad-apple preserved first in food)
+    expect(CATEGORY_ORDERED_SHEETS.find((s) => s.category === 'space')?.id).toBe('space-rocket-moon');
+    expect(CATEGORY_ORDERED_SHEETS.find((s) => s.category === 'nature')?.id).toBe(
+      'nature-triceratops-volcano',
+    );
+    expect(CATEGORY_ORDERED_SHEETS.find((s) => s.category === 'mythical')?.id).toBe(
+      'mythical-rainbow-castle',
+    );
+    expect(CATEGORY_ORDERED_SHEETS.find((s) => s.category === 'everyday')?.id).toBe(
+      'everyday-garden-robot',
+    );
+    expect(CATEGORY_ORDERED_SHEETS.find((s) => s.category === 'holidays')?.id).toBe(
+      'holidays-gingerbread-house',
+    );
+    expect(CATEGORY_ORDERED_SHEETS.filter((s) => s.category === 'food')[1]?.id).toBe(
+      'food-giant-sundae',
+    );
+
     // Never place two sheets from the same category back-to-back in the top rows
     const top24 = COLORING_SHEETS.slice(0, 24);
     for (let i = 1; i < top24.length; i++) {
@@ -2174,5 +2265,110 @@ describe('Marching Squares Bezier line-art vectorization', () => {
     );
     expect(afterDelete.updatedCategory?.sheets.map((s) => s.id)).toEqual(['t1']);
     expect(afterDelete.nextCategories).toHaveLength(1);
+  });
+
+  it('tracks active built-in sheet usage once on web and stays disabled on native/custom sheets', () => {
+    resetReportedActiveSheetsForTests();
+    const sent: Array<{ name: string; options?: { props?: Record<string, string> } }> = [];
+    const client = {
+      sendEvent: (name: string, options?: { props?: Record<string, string> }) => {
+        sent.push({ name, options });
+      },
+    };
+
+    // Below threshold does not fire
+    expect(
+      trackActiveSheetUsage(
+        {
+          artworkId: 'art-1',
+          sheetId: 'space-black-hole',
+          hasCustomSheet: false,
+          operationCount: ACTIVE_SHEET_MIN_OPS - 1,
+          traceMode: false,
+        },
+        { enabled: true, isNative: false, client },
+      ),
+    ).toBe(false);
+    expect(sent).toHaveLength(0);
+
+    // Fires once when hitting active threshold on web
+    expect(
+      trackActiveSheetUsage(
+        {
+          artworkId: 'art-1',
+          sheetId: 'space-black-hole',
+          hasCustomSheet: false,
+          operationCount: ACTIVE_SHEET_MIN_OPS,
+          traceMode: true,
+        },
+        { enabled: true, isNative: false, client },
+      ),
+    ).toBe(true);
+    expect(sent).toEqual([
+      {
+        name: 'sheet_active',
+        options: {
+          props: {
+            sheet: 'space-black-hole',
+            category: 'space',
+            mode: 'trace',
+          },
+        },
+      },
+    ]);
+
+    // Subsequent strokes on the same drawing do not duplicate
+    expect(
+      trackActiveSheetUsage(
+        {
+          artworkId: 'art-1',
+          sheetId: 'space-black-hole',
+          hasCustomSheet: false,
+          operationCount: ACTIVE_SHEET_MIN_OPS + 5,
+          traceMode: true,
+        },
+        { enabled: true, isNative: false, client },
+      ),
+    ).toBe(false);
+    expect(sent).toHaveLength(1);
+
+    // Disabled on native / store builds and skipped for custom uploaded sheets
+    expect(
+      trackActiveSheetUsage(
+        {
+          artworkId: 'art-2',
+          sheetId: 'space-black-hole',
+          hasCustomSheet: false,
+          operationCount: 10,
+          traceMode: false,
+        },
+        { enabled: false, isNative: false, client },
+      ),
+    ).toBe(false);
+    expect(
+      trackActiveSheetUsage(
+        {
+          artworkId: 'art-3',
+          sheetId: 'space-black-hole',
+          hasCustomSheet: false,
+          operationCount: 10,
+          traceMode: false,
+        },
+        { enabled: true, isNative: true, client },
+      ),
+    ).toBe(false);
+    expect(
+      trackActiveSheetUsage(
+        {
+          artworkId: 'art-4',
+          sheetId: 'custom-upload-1',
+          hasCustomSheet: true,
+          operationCount: 10,
+          traceMode: false,
+        },
+        { enabled: true, isNative: false, client },
+      ),
+    ).toBe(false);
+    expect(sent).toHaveLength(1);
   });
 });

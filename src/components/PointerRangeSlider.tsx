@@ -4,6 +4,7 @@ import {
   computeRangeValueFromClientX,
   penInteraction,
   shouldIgnoreControlTouch,
+  shouldTakeControlPointer,
 } from '../lib/pencilInteraction';
 
 interface PointerRangeSliderProps {
@@ -97,10 +98,10 @@ export const PointerRangeSlider: React.FC<PointerRangeSliderProps> = ({
           return;
         }
 
-        // Let Apple Pencil preempt an active touch pointer on this slider
+        // Let Apple Pencil preempt an active touch or stale pen pointer on this slider
         const current = activePointerRef.current;
         if (current && current.id !== e.pointerId) {
-          if (e.pointerType !== 'pen' || current.type === 'pen') {
+          if (!shouldTakeControlPointer(current, { id: e.pointerId, type: e.pointerType, isPrimary: e.isPrimary })) {
             return;
           }
           try {
@@ -143,6 +144,11 @@ export const PointerRangeSlider: React.FC<PointerRangeSliderProps> = ({
         }
       }}
       onPointerCancel={(e) => {
+        const current = activePointerRef.current;
+        if (!current || current.id !== e.pointerId) return;
+        activePointerRef.current = null;
+      }}
+      onLostPointerCapture={(e) => {
         const current = activePointerRef.current;
         if (!current || current.id !== e.pointerId) return;
         activePointerRef.current = null;

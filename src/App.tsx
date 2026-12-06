@@ -28,6 +28,7 @@ import {
   type SavedArtwork,
 } from './gen/coloring/v1/artwork_pb';
 import { AboutView } from './components/AboutView';
+import { trackActiveSheetUsage } from './lib/analytics';
 import { ColoringCanvas, type ColoringCanvasHandle } from './components/ColoringCanvas';
 import { ColorPickerPopover } from './components/ColorPickerPopover';
 import { CreditsView } from './components/CreditsView';
@@ -1248,6 +1249,13 @@ export function App() {
           }),
         );
         persistArtwork(next);
+        trackActiveSheetUsage({
+          artworkId: next.id,
+          sheetId: next.sheetId,
+          hasCustomSheet: Boolean(next.customSheetSvg),
+          operationCount: next.cursor,
+          traceMode,
+        });
         return next;
       });
     },
@@ -3170,18 +3178,19 @@ export function App() {
                       : 'My Book'}
               </span>
             </button>
-            <button
-              type="button"
-              className={`gallery-tab gallery-tab-icon ${infoPanelOpen ? 'active' : ''}`}
-              onPointerDown={(e) => e.stopPropagation()}
-              onClick={() => setInfoPanelOpen((prev) => !prev)}
-              aria-label={infoPanelOpen ? 'Hide template info' : 'Show template info'}
-              aria-expanded={infoPanelOpen}
-              title="Template preview & title"
-            >
-              <Info size={15} />
-            </button>
           </div>
+
+          <button
+            type="button"
+            className={`notes-circle-btn ${infoPanelOpen ? 'active' : ''}`}
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={() => setInfoPanelOpen((prev) => !prev)}
+            aria-label={infoPanelOpen ? 'Hide template info' : 'Show template info'}
+            aria-expanded={infoPanelOpen}
+            title="Template preview & title"
+          >
+            <Info size={18} strokeWidth={2.1} />
+          </button>
         </div>
 
         {/* Native iOS Notes Right Action Cluster */}
@@ -3358,6 +3367,12 @@ export function App() {
               }
             }}
             onPointerCancel={(e) => {
+              if (infoEyedropperPointerRef.current === e.pointerId) {
+                infoEyedropperPointerRef.current = null;
+                setInfoLoupe(null);
+              }
+            }}
+            onLostPointerCapture={(e) => {
               if (infoEyedropperPointerRef.current === e.pointerId) {
                 infoEyedropperPointerRef.current = null;
                 setInfoLoupe(null);

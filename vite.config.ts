@@ -100,6 +100,7 @@ export default defineConfig(({ mode }) => {
     define: {
       __APP_VERSION__: JSON.stringify(resolveAppVersion()),
       __INCLUDE_POKEMON__: JSON.stringify(includePokemon),
+      __ENABLE_WEB_ANALYTICS__: JSON.stringify(!isStoreBuild),
     },
     build: {
       outDir,

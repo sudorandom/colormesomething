@@ -75,6 +75,26 @@ export function shouldIgnoreControlTouch(input: ControlTouchCheck): boolean {
   return false;
 }
 
+/**
+ * Determines whether a new pointerdown on a UI control (color pad, hue bar, slider, dock drag)
+ * should take over from an existing tracked pointer.
+ * - A fresh stylus (`pen`) pointerdown always replaces any previous pointer (including a stale pen ID
+ *   left behind if iPadOS dropped capture without firing pointerup/pointercancel).
+ * - A primary touch (`isPrimary: true`) pointerdown replaces a stale touch pointer, since no other
+ *   finger is physically touching the screen.
+ */
+export function shouldTakeControlPointer(
+  current: { id: number; type: string } | null,
+  incoming: { id: number; type: string; isPrimary?: boolean },
+): boolean {
+  if (!current || current.id === incoming.id) return true;
+  if (incoming.type === 'pen') return true;
+  if (incoming.type === 'touch' && incoming.isPrimary === true && current.type === 'touch') {
+    return true;
+  }
+  return false;
+}
+
 export interface CanvasTouchCheck {
   pencilOnly: boolean;
   controlsOpen: boolean;
@@ -251,6 +271,9 @@ export class PenInteractionCoordinator {
       targetWindow.addEventListener('pointerup', this.onPointerUpBubble, { capture: false });
       targetWindow.addEventListener('click', this.onClickCapture, { capture: true });
       targetWindow.addEventListener('blur', this.onWindowBlur);
+      if (typeof document !== 'undefined') {
+        document.addEventListener('visibilitychange', this.onVisibilityChange);
+      }
     }
 
     let released = false;
@@ -268,6 +291,9 @@ export class PenInteractionCoordinator {
         targetWindow.removeEventListener('pointerup', this.onPointerUpBubble, { capture: false });
         targetWindow.removeEventListener('click', this.onClickCapture, { capture: true });
         targetWindow.removeEventListener('blur', this.onWindowBlur);
+        if (typeof document !== 'undefined') {
+          document.removeEventListener('visibilitychange', this.onVisibilityChange);
+        }
         this.resetState();
       }
     };
@@ -453,6 +479,12 @@ export class PenInteractionCoordinator {
 
   private readonly onWindowBlur = (): void => {
     this.resetState();
+  };
+
+  private readonly onVisibilityChange = (): void => {
+    if (typeof document !== 'undefined' && document.hidden) {
+      this.resetState();
+    }
   };
 }
 

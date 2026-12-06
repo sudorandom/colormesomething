@@ -14,7 +14,11 @@ import {
   type ColorPickerMode,
   type ColorSuggestion,
 } from '../lib/color';
-import { penInteraction, shouldIgnoreControlTouch } from '../lib/pencilInteraction';
+import {
+  penInteraction,
+  shouldIgnoreControlTouch,
+  shouldTakeControlPointer,
+} from '../lib/pencilInteraction';
 import { PointerRangeSlider } from './PointerRangeSlider';
 
 interface ColorPickerPopoverProps {
@@ -61,17 +65,29 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
   const hsvRef = useRef(hsv);
   hsvRef.current = hsv;
   const [hexDraft, setHexDraft] = useState(() => normalizeHex(color));
+  const [editingHex, setEditingHex] = useState(false);
+  const hexInputRef = useRef<HTMLInputElement>(null);
   const svRef = useRef<HTMLDivElement>(null);
   const hueRef = useRef<HTMLDivElement>(null);
   const svPointerRef = useRef<{ id: number; type: string } | null>(null);
   const huePointerRef = useRef<{ id: number; type: string } | null>(null);
 
   useEffect(() => {
+    svPointerRef.current = null;
+    huePointerRef.current = null;
     writeStoredColorPickerPrefs({
       mode: pickerMode,
       suggestionSource: initialPrefs.suggestionSource,
     });
   }, [pickerMode, initialPrefs.suggestionSource]);
+
+  useEffect(() => {
+    if (!editingHex) return;
+    const input = hexInputRef.current;
+    if (!input) return;
+    input.focus();
+    input.select();
+  }, [editingHex]);
 
   // Sync external color updates (e.g. eyedropper or switching target swatch)
   useEffect(() => {
@@ -227,7 +243,9 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
               }
               const current = svPointerRef.current;
               if (current && current.id !== e.pointerId) {
-                if (e.pointerType !== 'pen' || current.type === 'pen') return;
+                if (!shouldTakeControlPointer(current, { id: e.pointerId, type: e.pointerType, isPrimary: e.isPrimary })) {
+                  return;
+                }
                 try {
                   if (e.currentTarget.hasPointerCapture(current.id)) {
                     e.currentTarget.releasePointerCapture(current.id);
@@ -236,6 +254,7 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
                   // Ignore synthetic capture errors
                 }
               }
+              if (editingHex) setEditingHex(false);
               e.preventDefault();
               e.stopPropagation();
               svPointerRef.current = { id: e.pointerId, type: e.pointerType };
@@ -263,6 +282,10 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
               }
             }}
             onPointerCancel={(e) => {
+              if (!svPointerRef.current || svPointerRef.current.id !== e.pointerId) return;
+              svPointerRef.current = null;
+            }}
+            onLostPointerCapture={(e) => {
               if (!svPointerRef.current || svPointerRef.current.id !== e.pointerId) return;
               svPointerRef.current = null;
             }}
@@ -300,7 +323,9 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
               }
               const current = huePointerRef.current;
               if (current && current.id !== e.pointerId) {
-                if (e.pointerType !== 'pen' || current.type === 'pen') return;
+                if (!shouldTakeControlPointer(current, { id: e.pointerId, type: e.pointerType, isPrimary: e.isPrimary })) {
+                  return;
+                }
                 try {
                   if (e.currentTarget.hasPointerCapture(current.id)) {
                     e.currentTarget.releasePointerCapture(current.id);
@@ -309,6 +334,7 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
                   // Ignore synthetic capture errors
                 }
               }
+              if (editingHex) setEditingHex(false);
               e.preventDefault();
               e.stopPropagation();
               huePointerRef.current = { id: e.pointerId, type: e.pointerType };
@@ -336,6 +362,10 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
               }
             }}
             onPointerCancel={(e) => {
+              if (!huePointerRef.current || huePointerRef.current.id !== e.pointerId) return;
+              huePointerRef.current = null;
+            }}
+            onLostPointerCapture={(e) => {
               if (!huePointerRef.current || huePointerRef.current.id !== e.pointerId) return;
               huePointerRef.current = null;
             }}
@@ -462,28 +492,52 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
         </div>
       )}
 
-      {/* Hex Input + Reset Defaults */}
+      {/* Hex Readout (tap to edit so iPadOS Scribble never intercepts stylus drags) + Reset Defaults */}
       <div className="hex-row">
         <div className="hex-preview" style={{ backgroundColor: currentHex }} />
-        <input
-          type="text"
-          className="hex-input"
-          value={hexDraft}
-          maxLength={7}
-          aria-label="Hex color code"
-          onChange={(e) => {
-            const val = e.target.value;
-            setHexDraft(val);
-            if (isValidHex(val)) {
-              const norm = normalizeHex(val);
-              const next = hexToHsv(norm);
-              hsvRef.current = next;
-              setHsv(next);
-              onChange(norm);
-            }
-          }}
-          onBlur={() => setHexDraft(currentHex)}
-        />
+        {editingHex ? (
+          <input
+            ref={hexInputRef}
+            type="text"
+            className="hex-input"
+            value={hexDraft}
+            maxLength={7}
+            aria-label="Hex color code"
+            onChange={(e) => {
+              const val = e.target.value;
+              setHexDraft(val);
+              if (isValidHex(val)) {
+                const norm = normalizeHex(val);
+                const next = hexToHsv(norm);
+                hsvRef.current = next;
+                setHsv(next);
+                onChange(norm);
+              }
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === 'Escape') {
+                e.currentTarget.blur();
+              }
+            }}
+            onBlur={() => {
+              setHexDraft(currentHex);
+              setEditingHex(false);
+            }}
+          />
+        ) : (
+          <button
+            type="button"
+            className="hex-input hex-input-btn"
+            aria-label={`Hex color code ${currentHex}, tap to edit`}
+            title="Tap to edit hex color"
+            onClick={() => {
+              setHexDraft(currentHex);
+              setEditingHex(true);
+            }}
+          >
+            {hexDraft}
+          </button>
+        )}
         <button
           type="button"
           className="palette-reset-btn"

@@ -15,13 +15,18 @@ import {
 } from 'lucide-react';
 import { StrokeTool } from '../gen/coloring/v1/artwork_pb';
 import { isLightColor } from '../lib/color';
-import { penInteraction, shouldIgnoreControlTouch } from '../lib/pencilInteraction';
+import {
+  penInteraction,
+  shouldIgnoreControlTouch,
+  shouldTakeControlPointer,
+} from '../lib/pencilInteraction';
 import {
   anchorFromDockRect,
   computeClampedDockRect,
   computeCrossOrientationPressure,
   detectDockEdgeForDrag,
   getSafeBounds,
+  isPointerInOppositeAxisZone,
   orientationForEdge,
   readViewportRect,
   ZERO_DOCK_PRESSURE,
@@ -598,8 +603,13 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
     lastLeft: number;
     lastTop: number;
     wallPush: DockEdgePressure;
+    lastFlipAt: number;
+    lastFlipX: number;
+    lastFlipY: number;
+    suppressProximityFlip: boolean;
   } | null>(null);
   const suppressClickRef = useRef(false);
+  const longPressStartRef = useRef<{ x: number; y: number } | null>(null);
 
   const effectiveEdge = liveDragPos?.edge ?? dockAnchor.edge;
   const effectiveOrientation = liveDragPos?.orientation ?? dockAnchor.orientation;
@@ -635,11 +645,33 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
 
   useEffect(() => {
     const onResize = () => setViewport(readViewportRect());
+    const resetTransientPointerState = () => {
+      dragRef.current = null;
+      setIsDragging(false);
+      setLiveDragPos(null);
+      longPressPointerIdRef.current = null;
+      longPressStartRef.current = null;
+      if (longPressTimerRef.current !== null) {
+        window.clearTimeout(longPressTimerRef.current);
+        longPressTimerRef.current = null;
+      }
+    };
+    const onVisibilityChange = () => {
+      if (document.hidden) resetTransientPointerState();
+    };
     window.addEventListener('resize', onResize);
     window.addEventListener('orientationchange', onResize);
+    window.addEventListener('blur', resetTransientPointerState);
+    document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {
       window.removeEventListener('resize', onResize);
       window.removeEventListener('orientationchange', onResize);
+      window.removeEventListener('blur', resetTransientPointerState);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      if (longPressTimerRef.current !== null) {
+        window.clearTimeout(longPressTimerRef.current);
+        longPressTimerRef.current = null;
+      }
     };
   }, []);
 
@@ -694,10 +726,15 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
       ) {
         return;
       }
-      if (dragRef.current && dragRef.current.pointerId !== e.pointerId) {
-        if (e.pointerType !== 'pen' || dragRef.current.pointerType === 'pen') {
-          return;
-        }
+      if (
+        dragRef.current &&
+        dragRef.current.pointerId !== e.pointerId &&
+        !shouldTakeControlPointer(
+          { id: dragRef.current.pointerId, type: dragRef.current.pointerType },
+          { id: e.pointerId, type: e.pointerType, isPrimary: e.isPrimary },
+        )
+      ) {
+        return;
       }
       const el = dockRef.current;
       const rect = el?.getBoundingClientRect() ?? e.currentTarget.getBoundingClientRect();
@@ -724,6 +761,10 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
         lastLeft: rect.left,
         lastTop: rect.top,
         wallPush: { ...ZERO_DOCK_PRESSURE },
+        lastFlipAt: 0,
+        lastFlipX: e.clientX,
+        lastFlipY: e.clientY,
+        suppressProximityFlip: false,
       };
       suppressClickRef.current = false;
       try {
@@ -812,6 +853,15 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
       drag.offsetY = e.clientY - clampedTop;
     }
 
+    const now = performance.now();
+    // Clear the wall-pressure rebound guard once the pointer moves out of the opposite axis zone
+    if (
+      drag.suppressProximityFlip &&
+      !isPointerInOppositeAxisZone(e.clientX, e.clientY, vp, drag.liveEdge)
+    ) {
+      drag.suppressProximityFlip = false;
+    }
+
     const nextEdge = detectDockEdgeForDrag(
       clampedLeft,
       clampedTop,
@@ -822,6 +872,13 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
       vp,
       drag.liveEdge,
       drag.wallPush,
+      {
+        lastFlipAt: drag.lastFlipAt,
+        lastFlipX: drag.lastFlipX,
+        lastFlipY: drag.lastFlipY,
+        now,
+        suppressProximityFlip: drag.suppressProximityFlip,
+      },
     );
     const prevOrientation = orientationForEdge(drag.liveEdge);
     const nextOrientation = orientationForEdge(nextEdge);
@@ -834,6 +891,10 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
       drag.height = estH;
       drag.justFlipped = !collapsed;
       drag.wallPush = { ...ZERO_DOCK_PRESSURE };
+      drag.lastFlipAt = now;
+      drag.lastFlipX = e.clientX;
+      drag.lastFlipY = e.clientY;
+      drag.suppressProximityFlip = isPointerInOppositeAxisZone(e.clientX, e.clientY, vp, nextEdge);
 
       // Always keep the newly-oriented bar centered directly under the user's cursor
       const flippedLeft = e.clientX - estW / 2;
@@ -981,6 +1042,7 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
           onPointerMove={moveDockDrag}
           onPointerUp={endDockDrag}
           onPointerCancel={endDockDrag}
+          onLostPointerCapture={endDockDrag}
           onClick={() => {
             if (suppressClickRef.current) {
               suppressClickRef.current = false;
@@ -1053,6 +1115,7 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
         onPointerMove={moveDockDrag}
         onPointerUp={endDockDrag}
         onPointerCancel={endDockDrag}
+        onLostPointerCapture={endDockDrag}
       >
         {/* Dedicated drag handle (bubbles to .pk-capsule so capture & move/up share one element) */}
         <div
@@ -1192,18 +1255,37 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
                     }
                     longPressTriggeredRef.current = false;
                     longPressPointerIdRef.current = e.pointerId;
+                    longPressStartRef.current = { x: e.clientX, y: e.clientY };
                     if (longPressTimerRef.current !== null) {
                       window.clearTimeout(longPressTimerRef.current);
                     }
                     longPressTimerRef.current = window.setTimeout(() => {
                       longPressTriggeredRef.current = true;
                       longPressPointerIdRef.current = null;
+                      longPressStartRef.current = null;
                       onEditSwatch(hex, index);
                     }, 420);
+                  }}
+                  onPointerMove={(e) => {
+                    if (longPressPointerIdRef.current !== e.pointerId || !longPressStartRef.current) return;
+                    if (
+                      Math.hypot(
+                        e.clientX - longPressStartRef.current.x,
+                        e.clientY - longPressStartRef.current.y,
+                      ) > 10
+                    ) {
+                      longPressPointerIdRef.current = null;
+                      longPressStartRef.current = null;
+                      if (longPressTimerRef.current !== null) {
+                        window.clearTimeout(longPressTimerRef.current);
+                        longPressTimerRef.current = null;
+                      }
+                    }
                   }}
                   onPointerUp={(e) => {
                     if (longPressPointerIdRef.current !== e.pointerId) return;
                     longPressPointerIdRef.current = null;
+                    longPressStartRef.current = null;
                     if (longPressTimerRef.current !== null) {
                       window.clearTimeout(longPressTimerRef.current);
                       longPressTimerRef.current = null;
@@ -1212,6 +1294,7 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
                   onPointerLeave={(e) => {
                     if (longPressPointerIdRef.current !== e.pointerId) return;
                     longPressPointerIdRef.current = null;
+                    longPressStartRef.current = null;
                     if (longPressTimerRef.current !== null) {
                       window.clearTimeout(longPressTimerRef.current);
                       longPressTimerRef.current = null;
@@ -1220,6 +1303,7 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
                   onPointerCancel={(e) => {
                     if (longPressPointerIdRef.current !== e.pointerId) return;
                     longPressPointerIdRef.current = null;
+                    longPressStartRef.current = null;
                     if (longPressTimerRef.current !== null) {
                       window.clearTimeout(longPressTimerRef.current);
                       longPressTimerRef.current = null;
