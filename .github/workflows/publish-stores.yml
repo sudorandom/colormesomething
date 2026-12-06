@@ -33,8 +33,7 @@ jobs:
       - uses: ruby/setup-ruby@v1
         with:
           ruby-version: '3.3'
-      - name: Install Fastlane
-        run: gem install fastlane --no-document
+          bundler-cache: true
       - uses: pnpm/action-setup@v4
         if: inputs.ios_release
         with:
@@ -45,10 +44,29 @@ jobs:
           node-version: 24
           cache: pnpm
       - name: Check Xcode and SDK version
+        id: xcode
         if: inputs.ios_release
         run: |
           xcodebuild -version
           xcodebuild -showsdks
+          XCODE_BUILD=$(xcodebuild -version | awk '/Build version/ {print $3}')
+          echo "version=${XCODE_BUILD:-unknown}" >> "$GITHUB_OUTPUT"
+      - name: Cache external catalogs
+        if: inputs.ios_release
+        uses: actions/cache@v4
+        with:
+          path: .cache/catalogs
+          key: external-catalogs-v1-${{ hashFiles('scripts/fetch-catalogs.mjs') }}
+      - name: Cache Xcode DerivedData and SwiftPM
+        if: inputs.ios_release
+        uses: actions/cache@v4
+        with:
+          path: |
+            .cache/xcode-derived-data
+            .cache/xcode-spm
+          key: ios-xcode-archive-${{ runner.os }}-${{ runner.arch }}-${{ steps.xcode.outputs.version }}-${{ hashFiles('ios/App/CapApp-SPM/Package.swift', 'ios/App/App.xcodeproj/project.pbxproj', 'pnpm-lock.yaml') }}
+          restore-keys: |
+            ios-xcode-archive-${{ runner.os }}-${{ runner.arch }}-${{ steps.xcode.outputs.version }}-
       - name: Build store-safe web bundle
         if: inputs.ios_release
         run: |
@@ -63,9 +81,9 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           if [ "${{ inputs.ios_release }}" = "true" ]; then
-            fastlane ios release
+            bundle exec fastlane ios release
           else
-            fastlane ios metadata
+            bundle exec fastlane ios metadata
           fi
 
   android:
@@ -77,13 +95,14 @@ jobs:
       - uses: ruby/setup-ruby@v1
         with:
           ruby-version: '3.3'
-      - name: Install Fastlane
-        run: gem install fastlane --no-document
+          bundler-cache: true
       - uses: actions/setup-java@v5
         if: inputs.android_internal
         with:
           distribution: temurin
           java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+        if: inputs.android_internal
       - uses: pnpm/action-setup@v4
         if: inputs.android_internal
         with:
@@ -93,6 +112,12 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
+      - name: Cache external catalogs
+        if: inputs.android_internal
+        uses: actions/cache@v4
+        with:
+          path: .cache/catalogs
+          key: external-catalogs-v1-${{ hashFiles('scripts/fetch-catalogs.mjs') }}
       - name: Build and sync Android web bundle
         if: inputs.android_internal
         run: |
@@ -118,9 +143,9 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           if [ "${{ inputs.android_internal }}" = "true" ]; then
-            fastlane android internal
+            bundle exec fastlane android internal
           else
-            fastlane android metadata
+            bundle exec fastlane android metadata
           fi
       - name: Cleanup credentials
         if: always()

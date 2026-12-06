@@ -22,6 +22,11 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
+      - name: Cache external catalogs
+        uses: actions/cache@v4
+        with:
+          path: .cache/catalogs
+          key: external-catalogs-v1-${{ hashFiles('scripts/fetch-catalogs.mjs') }}
       - run: pnpm install --frozen-lockfile
       - run: pnpm test
       - run: pnpm build
@@ -38,22 +43,44 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
+      - name: Check Xcode version
+        id: xcode
+        run: |
+          xcodebuild -version
+          XCODE_BUILD=$(xcodebuild -version | awk '/Build version/ {print $3}')
+          echo "version=${XCODE_BUILD:-unknown}" >> "$GITHUB_OUTPUT"
+      - name: Cache external catalogs
+        uses: actions/cache@v4
+        with:
+          path: .cache/catalogs
+          key: external-catalogs-v1-${{ hashFiles('scripts/fetch-catalogs.mjs') }}
+      - name: Cache Xcode DerivedData and SwiftPM
+        uses: actions/cache@v4
+        with:
+          path: |
+            .cache/xcode-sim-derived-data
+            .cache/xcode-spm
+          key: ios-xcode-sim-${{ runner.os }}-${{ runner.arch }}-${{ steps.xcode.outputs.version }}-${{ hashFiles('ios/App/CapApp-SPM/Package.swift', 'ios/App/App.xcodeproj/project.pbxproj', 'pnpm-lock.yaml') }}
+          restore-keys: |
+            ios-xcode-sim-${{ runner.os }}-${{ runner.arch }}-${{ steps.xcode.outputs.version }}-
       - run: pnpm install --frozen-lockfile
       - run: pnpm run build:mobile
       - name: Build iOS Simulator
         run: |
           pnpm exec cap sync ios
+          rm -rf .cache/xcode-sim-derived-data/Build/Products/Release-iphonesimulator/App.app/public
           xcodebuild \
             -project ios/App/App.xcodeproj \
             -scheme App \
             -configuration Release \
             -sdk iphonesimulator \
-            -derivedDataPath release/ios-sim \
+            -derivedDataPath .cache/xcode-sim-derived-data \
+            -clonedSourcePackagesDirPath .cache/xcode-spm \
             CODE_SIGNING_ALLOWED=NO \
             build
           mkdir -p release/ios-out
           ditto -c -k --sequesterRsrc --keepParent \
-            release/ios-sim/Build/Products/Release-iphonesimulator/App.app \
+            .cache/xcode-sim-derived-data/Build/Products/Release-iphonesimulator/App.app \
             release/ios-out/Color-Me-Something-iOS-Simulator.zip
       - uses: actions/upload-artifact@v4
         with:
@@ -65,10 +92,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
       - uses: pnpm/action-setup@v4
         with:
           version: 9
@@ -76,6 +104,11 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
+      - name: Cache external catalogs
+        uses: actions/cache@v4
+        with:
+          path: .cache/catalogs
+          key: external-catalogs-v1-${{ hashFiles('scripts/fetch-catalogs.mjs') }}
       - run: pnpm install --frozen-lockfile
       - run: pnpm run build:mobile
       - run: pnpm exec cap sync android

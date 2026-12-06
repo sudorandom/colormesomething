@@ -67,12 +67,18 @@ platform :ios do
 
     key_path = File.join(ROOT_DIR, ".cache", "asc_key.p8")
     export_plist = File.join(ROOT_DIR, ".cache", "ExportOptions.plist")
+    derived_data_path = ENV["XCODE_DERIVED_DATA_PATH"] || File.join(ROOT_DIR, ".cache", "xcode-derived-data")
+    spm_cache_path = ENV["XCODE_SPM_CACHE_PATH"] || File.join(ROOT_DIR, ".cache", "xcode-spm")
     archive_path = File.join(ROOT_DIR, "release", "ios", "ColorMeSomething.xcarchive")
     export_dir = File.join(ROOT_DIR, "release", "ios", "export")
     FileUtils.mkdir_p(File.dirname(key_path))
     FileUtils.mkdir_p(File.dirname(archive_path))
+    FileUtils.mkdir_p(derived_data_path)
+    FileUtils.mkdir_p(spm_cache_path)
     FileUtils.rm_rf(archive_path)
     FileUtils.rm_rf(export_dir)
+    # Clear staged install bundle so fresh web assets from cap sync are always packaged
+    FileUtils.rm_rf(File.join(derived_data_path, "Build", "Intermediates.noindex", "ArchiveIntermediates", "App", "InstallationBuildProductsLocation"))
     File.write(key_path, Base64.decode64(ENV["APP_STORE_CONNECT_API_KEY_B64"]))
 
     File.write(export_plist, <<~PLIST)
@@ -101,6 +107,8 @@ platform :ios do
       "-scheme", "App",
       "-configuration", "Release",
       "-destination", "generic/platform=iOS",
+      "-derivedDataPath", derived_data_path,
+      "-clonedSourcePackagesDirPath", spm_cache_path,
       "-archivePath", archive_path,
       "CODE_SIGNING_ALLOWED=NO"
     )

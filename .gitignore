@@ -8,3 +8,5 @@ fastlane/metadata/android/en-US/images/
 *.tsbuildinfo
 .DS_Store
 *.local
+.bundle/
+vendor/bundle/

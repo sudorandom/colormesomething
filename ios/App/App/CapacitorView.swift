@@ -936,7 +936,7 @@ private final class NativePencilInteractionDelegate: NSObject, UIPencilInteracti
             return "showColorPalette"
         case .showInkAttributes:
             return "showInkAttributes"
-        @unknown default:
+        default:
             return fallback
         }
     }
