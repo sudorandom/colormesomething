@@ -61,6 +61,7 @@ export function fileFromImageDataUrl(
 }
 
 export interface ClipboardDataLike {
+  types?: ArrayLike<string>;
   items?: ArrayLike<{
     kind: string;
     type: string;
@@ -68,6 +69,112 @@ export interface ClipboardDataLike {
   }>;
   files?: ArrayLike<File>;
   getData?: (format: string) => string;
+}
+
+/**
+ * Determines whether a dragenter / dragover DataTransfer may carry an importable image,
+ * SVG, or backup file. On iPadOS Safari and WKWebView, dragging from Photos or Safari
+ * frequently omits `'Files'` during dragover (exposing `image/*`, `text/html`, `text/uri-list`,
+ * or even an empty `types` list until `drop`), so we accept all of those.
+ */
+export function isLikelyImportableDrag(data: ClipboardDataLike | null | undefined): boolean {
+  if (!data) return false;
+
+  if (data.items && data.items.length > 0) {
+    for (let i = 0; i < data.items.length; i++) {
+      const item = data.items[i];
+      if (item.kind === 'file' || item.type.startsWith('image/')) {
+        return true;
+      }
+    }
+  }
+
+  if (data.files && data.files.length > 0) {
+    return true;
+  }
+
+  const types = data.types ? Array.from(data.types) : [];
+  if (types.length === 0) {
+    // iPadOS WebKit sometimes hides DataTransfer.types until the actual drop event
+    return true;
+  }
+
+  return types.some((t) => {
+    const lower = t.toLowerCase();
+    return (
+      lower === 'files' ||
+      lower.startsWith('image/') ||
+      lower === 'text/html' ||
+      lower === 'text/uri-list' ||
+      lower === 'public.image' ||
+      lower === 'public.png' ||
+      lower === 'public.jpeg' ||
+      lower === 'public.heic' ||
+      lower === 'public.svg-image' ||
+      lower === 'public.file-url'
+    );
+  });
+}
+
+/**
+ * Extracts a direct `http(s)://` image URL from a Safari/browser drag payload
+ * (`<img src="...">` in `text/html` or a URL in `text/uri-list`) when no binary file was attached.
+ */
+export function extractImageUrlFromTransfer(
+  data: ClipboardDataLike | null | undefined,
+): string | null {
+  if (!data || typeof data.getData !== 'function') return null;
+
+  const html = data.getData('text/html');
+  if (html) {
+    const imgMatch = html.match(/<img[^>]+src=["'](https?:\/\/[^"']+)["']/i);
+    if (imgMatch) {
+      return imgMatch[1].replace(/&amp;/g, '&');
+    }
+  }
+
+  const uriList = data.getData('text/uri-list');
+  if (uriList) {
+    const lines = uriList
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter((l) => l.length > 0 && !l.startsWith('#'));
+    for (const line of lines) {
+      if (/^https?:\/\/.+\.(png|jpe?g|webp|svg|gif|heic)(\?.*)?$/i.test(line)) {
+        return line;
+      }
+    }
+  }
+
+  return null;
+}
+
+export interface NativeDropPayload {
+  filename?: string;
+  mimeType?: string;
+  base64: string;
+}
+
+/**
+ * Decodes a base64 file payload delivered from the native iOS/iPadOS `UIDropInteraction` bridge.
+ */
+export function fileFromNativeDropPayload(payload: NativeDropPayload | null | undefined): File | null {
+  if (!payload || typeof payload.base64 !== 'string' || !payload.base64.trim()) return null;
+  try {
+    const cleaned = payload.base64.replace(/\s+/g, '');
+    const binary = atob(cleaned);
+    if (binary.length === 0) return null;
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    const mime = (payload.mimeType || 'image/png').trim() || 'image/png';
+    const ext = mime.startsWith('image/') ? extensionForImageMime(mime) : 'bin';
+    const filename = (payload.filename || '').trim() || `dropped-image.${ext}`;
+    return new File([bytes], filename, { type: mime });
+  } catch {
+    return null;
+  }
 }
 
 /**

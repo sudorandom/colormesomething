@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 import WebKit
 import Capacitor
 
@@ -311,6 +312,11 @@ private final class NativeActionsMessageHandler: NSObject, WKScriptMessageHandle
                     anchorX: anchorX,
                     anchorY: anchorY
                 )
+            }
+
+        case "readyForIncomingFiles":
+            DispatchQueue.main.async {
+                NativeInboundFileBridge.shared.markWebReady()
             }
 
         default:
@@ -641,15 +647,248 @@ private final class NativeStorageMessageHandler: NSObject, WKScriptMessageHandle
     }
 }
 
+final class NativeInboundFileBridge {
+    static let shared = NativeInboundFileBridge()
+
+    private weak var webView: WKWebView?
+    private var webReady = false
+    private var pendingPayloads: [[String: String]] = []
+
+    private init() {}
+
+    func attach(webView: WKWebView) {
+        DispatchQueue.main.async {
+            self.webView = webView
+            if self.webReady {
+                self.flushPending()
+            }
+        }
+    }
+
+    func markWebReady() {
+        DispatchQueue.main.async {
+            self.webReady = true
+            self.flushPending()
+        }
+    }
+
+    func dispatchNativeDrag(active: Bool) {
+        DispatchQueue.main.async { [weak self] in
+            let js = "window.dispatchEvent(new CustomEvent('colormesomething:nativedrag',{detail:{active:\(active ? "true" : "false")}}));"
+            self?.webView?.evaluateJavaScript(js, completionHandler: nil)
+        }
+    }
+
+    func enqueueOrDispatch(data: Data, filename: String, mimeType: String) {
+        let payload: [String: String] = [
+            "filename": filename,
+            "mimeType": mimeType,
+            "base64": data.base64EncodedString(),
+        ]
+        DispatchQueue.main.async {
+            if self.webReady, let webView = self.webView {
+                self.evaluateDrop(payload: payload, in: webView)
+            } else {
+                self.pendingPayloads.append(payload)
+            }
+        }
+    }
+
+    func handleIncomingFileURL(_ url: URL) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            let accessing = url.startAccessingSecurityScopedResource()
+            defer {
+                if accessing {
+                    url.stopAccessingSecurityScopedResource()
+                }
+            }
+            guard let rawData = try? Data(contentsOf: url), !rawData.isEmpty else { return }
+
+            let originalName = url.lastPathComponent.isEmpty ? "shared-image.png" : url.lastPathComponent
+            let ext = url.pathExtension.lowercased()
+
+            // Convert HEIC/HEIF or TIFF to lossless PNG so the web canvas decodes cleanly everywhere;
+            // keep PNG/SVG/JPG/WebP/GIF/ZIP/GZ/JSON/PB raw so embedded stroke metadata stays intact.
+            if ext == "heic" || ext == "heif" || ext == "tif" || ext == "tiff" {
+                if let image = UIImage(data: rawData), let pngData = image.pngData(), !pngData.isEmpty {
+                    let stem = (originalName as NSString).deletingPathExtension
+                    let pngName = (stem.isEmpty ? "shared-image" : stem) + ".png"
+                    self.enqueueOrDispatch(data: pngData, filename: pngName, mimeType: "image/png")
+                    return
+                }
+            }
+
+            let mime = Self.inferMime(for: originalName)
+            self.enqueueOrDispatch(data: rawData, filename: originalName, mimeType: mime)
+        }
+    }
+
+    private func flushPending() {
+        guard webReady, let webView = self.webView, !pendingPayloads.isEmpty else { return }
+        let items = pendingPayloads
+        pendingPayloads.removeAll()
+        for payload in items {
+            evaluateDrop(payload: payload, in: webView)
+        }
+    }
+
+    private func evaluateDrop(payload: [String: String], in webView: WKWebView) {
+        guard let jsonData = try? JSONSerialization.data(withJSONObject: payload, options: []),
+              let jsonString = String(data: jsonData, encoding: .utf8) else {
+            return
+        }
+        let js = "(function(p){if(window.__colorMeNativeDropReady){window.dispatchEvent(new CustomEvent('colormesomething:nativedrop',{detail:p}));}else{(window.__colorMePendingNativeDrops=window.__colorMePendingNativeDrops||[]).push(p);}})(\(jsonString));"
+        webView.evaluateJavaScript(js, completionHandler: nil)
+    }
+
+    static func inferMime(for filename: String) -> String {
+        let lower = filename.lowercased()
+        if lower.hasSuffix(".png") { return "image/png" }
+        if lower.hasSuffix(".jpg") || lower.hasSuffix(".jpeg") { return "image/jpeg" }
+        if lower.hasSuffix(".webp") { return "image/webp" }
+        if lower.hasSuffix(".svg") { return "image/svg+xml" }
+        if lower.hasSuffix(".gif") { return "image/gif" }
+        if lower.hasSuffix(".zip") { return "application/zip" }
+        if lower.hasSuffix(".gz") { return "application/gzip" }
+        if lower.hasSuffix(".json") { return "application/json" }
+        return "application/octet-stream"
+    }
+}
+
+private final class NativeDropInteractionDelegate: NSObject, UIDropInteractionDelegate {
+    private static let rawPreservedTypes: [(type: UTType, mime: String, ext: String)] = [
+        (.png, "image/png", "png"),
+        (.svg, "image/svg+xml", "svg"),
+        (.zip, "application/zip", "zip"),
+        (.gzip, "application/gzip", "gz"),
+        (.json, "application/json", "json"),
+        (.jpeg, "image/jpeg", "jpg"),
+        (.webP, "image/webp", "webp"),
+    ]
+
+    private static let supportedTypeIdentifiers: [String] = [
+        UTType.png.identifier,
+        UTType.svg.identifier,
+        UTType.jpeg.identifier,
+        UTType.webP.identifier,
+        UTType.heic.identifier,
+        UTType.image.identifier,
+        UTType.zip.identifier,
+        UTType.gzip.identifier,
+        UTType.json.identifier,
+        UTType.fileURL.identifier,
+    ]
+
+    func dropInteraction(_ interaction: UIDropInteraction, canHandle session: UIDropSession) -> Bool {
+        session.canLoadObjects(ofClass: UIImage.self) ||
+            session.hasItemsConforming(toTypeIdentifiers: Self.supportedTypeIdentifiers)
+    }
+
+    func dropInteraction(_ interaction: UIDropInteraction, sessionDidEnter session: UIDropSession) {
+        NativeInboundFileBridge.shared.dispatchNativeDrag(active: true)
+    }
+
+    func dropInteraction(_ interaction: UIDropInteraction, sessionDidExit session: UIDropSession) {
+        NativeInboundFileBridge.shared.dispatchNativeDrag(active: false)
+    }
+
+    func dropInteraction(_ interaction: UIDropInteraction, sessionDidEnd session: UIDropSession) {
+        NativeInboundFileBridge.shared.dispatchNativeDrag(active: false)
+    }
+
+    func dropInteraction(
+        _ interaction: UIDropInteraction,
+        sessionDidUpdate session: UIDropSession
+    ) -> UIDropProposal {
+        UIDropProposal(operation: .copy)
+    }
+
+    func dropInteraction(_ interaction: UIDropInteraction, performDrop session: UIDropSession) {
+        NativeInboundFileBridge.shared.dispatchNativeDrag(active: false)
+        guard let provider = session.items.first?.itemProvider else { return }
+
+        // 1. Preserve exact raw bytes for PNG (keeps embedded stroke data), SVG, ZIP, GZIP, JSON, JPEG, WebP
+        for entry in Self.rawPreservedTypes {
+            if provider.hasItemConformingToTypeIdentifier(entry.type.identifier) {
+                let suggested = Self.buildFilename(provider.suggestedName, fallbackExt: entry.ext)
+                provider.loadDataRepresentation(forTypeIdentifier: entry.type.identifier) { [weak self] data, _ in
+                    if let data, !data.isEmpty {
+                        NativeInboundFileBridge.shared.enqueueOrDispatch(
+                            data: data,
+                            filename: suggested,
+                            mimeType: entry.mime
+                        )
+                    } else if provider.canLoadObject(ofClass: UIImage.self) {
+                        self?.loadDroppedUIImage(provider)
+                    }
+                }
+                return
+            }
+        }
+
+        // 2. Photos / HEIC / Safari UIImage drops -> clean lossless PNG bytes
+        if provider.canLoadObject(ofClass: UIImage.self) {
+            loadDroppedUIImage(provider)
+            return
+        }
+
+        // 3. Fallback for generic file URLs (.pb / .bin backups from Files app)
+        if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
+            provider.loadFileRepresentation(forTypeIdentifier: UTType.fileURL.identifier) { url, _ in
+                guard let url, let data = try? Data(contentsOf: url), !data.isEmpty else { return }
+                let filename = url.lastPathComponent.isEmpty ? "dropped-file.bin" : url.lastPathComponent
+                let mime = NativeInboundFileBridge.inferMime(for: filename)
+                NativeInboundFileBridge.shared.enqueueOrDispatch(
+                    data: data,
+                    filename: filename,
+                    mimeType: mime
+                )
+            }
+        }
+    }
+
+    private func loadDroppedUIImage(_ provider: NSItemProvider) {
+        let suggested = Self.buildFilename(provider.suggestedName, fallbackExt: "png", forceExt: true)
+        provider.loadObject(ofClass: UIImage.self) { object, _ in
+            guard let image = object as? UIImage, let data = image.pngData(), !data.isEmpty else { return }
+            NativeInboundFileBridge.shared.enqueueOrDispatch(
+                data: data,
+                filename: suggested,
+                mimeType: "image/png"
+            )
+        }
+    }
+
+    private static func buildFilename(
+        _ suggestedName: String?,
+        fallbackExt: String,
+        forceExt: Bool = false
+    ) -> String {
+        let trimmed = (suggestedName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "dropped-image.\(fallbackExt)" }
+        let base = (trimmed as NSString).lastPathComponent
+        let ext = (base as NSString).pathExtension
+        if forceExt {
+            let stem = (base as NSString).deletingPathExtension
+            let cleanStem = stem.isEmpty ? "dropped-image" : stem
+            return "\(cleanStem).\(fallbackExt)"
+        }
+        return ext.isEmpty ? "\(base).\(fallbackExt)" : base
+    }
+}
+
 final class ColorMeSomethingBridgeViewController: CAPBridgeViewController {
     private static let nativeBridgeName = "colorMeNative"
     private static let storageBridgeName = "colorMeStorage"
     private var nativeHandler: NativeActionsMessageHandler?
     private var storageHandler: NativeStorageMessageHandler?
+    private var dropDelegate: NativeDropInteractionDelegate?
 
     override func capacitorDidLoad() {
         super.capacitorDidLoad()
         guard let webView = self.webView else { return }
+        NativeInboundFileBridge.shared.attach(webView: webView)
+
         let handler = NativeActionsMessageHandler(viewController: self)
         nativeHandler = handler
         webView.configuration.userContentController.add(handler, name: Self.nativeBridgeName)
@@ -661,6 +900,10 @@ final class ColorMeSomethingBridgeViewController: CAPBridgeViewController {
             contentWorld: .page,
             name: Self.storageBridgeName
         )
+
+        let drop = NativeDropInteractionDelegate()
+        dropDelegate = drop
+        webView.addInteraction(UIDropInteraction(delegate: drop))
     }
 }
 

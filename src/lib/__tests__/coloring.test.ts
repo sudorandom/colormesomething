@@ -91,6 +91,7 @@ import {
   computeInkNibOffset,
   computeInkSpeedScale,
   computeMarkerChiselOffset,
+  computeStraightLineEndpoint,
   createSeededRng,
   getStrokePreviewDiameterPx,
   INK_DEFAULT_SPEED,
@@ -111,9 +112,17 @@ import {
 import { humanizeFilename, inferTcgCardCropPreset, parsePackSourceUrl } from '../customPacks';
 import {
   extractFileFromClipboardData,
+  extractImageUrlFromTransfer,
   fileFromImageDataUrl,
+  fileFromNativeDropPayload,
+  isLikelyImportableDrag,
   resolveImportedSheetTitle,
 } from '../clipboardImport';
+import {
+  reinforceThinBinaryStrokes,
+  vectorizeBinaryMaskToSvg,
+  vectorizeBwRgbaToSvg,
+} from '../vectorizeLineArt';
 import {
   computeRangeValueFromClientX,
   isPalmLikeTouch,
@@ -1845,5 +1854,146 @@ describe('Clipboard image paste extraction', () => {
     expect(resolveImportedSheetTitle('image.png', 'paste')).toBe('Pasted Page');
     expect(resolveImportedSheetTitle('happy_dragon.png', 'paste')).toBe('happy dragon');
     expect(resolveImportedSheetTitle('', 'drop')).toBe('Custom Page');
+
+    // 6. iPadOS dragover detection accepts Photos/Safari MIME types and empty types lists
+    expect(isLikelyImportableDrag({ types: ['Files'] })).toBe(true);
+    expect(isLikelyImportableDrag({ types: ['image/png'] })).toBe(true);
+    expect(isLikelyImportableDrag({ types: ['text/html'] })).toBe(true);
+    expect(isLikelyImportableDrag({ types: ['public.heic'] })).toBe(true);
+    expect(isLikelyImportableDrag({ types: [] })).toBe(true);
+    expect(isLikelyImportableDrag({ types: ['text/plain'] })).toBe(false);
+
+    // 7. Remote Safari dragged <img src="https://..."> and uri-list extraction
+    expect(
+      extractImageUrlFromTransfer({
+        getData: (fmt) =>
+          fmt === 'text/html'
+            ? '<img src="https://example.com/art/dragon.png?size=large&amp;v=2" />'
+            : '',
+      }),
+    ).toBe('https://example.com/art/dragon.png?size=large&v=2');
+    expect(
+      extractImageUrlFromTransfer({
+        getData: (fmt) =>
+          fmt === 'text/uri-list' ? '# comment\nhttps://example.com/cat.webp\n' : '',
+      }),
+    ).toBe('https://example.com/cat.webp');
+
+    // 8. Native iOS UIDropInteraction base64 payload decoding
+    const nativeFile = fileFromNativeDropPayload({
+      filename: 'IMG_1234.png',
+      mimeType: 'image/png',
+      base64: b64Png,
+    });
+    expect(nativeFile?.name).toBe('IMG_1234.png');
+    expect(nativeFile?.type).toBe('image/png');
+    expect(nativeFile?.size).toBe(8);
+  });
+});
+
+describe('Marching Squares Bezier line-art vectorization', () => {
+  it('reinforces 1px hairlines without bloating thick shapes and traces unbroken smooth Bezier contours', () => {
+    // 32x32 mask containing a 1px diagonal line and a 7x7 solid square
+    const w = 32;
+    const h = 32;
+    const mask = new Uint8Array(w * h);
+    for (let i = 4; i <= 14; i++) {
+      mask[i * w + i] = 1; // 1px diagonal
+    }
+    for (let y = 20; y <= 26; y++) {
+      for (let x = 20; x <= 26; x++) {
+        mask[y * w + x] = 1; // 7x7 solid square
+      }
+    }
+
+    const reinforced = reinforceThinBinaryStrokes(mask, w, h);
+    // 1px diagonal gets 4-neighbor reinforcement
+    expect(reinforced[8 * w + 9]).toBe(1);
+    expect(reinforced[9 * w + 8]).toBe(1);
+    // 7x7 solid square stays strictly bounded (pixel just outside at (19, 23) stays 0)
+    expect(reinforced[23 * w + 19]).toBe(0);
+
+    const svg = vectorizeBinaryMaskToSvg(mask, w, h);
+    expect(svg).toContain('fill-rule="evenodd"');
+    expect(svg).toContain('Q');
+    expect(svg).not.toContain('<image');
+    // Exactly 2 closed contours: one unbroken diagonal stroke + one rounded square
+    const subpathCount = (svg.match(/Z/g) || []).length;
+    expect(subpathCount).toBe(2);
+  });
+
+  it('preserves nested hollow rings with evenodd topology and vectorizes B&W scans smoothly', () => {
+    // 48x48 hollow circle ring (outer radius 18, inner radius 13)
+    const w = 48;
+    const h = 48;
+    const ring = new Uint8Array(w * h);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const d = Math.hypot(x - 24, y - 24);
+        if (d >= 13 && d <= 18) ring[y * w + x] = 1;
+      }
+    }
+
+    const ringSvg = vectorizeBinaryMaskToSvg(ring, w, h);
+    // Outer contour + inner hole contour = 2 closed Bezier subpaths
+    expect((ringSvg.match(/Z/g) || []).length).toBe(2);
+
+    // Anti-aliased B&W RGBA scan of the same ring -> smooth Bezier SVG
+    const rgba = new Uint8ClampedArray(w * h * 4);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const d = Math.hypot(x - 24, y - 24);
+        const edgeDist = Math.abs(d - 15.5);
+        const ink = Math.max(0, Math.min(1, 2.5 - edgeDist));
+        const gray = Math.round(255 * (1 - ink));
+        const o = (y * w + x) * 4;
+        rgba[o] = gray;
+        rgba[o + 1] = gray;
+        rgba[o + 2] = gray;
+        rgba[o + 3] = 255;
+      }
+    }
+    const bwSvg = vectorizeBwRgbaToSvg(rgba, w, h);
+    expect(bwSvg).toContain('fill-rule="evenodd"');
+    expect(bwSvg).toContain('Q');
+    expect((bwSvg.match(/Z/g) || []).length).toBe(2);
+
+    // Pure white RGBA buffer produces a clean empty SVG without throwing
+    const blank = new Uint8ClampedArray(16 * 16 * 4).fill(255);
+    const blankSvg = vectorizeBwRgbaToSvg(blank, 16, 16);
+    expect(blankSvg).toContain('<svg');
+    expect(blankSvg).not.toContain('<path');
+  });
+
+  it('computes Shift-constrained straight-line endpoints with gentle cardinal snap', () => {
+    const anchor = { x: 0.2, y: 0.3 };
+    // Nearly horizontal (~1.1 deg) snaps cleanly to exact horizontal
+    expect(computeStraightLineEndpoint(anchor, 0.7, 0.31, 1000, 1000)).toEqual({
+      x: 0.7,
+      y: 0.3,
+    });
+    // Nearly vertical (~1.1 deg) snaps cleanly to exact vertical
+    expect(computeStraightLineEndpoint(anchor, 0.21, 0.8, 1000, 1000)).toEqual({
+      x: 0.2,
+      y: 0.8,
+    });
+    // Arbitrary diagonal stays unconstrained at the exact target
+    expect(computeStraightLineEndpoint(anchor, 0.65, 0.55, 1000, 1000)).toEqual({
+      x: 0.65,
+      y: 0.55,
+    });
+  });
+
+  it('interleaves categories in All so no single category dominates the top rows', () => {
+    expect(COLORING_SHEETS[0].id).toBe('ipad-apple');
+    const top18 = COLORING_SHEETS.slice(0, 18);
+    const counts = new Map<string, number>();
+    for (const sheet of top18) {
+      counts.set(sheet.category, (counts.get(sheet.category) ?? 0) + 1);
+    }
+    expect(counts.size).toBeGreaterThanOrEqual(7);
+    for (const [cat, count] of counts.entries()) {
+      expect(count, `category ${cat} overrepresented in top 18`).toBeLessThanOrEqual(3);
+    }
   });
 });

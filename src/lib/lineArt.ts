@@ -1,4 +1,5 @@
 import type { CardCropPreset } from '../types/sheets';
+import { vectorizeBinaryMaskToSvg, vectorizeBwRgbaToSvg } from './vectorizeLineArt';
 
 export interface PreparedLineArt {
   /** Canonical logical canvas width (deterministic across devices) */
@@ -1689,35 +1690,22 @@ function convertRasterImageToLineArtSvg(
   rawCtx.drawImage(img, sx, sy, sw, sh, 0, 0, w, h);
 
   const rawData = rawCtx.getImageData(0, 0, w, h).data;
+  rawCanvas.width = 0;
+  rawCanvas.height = 0;
   const suggestedColors = extractPaletteFromRgba(rawData, 6);
 
   const isColoredImage = isShadedOrColoredRaster(rawData);
 
-  const outCanvas = document.createElement('canvas');
-  outCanvas.width = w;
-  outCanvas.height = h;
-  const outCtx = outCanvas.getContext('2d', { willReadFrequently: true });
-  if (!outCtx) throw new Error('Canvas unavailable');
-
-  const outImg = outCtx.createImageData(w, h);
-  const dst = outImg.data;
-
   if (!isColoredImage) {
-    // Classic high-contrast B&W scan normalization
-    for (let i = 0; i < rawData.length; i += 4) {
-      const a = rawData[i + 3] / 255;
-      const r = rawData[i] * a + 255 * (1 - a);
-      const g = rawData[i + 1] * a + 255 * (1 - a);
-      const b = rawData[i + 2] * a + 255 * (1 - a);
-      const lum = rgbLuminance(r, g, b);
-      const v = lum < 175 ? Math.max(24, Math.round(lum * 0.45)) : 255;
-      dst[i] = v;
-      dst[i + 1] = v;
-      dst[i + 2] = v;
-      dst[i + 3] = 255;
-    }
-  } else {
-    // Colored illustration / card / sprite -> crisp, thin coloring-book outlines
+    // High-contrast B&W scan -> smooth Bezier vector outlines (preserving original anti-aliased edges)
+    return {
+      svg: vectorizeBwRgbaToSvg(rawData, w, h),
+      suggestedColors,
+    };
+  }
+
+  // Colored illustration / card / sprite -> crisp, smooth coloring-book vector outlines
+  {
     const total = w * h;
     const compR = new Float32Array(total);
     const compG = new Float32Array(total);
@@ -2051,28 +2039,12 @@ function convertRasterImageToLineArtSvg(
       }
     }
 
-    // 5. Render crisp, fine black ink (#18181B) on pure white (#FFFFFF)
-    for (let idx = 0, i = 0; idx < total; idx++, i += 4) {
-      if (finalMask[idx]) {
-        dst[i] = 24;
-        dst[i + 1] = 24;
-        dst[i + 2] = 27;
-        dst[i + 3] = 255;
-      } else {
-        dst[i] = 255;
-        dst[i + 1] = 255;
-        dst[i + 2] = 255;
-        dst[i + 3] = 255;
-      }
-    }
+    // 5. Trace smoothed Bezier vector contours from the clean binary mask (resolution-independent ink)
+    return {
+      svg: vectorizeBinaryMaskToSvg(finalMask, w, h),
+      suggestedColors,
+    };
   }
-
-  outCtx.putImageData(outImg, 0, 0);
-  const bwPng = outCanvas.toDataURL('image/png');
-  return {
-    svg: `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><image href="${bwPng}" width="${w}" height="${h}" /></svg>`,
-    suggestedColors,
-  };
 }
 
 const CARD_CROP_RECTS: Record<

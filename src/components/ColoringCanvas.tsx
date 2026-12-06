@@ -34,6 +34,7 @@ import { instrumentSound } from '../lib/soundEffects';
 import { createFillOp, createStrokeOp } from '../lib/storage';
 import {
   advanceInkSpeed,
+  computeStraightLineEndpoint,
   createSeededRng,
   getStrokePreviewDiameterPx,
   INK_DEFAULT_SPEED,
@@ -100,6 +101,8 @@ interface ActiveStrokeState {
   inkSpeed: number;
   points: StrokePointLike[];
   lastDrawnIndex: number;
+  straightAnchorIndex: number | null;
+  needsFullRedraw: boolean;
 }
 
 interface GesturePoint {
@@ -171,6 +174,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
     const fitScaleRef = useRef(1);
 
     const [spacePressed, setSpacePressed] = useState(false);
+    const shiftPressedRef = useRef(false);
     const [isPanning, setIsPanning] = useState(false);
     const [loupe, setLoupe] = useState<{ x: number; y: number; hex: string } | null>(null);
     const loupeRef = useRef<{ x: number; y: number; hex: string } | null>(null);
@@ -483,6 +487,60 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       const pts = active.points;
       const { width, height } = engine.lineArt;
       const isEraser = active.tool === StrokeTool.ERASER;
+
+      if (active.needsFullRedraw) {
+        active.needsFullRedraw = false;
+        active.rng = createSeededRng(active.seed);
+        active.inkSpeed = INK_DEFAULT_SPEED;
+        engine.scratchCtx.clearRect(0, 0, width, height);
+
+        if (pts.length === 1) {
+          renderLiveSegmentToScratch(
+            engine.scratchCtx,
+            pts[0],
+            pts[0],
+            active.tool,
+            active.color,
+            active.size,
+            width,
+            height,
+            active.rng,
+            active.inkSpeed,
+            active.inkSpeed,
+          );
+          active.lastDrawnIndex = 0;
+        } else {
+          for (let i = 0; i < pts.length - 1; i++) {
+            const prev = pts[i];
+            const curr = pts[i + 1];
+            const prevSpeed = active.inkSpeed;
+            const nextSpeed =
+              active.tool === StrokeTool.PEN
+                ? advanceInkSpeed(prevSpeed, prev, curr)
+                : prevSpeed;
+            active.inkSpeed = nextSpeed;
+            renderLiveSegmentToScratch(
+              engine.scratchCtx,
+              prev,
+              curr,
+              active.tool,
+              active.color,
+              active.size,
+              width,
+              height,
+              active.rng,
+              prevSpeed,
+              nextSpeed,
+            );
+          }
+          active.lastDrawnIndex = pts.length - 1;
+        }
+
+        if (isEraser) {
+          engine.applyLiveTranslucentEraser(active.opacity);
+        }
+        return;
+      }
 
       if (isEraser && active.opacity >= 0.99) {
         // Direct GPU destination-out on paintCanvas: 120fps, never covers the Trace guide!
@@ -859,6 +917,9 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           return;
         }
 
+        if (e.key === 'Shift') {
+          shiftPressedRef.current = true;
+        }
         if (e.code === 'Space') {
           if (isInteractiveControl(e.target)) return;
           e.preventDefault();
@@ -884,11 +945,15 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         }
       };
       const onKeyUp = (e: KeyboardEvent) => {
+        if (e.key === 'Shift') {
+          shiftPressedRef.current = false;
+        }
         if (e.code === 'Space') {
           setSpacePressed(false);
         }
       };
       const onWindowBlur = () => {
+        shiftPressedRef.current = false;
         setSpacePressed(false);
       };
       window.addEventListener('keydown', onKeyDown);
@@ -1478,6 +1543,8 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         inkSpeed: INK_DEFAULT_SPEED,
         points: [firstPt],
         lastDrawnIndex: 0,
+        straightAnchorIndex: native.shiftKey || shiftPressedRef.current ? 0 : null,
+        needsFullRedraw: false,
       };
       instrumentSound.beginStroke(freehandTool, brushSize, pressure);
     };
@@ -1621,6 +1688,57 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       active.lastBatchTime = batchNow;
       const hasDistinctTimestamps =
         list.length > 1 && list[list.length - 1].timeStamp > list[0].timeStamp;
+
+      const shiftHeld = native.shiftKey || shiftPressedRef.current;
+      if (shiftHeld) {
+        if (active.straightAnchorIndex === null) {
+          active.straightAnchorIndex = active.points.length - 1;
+        }
+        const ev = list[list.length - 1];
+        const coords = clientToCanvas(ev.clientX, ev.clientY);
+        if (!coords) return;
+
+        const rawNx = clamp(coords.nx, -0.02, 1.02);
+        const rawNy = clamp(coords.ny, -0.02, 1.02);
+        const anchor = active.points[active.straightAnchorIndex];
+        const snapped = computeStraightLineEndpoint(
+          anchor,
+          rawNx,
+          rawNy,
+          lineArt.width,
+          lineArt.height,
+        );
+        const prevEnd = active.points[active.points.length - 1];
+        const movePx = Math.hypot(
+          (snapped.x - prevEnd.x) * lineArt.width,
+          (snapped.y - prevEnd.y) * lineArt.height,
+        );
+        if (movePx < 0.75) return;
+
+        const { pressure, tilt } = extractPressureAndTilt(ev);
+        active.points.length = active.straightAnchorIndex + 1;
+        const distFromAnchorPx = Math.hypot(
+          (snapped.x - anchor.x) * lineArt.width,
+          (snapped.y - anchor.y) * lineArt.height,
+        );
+        if (distFromAnchorPx >= 1.0) {
+          active.points.push({ x: snapped.x, y: snapped.y, pressure, tilt, dtMs: 0 });
+        }
+
+        const dtMs = clamp(batchNow - active.lastPointTime, 1, 250);
+        active.lastPointTime = batchNow;
+        instrumentSound.updateStroke((movePx / Math.max(4, dtMs)) * 1000, pressure, active.size);
+
+        active.needsFullRedraw = true;
+        if (strokeRafRef.current === null) {
+          strokeRafRef.current = requestAnimationFrame(flushPendingStrokePoints);
+        }
+        return;
+      }
+
+      if (active.straightAnchorIndex !== null) {
+        active.straightAnchorIndex = null;
+      }
 
       let added = false;
       let batchDistPx = 0;

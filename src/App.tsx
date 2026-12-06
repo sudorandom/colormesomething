@@ -69,8 +69,12 @@ import { renderArtworkPreviewCanvas } from './lib/artworkEngine';
 import { normalizeHex } from './lib/color';
 import {
   extractFileFromClipboardData,
+  extractImageUrlFromTransfer,
+  fileFromNativeDropPayload,
+  isLikelyImportableDrag,
   readFileFromAsyncClipboard,
   resolveImportedSheetTitle,
+  type NativeDropPayload,
 } from './lib/clipboardImport';
 import {
   convertUploadedFileToSvg,
@@ -1583,6 +1587,14 @@ export function App() {
         handlePrintPageRef.current();
         return;
       }
+      if (mod && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 's') {
+        if (modalBlocking || isReplaying) return;
+        e.preventDefault();
+        if (!e.repeat) {
+          void handleDownloadPngRef.current(traceMode);
+        }
+        return;
+      }
       if (!mod && !e.altKey) {
         const k = e.key.toLowerCase();
         if (k === 'escape') {
@@ -2127,6 +2139,9 @@ export function App() {
     [artwork, isBlankPage, traceMode, attachBaseSvgForPersistence, showToast],
   );
 
+  const handleDownloadPngRef = useRef(handleDownloadPng);
+  handleDownloadPngRef.current = handleDownloadPng;
+
   const handleExportArchive = useCallback(
     async (anchor?: PopoverAnchor) => {
       await flushPendingSave({ includePng: true });
@@ -2348,9 +2363,23 @@ export function App() {
   const [isDraggingFile, setIsDraggingFile] = useState(false);
   const dragDepthRef = useRef(0);
   const menuImportRef = useRef<HTMLInputElement>(null);
+  const lastImportedFileRef = useRef<{ size: number; name: string; at: number } | null>(null);
 
   const handleFileDrop = useCallback(
     async (file: File, source: 'drop' | 'paste' = 'drop') => {
+      const now = performance.now();
+      const prev = lastImportedFileRef.current;
+      if (
+        source === 'drop' &&
+        prev &&
+        prev.size === file.size &&
+        prev.name === file.name &&
+        now - prev.at < 450
+      ) {
+        return;
+      }
+      lastImportedFileRef.current = { size: file.size, name: file.name, at: now };
+
       try {
         const bytes = new Uint8Array(await file.arrayBuffer());
         if (isZipBytes(bytes)) {
@@ -2393,7 +2422,7 @@ export function App() {
 
         if (
           file.type.startsWith('image/') ||
-          /\.(png|jpe?g|webp|svg|gif)$/i.test(lower)
+          /\.(png|jpe?g|webp|svg|gif|heic|heif)$/i.test(lower)
         ) {
           const svg = await convertUploadedFileToSvg(file);
           const cleanName = resolveImportedSheetTitle(file.name, source);
@@ -2427,6 +2456,98 @@ export function App() {
       showToast,
     ],
   );
+
+  const handleRemoteImageUrlDrop = useCallback(
+    async (imageUrl: string) => {
+      try {
+        const { svg } = await fetchRemoteSheetAsLineArt(imageUrl);
+        let rawName = '';
+        try {
+          const parsed = new URL(imageUrl);
+          rawName = decodeURIComponent(parsed.pathname.split('/').pop() || '');
+        } catch {
+          rawName = '';
+        }
+        const title = resolveImportedSheetTitle(rawName, 'drop');
+        setCreditsOpen(false);
+        setAboutOpen(false);
+        closeAllPopovers();
+        handleUploadCustomSheet(title, svg);
+      } catch {
+        showToast('Could not load that web image directly. Try Copy Image and Paste instead');
+      }
+    },
+    [closeAllPopovers, handleUploadCustomSheet, showToast],
+  );
+
+  // Keep drag overlay from sticking on iPadOS and receive native iOS/Android shared & dropped files
+  useEffect(() => {
+    const clearDragState = () => {
+      dragDepthRef.current = 0;
+      setIsDraggingFile(false);
+    };
+    const onNativeDrag = (e: Event) => {
+      const detail = (e as CustomEvent<{ active?: boolean }>).detail;
+      const active = Boolean(detail?.active);
+      dragDepthRef.current = active ? 1 : 0;
+      setIsDraggingFile(active);
+    };
+    const deliverNativePayload = (payload: NativeDropPayload | null | undefined) => {
+      clearDragState();
+      const file = fileFromNativeDropPayload(payload);
+      if (file) {
+        void handleFileDrop(file, 'drop');
+      } else {
+        showToast('Could not read that dropped item');
+      }
+    };
+    const onNativeDrop = (e: Event) => {
+      deliverNativePayload((e as CustomEvent<NativeDropPayload>).detail);
+    };
+    window.addEventListener('dragend', clearDragState);
+    window.addEventListener('blur', clearDragState);
+    window.addEventListener('colormesomething:nativedrag', onNativeDrag);
+    window.addEventListener('colormesomething:nativedrop', onNativeDrop);
+
+    if (startupReady) {
+      const win = window as unknown as {
+        __colorMeNativeDropReady?: boolean;
+        __colorMePendingNativeDrops?: NativeDropPayload[];
+        webkit?: {
+          messageHandlers?: {
+            colorMeNative?: { postMessage?: (msg: unknown) => void };
+          };
+        };
+        colorMeAndroidInbound?: { ready?: () => void };
+      };
+      win.__colorMeNativeDropReady = true;
+      if (Array.isArray(win.__colorMePendingNativeDrops) && win.__colorMePendingNativeDrops.length > 0) {
+        const queued = win.__colorMePendingNativeDrops.splice(0);
+        for (const item of queued) {
+          deliverNativePayload(item);
+        }
+      }
+      try {
+        win.webkit?.messageHandlers?.colorMeNative?.postMessage?.({
+          action: 'readyForIncomingFiles',
+        });
+      } catch {
+        // Ignore non-iOS environments
+      }
+      try {
+        win.colorMeAndroidInbound?.ready?.();
+      } catch {
+        // Ignore non-Android environments
+      }
+    }
+
+    return () => {
+      window.removeEventListener('dragend', clearDragState);
+      window.removeEventListener('blur', clearDragState);
+      window.removeEventListener('colormesomething:nativedrag', onNativeDrag);
+      window.removeEventListener('colormesomething:nativedrop', onNativeDrop);
+    };
+  }, [startupReady, handleFileDrop, showToast]);
 
   // Global clipboard paste (Cmd+V / Ctrl+V / Edit > Paste) works just like drag-and-drop
   useEffect(() => {
@@ -2626,18 +2747,18 @@ export function App() {
         }
       }}
       onDragEnter={(e) => {
-        if (!Array.from(e.dataTransfer.types).includes('Files')) return;
+        if (!isLikelyImportableDrag(e.dataTransfer)) return;
         e.preventDefault();
         dragDepthRef.current += 1;
         setIsDraggingFile(true);
       }}
       onDragOver={(e) => {
-        if (!Array.from(e.dataTransfer.types).includes('Files')) return;
+        if (!isLikelyImportableDrag(e.dataTransfer)) return;
         e.preventDefault();
         e.dataTransfer.dropEffect = 'copy';
       }}
       onDragLeave={(e) => {
-        if (!Array.from(e.dataTransfer.types).includes('Files')) return;
+        if (!isLikelyImportableDrag(e.dataTransfer)) return;
         e.preventDefault();
         dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
         if (dragDepthRef.current === 0) {
@@ -2645,13 +2766,17 @@ export function App() {
         }
       }}
       onDrop={(e) => {
-        if (!Array.from(e.dataTransfer.types).includes('Files')) return;
         e.preventDefault();
         dragDepthRef.current = 0;
         setIsDraggingFile(false);
-        const file = e.dataTransfer.files?.[0];
+        const file = extractFileFromClipboardData(e.dataTransfer);
         if (file) {
-          void handleFileDrop(file);
+          void handleFileDrop(file, 'drop');
+          return;
+        }
+        const imageUrl = extractImageUrlFromTransfer(e.dataTransfer);
+        if (imageUrl) {
+          void handleRemoteImageUrlDrop(imageUrl);
         }
       }}
     >

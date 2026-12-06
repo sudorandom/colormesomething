@@ -1,0 +1,549 @@
+/**
+ * Converts a binary or grayscale raster ink field into smooth, resolution-independent
+ * SVG quadratic Bezier vector contours using:
+ *   1. Selective 1px-stroke reinforcement (keeps hairlines unbroken without bloating thick ink)
+ *   2. Separable 3x3 Gaussian scalar-field smoothing (melts 90-degree pixel stairsteps)
+ *   3. Exact Marching Squares iso-contour extraction with saddle disambiguation
+ *   4. Closed-loop fairing + symmetric Ramer-Douglas-Peucker simplification
+ *   5. C1-continuous midpoint quadratic Bezier (`Q`) path emission with `fill-rule="evenodd"`
+ */
+
+interface Point2D {
+  x: number;
+  y: number;
+}
+
+/**
+ * Gently reinforces 1px-thin pixels in a binary mask (pixels where an opposite neighbor pair
+ * is empty) so thin strokes survive Gaussian smoothing cleanly without thickening 2px+ strokes.
+ */
+export function reinforceThinBinaryStrokes(
+  mask: Uint8Array,
+  w: number,
+  h: number,
+): Uint8Array {
+  const out = new Uint8Array(mask);
+  for (let y = 1; y < h - 1; y++) {
+    const row = y * w;
+    for (let x = 1; x < w - 1; x++) {
+      const idx = row + x;
+      if (!mask[idx]) continue;
+      const l = mask[idx - 1];
+      const r = mask[idx + 1];
+      const u = mask[idx - w];
+      const d = mask[idx + w];
+      const ul = mask[idx - w - 1];
+      const dr = mask[idx + w + 1];
+      const ur = mask[idx - w + 1];
+      const dl = mask[idx + w - 1];
+      if ((!l && !r) || (!u && !d) || (!ul && !dr) || (!ur && !dl)) {
+        out[idx - 1] = 1;
+        out[idx + 1] = 1;
+        out[idx - w] = 1;
+        out[idx + w] = 1;
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * Builds a 1px zero-padded float scalar field `(w + 2) x (h + 2)` and runs `blurPasses`
+ * of separable `[1, 2, 1] / 4` Gaussian smoothing while keeping the 1px outer border at 0
+ * so every iso-contour is guaranteed to form a closed loop.
+ */
+function buildSmoothedPaddedField(
+  source: Float32Array,
+  w: number,
+  h: number,
+  blurPasses: number,
+): { field: Float32Array; pw: number; ph: number } {
+  const pw = w + 2;
+  const ph = h + 2;
+  const total = pw * ph;
+  let field = new Float32Array(total);
+  const tmp = new Float32Array(total);
+  let next = new Float32Array(total);
+
+  for (let y = 0; y < h; y++) {
+    const srcRow = y * w;
+    const dstRow = (y + 1) * pw + 1;
+    for (let x = 0; x < w; x++) {
+      field[dstRow + x] = source[srcRow + x];
+    }
+  }
+
+  for (let pass = 0; pass < blurPasses; pass++) {
+    // Horizontal [1, 2, 1] / 4 across interior rows
+    for (let y = 1; y < ph - 1; y++) {
+      const row = y * pw;
+      for (let x = 1; x < pw - 1; x++) {
+        const idx = row + x;
+        tmp[idx] = (field[idx - 1] + 2 * field[idx] + field[idx + 1]) * 0.25;
+      }
+    }
+    // Vertical [1, 2, 1] / 4 across interior rows (border stays strictly 0)
+    next.fill(0);
+    for (let y = 1; y < ph - 1; y++) {
+      const row = y * pw;
+      const up = row - pw;
+      const dn = row + pw;
+      for (let x = 1; x < pw - 1; x++) {
+        next[row + x] = (tmp[up + x] + 2 * tmp[row + x] + tmp[dn + x]) * 0.25;
+      }
+    }
+    const swap = field;
+    field = next;
+    next = swap;
+  }
+
+  return { field, pw, ph };
+}
+
+function interpEdge(a: number, b: number, iso: number): number {
+  const denom = b - a;
+  if (Math.abs(denom) < 1e-6) return 0.5;
+  const t = (iso - a) / denom;
+  return t < 0.02 ? 0.02 : t > 0.98 ? 0.98 : t;
+}
+
+/**
+ * Extracts closed sub-pixel iso-contour loops from a 1px zero-padded scalar field using
+ * Marching Squares with consistent orientation (ink on the right of each directed segment)
+ * and center-average saddle disambiguation.
+ */
+export function extractMarchingSquaresLoops(
+  field: Float32Array,
+  pw: number,
+  ph: number,
+  iso = 0.48,
+): Point2D[][] {
+  // Unique integer key per grid edge:
+  // Horizontal edge (x, y) -> (y * pw + x) * 2
+  // Vertical edge   (x, y) -> (y * pw + x) * 2 + 1
+  const nextEdge = new Map<number, number>();
+  const edgeX = new Map<number, number>();
+  const edgeY = new Map<number, number>();
+
+  const recordEdgePoint = (key: number, px: number, py: number) => {
+    if (!edgeX.has(key)) {
+      edgeX.set(key, px);
+      edgeY.set(key, py);
+    }
+  };
+
+  for (let y = 0; y < ph - 1; y++) {
+    const row0 = y * pw;
+    const row1 = row0 + pw;
+    for (let x = 0; x < pw - 1; x++) {
+      const v0 = field[row0 + x]; // TL
+      const v1 = field[row0 + x + 1]; // TR
+      const v2 = field[row1 + x + 1]; // BR
+      const v3 = field[row1 + x]; // BL
+
+      const code =
+        (v0 >= iso ? 8 : 0) |
+        (v1 >= iso ? 4 : 0) |
+        (v2 >= iso ? 2 : 0) |
+        (v3 >= iso ? 1 : 0);
+
+      if (code === 0 || code === 15) continue;
+
+      const topKey = (row0 + x) * 2;
+      const rightKey = (row0 + x + 1) * 2 + 1;
+      const bottomKey = (row1 + x) * 2;
+      const leftKey = (row0 + x) * 2 + 1;
+
+      const ensureEdge = (edgeIdx: number): number => {
+        if (edgeIdx === 0) {
+          recordEdgePoint(topKey, x + interpEdge(v0, v1, iso) - 1, y - 1);
+          return topKey;
+        }
+        if (edgeIdx === 1) {
+          recordEdgePoint(rightKey, x, y + interpEdge(v1, v2, iso) - 1);
+          return rightKey;
+        }
+        if (edgeIdx === 2) {
+          recordEdgePoint(bottomKey, x + interpEdge(v3, v2, iso) - 1, y);
+          return bottomKey;
+        }
+        recordEdgePoint(leftKey, x - 1, y + interpEdge(v0, v3, iso) - 1);
+        return leftKey;
+      };
+
+      const addSegment = (fromIdx: number, toIdx: number) => {
+        const fromKey = ensureEdge(fromIdx);
+        const toKey = ensureEdge(toIdx);
+        nextEdge.set(fromKey, toKey);
+      };
+
+      switch (code) {
+        case 1:
+          addSegment(3, 2);
+          break;
+        case 2:
+          addSegment(2, 1);
+          break;
+        case 3:
+          addSegment(3, 1);
+          break;
+        case 4:
+          addSegment(1, 0);
+          break;
+        case 5: {
+          const center = (v0 + v1 + v2 + v3) * 0.25;
+          if (center >= iso) {
+            addSegment(3, 0);
+            addSegment(1, 2);
+          } else {
+            addSegment(1, 0);
+            addSegment(3, 2);
+          }
+          break;
+        }
+        case 6:
+          addSegment(2, 0);
+          break;
+        case 7:
+          addSegment(3, 0);
+          break;
+        case 8:
+          addSegment(0, 3);
+          break;
+        case 9:
+          addSegment(0, 2);
+          break;
+        case 10: {
+          const center = (v0 + v1 + v2 + v3) * 0.25;
+          if (center >= iso) {
+            addSegment(0, 1);
+            addSegment(2, 3);
+          } else {
+            addSegment(0, 3);
+            addSegment(2, 1);
+          }
+          break;
+        }
+        case 11:
+          addSegment(0, 1);
+          break;
+        case 12:
+          addSegment(1, 3);
+          break;
+        case 13:
+          addSegment(1, 2);
+          break;
+        case 14:
+          addSegment(2, 3);
+          break;
+      }
+    }
+  }
+
+  // Follow edge links to stitch closed loops
+  const visited = new Set<number>();
+  const loops: Point2D[][] = [];
+
+  for (const startKey of nextEdge.keys()) {
+    if (visited.has(startKey)) continue;
+    const loop: Point2D[] = [];
+    let cur: number | undefined = startKey;
+    while (cur !== undefined && !visited.has(cur)) {
+      visited.add(cur);
+      const px = edgeX.get(cur);
+      const py = edgeY.get(cur);
+      if (px !== undefined && py !== undefined) {
+        loop.push({ x: px, y: py });
+      }
+      cur = nextEdge.get(cur);
+    }
+    if (loop.length >= 3) {
+      loops.push(loop);
+    }
+  }
+
+  return loops;
+}
+
+function polygonAreaAbs(pts: readonly Point2D[]): number {
+  let sum = 0;
+  const n = pts.length;
+  for (let i = 0; i < n; i++) {
+    const a = pts[i];
+    const b = pts[(i + 1) % n];
+    sum += a.x * b.y - b.x * a.y;
+  }
+  return Math.abs(sum) * 0.5;
+}
+
+function smoothClosedLoop(pts: readonly Point2D[], passes = 2): Point2D[] {
+  let cur = pts.slice();
+  const n = cur.length;
+  if (n < 4) return cur;
+  for (let p = 0; p < passes; p++) {
+    const next: Point2D[] = new Array(n);
+    for (let i = 0; i < n; i++) {
+      const prev = cur[(i - 1 + n) % n];
+      const self = cur[i];
+      const succ = cur[(i + 1) % n];
+      next[i] = {
+        x: prev.x * 0.22 + self.x * 0.56 + succ.x * 0.22,
+        y: prev.y * 0.22 + self.y * 0.56 + succ.y * 0.22,
+      };
+    }
+    cur = next;
+  }
+  return cur;
+}
+
+function pointToSegmentDistSq(p: Point2D, a: Point2D, b: Point2D): number {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq < 1e-8) {
+    return (p.x - a.x) * (p.x - a.x) + (p.y - a.y) * (p.y - a.y);
+  }
+  let t = ((p.x - a.x) * dx + (p.y - a.y) * dy) / lenSq;
+  if (t < 0) t = 0;
+  else if (t > 1) t = 1;
+  const projX = a.x + t * dx;
+  const projY = a.y + t * dy;
+  return (p.x - projX) * (p.x - projX) + (p.y - projY) * (p.y - projY);
+}
+
+/**
+ * Iterative Ramer-Douglas-Peucker simplification (non-recursive so huge contours never overflow stack).
+ */
+function simplifyOpenPolyline(pts: readonly Point2D[], epsilon: number): Point2D[] {
+  const n = pts.length;
+  if (n <= 2) return pts.slice();
+
+  const epsSq = epsilon * epsilon;
+  const keep = new Uint8Array(n);
+  keep[0] = 1;
+  keep[n - 1] = 1;
+
+  const stack: number[] = [0, n - 1];
+  while (stack.length > 0) {
+    const end = stack.pop()!;
+    const start = stack.pop()!;
+    if (end <= start + 1) continue;
+
+    let maxDistSq = -1;
+    let maxIdx = start;
+    const a = pts[start];
+    const b = pts[end];
+
+    for (let i = start + 1; i < end; i++) {
+      const dSq = pointToSegmentDistSq(pts[i], a, b);
+      if (dSq > maxDistSq) {
+        maxDistSq = dSq;
+        maxIdx = i;
+      }
+    }
+
+    if (maxDistSq > epsSq) {
+      keep[maxIdx] = 1;
+      stack.push(start, maxIdx, maxIdx, end);
+    }
+  }
+
+  const out: Point2D[] = [];
+  for (let i = 0; i < n; i++) {
+    if (keep[i]) out.push(pts[i]);
+  }
+  return out;
+}
+
+function simplifyClosedLoop(pts: readonly Point2D[], epsilon: number): Point2D[] {
+  const n = pts.length;
+  if (n <= 4) return pts.slice();
+
+  // Split symmetrically at two opposite extreme vertices so simplification has no seam bias
+  const p0 = pts[0];
+  let farIdx = Math.floor(n / 2);
+  let maxDistSq = -1;
+  for (let i = 1; i < n; i++) {
+    const dx = pts[i].x - p0.x;
+    const dy = pts[i].y - p0.y;
+    const dSq = dx * dx + dy * dy;
+    if (dSq > maxDistSq) {
+      maxDistSq = dSq;
+      farIdx = i;
+    }
+  }
+
+  const halfA = pts.slice(0, farIdx + 1);
+  const halfB = [...pts.slice(farIdx), pts[0]];
+
+  const simpA = simplifyOpenPolyline(halfA, epsilon);
+  const simpB = simplifyOpenPolyline(halfB, epsilon);
+
+  // Concatenate without duplicating the shared split endpoints
+  const merged = [...simpA.slice(0, -1), ...simpB.slice(0, -1)];
+  return merged.length >= 3 ? merged : pts.slice();
+}
+
+function fmtCoord(v: number): string {
+  const r = Math.round(v * 10) / 10;
+  return Number.isInteger(r) ? String(r) : r.toFixed(1);
+}
+
+/**
+ * Emits a C1-smooth closed quadratic Bezier SVG subpath (`M ... Q ... Z`) from a closed loop.
+ */
+function loopToSmoothSvgPath(pts: readonly Point2D[], maxW: number, maxH: number): string {
+  const n = pts.length;
+  if (n < 3) return '';
+  const clampX = (x: number) => (x < 0 ? 0 : x > maxW ? maxW : x);
+  const clampY = (y: number) => (y < 0 ? 0 : y > maxH ? maxH : y);
+
+  const last = pts[n - 1];
+  const first = pts[0];
+  const startMx = clampX((last.x + first.x) * 0.5);
+  const startMy = clampY((last.y + first.y) * 0.5);
+
+  const parts: string[] = [`M${fmtCoord(startMx)} ${fmtCoord(startMy)}`];
+  for (let i = 0; i < n; i++) {
+    const curr = pts[i];
+    const next = pts[(i + 1) % n];
+    const mx = clampX((curr.x + next.x) * 0.5);
+    const my = clampY((curr.y + next.y) * 0.5);
+    parts.push(
+      `Q${fmtCoord(clampX(curr.x))} ${fmtCoord(clampY(curr.y))} ${fmtCoord(mx)} ${fmtCoord(my)}`,
+    );
+  }
+  parts.push('Z');
+  return parts.join('');
+}
+
+export interface VectorizeOptions {
+  /** Number of 3x3 Gaussian passes before Marching Squares (default 2) */
+  blurPasses?: number;
+  /** Iso-contour threshold in [0..1] (default 0.47) */
+  isoLevel?: number;
+  /** Ramer-Douglas-Peucker simplification tolerance in px (default 0.6) */
+  simplifyEpsilon?: number;
+  /** Closed-loop fairing passes before Bezier emission (default 2) */
+  fairingPasses?: number;
+  /** Minimum contour area in px^2 to keep (default 2.0) */
+  minAreaPx?: number;
+}
+
+/**
+ * Vectorizes a normalized `[0..1]` scalar ink field into a crisp black-on-transparent
+ * SVG document using smooth C1 quadratic Bezier curves and `fill-rule="evenodd"`.
+ */
+export function vectorizeInkFieldToSvg(
+  inkField: Float32Array,
+  w: number,
+  h: number,
+  options?: VectorizeOptions,
+): string {
+  const blurPasses = options?.blurPasses ?? 2;
+  const isoLevel = options?.isoLevel ?? 0.47;
+  const simplifyEpsilon = options?.simplifyEpsilon ?? 0.6;
+  const fairingPasses = options?.fairingPasses ?? 2;
+  const minAreaPx = options?.minAreaPx ?? 2.0;
+
+  const { field, pw, ph } = buildSmoothedPaddedField(inkField, w, h, blurPasses);
+  const loops = extractMarchingSquaresLoops(field, pw, ph, isoLevel);
+
+  const subpaths: string[] = [];
+  for (const rawLoop of loops) {
+    if (polygonAreaAbs(rawLoop) < minAreaPx) continue;
+    const faired = smoothClosedLoop(rawLoop, fairingPasses);
+    const simplified = simplifyClosedLoop(faired, simplifyEpsilon);
+    if (simplified.length < 3) continue;
+    const d = loopToSmoothSvgPath(simplified, w, h);
+    if (d) subpaths.push(d);
+  }
+
+  if (subpaths.length === 0) {
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"></svg>`;
+  }
+
+  return (
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">` +
+    `<path fill="#18181B" fill-rule="evenodd" d="${subpaths.join(' ')}" />` +
+    `</svg>`
+  );
+}
+
+/**
+ * Vectorizes a binary line-art mask (0 = paper, 1 = ink) into smooth Bezier SVG curves,
+ * selectively reinforcing 1px hairlines so thin strokes stay unbroken through smoothing.
+ */
+export function vectorizeBinaryMaskToSvg(
+  mask: Uint8Array,
+  w: number,
+  h: number,
+  options?: VectorizeOptions,
+): string {
+  const reinforced = reinforceThinBinaryStrokes(mask, w, h);
+  const floatField = new Float32Array(w * h);
+  for (let i = 0; i < floatField.length; i++) {
+    floatField[i] = reinforced[i] ? 1 : 0;
+  }
+  return vectorizeInkFieldToSvg(floatField, w, h, {
+    blurPasses: options?.blurPasses ?? 2,
+    isoLevel: options?.isoLevel ?? 0.47,
+    simplifyEpsilon: options?.simplifyEpsilon ?? 0.65,
+    fairingPasses: options?.fairingPasses ?? 2,
+    minAreaPx: options?.minAreaPx ?? 2.0,
+  });
+}
+
+/**
+ * Vectorizes an anti-aliased black-and-white raster scan (RGBA buffer) into smooth
+ * Bezier SVG curves while preserving original edge positions and reinforcing 1px hairlines.
+ */
+export function vectorizeBwRgbaToSvg(
+  rawData: Uint8ClampedArray,
+  w: number,
+  h: number,
+  options?: VectorizeOptions,
+): string {
+  const total = w * h;
+  const ink = new Float32Array(total);
+  for (let p = 0, i = 0; p < total; p++, i += 4) {
+    const a = rawData[i + 3] / 255;
+    const r = rawData[i] * a + 255 * (1 - a);
+    const g = rawData[i + 1] * a + 255 * (1 - a);
+    const b = rawData[i + 2] * a + 255 * (1 - a);
+    const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+    // Smooth tonal ramp: pure ink <= 75, paper >= 225
+    const strength = (225 - lum) / 150;
+    ink[p] = strength <= 0 ? 0 : strength >= 1 ? 1 : strength;
+  }
+
+  // Gently reinforce 1px hairlines in B&W scans without bloating normal anti-aliased strokes
+  const boosted = new Float32Array(ink);
+  for (let y = 1; y < h - 1; y++) {
+    const row = y * w;
+    for (let x = 1; x < w - 1; x++) {
+      const idx = row + x;
+      const v = ink[idx];
+      if (v < 0.48) continue;
+      const l = ink[idx - 1] >= 0.35;
+      const r = ink[idx + 1] >= 0.35;
+      const u = ink[idx - w] >= 0.35;
+      const d = ink[idx + w] >= 0.35;
+      if ((!l && !r) || (!u && !d)) {
+        const boost = v * 0.72;
+        if (boosted[idx - 1] < boost) boosted[idx - 1] = boost;
+        if (boosted[idx + 1] < boost) boosted[idx + 1] = boost;
+        if (boosted[idx - w] < boost) boosted[idx - w] = boost;
+        if (boosted[idx + w] < boost) boosted[idx + w] = boost;
+      }
+    }
+  }
+
+  return vectorizeInkFieldToSvg(boosted, w, h, {
+    blurPasses: options?.blurPasses ?? 1,
+    isoLevel: options?.isoLevel ?? 0.45,
+    simplifyEpsilon: options?.simplifyEpsilon ?? 0.55,
+    fairingPasses: options?.fairingPasses ?? 2,
+    minAreaPx: options?.minAreaPx ?? 2.0,
+  });
+}

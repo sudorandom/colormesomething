@@ -53,12 +53,108 @@ const LOCAL_SHEETS: ColoringSheet[] = (rawSheets as ColoringSheet[]).filter(
   (sheet) => INCLUDE_POKEMON || sheet.category !== 'pokemon',
 );
 
-export const COLORING_SHEETS: ColoringSheet[] = [
+const ALL_ROUND_ROBIN_ORDER: BuiltInCategory[] = [
+  'nature',
+  'food',
+  'space',
+  'holidays',
+  'mythical',
+  'people',
+  'everyday',
+  'pastelki',
+  'open-archive',
+  ...(INCLUDE_POKEMON ? (['pokemon'] as BuiltInCategory[]) : []),
+  'shapes',
+];
+
+function spreadStainedGlass(list: ColoringSheet[]): ColoringSheet[] {
+  const regular: ColoringSheet[] = [];
+  const stained: ColoringSheet[] = [];
+  for (const sheet of list) {
+    if (sheet.id.includes('stained-glass')) stained.push(sheet);
+    else regular.push(sheet);
+  }
+  if (stained.length === 0 || regular.length === 0) return list;
+  const out: ColoringSheet[] = [];
+  let r = 0;
+  let s = 0;
+  while (r < regular.length || s < stained.length) {
+    // Emit 3 regular illustrations for every 1 stained-glass sheet so neither clusters
+    for (let k = 0; k < 3 && r < regular.length; k++) {
+      out.push(regular[r++]);
+    }
+    if (s < stained.length) {
+      out.push(stained[s++]);
+    }
+  }
+  return out;
+}
+
+/**
+ * Builds a balanced, varied `All` ordering by pinning the default starter page first,
+ * spreading stained-glass sheets inside each category, and round-robin interleaving
+ * across categories so no single theme (e.g. dragons or basic shapes) dominates the top.
+ */
+function buildInterleavedSheets(all: ColoringSheet[]): ColoringSheet[] {
+  const starterIdx = all.findIndex((s) => s.id === 'ipad-apple');
+  const starter = starterIdx >= 0 ? all[starterIdx] : null;
+
+  const buckets = new Map<string, ColoringSheet[]>();
+  for (const cat of ALL_ROUND_ROBIN_ORDER) {
+    buckets.set(cat, []);
+  }
+  for (let i = 0; i < all.length; i++) {
+    if (i === starterIdx) continue;
+    const sheet = all[i];
+    const bucket = buckets.get(sheet.category);
+    if (bucket) bucket.push(sheet);
+    else buckets.set(sheet.category, [sheet]);
+  }
+
+  for (const [cat, list] of buckets.entries()) {
+    buckets.set(cat, spreadStainedGlass(list));
+  }
+
+  const orderedKeys = Array.from(buckets.keys());
+  const cursors = new Map<string, number>(orderedKeys.map((k) => [k, 0]));
+  const result: ColoringSheet[] = starter ? [starter] : [];
+
+  let round = 0;
+  let progressed = true;
+  while (progressed) {
+    progressed = false;
+    for (const key of orderedKeys) {
+      // Keep basic geometric shapes out of the first 2 showcase rounds of "All"
+      if (key === 'shapes' && round < 2) continue;
+      const list = buckets.get(key)!;
+      const idx = cursors.get(key)!;
+      if (idx < list.length) {
+        result.push(list[idx]);
+        cursors.set(key, idx + 1);
+        progressed = true;
+      }
+    }
+    round++;
+  }
+
+  // Append any deferred shapes if all other buckets were smaller than 2 rounds
+  for (const key of orderedKeys) {
+    const list = buckets.get(key)!;
+    let idx = cursors.get(key)!;
+    while (idx < list.length) {
+      result.push(list[idx++]);
+    }
+  }
+
+  return result;
+}
+
+export const COLORING_SHEETS: ColoringSheet[] = buildInterleavedSheets([
   ...LOCAL_SHEETS,
   ...(INCLUDE_POKEMON ? pokemonSheets : []),
   ...openArchiveSheets,
   ...pastelkiSheets,
-];
+]);
 
 export const SHEET_CATEGORIES: { id: BuiltInCategory; label: string }[] = [
   { id: 'all', label: 'All Pages' },

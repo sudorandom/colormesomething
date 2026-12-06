@@ -256,17 +256,17 @@ async function pressKey(cdp, key) {
   await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key });
 }
 
-async function findFillTargets(cdp, maxRegions = 110) {
+async function findFillTargetsWithBg(cdp, maxRegions = 110) {
   return evalJs(
     cdp,
     `(() => {
       const outline = document.querySelectorAll('canvas')[0];
-      if (!outline) return [];
+      if (!outline) return { interior: [], background: [] };
       const rect = outline.getBoundingClientRect();
       const w = outline.width;
       const h = outline.height;
       const ctx = outline.getContext('2d', { willReadFrequently: true });
-      if (!ctx) return [];
+      if (!ctx) return { interior: [], background: [] };
       const img = ctx.getImageData(0, 0, w, h).data;
 
       const gw = 200;
@@ -297,8 +297,23 @@ async function findFillTargets(cdp, maxRegions = 110) {
         }
       }
 
+      const dockRects = Array.from(
+        document.querySelectorAll('.pk-dock, .notes-top-bar'),
+      ).map((el) => el.getBoundingClientRect());
+      const isOccluded = (sx, sy) =>
+        dockRects.some(
+          (r) =>
+            r.width > 0 &&
+            r.height > 0 &&
+            sx >= r.left - 8 &&
+            sx <= r.right + 8 &&
+            sy >= r.top - 8 &&
+            sy <= r.bottom + 8,
+        );
+
       const visited = new Uint8Array(gw * gh);
-      const regions = [];
+      const interior = [];
+      const background = [];
       const queue = new Int32Array(gw * gh);
 
       for (let gy = 2; gy < gh - 2; gy++) {
@@ -310,12 +325,11 @@ async function findFillTargets(cdp, maxRegions = 110) {
           visited[start] = 1;
           let sumX = 0, sumY = 0, count = 0;
           let touchesEdge = false;
-          let bestPt = start;
           while (head < tail) {
             const cur = queue[head++];
             const cx = cur % gw;
             const cy = (cur - cx) / gw;
-            if (cx <= 2 || cy <= 2 || cx >= gw - 3 || cy >= gh - 3) touchesEdge = true;
+            if (cx <= 4 || cy <= 4 || cx >= gw - 5 || cy >= gh - 5) touchesEdge = true;
             sumX += cx;
             sumY += cy;
             count++;
@@ -327,36 +341,88 @@ async function findFillTargets(cdp, maxRegions = 110) {
               }
             }
           }
-          if (touchesEdge || count < 5) continue;
-          const meanX = sumX / count;
-          const meanY = sumY / count;
+          if (count < 5) continue;
+
+          // Pick a representative unoccluded point inside the region:
+          // - interior regions: closest pixel to centroid
+          // - background regions touching edge: closest pixel to top-left open margin (0.06, 0.08)
+          const targetX = touchesEdge ? gw * 0.06 : sumX / count;
+          const targetY = touchesEdge ? gh * 0.08 : sumY / count;
+          let bestPt = -1;
           let bestDist = Infinity;
           for (let i = 0; i < tail; i++) {
             const p = queue[i];
             const px = p % gw;
             const py = (p - px) / gw;
-            const d = (px - meanX) ** 2 + (py - meanY) ** 2;
+            const sx = rect.left + ((px + 0.5) / gw) * rect.width;
+            const sy = rect.top + ((py + 0.5) / gh) * rect.height;
+            if (isOccluded(sx, sy)) continue;
+            const d = (px - targetX) ** 2 + (py - targetY) ** 2;
             if (d < bestDist) {
               bestDist = d;
               bestPt = p;
             }
           }
+          if (bestPt === -1) continue;
           const bx = bestPt % gw;
           const by = (bestPt - bx) / gw;
-          regions.push({
+          const screenX = rect.left + ((bx + 0.5) / gw) * rect.width;
+          const screenY = rect.top + ((by + 0.5) / gh) * rect.height;
+          const entry = {
             count,
+            touchesEdge,
             gx: bx / gw,
             gy: by / gh,
-            x: rect.left + ((bx + 0.5) / gw) * rect.width,
-            y: rect.top + ((by + 0.5) / gh) * rect.height,
-          });
+            x: screenX,
+            y: screenY,
+          };
+          if (touchesEdge) background.push(entry);
+          else interior.push(entry);
         }
       }
 
-      regions.sort((a, b) => b.count - a.count);
-      return regions.slice(0, ${maxRegions});
+      interior.sort((a, b) => b.count - a.count);
+      background.sort((a, b) => b.count - a.count);
+      return {
+        interior: interior.slice(0, ${maxRegions}),
+        background: background.slice(0, 6),
+      };
     })()`,
   );
+}
+
+async function findFillTargets(cdp, maxRegions = 110) {
+  const { interior } = await findFillTargetsWithBg(cdp, maxRegions);
+  return interior;
+}
+
+async function setDockAnchor(cdp, anchor) {
+  await evalJs(
+    cdp,
+    `localStorage.setItem('color-me-something-dock-v1', ${JSON.stringify(JSON.stringify(anchor))})`,
+  );
+}
+
+async function waitForGalleryThumbsReady(cdp, minImages = 4) {
+  for (let i = 0; i < 60; i++) {
+    const ready = await evalJs(
+      cdp,
+      `(() => {
+        const root = document.querySelector('.gallery-view');
+        if (!root) return false;
+        const placeholders = root.querySelectorAll('.thumb-placeholder');
+        if (placeholders.length > 0) return false;
+        const imgs = Array.from(root.querySelectorAll('img'));
+        if (imgs.length < ${minImages}) return false;
+        return imgs.every((img) => img.complete && img.naturalWidth > 0);
+      })()`,
+    );
+    if (ready) {
+      await sleep(260);
+      return;
+    }
+    await sleep(140);
+  }
 }
 
 /**
@@ -389,17 +455,20 @@ async function sampleSvgTraceStrokes(cdp, svgPathUrl) {
       const vb = (svg.getAttribute('viewBox') || '0 0 100 100').trim().split(/[\\s,]+/).map(Number);
       const [vbX, vbY, vbW, vbH] = vb.length === 4 ? vb : [0, 0, 100, 100];
 
-      const els = Array.from(svg.querySelectorAll('path, circle, ellipse, rect, polygon, polyline, line'));
+      const els = Array.from(svg.querySelectorAll('path'));
       const strokes = [];
 
-      // Deterministic subtle hand-drawn pencil tremor
-      let seed = 42;
+      // Authentic kid-drawn tracing wobble: smooth low-frequency drift off the blue guide,
+      // occasional hand corrections, slight stroke overlaps/gaps, and playful overshoots
+      let seed = 137;
       const rand = () => {
         seed = (seed * 1664525 + 1013904223) >>> 0;
         return (seed / 0xffffffff) - 0.5;
       };
 
-      const toScreen = (pt, ctm) => {
+      const wobbleBase = rect.width * 0.0125;
+
+      const toScreenRaw = (pt, ctm) => {
         const x = ctm ? ctm.a * pt.x + ctm.c * pt.y + ctm.e : pt.x;
         const y = ctm ? ctm.b * pt.x + ctm.d * pt.y + ctm.f : pt.y;
         const nx = (x - vbX) / vbW;
@@ -408,51 +477,157 @@ async function sampleSvgTraceStrokes(cdp, svgPathUrl) {
         const u = 0.03 + nx * 0.94;
         const v = 0.03 + ny * 0.94;
         return {
-          x: rect.left + u * rect.width + rand() * 1.4,
-          y: rect.top + v * rect.height + rand() * 1.4,
+          x: rect.left + u * rect.width,
+          y: rect.top + v * rect.height,
         };
       };
 
-      for (const el of els) {
-        if (typeof el.getTotalLength !== 'function') continue;
-        const len = el.getTotalLength();
-        if (!Number.isFinite(len) || len < 14) continue;
+      const addKidWobble = (rawPts, ampScale = 1.0) => {
+        const amp = wobbleBase * ampScale;
+        const p1 = rand() * Math.PI * 2;
+        const p2 = rand() * Math.PI * 2;
+        const p3 = rand() * Math.PI * 2;
+        const p4 = rand() * Math.PI * 2;
+        let driftX = rand() * amp * 0.6;
+        let driftY = rand() * amp * 0.6;
+        return rawPts.map((pt, i) => {
+          const t = rawPts.length > 1 ? i / (rawPts.length - 1) : 0;
+          driftX = driftX * 0.86 + rand() * amp * 0.42;
+          driftY = driftY * 0.86 + rand() * amp * 0.42;
+          const waveX =
+            Math.sin(t * 9.5 + p1) * amp * 0.65 +
+            Math.sin(t * 21.0 + p2) * amp * 0.25 +
+            driftX;
+          const waveY =
+            Math.cos(t * 8.2 + p3) * amp * 0.65 +
+            Math.sin(t * 19.5 + p4) * amp * 0.25 +
+            driftY;
+          return {
+            x: pt.x + waveX,
+            y: pt.y + waveY,
+          };
+        });
+      };
+
+      // Trace the actual apple FIRST: outer silhouette of apple + stem + leaves (index 8),
+      // split into 4 slightly overlapping kid strokes with natural pencil lifts,
+      // followed by the cute eyes (15, 16) and smile (17). Outer tablet & stylus stay pale blue.
+      const svgNs = 'http://www.w3.org/2000/svg';
+      const buildProbe = (idx) => {
+        const el = els[idx];
+        if (!el) return null;
+        const fullD = el.getAttribute('d') || '';
+        const outerD = fullD.split(/[Zz]/)[0].trim();
+        if (!outerD) return null;
+        const probe = document.createElementNS(svgNs, 'path');
+        probe.setAttribute('d', outerD + 'Z');
+        svg.appendChild(probe);
+        return probe;
+      };
+
+      // 1) Main apple body + stem + leaves in 4 overlapping kid-drawn strokes
+      const appleProbe = buildProbe(8);
+      if (appleProbe) {
+        const len = appleProbe.getTotalLength();
         const rootCtm = svg.getScreenCTM();
-        const elCtm = el.getScreenCTM();
+        const elCtm = appleProbe.getScreenCTM();
         const relCtm = rootCtm && elCtm ? rootCtm.inverse().multiply(elCtm) : null;
-
-        // Check centroid: trace the central apple + leaves + face (~interior of sheet)
-        // leaving outer tablet border in crisp pale blue so Trace Mode's magic is instantly legible!
-        const mid = el.getPointAtLength(len * 0.5);
-        const mx = relCtm ? relCtm.a * mid.x + relCtm.c * mid.y + relCtm.e : mid.x;
-        const my = relCtm ? relCtm.b * mid.x + relCtm.d * mid.y + relCtm.f : mid.y;
-        const nx = (mx - vbX) / vbW;
-        const ny = (my - vbY) / vbH;
-
-        // Keep strokes in the center apple region (and skip the outer tablet rectangle)
-        if (nx < 0.25 || nx > 0.72 || ny < 0.20 || ny > 0.78) continue;
-
-        const steps = Math.max(24, Math.min(90, Math.round(len / 3)));
-        let currentSegment = [];
-        let prevPt = null;
-        for (let i = 0; i <= steps; i++) {
-          const p = el.getPointAtLength((len * i) / steps);
-          const sp = toScreen(p, relCtm);
-          // Lift the pen on subpath discontinuities (SVG M jumps) so we never draw stray chords
-          if (prevPt && Math.hypot(sp.x - prevPt.x, sp.y - prevPt.y) > 18) {
-            if (currentSegment.length >= 4) strokes.push(currentSegment);
-            currentSegment = [];
+        const spans = [
+          [0.0, 0.29],
+          [0.26, 0.56],
+          [0.53, 0.81],
+          [0.78, 1.03],
+        ];
+        for (const [s0, s1] of spans) {
+          const steps = 42;
+          const raw = [];
+          for (let i = 0; i <= steps; i++) {
+            const frac = (s0 + ((s1 - s0) * i) / steps) % 1;
+            const p = appleProbe.getPointAtLength(len * frac);
+            raw.push(toScreenRaw(p, relCtm));
           }
-          currentSegment.push(sp);
-          prevPt = sp;
+          strokes.push(addKidWobble(raw, 1.15));
         }
-        if (currentSegment.length >= 4) strokes.push(currentSegment);
+        appleProbe.remove();
+      }
+
+      // 2) Cute eyes & smile (slightly wobbly kid circles & grin)
+      for (const idx of [15, 16, 17]) {
+        const probe = buildProbe(idx);
+        if (!probe) continue;
+        const len = probe.getTotalLength();
+        if (!Number.isFinite(len) || len < 14) {
+          probe.remove();
+          continue;
+        }
+        const rootCtm = svg.getScreenCTM();
+        const elCtm = probe.getScreenCTM();
+        const relCtm = rootCtm && elCtm ? rootCtm.inverse().multiply(elCtm) : null;
+        const steps = 28;
+        const raw = [];
+        for (let i = 0; i <= steps; i++) {
+          const p = probe.getPointAtLength((len * i) / steps);
+          raw.push(toScreenRaw(p, relCtm));
+        }
+        strokes.push(addKidWobble(raw, 0.72));
+        probe.remove();
       }
 
       holder.remove();
       return strokes;
     })()`,
   );
+}
+
+async function readCornerAlpha(cdp) {
+  return evalJs(
+    cdp,
+    `(() => {
+      const paint = document.querySelectorAll('canvas')[1];
+      if (!paint) return 0;
+      const ctx = paint.getContext('2d', { willReadFrequently: true });
+      if (!ctx) return 0;
+      return ctx.getImageData(4, 4, 1, 1).data[3];
+    })()`,
+  );
+}
+
+/**
+ * Clicks an interior region safely: if a hairline SVG gap causes the flood fill
+ * to leak into the canvas corner background, immediately clicks Undo so interior
+ * coloring never accidentally floods the outer background.
+ */
+async function fillInteriorSafely(cdp, colorKey, x, y) {
+  const before = await readCornerAlpha(cdp);
+  await pressKey(cdp, colorKey);
+  await clickPoint(cdp, x, y);
+  await sleep(16);
+  if (before === 0) {
+    const after = await readCornerAlpha(cdp);
+    if (after > 0) {
+      await evalJs(
+        cdp,
+        `(() => {
+          const btn = document.querySelector('button[aria-label="Undo"]');
+          if (btn) btn.click();
+        })()`,
+      );
+      await sleep(18);
+      return false;
+    }
+  }
+  return true;
+}
+
+async function moveMouseOffCanvas(cdp) {
+  await cdp.send('Input.dispatchMouseEvent', {
+    type: 'mouseMoved',
+    x: -20,
+    y: -20,
+    button: 'none',
+    buttons: 0,
+  });
+  await sleep(40);
 }
 
 async function capturePng(cdp, outPath) {
@@ -463,6 +638,9 @@ async function capturePng(cdp, outPath) {
 
 async function captureViewportSuite(cdp, baseUrl, profile) {
   const { name, width, height, dpr, mobile } = profile;
+  await cdp.send('Emulation.setEmulatedMedia', {
+    features: [{ name: 'prefers-color-scheme', value: 'dark' }],
+  });
   await cdp.send('Emulation.setDeviceMetricsOverride', {
     width,
     height,
@@ -472,58 +650,133 @@ async function captureViewportSuite(cdp, baseUrl, profile) {
     screenHeight: height,
   });
 
-  await cdp.send('Page.navigate', { url: `${baseUrl}/sheet/nature-stained-glass-monarch` });
-  await sleep(500);
-  await evalJs(
-    cdp,
-    `(() => {
-      localStorage.clear();
-      return new Promise((resolve) => {
-        const req = indexedDB.deleteDatabase('squirrel-coloring-db');
-        req.onsuccess = req.onerror = req.onblocked = () => resolve(true);
-      });
-    })()`,
-  );
-
-  // --- SCENE 1: Vibrantly colored Stained-Glass Monarch Butterfly ---
-  await cdp.send('Page.navigate', { url: `${baseUrl}/sheet/nature-stained-glass-monarch` });
+  // Atomically clear all origin storage (IndexedDB + localStorage + caches) while off-origin
+  await cdp.send('Page.navigate', { url: 'about:blank' });
+  await sleep(160);
+  await cdp.send('Storage.clearDataForOrigin', {
+    origin: baseUrl,
+    storageTypes: 'all',
+  });
+  await sleep(140);
+  await cdp.send('Page.navigate', { url: `${baseUrl}/sheet/nature-stained-glass-mountain` });
   await waitForCanvasReady(cdp);
 
-  const monarchRegions = await findFillTargets(cdp, 95);
-  console.log(`  [${name}] Filling Monarch Butterfly (${monarchRegions.length} cells)`);
-  for (let i = 0; i < monarchRegions.length; i++) {
-    const r = monarchRegions[i];
-    const dx = Math.abs(r.gx - 0.5);
-    const dy = r.gy - 0.5;
-    const dist = Math.hypot(dx, dy);
-    let key;
-    if (dx < 0.045 && r.gy > 0.36 && r.gy < 0.68) {
-      key = r.gy < 0.44 ? '6' : '5';
-    } else if (dx < 0.34 && r.gy > 0.30 && r.gy < 0.72 && dist < 0.34) {
-      key =
-        r.count < 45
-          ? '2'
-          : Math.floor((dx + r.gy) * 10) % 3 === 0
-            ? '6'
-            : Math.floor(r.gy * 12) % 2 === 0
-              ? '1'
-              : '2';
-    } else if (dist > 0.40 || r.gy > 0.76) {
-      const seg = Math.floor((Math.atan2(dy, r.gx - 0.5) + Math.PI) * 3.5);
-      key = ['4', '5', '3', '2'][Math.abs(seg) % 4];
-    } else {
-      key = (Math.floor(dx * 14) + Math.floor(r.gy * 10)) % 2 === 0 ? '3' : '4';
-    }
-    await pressKey(cdp, key);
-    await clickPoint(cdp, r.x, r.y);
-    await sleep(16);
+  // --- SCENE 1 (Hero): Partially-done Squirrel with Acorn (bottom dock), then finished w/ sunny bg for My Book ---
+  // Palette: 1=#C46B34 (auburn), 2=#E6A85C (belly/tail accent), 3=#7C4A2D (acorn/branch), 4=#4F9D4A (leaves), 5=#E63946 (mushrooms), 6=#F4C430 (warm sunny bg)
+  await setDockAnchor(cdp, { rx: 0.5, ry: 1, edge: 'bottom', orientation: 'horizontal' });
+  await cdp.send('Page.navigate', { url: `${baseUrl}/sheet/squirrel` });
+  await waitForCanvasReady(cdp);
+
+  const squirrelTargets = await findFillTargetsWithBg(cdp, 80);
+  const squirrelColorKey = (r, i) => {
+    if (r.gy > 0.72) return r.count < 40 ? '5' : '4';
+    if (r.gx > 0.55 && r.gy > 0.40 && r.gy < 0.72) return i % 2 === 0 ? '3' : '2';
+    if (r.gx < 0.42 && r.gy < 0.68) return i % 3 === 0 ? '2' : '1';
+    return i % 3 === 0 ? '2' : '1';
+  };
+  // Partially done: squirrel body, tail, and acorn colored; lower branch, leaves, mushrooms & bg crisp white
+  const squirrelPartial = squirrelTargets.interior.filter((r) => r.gy < 0.66);
+  const squirrelRest = squirrelTargets.interior.filter((r) => !(r.gy < 0.66));
+  console.log(
+    `  [${name}] Filling Squirrel with Acorn (${squirrelPartial.length} partial + ${squirrelRest.length} finish + ${squirrelTargets.background.length} bg)`,
+  );
+  for (let i = 0; i < squirrelPartial.length; i++) {
+    const r = squirrelPartial[i];
+    await fillInteriorSafely(cdp, squirrelColorKey(r, i), r.x, r.y);
   }
   await pressKey(cdp, '1');
-  await sleep(420);
-  await capturePng(cdp, path.join(CAPTURE_DIR, `${name}-1-color.png`));
-  await sleep(450);
+  await moveMouseOffCanvas(cdp);
+  await sleep(360);
+  await capturePng(cdp, path.join(CAPTURE_DIR, `${name}-1-hero.png`));
 
-  // --- SCENE 2: Replay Steps visual filmstrip timeline ---
+  // Finish Squirrel completely (leaves, branch, mushrooms + warm sunny yellow background) for My Book
+  for (let i = 0; i < squirrelRest.length; i++) {
+    const r = squirrelRest[i];
+    await fillInteriorSafely(cdp, squirrelColorKey(r, i + squirrelPartial.length), r.x, r.y);
+  }
+  for (const bg of squirrelTargets.background) {
+    await pressKey(cdp, '6');
+    await clickPoint(cdp, bg.x, bg.y);
+    await sleep(14);
+  }
+  await sleep(480);
+
+  // --- SCENE 2 (Full-bleed Coloring): Moved vertical right-edge dock + partially-done Mountain Waterfall ---
+  // Palette: 1=#38BDF8 (sky/waterfall), 2=#2563EB (deep water/peaks), 3=#2B9348 (pines), 4=#FFE14D (sun), 5=#8AC926 (meadow), 6=#94A3B8 (rocks)
+  await setDockAnchor(cdp, { rx: 1, ry: 0.5, edge: 'right', orientation: 'vertical' });
+  await cdp.send('Page.navigate', { url: `${baseUrl}/sheet/nature-mountain-waterfall` });
+  await waitForCanvasReady(cdp);
+
+  const waterfallRegions = await findFillTargets(cdp, 120);
+  const waterfallPartial = waterfallRegions.filter((r) => r.gy < 0.62 || r.gx < 0.48);
+  console.log(
+    `  [${name}] Filling Mountain Waterfall partially with moved dock (${waterfallPartial.length}/${waterfallRegions.length} cells)`,
+  );
+  for (let i = 0; i < waterfallPartial.length; i++) {
+    const r = waterfallPartial[i];
+    let key;
+    if (r.gy < 0.28 && r.gx > 0.62) {
+      key = '4';
+    } else if (r.gy < 0.34) {
+      key = r.count < 35 ? '4' : '1';
+    } else if (r.gy < 0.56) {
+      key = Math.abs(r.gx - 0.5) < 0.16 ? '1' : i % 3 === 0 ? '6' : '2';
+    } else if (r.gx < 0.34 || r.gx > 0.68) {
+      key = i % 2 === 0 ? '3' : '5';
+    } else {
+      key = r.count > 70 ? '1' : '2';
+    }
+    await fillInteriorSafely(cdp, key, r.x, r.y);
+  }
+  await pressKey(cdp, '1');
+  await moveMouseOffCanvas(cdp);
+  await sleep(460);
+  await capturePng(cdp, path.join(CAPTURE_DIR, `${name}-2-color.png`));
+  await sleep(320);
+
+  // --- SCENE 3 (Full-bleed Replay): Completed Dragon Hatching Day (w/ sky background!) scrubbed to 50% ---
+  // Palette: 1=#2B9348 (dragon green), 2=#9333EA (wing/scales), 3=#F77F00 (belly/horns), 4=#FFE14D (egg/accents), 5=#38BDF8 (sky background), 6=#EC4899 (cheeks/stars)
+  await setDockAnchor(cdp, { rx: 0.5, ry: 1, edge: 'bottom', orientation: 'horizontal' });
+  await cdp.send('Page.navigate', { url: `${baseUrl}/sheet/mythical-dragon-hatchling` });
+  await waitForCanvasReady(cdp);
+
+  const dragonTargets = await findFillTargetsWithBg(cdp, 125);
+  // Sort interior regions center-outward so Replay builds dragon -> egg -> sky cleanly
+  dragonTargets.interior.sort((a, b) => {
+    const da = Math.hypot(a.gx - 0.5, a.gy - 0.5);
+    const db = Math.hypot(b.gx - 0.5, b.gy - 0.5);
+    if (Math.abs(da - db) > 0.04) return da - db;
+    return a.gy - b.gy;
+  });
+  console.log(
+    `  [${name}] Filling Dragon Hatching Day completely (${dragonTargets.interior.length} cells + ${dragonTargets.background.length} bg)`,
+  );
+  for (let i = 0; i < dragonTargets.interior.length; i++) {
+    const r = dragonTargets.interior[i];
+    let key;
+    if (r.gy > 0.58) {
+      key = r.count > 80 ? '4' : i % 3 === 0 ? '3' : '4';
+    } else if (Math.abs(r.gx - 0.5) > 0.24) {
+      key = i % 2 === 0 ? '2' : '6';
+    } else if (r.count < 28) {
+      key = i % 3 === 0 ? '3' : i % 3 === 1 ? '6' : '4';
+    } else {
+      key = i % 4 === 0 ? '3' : '1';
+    }
+    await fillInteriorSafely(cdp, key, r.x, r.y);
+  }
+  // Color the full sky background LAST so at 50% replay the canvas is clean white and at 100% it has bright blue sky
+  for (const bg of dragonTargets.background) {
+    await pressKey(cdp, '5');
+    await clickPoint(cdp, bg.x, bg.y);
+    await sleep(14);
+  }
+  await pressKey(cdp, '1');
+  await moveMouseOffCanvas(cdp);
+  await sleep(500);
+  await capturePng(cdp, path.join(CAPTURE_DIR, `${name}-dragon-done.png`));
+
+  // Open Replay Steps, pause, and scrub to 50% halfway through the completed Dragon
   await evalJs(
     cdp,
     `(() => {
@@ -531,7 +784,7 @@ async function captureViewportSuite(cdp, baseUrl, profile) {
       if (moreBtn) moreBtn.click();
     })()`,
   );
-  await sleep(220);
+  await sleep(240);
   const clickedReplay = await evalJs(
     cdp,
     `(() => {
@@ -545,8 +798,7 @@ async function captureViewportSuite(cdp, baseUrl, profile) {
     })()`,
   );
   console.log(`  [${name}] Opened Replay Timeline:`, clickedReplay);
-  await sleep(900);
-  // Pause replay and scrub filmstrip to ~66% so partially filled butterfly + Restore Here button shine
+  await sleep(950);
   await evalJs(
     cdp,
     `(() => {
@@ -554,21 +806,22 @@ async function captureViewportSuite(cdp, baseUrl, profile) {
       if (pauseBtn) pauseBtn.click();
     })()`,
   );
-  await sleep(200);
+  await sleep(220);
   const trackPt = await evalJs(
     cdp,
     `(() => {
       const track = document.querySelector('.replay-filmstrip-track');
       if (!track) return null;
       const r = track.getBoundingClientRect();
-      return { x: r.left + r.width * 0.64, y: r.top + r.height * 0.5 };
+      return { x: r.left + r.width * 0.50, y: r.top + r.height * 0.5 };
     })()`,
   );
   if (trackPt) {
     await clickPoint(cdp, trackPt.x, trackPt.y);
   }
-  await sleep(350);
-  await capturePng(cdp, path.join(CAPTURE_DIR, `${name}-2-replay.png`));
+  await moveMouseOffCanvas(cdp);
+  await sleep(420);
+  await capturePng(cdp, path.join(CAPTURE_DIR, `${name}-3-replay.png`));
 
   await evalJs(
     cdp,
@@ -577,51 +830,181 @@ async function captureViewportSuite(cdp, baseUrl, profile) {
       if (doneBtn) doneBtn.click();
     })()`,
   );
-  await sleep(220);
+  await sleep(280);
 
-  // --- SCENE 3: Trace Mode (Learn-to-Draw non-photo blue lightbox + smooth traced apple) ---
+  // --- SCENE 4 (Framed Trace Mode): Actual apple traced first over iPad & Apple guide ---
   await cdp.send('Page.navigate', { url: `${baseUrl}/sheet/ipad-apple?mode=trace` });
   await waitForCanvasReady(cdp);
 
   const traceStrokes = await sampleSvgTraceStrokes(cdp, '/sheets/ipad-apple.svg');
-  console.log(`  [${name}] Tracing iPad & Apple (${traceStrokes.length} smooth guide strokes)`);
+  console.log(`  [${name}] Tracing iPad & Apple (${traceStrokes.length} apple strokes)`);
   for (const pts of traceStrokes) {
     await dragStroke(cdp, pts);
     await sleep(16);
   }
-  await sleep(420);
-  await capturePng(cdp, path.join(CAPTURE_DIR, `${name}-3-trace.png`));
+  await moveMouseOffCanvas(cdp);
+  await sleep(480);
+  await capturePng(cdp, path.join(CAPTURE_DIR, `${name}-4-trace.png`));
 
-  // --- SCENE 4: Vibrant Sunflower stained glass (for social/store variety + My Book) ---
-  await cdp.send('Page.navigate', { url: `${baseUrl}/sheet/nature-stained-glass-sunflower` });
+  // --- EXTRA ARTWORK 5 (for My Book): Completed Birthday Cake & Drink (with sky blue background!) ---
+  // Palette: 1=#EC4899 (frosting), 2=#FFE14D (cake/lemon), 3=#38BDF8 (sky bg), 4=#E63946 (cherry/stripe), 5=#F77F00 (drink), 6=#8AC926 (leaf/lime)
+  await cdp.send('Page.navigate', { url: `${baseUrl}/sheet/food-cake-and-juice` });
   await waitForCanvasReady(cdp);
 
-  const sunRegions = await findFillTargets(cdp, 115);
-  console.log(`  [${name}] Filling Sunflower Window (${sunRegions.length} cells)`);
-  for (let i = 0; i < sunRegions.length; i++) {
-    const r = sunRegions[i];
+  const cakeTargets = await findFillTargetsWithBg(cdp, 95);
+  console.log(
+    `  [${name}] Filling Birthday Cake & Drink completely (${cakeTargets.interior.length} cells + ${cakeTargets.background.length} bg)`,
+  );
+  for (let i = 0; i < cakeTargets.interior.length; i++) {
+    const r = cakeTargets.interior[i];
+    const key =
+      r.gx > 0.58
+        ? i % 3 === 0
+          ? '5'
+          : i % 3 === 1
+            ? '6'
+            : '2'
+        : r.gy < 0.45
+          ? i % 2 === 0
+            ? '4'
+            : '2'
+          : i % 3 === 0
+            ? '1'
+            : i % 3 === 1
+              ? '2'
+              : '4';
+    await pressKey(cdp, key);
+    await clickPoint(cdp, r.x, r.y);
+    await sleep(11);
+  }
+  for (const bg of cakeTargets.background) {
+    await pressKey(cdp, '3');
+    await clickPoint(cdp, bg.x, bg.y);
+    await sleep(12);
+  }
+  await sleep(460);
+
+  // --- EXTRA ARTWORK 6 (for My Book): Completed Space Pup in Helmet (with cosmic background!) ---
+  // Palette: 1=#4A90D9 (space blue), 2=#4B4453 (deep space bg), 3=#C2A692 (pup fur), 4=#BFDDF4 (helmet visor), 5=#E9E3D6 (spacesuit), 6=#E63946 (badge)
+  await cdp.send('Page.navigate', { url: `${baseUrl}/sheet/space-astro-pup` });
+  await waitForCanvasReady(cdp);
+
+  const pupTargets = await findFillTargetsWithBg(cdp, 70);
+  console.log(
+    `  [${name}] Filling Space Pup completely (${pupTargets.interior.length} cells + ${pupTargets.background.length} bg)`,
+  );
+  for (let i = 0; i < pupTargets.interior.length; i++) {
+    const r = pupTargets.interior[i];
+    const dist = Math.hypot(r.gx - 0.5, r.gy - 0.46);
+    const key = dist < 0.22 ? (i % 3 === 0 ? '3' : '4') : r.gy > 0.62 ? (i % 3 === 0 ? '6' : '5') : i % 2 === 0 ? '1' : '5';
+    await pressKey(cdp, key);
+    await clickPoint(cdp, r.x, r.y);
+    await sleep(11);
+  }
+  for (const bg of pupTargets.background) {
+    await pressKey(cdp, '2');
+    await clickPoint(cdp, bg.x, bg.y);
+    await sleep(12);
+  }
+  await sleep(460);
+
+  // --- EXTRA ARTWORK 7 (for My Book): Partially-done Spring Easter Basket ---
+  // Palette: 1=#FFE14D (yellow), 2=#F9A8D4 (pink), 3=#38BDF8 (blue), 4=#8AC926 (green), 5=#9333EA (lavender), 6=#B4693E (basket)
+  await cdp.send('Page.navigate', { url: `${baseUrl}/sheet/holiday-easter-basket` });
+  await waitForCanvasReady(cdp);
+
+  const basketRegions = await findFillTargets(cdp, 95);
+  const basketPartial = basketRegions.filter((r) => r.gy < 0.56);
+  console.log(
+    `  [${name}] Filling Spring Easter Basket partially (${basketPartial.length}/${basketRegions.length} cells)`,
+  );
+  for (let i = 0; i < basketPartial.length; i++) {
+    const r = basketPartial[i];
+    const key = ['1', '2', '3', '4', '5'][i % 5];
+    await fillInteriorSafely(cdp, key, r.x, r.y);
+  }
+  await sleep(460);
+
+  // --- EXTRA ARTWORK 8 (for My Book): Completed Backyard Birdhouse (with sky blue background!) ---
+  // Palette: 1=#E63946 (roof), 2=#F77F00 (trim), 3=#FFE14D (house), 4=#2B9348 (grass/post), 5=#38BDF8 (sky bg), 6=#9333EA (accent)
+  await cdp.send('Page.navigate', { url: `${baseUrl}/sheet/everyday-birdhouse` });
+  await waitForCanvasReady(cdp);
+
+  const birdhouseTargets = await findFillTargetsWithBg(cdp, 55);
+  console.log(
+    `  [${name}] Filling Backyard Birdhouse completely (${birdhouseTargets.interior.length} cells + ${birdhouseTargets.background.length} bg)`,
+  );
+  for (let i = 0; i < birdhouseTargets.interior.length; i++) {
+    const r = birdhouseTargets.interior[i];
+    const key = r.gy < 0.38 ? '1' : r.gy < 0.68 ? (i % 2 === 0 ? '3' : '2') : '4';
+    await fillInteriorSafely(cdp, key, r.x, r.y);
+  }
+  for (const bg of birdhouseTargets.background) {
+    await pressKey(cdp, '5');
+    await clickPoint(cdp, bg.x, bg.y);
+    await sleep(12);
+  }
+  await sleep(460);
+
+  // --- EXTRA ARTWORK 9 (for My Book): Partially-done Surfer Riding a Big Wave ---
+  // Palette: 1=#2563EB (deep wave), 2=#38BDF8 (surf), 3=#00A896 (teal), 4=#F77F00 (surfboard), 5=#FFE14D (sun), 6=#E63946 (swimwear)
+  await cdp.send('Page.navigate', { url: `${baseUrl}/sheet/people-surfer-wave` });
+  await waitForCanvasReady(cdp);
+
+  const surferRegions = await findFillTargets(cdp, 95);
+  const surferPartial = surferRegions.filter((r) => r.gy < 0.58 || r.gx < 0.46);
+  console.log(
+    `  [${name}] Filling Surfer Riding a Wave partially (${surferPartial.length}/${surferRegions.length} cells)`,
+  );
+  for (let i = 0; i < surferPartial.length; i++) {
+    const r = surferPartial[i];
+    const key =
+      r.gx > 0.34 && r.gx < 0.64 && r.gy > 0.25 && r.gy < 0.64
+        ? i % 3 === 0
+          ? '4'
+          : i % 3 === 1
+            ? '6'
+            : '5'
+        : i % 3 === 0
+          ? '1'
+          : i % 3 === 1
+            ? '2'
+            : '3';
+    await pressKey(cdp, key);
+    await clickPoint(cdp, r.x, r.y);
+    await sleep(11);
+  }
+  await sleep(460);
+
+  // --- EXTRA ARTWORK 10 (for My Book): Partially-done Monarch Butterfly (1 stained-glass accent) ---
+  await cdp.send('Page.navigate', { url: `${baseUrl}/sheet/nature-stained-glass-monarch` });
+  await waitForCanvasReady(cdp);
+
+  const monarchRegions = await findFillTargets(cdp, 110);
+  const monarchPartial = monarchRegions.filter((r) => r.gx + r.gy * 0.72 < 1.0);
+  console.log(
+    `  [${name}] Filling Monarch Butterfly partially (${monarchPartial.length}/${monarchRegions.length} cells)`,
+  );
+  for (let i = 0; i < monarchPartial.length; i++) {
+    const r = monarchPartial[i];
     const dx = Math.abs(r.gx - 0.5);
-    const dy = Math.abs(r.gy - 0.5);
+    const dy = r.gy - 0.5;
     const dist = Math.hypot(dx, dy);
     let key;
-    if (dist < 0.175) {
-      key = i % 3 === 0 ? '6' : '4';
-    } else if (dist < 0.34) {
-      key = i % 3 === 0 ? '2' : i % 3 === 1 ? '1' : '6';
-    } else if (dx > 0.22 && dy > 0.22 && dist < 0.48) {
-      key = '3';
+    if (dx < 0.045 && r.gy > 0.36 && r.gy < 0.68) {
+      key = r.gy < 0.44 ? '6' : '5';
+    } else if (dx < 0.34 && r.gy > 0.30 && r.gy < 0.72 && dist < 0.34) {
+      key = r.count < 45 ? '2' : i % 3 === 0 ? '6' : '1';
     } else {
-      key = '5';
+      key = i % 2 === 0 ? '3' : '4';
     }
     await pressKey(cdp, key);
     await clickPoint(cdp, r.x, r.y);
-    await sleep(14);
+    await sleep(11);
   }
-  await pressKey(cdp, '1');
-  await sleep(450);
-  await capturePng(cdp, path.join(CAPTURE_DIR, `${name}-4-sunflower.png`));
+  await sleep(550);
 
-  // --- SCENE 5: Pages Gallery (1,000+ Pages browser) ---
+  // --- SCENE 5 (Full-bleed Gallery): Interleaved "All" Pages browser ---
   await evalJs(
     cdp,
     `(() => {
@@ -629,8 +1012,31 @@ async function captureViewportSuite(cdp, baseUrl, profile) {
       if (btn) btn.click();
     })()`,
   );
-  await sleep(650);
+  await sleep(450);
+  await evalJs(
+    cdp,
+    `(() => {
+      const pills = Array.from(document.querySelectorAll('.category-pill'));
+      const allPill = pills.find((el) => /^all$/i.test((el.textContent || '').trim()));
+      if (allPill) allPill.click();
+    })()`,
+  );
+  await sleep(320);
+  await waitForGalleryThumbsReady(cdp, 6);
   await capturePng(cdp, path.join(CAPTURE_DIR, `${name}-5-pages.png`));
+
+  // --- SCENE 6 (Full-bleed My Book): Selection of 10 varied completed & partially-done drawings ---
+  await evalJs(
+    cdp,
+    `(() => {
+      const tabs = Array.from(document.querySelectorAll('.gallery-tab'));
+      const bookTab = tabs.find((el) => /my book/i.test(el.textContent || ''));
+      if (bookTab) bookTab.click();
+    })()`,
+  );
+  await sleep(450);
+  await waitForGalleryThumbsReady(cdp, 10);
+  await capturePng(cdp, path.join(CAPTURE_DIR, `${name}-6-my-book.png`));
 }
 
 function readDataUri(filePath) {
@@ -667,56 +1073,57 @@ async function renderHtmlToPng(cdp, html, width, height, outPath) {
 
 const SLIDES = [
   {
-    slug: '01-color',
-    captureSuffix: '1-color',
+    slug: '01-hero',
+    captureSuffix: '1-hero',
+    framed: true,
     eyebrow: 'FREE  ·  NO ADS  ·  NO ACCOUNTS',
     headline: 'Just open and\nstart coloring.',
     subtitle: 'Tap to fill, or sketch with pencil, ink, marker, and crayon.',
-    bg: 'radial-gradient(circle at 18% 15%, #FFF2D6 0%, #F6F3EC 48%, #EEF4FA 100%)',
-    accent: '#D97706',
-    pillBg: 'rgba(217, 119, 6, 0.11)',
+    bg: 'radial-gradient(circle at 18% 12%, rgba(245, 158, 11, 0.24) 0%, #141519 46%, #0D0E12 100%)',
+    accent: '#FBBF24',
+    pillBg: 'rgba(251, 191, 36, 0.14)',
   },
   {
-    slug: '02-replay',
-    captureSuffix: '2-replay',
-    eyebrow: 'STEP-BY-STEP REPLAY',
-    headline: 'Watch it\ncome together.',
-    subtitle: 'Scrub back to any stroke, undo mistakes, or pick up from an earlier point.',
-    bg: 'radial-gradient(circle at 82% 16%, #E5F0FF 0%, #F5F3EE 46%, #F8F0FA 100%)',
-    accent: '#2563EB',
-    pillBg: 'rgba(37, 99, 235, 0.11)',
+    slug: '02-color',
+    captureSuffix: '2-color',
+    framed: false,
   },
   {
-    slug: '03-trace',
-    captureSuffix: '3-trace',
+    slug: '03-replay',
+    captureSuffix: '3-replay',
+    framed: false,
+  },
+  {
+    slug: '04-trace',
+    captureSuffix: '4-trace',
+    framed: true,
     eyebrow: 'TRACE MODE',
     headline: 'Learn to draw\nany page.',
     subtitle: 'Fade any outline into a soft blue guide and trace over it at your own pace.',
-    bg: 'radial-gradient(circle at 20% 82%, #DBEAFE 0%, #F5F5F2 50%, #F0FDF4 100%)',
-    accent: '#1D4ED8',
-    pillBg: 'rgba(29, 78, 216, 0.11)',
+    bg: 'radial-gradient(circle at 80% 14%, rgba(59, 130, 246, 0.26) 0%, #13151B 48%, #0C0E13 100%)',
+    accent: '#60A5FA',
+    pillBg: 'rgba(96, 165, 250, 0.15)',
   },
   {
-    slug: '04-pages',
+    slug: '05-pages',
     captureSuffix: '5-pages',
-    eyebrow: '1,000+ PAGES BUILT IN',
-    headline: 'Pick a page, or\nuse your own.',
-    subtitle: 'Animals, dinosaurs, holidays, vehicles, blank paper, or any photo from your device.',
-    bg: 'radial-gradient(circle at 80% 82%, #DCFCE7 0%, #F6F4EE 48%, #FEF3C7 100%)',
-    accent: '#15803D',
-    pillBg: 'rgba(21, 128, 61, 0.11)',
+    framed: false,
   },
   {
-    slug: '05-portable',
-    captureSuffix: '4-sunflower',
-    eyebrow: 'PRINT  ·  EXPORT  ·  OFFLINE',
-    headline: 'Save as a PNG.\nReopen it later.',
-    subtitle: 'Exported PNGs store your strokes inside the image, so you can keep editing anytime.',
-    bg: 'radial-gradient(circle at 18% 20%, #FEF3C7 0%, #F6F3EC 48%, #E0F2FE 100%)',
-    accent: '#B45309',
-    pillBg: 'rgba(180, 83, 9, 0.11)',
+    slug: '06-my-book',
+    captureSuffix: '6-my-book',
+    framed: false,
   },
 ];
+
+function clearPngsInDir(dir) {
+  fs.mkdirSync(dir, { recursive: true });
+  for (const file of fs.readdirSync(dir)) {
+    if (file.endsWith('.png')) {
+      fs.unlinkSync(path.join(dir, file));
+    }
+  }
+}
 
 function buildPortraitStoreHtml({ width, height, slide, imgDataUri, iconDataUri, isIphone }) {
   const padX = Math.round(width * 0.065);
@@ -741,7 +1148,7 @@ function buildPortraitStoreHtml({ width, height, slide, imgDataUri, iconDataUri,
     overflow: hidden;
     background: ${slide.bg};
     font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif;
-    color: #18181B;
+    color: #F4F4F5;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -757,7 +1164,7 @@ function buildPortraitStoreHtml({ width, height, slide, imgDataUri, iconDataUri,
     width: ${Math.round(width * 0.048)}px;
     height: ${Math.round(width * 0.048)}px;
     border-radius: ${Math.round(width * 0.012)}px;
-    box-shadow: 0 6px 16px rgba(24, 24, 27, 0.12);
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
   }
   .eyebrow {
     font-size: ${eyebrowSize}px;
@@ -765,6 +1172,7 @@ function buildPortraitStoreHtml({ width, height, slide, imgDataUri, iconDataUri,
     letter-spacing: 0.09em;
     color: ${slide.accent};
     background: ${slide.pillBg};
+    border: 1px solid rgba(255, 255, 255, 0.08);
     padding: ${Math.round(height * 0.005)}px ${Math.round(width * 0.026)}px;
     border-radius: 999px;
   }
@@ -776,13 +1184,13 @@ function buildPortraitStoreHtml({ width, height, slide, imgDataUri, iconDataUri,
     text-align: center;
     white-space: pre-line;
     margin-bottom: ${Math.round(height * 0.013)}px;
-    color: #141417;
+    color: #FAFAFA;
   }
   .subtitle {
     font-size: ${subSize}px;
     line-height: 1.4;
     font-weight: 500;
-    color: #4B4B55;
+    color: #A1A1AA;
     text-align: center;
     text-wrap: balance;
     max-width: ${Math.round(width * 0.84)}px;
@@ -798,14 +1206,16 @@ function buildPortraitStoreHtml({ width, height, slide, imgDataUri, iconDataUri,
   }
   .device {
     height: 100%;
+    aspect-ratio: ${width} / ${height};
     max-width: ${Math.round(width * 0.86)}px;
-    background: #1C1C1F;
+    background: #232429;
     padding: ${bezel}px;
     border-radius: ${frameRadius}px;
     box-shadow:
-      0 36px 90px rgba(20, 20, 28, 0.22),
-      0 10px 28px rgba(20, 20, 28, 0.12),
-      inset 0 2px 0 rgba(255, 255, 255, 0.18);
+      0 36px 96px rgba(0, 0, 0, 0.62),
+      0 12px 30px rgba(0, 0, 0, 0.42),
+      0 0 0 2px rgba(255, 255, 255, 0.10),
+      inset 0 2px 0 rgba(255, 255, 255, 0.14);
     display: flex;
     flex-direction: column;
   }
@@ -814,13 +1224,13 @@ function buildPortraitStoreHtml({ width, height, slide, imgDataUri, iconDataUri,
     min-height: 0;
     border-radius: ${frameRadius - bezel}px;
     overflow: hidden;
-    background: #F5F3EE;
+    background: #141416;
     display: flex;
     flex-direction: column;
   }
   .status-bar {
     height: ${statusBarH}px;
-    background: #F5F3EE;
+    background: #141416;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -829,17 +1239,16 @@ function buildPortraitStoreHtml({ width, height, slide, imgDataUri, iconDataUri,
   .island {
     width: ${Math.round(width * 0.18)}px;
     height: ${Math.round(statusBarH * 0.56)}px;
-    background: #141416;
+    background: #000000;
     border-radius: 999px;
   }
   .screen img {
     display: block;
     flex: 1;
     min-height: 0;
+    width: 100%;
     height: 100%;
-    width: auto;
-    max-width: 100%;
-    object-fit: contain;
+    object-fit: cover;
   }
 </style>
 </head>
@@ -882,7 +1291,7 @@ function buildLandscapeStoreHtml({ width, height, slide, imgDataUri, iconDataUri
     overflow: hidden;
     background: ${slide.bg};
     font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif;
-    color: #18181B;
+    color: #F4F4F5;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -911,7 +1320,7 @@ function buildLandscapeStoreHtml({ width, height, slide, imgDataUri, iconDataUri
     width: ${Math.round(height * 0.036)}px;
     height: ${Math.round(height * 0.036)}px;
     border-radius: ${Math.round(height * 0.009)}px;
-    box-shadow: 0 4px 12px rgba(24, 24, 27, 0.12);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
   }
   .eyebrow {
     font-size: ${eyebrowSize}px;
@@ -919,6 +1328,7 @@ function buildLandscapeStoreHtml({ width, height, slide, imgDataUri, iconDataUri
     letter-spacing: 0.09em;
     color: ${slide.accent};
     background: ${slide.pillBg};
+    border: 1px solid rgba(255, 255, 255, 0.08);
     padding: ${Math.round(height * 0.005)}px ${Math.round(height * 0.018)}px;
     border-radius: 999px;
   }
@@ -927,13 +1337,13 @@ function buildLandscapeStoreHtml({ width, height, slide, imgDataUri, iconDataUri
     line-height: 1.05;
     font-weight: 800;
     letter-spacing: -0.03em;
-    color: #141417;
+    color: #FAFAFA;
   }
   .subtitle {
     font-size: ${subSize}px;
     line-height: 1.42;
     font-weight: 500;
-    color: #4B4B55;
+    color: #A1A1AA;
     max-width: ${Math.round(width * 0.38)}px;
     text-align: right;
     text-wrap: balance;
@@ -949,15 +1359,16 @@ function buildLandscapeStoreHtml({ width, height, slide, imgDataUri, iconDataUri
   }
   .frame {
     height: 100%;
-    width: auto;
+    aspect-ratio: ${width} / ${height};
     max-width: ${Math.round(width * 0.88)}px;
-    background: ${isMac ? '#FFFFFF' : '#1A1A1E'};
+    background: ${isMac ? '#232429' : '#232429'};
     padding: ${isMac ? '0' : `${Math.round(height * 0.016)}px`};
     border-radius: ${isMac ? `${Math.round(height * 0.016)}px` : `${Math.round(height * 0.034)}px`};
     box-shadow:
-      0 42px 100px rgba(20, 20, 28, 0.22),
-      0 12px 30px rgba(20, 20, 28, 0.12),
-      0 0 0 1px rgba(24, 24, 27, 0.08);
+      0 42px 110px rgba(0, 0, 0, 0.65),
+      0 14px 36px rgba(0, 0, 0, 0.45),
+      0 0 0 2px rgba(255, 255, 255, 0.10),
+      inset 0 2px 0 rgba(255, 255, 255, 0.14);
     overflow: hidden;
     display: flex;
     flex-direction: column;
@@ -990,17 +1401,16 @@ function buildLandscapeStoreHtml({ width, height, slide, imgDataUri, iconDataUri
     min-height: 0;
     overflow: hidden;
     border-radius: ${isMac ? '0' : `${Math.round(height * 0.020)}px`};
-    background: #F5F3EE;
+    background: #141416;
     display: flex;
     align-items: center;
     justify-content: center;
   }
   .screen img {
     display: block;
+    width: 100%;
     height: 100%;
-    width: auto;
-    max-width: 100%;
-    object-fit: contain;
+    object-fit: cover;
   }
 </style>
 </head>
@@ -1546,7 +1956,7 @@ async function main() {
     await cdp.send('Runtime.enable');
 
     if (!SKIP_CAPTURE) {
-      console.log('1/2 Capturing live app screens across desktop, iPad, and phone...');
+      console.log('1/2 Capturing live app screens across desktop, iPad, iPhone, and Android phone...');
       await captureViewportSuite(cdp, baseUrl, {
         name: 'desktop',
         width: 1280,
@@ -1562,20 +1972,27 @@ async function main() {
         mobile: true,
       });
       await captureViewportSuite(cdp, baseUrl, {
-        name: 'phone',
+        name: 'iphone',
         width: 430,
         height: 932,
         dpr: 3,
+        mobile: true,
+      });
+      await captureViewportSuite(cdp, baseUrl, {
+        name: 'android-phone',
+        width: 432,
+        height: 768,
+        dpr: 2.5,
         mobile: true,
       });
     }
 
     console.log('2/2 Composing social OG image and store screenshots...');
     const iconDataUri = readDataUri(path.join(PUBLIC_DIR, 'icon-512.png'));
-    const desktopColorUri = readDataUri(path.join(CAPTURE_DIR, 'desktop-1-color.png'));
-    const desktopReplayUri = readDataUri(path.join(CAPTURE_DIR, 'desktop-2-replay.png'));
-    const desktopSunflowerUri = readDataUri(path.join(CAPTURE_DIR, 'desktop-4-sunflower.png'));
-    const desktopTraceUri = readDataUri(path.join(CAPTURE_DIR, 'desktop-3-trace.png'));
+    const desktopColorUri = readDataUri(path.join(CAPTURE_DIR, 'desktop-2-color.png'));
+    const desktopReplayUri = readDataUri(path.join(CAPTURE_DIR, 'desktop-3-replay.png'));
+    const desktopDragonUri = readDataUri(path.join(CAPTURE_DIR, 'desktop-dragon-done.png'));
+    const desktopTraceUri = readDataUri(path.join(CAPTURE_DIR, 'desktop-4-trace.png'));
 
     // Social Open Graph image (1200x630)
     await renderHtmlToPng(
@@ -1585,7 +2002,7 @@ async function main() {
         height: 630,
         iconDataUri,
         colorImgUri: desktopColorUri,
-        sunflowerImgUri: desktopSunflowerUri,
+        sunflowerImgUri: desktopDragonUri,
         traceImgUri: desktopTraceUri,
         isFeatureGraphic: false,
       }),
@@ -1603,7 +2020,7 @@ async function main() {
         height: 600,
         iconDataUri,
         colorImgUri: desktopColorUri,
-        sunflowerImgUri: desktopSunflowerUri,
+        sunflowerImgUri: desktopDragonUri,
         traceImgUri: desktopTraceUri,
         isFeatureGraphic: false,
       }),
@@ -1637,7 +2054,7 @@ async function main() {
         height: 500,
         iconDataUri,
         colorImgUri: desktopColorUri,
-        sunflowerImgUri: desktopSunflowerUri,
+        sunflowerImgUri: desktopDragonUri,
         traceImgUri: desktopTraceUri,
         isFeatureGraphic: true,
       }),
@@ -1654,7 +2071,7 @@ async function main() {
         width: 3840,
         height: 1646,
         colorImgUri: desktopColorUri,
-        sunflowerImgUri: desktopSunflowerUri,
+        sunflowerImgUri: desktopDragonUri,
         traceImgUri: desktopTraceUri,
         replayImgUri: desktopReplayUri,
       }),
@@ -1671,7 +2088,7 @@ async function main() {
         width: 3840,
         height: 2560,
         colorImgUri: desktopColorUri,
-        sunflowerImgUri: desktopSunflowerUri,
+        sunflowerImgUri: desktopDragonUri,
         traceImgUri: desktopTraceUri,
       }),
       3840,
@@ -1680,9 +2097,38 @@ async function main() {
     );
     console.log('  Wrote store-assets/ios-search-results.png (3840x2560)');
 
+    clearPngsInDir(path.join(STORE_DIR, 'ios-iphone'));
+    clearPngsInDir(path.join(STORE_DIR, 'android-phone'));
+    clearPngsInDir(path.join(STORE_DIR, 'ios-ipad'));
+    clearPngsInDir(path.join(STORE_DIR, 'android-tablet'));
+
     for (const slide of SLIDES) {
-      const phoneImgUri = readDataUri(path.join(CAPTURE_DIR, `phone-${slide.captureSuffix}.png`));
-      const ipadImgUri = readDataUri(path.join(CAPTURE_DIR, `ipad-${slide.captureSuffix}.png`));
+      const iphoneCapture = path.join(CAPTURE_DIR, `iphone-${slide.captureSuffix}.png`);
+      const androidPhoneCapture = path.join(
+        CAPTURE_DIR,
+        `android-phone-${slide.captureSuffix}.png`,
+      );
+      const ipadCapture = path.join(CAPTURE_DIR, `ipad-${slide.captureSuffix}.png`);
+      const tabletCapture = path.join(CAPTURE_DIR, `desktop-${slide.captureSuffix}.png`);
+
+      const iphoneOut = path.join(STORE_DIR, 'ios-iphone', `${slide.slug}.png`);
+      const androidPhoneOut = path.join(STORE_DIR, 'android-phone', `${slide.slug}.png`);
+      const ipadOut = path.join(STORE_DIR, 'ios-ipad', `${slide.slug}.png`);
+      const tabletOut = path.join(STORE_DIR, 'android-tablet', `${slide.slug}.png`);
+
+      if (!slide.framed) {
+        fs.copyFileSync(iphoneCapture, iphoneOut);
+        fs.copyFileSync(androidPhoneCapture, androidPhoneOut);
+        fs.copyFileSync(ipadCapture, ipadOut);
+        fs.copyFileSync(tabletCapture, tabletOut);
+        console.log(`  Copied full-bleed store slides for ${slide.slug}`);
+        continue;
+      }
+
+      const iphoneImgUri = readDataUri(iphoneCapture);
+      const androidPhoneImgUri = readDataUri(androidPhoneCapture);
+      const ipadImgUri = readDataUri(ipadCapture);
+      const tabletImgUri = readDataUri(tabletCapture);
 
       // iOS iPhone 6.7"/6.9" App Store (1290x2796)
       await renderHtmlToPng(
@@ -1691,13 +2137,13 @@ async function main() {
           width: 1290,
           height: 2796,
           slide,
-          imgDataUri: phoneImgUri,
+          imgDataUri: iphoneImgUri,
           iconDataUri,
           isIphone: true,
         }),
         1290,
         2796,
-        path.join(STORE_DIR, 'ios-iphone', `${slide.slug}.png`),
+        iphoneOut,
       );
 
       // Android Google Play Phone (1080x1920)
@@ -1707,13 +2153,13 @@ async function main() {
           width: 1080,
           height: 1920,
           slide,
-          imgDataUri: phoneImgUri,
+          imgDataUri: androidPhoneImgUri,
           iconDataUri,
           isIphone: false,
         }),
         1080,
         1920,
-        path.join(STORE_DIR, 'android-phone', `${slide.slug}.png`),
+        androidPhoneOut,
       );
 
       // iPad Pro 12.9"/13" App Store Landscape (2732x2048)
@@ -1729,7 +2175,7 @@ async function main() {
         }),
         2732,
         2048,
-        path.join(STORE_DIR, 'ios-ipad', `${slide.slug}.png`),
+        ipadOut,
       );
 
       // Android Tablet / Chromebook (2560x1600)
@@ -1739,16 +2185,16 @@ async function main() {
           width: 2560,
           height: 1600,
           slide,
-          imgDataUri: ipadImgUri,
+          imgDataUri: tabletImgUri,
           iconDataUri,
           frameStyle: 'tablet',
         }),
         2560,
         1600,
-        path.join(STORE_DIR, 'android-tablet', `${slide.slug}.png`),
+        tabletOut,
       );
 
-      console.log(`  Composed store slides for ${slide.slug}`);
+      console.log(`  Composed framed store slides for ${slide.slug}`);
     }
 
     console.log('Done! Generated social image and all store screenshot sets.');

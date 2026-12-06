@@ -779,3 +779,34 @@ export function renderLiveSegmentToScratch(
     drawSmoothSegment(scratchCtx, x0, y0, r0, x1, y1, r1, drawColor);
   }
 }
+
+const STRAIGHT_CARDINAL_SNAP_RAD = (2.0 * Math.PI) / 180;
+
+/**
+ * Computes the normalized endpoint for a Shift-constrained straight stroke from `anchor`
+ * to `(targetX, targetY)`, gently snapping within ±2° of exact horizontal or vertical in
+ * canvas pixel space while allowing arbitrary straight angles otherwise.
+ */
+export function computeStraightLineEndpoint(
+  anchor: Pick<StrokePointLike, 'x' | 'y'>,
+  targetX: number,
+  targetY: number,
+  width: number,
+  height: number,
+): { x: number; y: number } {
+  const dxPx = (targetX - anchor.x) * width;
+  const dyPx = (targetY - anchor.y) * height;
+  const distPx = Math.hypot(dxPx, dyPx);
+  if (distPx < 0.5) {
+    return { x: targetX, y: targetY };
+  }
+  const absDx = Math.abs(dxPx);
+  const absDy = Math.abs(dyPx);
+  if (Math.atan2(absDy, absDx) <= STRAIGHT_CARDINAL_SNAP_RAD) {
+    return { x: targetX, y: anchor.y };
+  }
+  if (Math.atan2(absDx, absDy) <= STRAIGHT_CARDINAL_SNAP_RAD) {
+    return { x: anchor.x, y: targetY };
+  }
+  return { x: targetX, y: targetY };
+}
