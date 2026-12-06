@@ -13,6 +13,7 @@ import {
   Link2,
   Palette,
   PartyPopper,
+  Pencil,
   Plus,
   RefreshCw,
   Rocket,
@@ -30,10 +31,14 @@ import { renderArtworkPreviewCanvas } from '../lib/artworkEngine';
 import { getElementAnchor, type PopoverAnchor } from '../lib/nativeBridge';
 import {
   buildSheetsFromFiles,
+  CUSTOM_TEMPLATES_CATEGORY_ID,
+  CUSTOM_TEMPLATES_CATEGORY_LABEL,
   customSheetToColoringSheet,
   fetchRemoteCategoryPack,
+  removeSheetFromCustomCategory,
   SAMPLE_GITHUB_PACK_PRESETS,
   slugifyCategoryId,
+  updateSheetInCustomCategory,
   type CustomCategory,
 } from '../lib/customPacks';
 import { convertUploadedFileToSvg, prepareLineArt } from '../lib/lineArt';
@@ -111,6 +116,9 @@ const CategoryIcon: React.FC<{ id: SheetCategory; isRemoteCustom?: boolean }> = 
     case 'pastelki':
       return <Palette size={14} aria-hidden="true" />;
     default:
+      if (id === CUSTOM_TEMPLATES_CATEGORY_ID) {
+        return <FilePlus2 size={14} aria-hidden="true" />;
+      }
       return isRemoteCustom ? (
         <Link2 size={14} aria-hidden="true" />
       ) : (
@@ -128,11 +136,13 @@ interface GalleryModalProps {
   customCategories: CustomCategory[];
   activeArtworkId: string;
   onSelectSheet: (sheet: ColoringSheet) => void;
+  onDownloadSheet: (sheet: ColoringSheet, anchor?: PopoverAnchor) => Promise<void>;
   onStartBlankPage: () => void;
   onSelectSaved: (artwork: SavedArtwork) => void;
+  onDownloadSaved: (item: SavedArtworkListItem, anchor?: PopoverAnchor) => Promise<void>;
   onDeleteSaved: (id: string) => void;
   onUploadCustomSheet: (title: string, svg: string) => void;
-  onSaveCustomCategory: (category: CustomCategory) => Promise<void>;
+  onSaveCustomCategory: (category: CustomCategory, toastMessage?: string) => Promise<void>;
   onDeleteCustomCategory: (id: string) => Promise<void>;
   onExportArchive: (anchor?: PopoverAnchor) => void;
   onImportArchive: (file: File) => void;
@@ -394,8 +404,10 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
   customCategories,
   activeArtworkId,
   onSelectSheet,
+  onDownloadSheet,
   onStartBlankPage,
   onSelectSaved,
+  onDownloadSaved,
   onDeleteSaved,
   onUploadCustomSheet,
   onSaveCustomCategory,
@@ -420,6 +432,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
   );
 
   const [uploading, setUploading] = useState(false);
+  const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [sheetsBodyEl, setSheetsBodyEl] = useState<HTMLDivElement | null>(null);
   const [savedBodyEl, setSavedBodyEl] = useState<HTMLDivElement | null>(null);
   const sheetsSentinelRef = useRef<HTMLDivElement>(null);
@@ -442,7 +455,9 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
 
   // Fall back to 'all' if a previously remembered custom category was deleted
   useEffect(() => {
-    const builtIn = SHEET_CATEGORIES.some((c) => c.id === category);
+    const builtIn =
+      category === CUSTOM_TEMPLATES_CATEGORY_ID ||
+      SHEET_CATEGORIES.some((c) => c.id === category);
     if (!builtIn && !customCategories.some((c) => c.id === category)) {
       onChangeViewState({ category: 'all', scrollTop: 0 });
     }
@@ -468,6 +483,16 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
   const [packBusy, setPackBusy] = useState(false);
   const [packError, setPackError] = useState<string | null>(null);
   const [refreshingPack, setRefreshingPack] = useState(false);
+  const [editingTemplate, setEditingTemplate] = useState<{
+    categoryId: string;
+    sheetId: string;
+    title: string;
+    previewUrl: string;
+    nextSvgUrl?: string;
+    nextInlineSvg?: string;
+    replacingImage: boolean;
+    error: string | null;
+  } | null>(null);
 
   const resetCreator = useCallback(() => {
     setCreatorOpen(false);
@@ -478,23 +503,28 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
     setPackError(null);
   }, []);
 
-  // Close the New Category modal first on Escape before closing the Pages view
+  // Close open sub-modals first on Escape before closing the Pages view
   useEffect(() => {
-    if (!creatorOpen) return;
+    if (!creatorOpen && !editingTemplate) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.stopPropagation();
-        resetCreator();
+        if (editingTemplate) {
+          setEditingTemplate(null);
+        } else {
+          resetCreator();
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [creatorOpen, resetCreator]);
+  }, [creatorOpen, editingTemplate, resetCreator]);
 
   const sheetFileRef = useRef<HTMLInputElement>(null);
   const archiveFileRef = useRef<HTMLInputElement>(null);
   const localCatFilesRef = useRef<HTMLInputElement>(null);
   const appendCatFilesRef = useRef<HTMLInputElement>(null);
+  const editTemplateFileRef = useRef<HTMLInputElement>(null);
 
   const customSheets = useMemo(
     () =>
@@ -509,14 +539,25 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
     [customSheets],
   );
 
-  const activeCustomCategory = useMemo(
-    () => customCategories.find((c) => c.id === category) ?? null,
-    [customCategories, category],
-  );
+  const activeCustomCategory = useMemo(() => {
+    const found = customCategories.find((c) => c.id === category);
+    if (found) return found;
+    if (category === CUSTOM_TEMPLATES_CATEGORY_ID) {
+      return {
+        id: CUSTOM_TEMPLATES_CATEGORY_ID,
+        label: CUSTOM_TEMPLATES_CATEGORY_LABEL,
+        createdAtMs: 0,
+        updatedAtMs: 0,
+        sheets: [],
+      };
+    }
+    return null;
+  }, [customCategories, category]);
 
   const categoryLabelMap = useMemo(() => {
     const map = new Map<string, string>();
     for (const c of SHEET_CATEGORIES) map.set(c.id, c.label);
+    map.set(CUSTOM_TEMPLATES_CATEGORY_ID, CUSTOM_TEMPLATES_CATEGORY_LABEL);
     for (const c of customCategories) map.set(c.id, c.label);
     return map;
   }, [customCategories]);
@@ -756,9 +797,11 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
     setPackBusy(true);
     try {
       const added = await buildSheetsFromFiles(activeCustomCategory.id, files);
+      const now = Date.now();
       const updated: CustomCategory = {
         ...activeCustomCategory,
-        updatedAtMs: Date.now(),
+        createdAtMs: activeCustomCategory.createdAtMs || now,
+        updatedAtMs: now,
         sheets: [...activeCustomCategory.sheets, ...added],
       };
       await onSaveCustomCategory(updated);
@@ -789,6 +832,132 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
     }
   };
 
+  const handleDeleteCustomSheet = useCallback(
+    async (categoryId: string, sheetId: string, sheetTitle: string) => {
+      if (!window.confirm(`Remove "${sheetTitle}" from your custom pages?`)) {
+        return;
+      }
+      const { updatedCategory } = removeSheetFromCustomCategory(
+        customCategories,
+        categoryId,
+        sheetId,
+      );
+      if (updatedCategory) {
+        await onSaveCustomCategory(updatedCategory, `Removed "${sheetTitle}"`);
+      }
+    },
+    [customCategories, onSaveCustomCategory],
+  );
+
+  const handleStartEditCustomSheet = useCallback((sheet: ColoringSheet) => {
+    setEditingTemplate({
+      categoryId: sheet.category,
+      sheetId: sheet.id,
+      title: sheet.title,
+      previewUrl: sheet.svgUrl,
+      replacingImage: false,
+      error: null,
+    });
+  }, []);
+
+  const handleReplaceTemplateFile = useCallback(async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setEditingTemplate((prev) => (prev ? { ...prev, replacingImage: true, error: null } : null));
+    try {
+      const isSvg =
+        file.type === 'image/svg+xml' || file.name.toLowerCase().endsWith('.svg');
+      if (isSvg) {
+        const svg = await convertUploadedFileToSvg(file);
+        const previewUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+        setEditingTemplate((prev) =>
+          prev
+            ? {
+                ...prev,
+                previewUrl,
+                nextSvgUrl: '',
+                nextInlineSvg: svg,
+                replacingImage: false,
+                error: null,
+              }
+            : null,
+        );
+      } else {
+        const dataUrl = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => {
+            if (typeof reader.result === 'string') resolve(reader.result);
+            else reject(new Error('Could not read image'));
+          };
+          reader.onerror = () => reject(new Error('Could not read image'));
+          reader.readAsDataURL(file);
+        });
+        setEditingTemplate((prev) =>
+          prev
+            ? {
+                ...prev,
+                previewUrl: dataUrl,
+                nextSvgUrl: dataUrl,
+                nextInlineSvg: undefined,
+                replacingImage: false,
+                error: null,
+              }
+            : null,
+        );
+      }
+    } catch {
+      setEditingTemplate((prev) =>
+        prev
+          ? {
+              ...prev,
+              replacingImage: false,
+              error: 'Could not read that image file.',
+            }
+          : null,
+      );
+    }
+  }, []);
+
+  const handleSubmitEditTemplate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingTemplate || editingTemplate.replacingImage) return;
+    const trimmedTitle = editingTemplate.title.trim();
+    if (!trimmedTitle) {
+      setEditingTemplate((prev) => (prev ? { ...prev, error: 'Please enter a title.' } : null));
+      return;
+    }
+    const patch: {
+      title: string;
+      svgUrl?: string;
+      inlineSvg?: string;
+    } = { title: trimmedTitle };
+    if (editingTemplate.nextSvgUrl !== undefined) {
+      patch.svgUrl = editingTemplate.nextSvgUrl;
+      patch.inlineSvg = editingTemplate.nextInlineSvg;
+    }
+    const { updatedCategory } = updateSheetInCustomCategory(
+      customCategories,
+      editingTemplate.categoryId,
+      editingTemplate.sheetId,
+      patch,
+    );
+    if (updatedCategory) {
+      await onSaveCustomCategory(updatedCategory, `Updated "${trimmedTitle}"`);
+    }
+    setEditingTemplate(null);
+  };
+
+  const deletableCustomCategoryIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const cat of customCategories) {
+      if (!cat.sourceUrl) {
+        ids.add(cat.id);
+      }
+    }
+    return ids;
+  }, [customCategories]);
+
   const canSubmitNewCategory =
     !packBusy &&
     (creatorMode === 'local' ? selectedFiles.length > 0 : packUrl.trim().length > 0);
@@ -803,7 +972,8 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
               role="tab"
               aria-selected={tab === 'sheets'}
               className={`gallery-tab ${tab === 'sheets' ? 'active' : ''}`}
-              onClick={() => setTab('sheets')}
+              title={tab === 'sheets' ? 'Back to drawing' : 'Browse coloring pages'}
+              onClick={() => (tab === 'sheets' ? onClose() : setTab('sheets'))}
             >
               <BookOpen size={15} />
               <span>Pages</span>
@@ -813,7 +983,8 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
               role="tab"
               aria-selected={tab === 'saved'}
               className={`gallery-tab ${tab === 'saved' ? 'active' : ''}`}
-              onClick={() => setTab('saved')}
+              title={tab === 'saved' ? 'Back to drawing' : 'Open My Book'}
+              onClick={() => (tab === 'saved' ? onClose() : setTab('saved'))}
             >
               <FolderHeart size={15} />
               <span>
@@ -892,7 +1063,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
           <div className="gallery-categories-bar">
             <div className="gallery-inner">
               <div className="category-pills" role="group" aria-label="Filter by category">
-                {SHEET_CATEGORIES.map((cat) => (
+                {SHEET_CATEGORIES.slice(0, 1).map((cat) => (
                   <button
                     key={cat.id}
                     type="button"
@@ -900,21 +1071,46 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                     onClick={() => setCategory(cat.id)}
                   >
                     <CategoryIcon id={cat.id} />
-                    <span>{cat.id === 'all' ? 'All' : cat.label}</span>
+                    <span>All</span>
                   </button>
                 ))}
 
-                {customCategories.map((cat) => (
+                <button
+                  type="button"
+                  className={`category-pill category-pill-my-pages ${
+                    category === CUSTOM_TEMPLATES_CATEGORY_ID ? 'active' : ''
+                  }`}
+                  onClick={() => setCategory(CUSTOM_TEMPLATES_CATEGORY_ID)}
+                >
+                  <CategoryIcon id={CUSTOM_TEMPLATES_CATEGORY_ID} />
+                  <span>{CUSTOM_TEMPLATES_CATEGORY_LABEL}</span>
+                </button>
+
+                {SHEET_CATEGORIES.slice(1).map((cat) => (
                   <button
                     key={cat.id}
                     type="button"
                     className={`category-pill ${category === cat.id ? 'active' : ''}`}
                     onClick={() => setCategory(cat.id)}
                   >
-                    <CategoryIcon id={cat.id} isRemoteCustom={Boolean(cat.sourceUrl)} />
+                    <CategoryIcon id={cat.id} />
                     <span>{cat.label}</span>
                   </button>
                 ))}
+
+                {customCategories
+                  .filter((cat) => cat.id !== CUSTOM_TEMPLATES_CATEGORY_ID)
+                  .map((cat) => (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      className={`category-pill ${category === cat.id ? 'active' : ''}`}
+                      onClick={() => setCategory(cat.id)}
+                    >
+                      <CategoryIcon id={cat.id} isRemoteCustom={Boolean(cat.sourceUrl)} />
+                      <span>{cat.label}</span>
+                    </button>
+                  ))}
 
                 <button
                   type="button"
@@ -974,24 +1170,26 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                       </button>
                     </>
                   )}
-                  <button
-                    type="button"
-                    className="icon-btn custom-pack-delete-btn"
-                    onClick={async () => {
-                      if (
-                        !window.confirm(
-                          `Remove "${activeCustomCategory.label}"? Drawings saved in My Book will still be kept.`,
-                        )
-                      ) {
-                        return;
-                      }
-                      await onDeleteCustomCategory(activeCustomCategory.id);
-                      setCategory('all');
-                    }}
-                  >
-                    <Trash2 size={14} />
-                    <span>Remove</span>
-                  </button>
+                  {activeCustomCategory.id !== CUSTOM_TEMPLATES_CATEGORY_ID && (
+                    <button
+                      type="button"
+                      className="icon-btn custom-pack-delete-btn"
+                      onClick={async () => {
+                        if (
+                          !window.confirm(
+                            `Remove "${activeCustomCategory.label}"? Drawings saved in My Book will still be kept.`,
+                          )
+                        ) {
+                          return;
+                        }
+                        await onDeleteCustomCategory(activeCustomCategory.id);
+                        setCategory('all');
+                      }}
+                    >
+                      <Trash2 size={14} />
+                      <span>Remove</span>
+                    </button>
+                  )}
                 </div>
               </div>
             </div>
@@ -1016,10 +1214,20 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
             <div className="gallery-inner">
               {filteredSheets.length === 0 && !showBlankCard ? (
                 <div className="empty-state">
-                  <h3>No matching pages</h3>
+                  <h3>
+                    {category === CUSTOM_TEMPLATES_CATEGORY_ID && !searchQuery.trim()
+                      ? 'No saved templates yet'
+                      : 'No matching pages'}
+                  </h3>
                   <p>
-                    No coloring pages matched &ldquo;{searchQuery.trim()}&rdquo;
-                    {category !== 'all' ? ' in this category' : ''}.
+                    {category === CUSTOM_TEMPLATES_CATEGORY_ID && !searchQuery.trim()
+                      ? 'Use "Save as Template" in the menu to add any drawing here.'
+                      : (
+                          <>
+                            No coloring pages matched &ldquo;{searchQuery.trim()}&rdquo;
+                            {category !== 'all' ? ' in this category' : ''}.
+                          </>
+                        )}
                   </p>
                   <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
                     {category !== 'all' && (
@@ -1028,19 +1236,23 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                         className="brand-pages-btn"
                         onClick={() => setCategory('all')}
                       >
-                        Search All Pages
+                        {category === CUSTOM_TEMPLATES_CATEGORY_ID && !searchQuery.trim()
+                          ? 'Browse All Pages'
+                          : 'Search All Pages'}
                       </button>
                     )}
-                    <button
-                      type="button"
-                      className="icon-btn"
-                      onClick={() => {
-                        setSearchQuery('');
-                        setCategory('all');
-                      }}
-                    >
-                      Clear Search
-                    </button>
+                    {searchQuery.trim() && (
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        onClick={() => {
+                          setSearchQuery('');
+                          setCategory('all');
+                        }}
+                      >
+                        Clear Search
+                      </button>
+                    )}
                   </div>
                 </div>
               ) : (
@@ -1068,29 +1280,81 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                       </div>
                     </button>
                   )}
-                  {visibleFilteredSheets.map((sheet) => (
-                    <button
-                      key={sheet.id}
-                      type="button"
-                      className="sheet-card"
-                      onClick={() => onSelectSheet(sheet)}
-                    >
-                      <div className="sheet-card-thumb">
-                        <SheetThumbImg
-                          src={sheet.svgUrl}
-                          alt={sheet.title}
-                          observeVisibility={observeSheetVisibility}
-                        />
+                  {visibleFilteredSheets.map((sheet) => {
+                    const canEditSheet = deletableCustomCategoryIds.has(sheet.category);
+                    const isDownloading = downloadingId === sheet.id;
+                    return (
+                      <div key={sheet.id} className="sheet-card-wrap">
+                        <button
+                          type="button"
+                          className="sheet-card"
+                          onClick={() => onSelectSheet(sheet)}
+                        >
+                          <div className="sheet-card-thumb">
+                            <SheetThumbImg
+                              src={sheet.svgUrl}
+                              alt={sheet.title}
+                              observeVisibility={observeSheetVisibility}
+                            />
+                          </div>
+                          <div className="sheet-card-info">
+                            <span className="sheet-card-name">{sheet.title}</span>
+                            <span className="sheet-card-sub">
+                              <span>{categoryLabelMap.get(sheet.category) ?? sheet.category}</span>
+                              <span>{sheet.license.split(' ')[0]}</span>
+                            </span>
+                          </div>
+                        </button>
+                        <div className="sheet-card-corner-actions">
+                          <button
+                            type="button"
+                            className="sheet-card-action-btn"
+                            disabled={isDownloading}
+                            aria-label={`Download ${sheet.title}`}
+                            title={`Download "${sheet.title}"`}
+                            onClick={async (e) => {
+                              setDownloadingId(sheet.id);
+                              try {
+                                await onDownloadSheet(sheet, getElementAnchor(e.currentTarget));
+                              } finally {
+                                setDownloadingId((prev) => (prev === sheet.id ? null : prev));
+                              }
+                            }}
+                          >
+                            <Download size={13} />
+                          </button>
+                          {canEditSheet && (
+                            <>
+                              <button
+                                type="button"
+                                className="sheet-card-action-btn"
+                                aria-label={`Edit ${sheet.title}`}
+                                title={`Edit "${sheet.title}"`}
+                                onClick={() => handleStartEditCustomSheet(sheet)}
+                              >
+                                <Pencil size={13} />
+                              </button>
+                              <button
+                                type="button"
+                                className="sheet-card-action-btn sheet-card-delete-btn"
+                                aria-label={`Delete ${sheet.title}`}
+                                title={`Delete "${sheet.title}"`}
+                                onClick={() => {
+                                  void handleDeleteCustomSheet(
+                                    sheet.category,
+                                    sheet.id,
+                                    sheet.title,
+                                  );
+                                }}
+                              >
+                                <Trash2 size={14} />
+                              </button>
+                            </>
+                          )}
+                        </div>
                       </div>
-                      <div className="sheet-card-info">
-                        <span className="sheet-card-name">{sheet.title}</span>
-                        <span className="sheet-card-sub">
-                          <span>{categoryLabelMap.get(sheet.category) ?? sheet.category}</span>
-                          <span>{sheet.license.split(' ')[0]}</span>
-                        </span>
-                      </div>
-                    </button>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
               {visibleSheetCount < filteredSheets.length && (
@@ -1161,16 +1425,6 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                           <span>Loading</span>
                         </span>
                       </div>
-                      <div className="saved-card-actions">
-                        <div
-                          className="thumb-placeholder"
-                          style={{ flex: 1, height: 32, borderRadius: 9 }}
-                        />
-                        <div
-                          className="thumb-placeholder"
-                          style={{ width: 32, height: 32, borderRadius: 9 }}
-                        />
-                      </div>
                     </div>
                   ))}
                 </div>
@@ -1201,67 +1455,72 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                 </div>
               ) : (
                 <div className="sheets-grid">
-                  {savedArtworks.map(({ artwork, byteSize, thumbnailDataUrl }) => {
+                  {savedArtworks.map((item) => {
+                    const { artwork, byteSize, thumbnailDataUrl } = item;
                     const { strokes, fills } = countArtworkOps(artwork);
                     const isCurrent = artwork.id === activeArtworkId;
                     const isBlank = !artwork.customSheetSvg && isBlankSheetId(artwork.sheetId);
+                    const isDownloading = downloadingId === artwork.id;
                     return (
-                      <div
-                        key={artwork.id}
-                        className="sheet-card"
-                        style={isCurrent ? { borderColor: 'var(--accent)' } : undefined}
-                      >
-                        <div
-                          className="sheet-card-thumb"
-                          style={{ cursor: 'pointer' }}
+                      <div key={artwork.id} className="sheet-card-wrap">
+                        <button
+                          type="button"
+                          className={`sheet-card ${isCurrent ? 'sheet-card-current' : ''}`}
                           onClick={() => onSelectSaved(artwork)}
                         >
-                          <SavedArtworkThumb
-                            artwork={artwork}
-                            thumbnailDataUrl={thumbnailDataUrl}
-                            sheetLookup={customSheetLookup}
-                            observeVisibility={observeSavedVisibility}
-                            onCacheThumbnail={onCacheThumbnail}
-                          />
-                          <span className="difficulty-tag">
-                            {isBlank
-                              ? `Free Draw · ${formatBytes(byteSize)}`
-                              : artwork.traceMode
-                                ? `Trace · ${formatBytes(byteSize)}`
-                                : formatBytes(byteSize)}
-                          </span>
-                        </div>
-                        <div className="sheet-card-info">
-                          <span className="sheet-card-name">{artwork.sheetTitle}</span>
-                          <span className="sheet-card-sub">
-                            <span>
-                              {fills} fill{fills === 1 ? '' : 's'} · {strokes} stroke
-                              {strokes === 1 ? '' : 's'}
+                          <div className="sheet-card-thumb">
+                            <SavedArtworkThumb
+                              artwork={artwork}
+                              thumbnailDataUrl={thumbnailDataUrl}
+                              sheetLookup={customSheetLookup}
+                              observeVisibility={observeSavedVisibility}
+                              onCacheThumbnail={onCacheThumbnail}
+                            />
+                            <span className="difficulty-tag saved-size-tag">
+                              {isBlank
+                                ? `Free Draw · ${formatBytes(byteSize)}`
+                                : artwork.traceMode
+                                  ? `Trace · ${formatBytes(byteSize)}`
+                                  : formatBytes(byteSize)}
                             </span>
-                            <span>{formatRelativeDate(artwork.updatedAtMs)}</span>
-                          </span>
-                        </div>
-                        <div className="saved-card-actions">
+                          </div>
+                          <div className="sheet-card-info">
+                            <span className="sheet-card-name">{artwork.sheetTitle}</span>
+                            <span className="sheet-card-sub">
+                              <span>
+                                {fills} fill{fills === 1 ? '' : 's'} · {strokes} stroke
+                                {strokes === 1 ? '' : 's'}
+                              </span>
+                              <span>{formatRelativeDate(artwork.updatedAtMs)}</span>
+                            </span>
+                          </div>
+                        </button>
+                        <div className="sheet-card-corner-actions">
                           <button
                             type="button"
-                            className="saved-open-btn"
-                            onClick={() => onSelectSaved(artwork)}
+                            className="sheet-card-action-btn"
+                            disabled={isDownloading}
+                            aria-label={`Download ${artwork.sheetTitle}`}
+                            title={`Download "${artwork.sheetTitle}"`}
+                            onClick={async (e) => {
+                              setDownloadingId(artwork.id);
+                              try {
+                                await onDownloadSaved(item, getElementAnchor(e.currentTarget));
+                              } finally {
+                                setDownloadingId((prev) => (prev === artwork.id ? null : prev));
+                              }
+                            }}
                           >
-                            {isCurrent
-                              ? isBlank
-                                ? 'Keep Drawing'
-                                : artwork.traceMode
-                                  ? 'Keep Tracing'
-                                  : 'Keep Coloring'
-                              : 'Open'}
+                            <Download size={13} />
                           </button>
                           <button
                             type="button"
-                            className="saved-delete-btn"
+                            className="sheet-card-action-btn sheet-card-delete-btn"
                             aria-label={`Delete saved ${artwork.sheetTitle}`}
+                            title={`Delete "${artwork.sheetTitle}"`}
                             onClick={() => onDeleteSaved(artwork.id)}
                           >
-                            <Trash2 size={15} />
+                            <Trash2 size={14} />
                           </button>
                         </div>
                       </div>
@@ -1272,6 +1531,106 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
             </div>
           </div>
         </>
+      )}
+
+      {editingTemplate && (
+        <div
+          className="category-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="edit-template-title"
+          onClick={() => setEditingTemplate(null)}
+        >
+          <form
+            className="category-modal"
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={handleSubmitEditTemplate}
+          >
+            <div className="category-modal-header">
+              <h2 id="edit-template-title" className="category-modal-title">
+                Edit Template
+              </h2>
+              <button
+                type="button"
+                className="ios-close-circle"
+                onClick={() => setEditingTemplate(null)}
+                aria-label="Close"
+              >
+                <X size={14} />
+              </button>
+            </div>
+
+            <div className="category-modal-body">
+              <div className="template-edit-preview">
+                <img
+                  src={editingTemplate.previewUrl}
+                  alt={editingTemplate.title || 'Template preview'}
+                  draggable={false}
+                />
+              </div>
+
+              <label className="category-modal-field">
+                <span className="category-modal-label">Title</span>
+                <input
+                  type="text"
+                  className="custom-pack-input"
+                  value={editingTemplate.title}
+                  onChange={(e) =>
+                    setEditingTemplate((prev) =>
+                      prev ? { ...prev, title: e.target.value, error: null } : null,
+                    )
+                  }
+                  placeholder="Template title"
+                  autoFocus
+                />
+              </label>
+
+              <div className="category-modal-picker">
+                <input
+                  ref={editTemplateFileRef}
+                  type="file"
+                  accept=".svg,image/svg+xml,image/png,image/jpeg,image/webp"
+                  style={{ display: 'none' }}
+                  onChange={handleReplaceTemplateFile}
+                />
+                <button
+                  type="button"
+                  className="category-modal-file-btn"
+                  disabled={editingTemplate.replacingImage}
+                  onClick={() => editTemplateFileRef.current?.click()}
+                >
+                  <ImagePlus size={16} />
+                  <span>
+                    {editingTemplate.replacingImage ? 'Loading image...' : 'Replace Image'}
+                  </span>
+                </button>
+              </div>
+
+              {editingTemplate.error && (
+                <p className="custom-pack-error" role="alert">
+                  {editingTemplate.error}
+                </p>
+              )}
+            </div>
+
+            <div className="category-modal-footer">
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => setEditingTemplate(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="custom-pack-submit"
+                disabled={editingTemplate.replacingImage || !editingTemplate.title.trim()}
+              >
+                Save
+              </button>
+            </div>
+          </form>
+        </div>
       )}
 
       {creatorOpen && (

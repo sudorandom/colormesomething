@@ -119,17 +119,17 @@ export function computeStrokeAcousticTargets(
       };
 
     case StrokeTool.PEN:
-      // Delicate metallic fountain-nib glide on smooth paper with fine ink-scratch air
+      // Smooth, quiet ink-nib glide on paper (warmer and softer than dry graphite pencil)
       return {
-        primaryFreq: (2700 + speedNorm * 2700) * sizePitchScale,
-        primaryQ: 2.4 + speedNorm * 0.5,
-        primaryGain: env * 0.26,
-        secondaryFreq: (2050 + speedNorm * 1450) * sizePitchScale,
-        secondaryQ: 4.4,
-        secondaryGain: env * 0.095,
-        grainRate: 20 + speedNorm * 52,
-        grainDepth: 0.18 + speedNorm * 0.08,
-        playbackRate: 0.8 + speedNorm * 0.66,
+        primaryFreq: (1350 + speedNorm * 1250) * sizePitchScale,
+        primaryQ: 1.9 + speedNorm * 0.35,
+        primaryGain: env * 0.15,
+        secondaryFreq: (1100 + speedNorm * 950) * sizePitchScale,
+        secondaryQ: 2.4,
+        secondaryGain: env * 0.05,
+        grainRate: 16 + speedNorm * 40,
+        grainDepth: 0.14 + speedNorm * 0.06,
+        playbackRate: 0.78 + speedNorm * 0.58,
       };
 
     case StrokeTool.MARKER:
@@ -151,12 +151,12 @@ export function computeStrokeAcousticTargets(
       return {
         primaryFreq: (380 + speedNorm * 720) * sizePitchScale,
         primaryQ: 1.35,
-        primaryGain: env * 0.44,
+        primaryGain: env * 0.22,
         secondaryFreq: (1100 + speedNorm * 1400) * sizePitchScale,
         secondaryQ: 1.7,
-        secondaryGain: env * 0.16,
+        secondaryGain: env * 0.08,
         grainRate: 11 + speedNorm * 36,
-        grainDepth: 0.42 + p * 0.2,
+        grainDepth: 0.3 + p * 0.14,
         playbackRate: 0.7 + speedNorm * 0.78,
       };
 
@@ -420,10 +420,10 @@ class InstrumentSoundEngine {
         dur = randRange(0.02, 0.03);
         break;
       case StrokeTool.PEN:
-        freq = randRange(3200, 4200);
-        q = randRange(2.6, 3.8);
-        peak = 0.1 * p * randRange(0.88, 1.12);
-        dur = randRange(0.015, 0.024);
+        freq = randRange(1550, 2150);
+        q = randRange(1.8, 2.5);
+        peak = 0.06 * p * randRange(0.88, 1.12);
+        dur = randRange(0.015, 0.022);
         break;
       case StrokeTool.MARKER:
         freq = randRange(820, 1180);
@@ -434,7 +434,7 @@ class InstrumentSoundEngine {
       case StrokeTool.CRAYON:
         freq = randRange(390, 560);
         q = randRange(1.3, 1.9);
-        peak = 0.16 * p * randRange(0.88, 1.12);
+        peak = 0.085 * p * randRange(0.88, 1.12);
         dur = randRange(0.03, 0.042);
         break;
       case StrokeTool.ERASER:
@@ -762,9 +762,9 @@ class InstrumentSoundEngine {
       { freq: number; q: number; dur: number; peak: number }
     > = {
       pencil: { freq: 2400, q: 2.9, dur: 0.024, peak: 0.12 },
-      pen: { freq: 3400, q: 4.0, dur: 0.02, peak: 0.1 },
+      pen: { freq: 1800, q: 2.3, dur: 0.02, peak: 0.06 },
       marker: { freq: 1450, q: 2.3, dur: 0.03, peak: 0.13 },
-      crayon: { freq: 680, q: 1.9, dur: 0.032, peak: 0.14 },
+      crayon: { freq: 680, q: 1.9, dur: 0.032, peak: 0.08 },
       eraser: { freq: 420, q: 1.7, dur: 0.034, peak: 0.13 },
     };
 

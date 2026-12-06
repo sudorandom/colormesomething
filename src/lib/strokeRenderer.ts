@@ -7,6 +7,8 @@ export interface StrokePointLike {
   pressure: number;
   tilt: number;
   dtMs?: number;
+  /** Apple Pencil Pro barrel roll in degrees [0, 360) (0 or omitted = default nib orientation) */
+  twist?: number;
 }
 
 export const INK_DEFAULT_SPEED = 0.35; // normalized canvas-widths per second (1.0x baseline)
@@ -278,6 +280,15 @@ const MARKER_CHISEL_SIN = Math.sin(MARKER_CHISEL_ANGLE);
 export const MARKER_CHISEL_ASPECT = 0.44;
 
 /**
+ * Resolves the effective nib angle (radians) by combining a tool's base angle with an optional
+ * Apple Pencil Pro barrel roll (`twist` in degrees). A zero/omitted twist keeps the default angle.
+ */
+export function resolveNibAngle(baseAngle: number, twistDeg?: number): number {
+  if (!Number.isFinite(twistDeg) || !twistDeg) return baseAngle;
+  return baseAngle + (twistDeg * Math.PI) / 180;
+}
+
+/**
  * Computes the exact extreme corner offset of an oriented chisel-tip felt marker rectangle
  * perpendicular to stroke motion (dx, dy), producing crisp flat beveled marker ribbons.
  */
@@ -286,23 +297,26 @@ export function computeMarkerChiselOffset(
   dy: number,
   majorRadius: number,
   minorRadius: number = Math.max(1.2, majorRadius * MARKER_CHISEL_ASPECT),
+  angle: number = MARKER_CHISEL_ANGLE,
 ): { x: number; y: number } {
+  const cos = angle === MARKER_CHISEL_ANGLE ? MARKER_CHISEL_COS : Math.cos(angle);
+  const sin = angle === MARKER_CHISEL_ANGLE ? MARKER_CHISEL_SIN : Math.sin(angle);
   const dist = Math.hypot(dx, dy);
   if (dist < 1e-6) {
-    return { x: majorRadius * MARKER_CHISEL_COS, y: majorRadius * MARKER_CHISEL_SIN };
+    return { x: majorRadius * cos, y: majorRadius * sin };
   }
   const nx = -dy / dist;
   const ny = dx / dist;
 
   // Project normal onto chisel major axis u = (cos, sin) and minor axis v = (-sin, cos)
-  const dotU = nx * MARKER_CHISEL_COS + ny * MARKER_CHISEL_SIN;
-  const dotV = -nx * MARKER_CHISEL_SIN + ny * MARKER_CHISEL_COS;
+  const dotU = nx * cos + ny * sin;
+  const dotV = -nx * sin + ny * cos;
   const sU = dotU >= 0 ? majorRadius : -majorRadius;
   const sV = dotV >= 0 ? minorRadius : -minorRadius;
 
   return {
-    x: sU * MARKER_CHISEL_COS - sV * MARKER_CHISEL_SIN,
-    y: sU * MARKER_CHISEL_SIN + sV * MARKER_CHISEL_COS,
+    x: sU * cos - sV * sin,
+    y: sU * sin + sV * cos,
   };
 }
 
@@ -312,13 +326,14 @@ function drawMarkerChiselCap(
   y: number,
   radius: number,
   color: string,
+  angle: number = MARKER_CHISEL_ANGLE,
 ) {
   const a = Math.max(1.5, radius);
   const b = Math.max(1.1, a * MARKER_CHISEL_ASPECT);
   const corner = Math.min(b * 0.42, 3.5);
   ctx.save();
   ctx.translate(x, y);
-  ctx.rotate(MARKER_CHISEL_ANGLE);
+  ctx.rotate(angle);
   ctx.fillStyle = color;
   ctx.beginPath();
   if (typeof ctx.roundRect === 'function') {
@@ -342,13 +357,14 @@ function drawMarkerSegment(
   y1: number,
   r1: number,
   color: string,
+  angle: number = MARKER_CHISEL_ANGLE,
 ) {
   const dx = x1 - x0;
   const dy = y1 - y0;
   const dist = Math.hypot(dx, dy);
 
   if (dist < 0.35) {
-    drawMarkerChiselCap(ctx, x0, y0, Math.max(r0, r1), color);
+    drawMarkerChiselCap(ctx, x0, y0, Math.max(r0, r1), color, angle);
     return;
   }
 
@@ -357,8 +373,8 @@ function drawMarkerSegment(
   const a1 = Math.max(1.5, r1);
   const b1 = Math.max(1.1, a1 * MARKER_CHISEL_ASPECT);
 
-  const o0 = computeMarkerChiselOffset(dx, dy, a0, b0);
-  const o1 = computeMarkerChiselOffset(dx, dy, a1, b1);
+  const o0 = computeMarkerChiselOffset(dx, dy, a0, b0, angle);
+  const o1 = computeMarkerChiselOffset(dx, dy, a1, b1, angle);
 
   ctx.fillStyle = color;
   ctx.beginPath();
@@ -369,8 +385,8 @@ function drawMarkerSegment(
   ctx.closePath();
   ctx.fill();
 
-  drawMarkerChiselCap(ctx, x0, y0, a0, color);
-  drawMarkerChiselCap(ctx, x1, y1, a1, color);
+  drawMarkerChiselCap(ctx, x0, y0, a0, color, angle);
+  drawMarkerChiselCap(ctx, x1, y1, a1, color, angle);
 }
 
 /**
@@ -382,18 +398,21 @@ export function computeInkNibOffset(
   dy: number,
   majorRadius: number,
   minorRadius: number = Math.max(0.75, majorRadius * INK_NIB_ASPECT),
+  angle: number = INK_NIB_ANGLE,
 ): { x: number; y: number } {
+  const cos = angle === INK_NIB_ANGLE ? INK_NIB_COS : Math.cos(angle);
+  const sin = angle === INK_NIB_ANGLE ? INK_NIB_SIN : Math.sin(angle);
   const dist = Math.hypot(dx, dy);
   if (dist < 1e-6) {
-    return { x: majorRadius * INK_NIB_COS, y: majorRadius * INK_NIB_SIN };
+    return { x: majorRadius * cos, y: majorRadius * sin };
   }
   // Unit normal to stroke direction
   const nx = -dy / dist;
   const ny = dx / dist;
 
-  // Transform normal into nib-local coordinates (rotate by -INK_NIB_ANGLE)
-  const lnx = nx * INK_NIB_COS + ny * INK_NIB_SIN;
-  const lny = -nx * INK_NIB_SIN + ny * INK_NIB_COS;
+  // Transform normal into nib-local coordinates (rotate by -angle)
+  const lnx = nx * cos + ny * sin;
+  const lny = -nx * sin + ny * cos;
 
   const denom = Math.hypot(majorRadius * lnx, minorRadius * lny);
   if (denom < 1e-6) {
@@ -403,10 +422,10 @@ export function computeInkNibOffset(
   const ltx = (majorRadius * majorRadius * lnx) / denom;
   const lty = (minorRadius * minorRadius * lny) / denom;
 
-  // Rotate tangent offset back into canvas coordinates (rotate by +INK_NIB_ANGLE)
+  // Rotate tangent offset back into canvas coordinates (rotate by +angle)
   return {
-    x: ltx * INK_NIB_COS - lty * INK_NIB_SIN,
-    y: ltx * INK_NIB_SIN + lty * INK_NIB_COS,
+    x: ltx * cos - lty * sin,
+    y: ltx * sin + lty * cos,
   };
 }
 
@@ -416,12 +435,13 @@ function drawInkDab(
   y: number,
   radius: number,
   color: string,
+  angle: number = INK_NIB_ANGLE,
 ) {
   const a = Math.max(0.9, radius);
   const b = Math.max(0.55, a * INK_NIB_ASPECT);
   ctx.fillStyle = color;
   ctx.beginPath();
-  ctx.ellipse(x, y, a, b, INK_NIB_ANGLE, 0, Math.PI * 2);
+  ctx.ellipse(x, y, a, b, angle, 0, Math.PI * 2);
   ctx.fill();
 }
 
@@ -438,13 +458,14 @@ function drawInkSegment(
   y1: number,
   r1: number,
   color: string,
+  angle: number = INK_NIB_ANGLE,
 ) {
   const dx = x1 - x0;
   const dy = y1 - y0;
   const dist = Math.hypot(dx, dy);
 
   if (dist < 0.35) {
-    drawInkDab(ctx, x0, y0, Math.max(r0, r1), color);
+    drawInkDab(ctx, x0, y0, Math.max(r0, r1), color, angle);
     return;
   }
 
@@ -453,8 +474,8 @@ function drawInkSegment(
   const a1 = Math.max(0.9, r1);
   const b1 = Math.max(0.55, a1 * INK_NIB_ASPECT);
 
-  const o0 = computeInkNibOffset(dx, dy, a0, b0);
-  const o1 = computeInkNibOffset(dx, dy, a1, b1);
+  const o0 = computeInkNibOffset(dx, dy, a0, b0, angle);
+  const o1 = computeInkNibOffset(dx, dy, a1, b1, angle);
 
   ctx.fillStyle = color;
   ctx.beginPath();
@@ -466,11 +487,11 @@ function drawInkSegment(
   ctx.fill();
 
   ctx.beginPath();
-  ctx.ellipse(x0, y0, a0, b0, INK_NIB_ANGLE, 0, Math.PI * 2);
+  ctx.ellipse(x0, y0, a0, b0, angle, 0, Math.PI * 2);
   ctx.fill();
 
   ctx.beginPath();
-  ctx.ellipse(x1, y1, a1, b1, INK_NIB_ANGLE, 0, Math.PI * 2);
+  ctx.ellipse(x1, y1, a1, b1, angle, 0, Math.PI * 2);
   ctx.fill();
 }
 
@@ -608,9 +629,16 @@ export function renderStrokeToScratch(
     } else if (tool === StrokeTool.PENCIL) {
       drawPencilDab(scratchCtx, x, y, r, points[0].pressure, points[0].tilt, pencilStyles, rng);
     } else if (tool === StrokeTool.PEN) {
-      drawInkDab(scratchCtx, x, y, r, drawColor);
+      drawInkDab(scratchCtx, x, y, r, drawColor, resolveNibAngle(INK_NIB_ANGLE, points[0].twist));
     } else if (tool === StrokeTool.MARKER) {
-      drawMarkerChiselCap(scratchCtx, x, y, r, drawColor);
+      drawMarkerChiselCap(
+        scratchCtx,
+        x,
+        y,
+        r,
+        drawColor,
+        resolveNibAngle(MARKER_CHISEL_ANGLE, points[0].twist),
+      );
     } else {
       scratchCtx.fillStyle = drawColor;
       scratchCtx.beginPath();
@@ -669,9 +697,29 @@ export function renderStrokeToScratch(
         } else if (tool === StrokeTool.PENCIL) {
           drawPencilSegment(scratchCtx, sx, sy, sr, sp, st, nx, ny, nr, np, nt, pencilStyles, rng);
         } else if (tool === StrokeTool.PEN) {
-          drawInkSegment(scratchCtx, sx, sy, sr, nx, ny, nr, drawColor);
+          drawInkSegment(
+            scratchCtx,
+            sx,
+            sy,
+            sr,
+            nx,
+            ny,
+            nr,
+            drawColor,
+            resolveNibAngle(INK_NIB_ANGLE, points[i].twist),
+          );
         } else if (tool === StrokeTool.MARKER) {
-          drawMarkerSegment(scratchCtx, sx, sy, sr, nx, ny, nr, drawColor);
+          drawMarkerSegment(
+            scratchCtx,
+            sx,
+            sy,
+            sr,
+            nx,
+            ny,
+            nr,
+            drawColor,
+            resolveNibAngle(MARKER_CHISEL_ANGLE, points[i].twist),
+          );
         } else {
           drawSmoothSegment(scratchCtx, sx, sy, sr, nx, ny, nr, drawColor);
         }
@@ -708,9 +756,29 @@ export function renderStrokeToScratch(
           rng,
         );
       } else if (tool === StrokeTool.PEN) {
-        drawInkSegment(scratchCtx, prevX, prevY, prevR, currX, currY, currR, drawColor);
+        drawInkSegment(
+          scratchCtx,
+          prevX,
+          prevY,
+          prevR,
+          currX,
+          currY,
+          currR,
+          drawColor,
+          resolveNibAngle(INK_NIB_ANGLE, points[i].twist),
+        );
       } else if (tool === StrokeTool.MARKER) {
-        drawMarkerSegment(scratchCtx, prevX, prevY, prevR, currX, currY, currR, drawColor);
+        drawMarkerSegment(
+          scratchCtx,
+          prevX,
+          prevY,
+          prevR,
+          currX,
+          currY,
+          currR,
+          drawColor,
+          resolveNibAngle(MARKER_CHISEL_ANGLE, points[i].twist),
+        );
       } else {
         drawSmoothSegment(scratchCtx, prevX, prevY, prevR, currX, currY, currR, drawColor);
       }
@@ -772,9 +840,29 @@ export function renderLiveSegmentToScratch(
       rng,
     );
   } else if (tool === StrokeTool.PEN) {
-    drawInkSegment(scratchCtx, x0, y0, r0, x1, y1, r1, drawColor);
+    drawInkSegment(
+      scratchCtx,
+      x0,
+      y0,
+      r0,
+      x1,
+      y1,
+      r1,
+      drawColor,
+      resolveNibAngle(INK_NIB_ANGLE, curr.twist ?? prev.twist),
+    );
   } else if (tool === StrokeTool.MARKER) {
-    drawMarkerSegment(scratchCtx, x0, y0, r0, x1, y1, r1, drawColor);
+    drawMarkerSegment(
+      scratchCtx,
+      x0,
+      y0,
+      r0,
+      x1,
+      y1,
+      r1,
+      drawColor,
+      resolveNibAngle(MARKER_CHISEL_ANGLE, curr.twist ?? prev.twist),
+    );
   } else {
     drawSmoothSegment(scratchCtx, x0, y0, r0, x1, y1, r1, drawColor);
   }

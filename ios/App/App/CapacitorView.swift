@@ -669,6 +669,7 @@ final class NativeInboundFileBridge {
         DispatchQueue.main.async {
             self.webReady = true
             self.flushPending()
+            NotificationCenter.default.post(name: .colorMeWebReady, object: nil)
         }
     }
 
@@ -877,12 +878,113 @@ private final class NativeDropInteractionDelegate: NSObject, UIDropInteractionDe
     }
 }
 
+private extension Notification.Name {
+    static let colorMeWebReady = Notification.Name("ColorMeSomethingWebReady")
+}
+
+private final class NativePencilInteractionDelegate: NSObject, UIPencilInteractionDelegate {
+    private weak var webView: WKWebView?
+    private let haptic = UIImpactFeedbackGenerator(style: .light)
+
+    init(webView: WKWebView) {
+        self.webView = webView
+        super.init()
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(syncSystemPreferences),
+            name: UIApplication.didBecomeActiveNotification,
+            object: nil
+        )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(syncSystemPreferences),
+            name: .colorMeWebReady,
+            object: nil
+        )
+    }
+
+    deinit {
+        NotificationCenter.default.removeObserver(self)
+    }
+
+    @objc func syncSystemPreferences() {
+        DispatchQueue.main.async { [weak self] in
+            guard let webView = self?.webView else { return }
+            let prefers = UIPencilInteraction.prefersPencilOnlyDrawing ? "true" : "false"
+            let js = "window.__colorMeSystemPrefersPencilOnly=\(prefers);window.dispatchEvent(new CustomEvent('colormesomething:pencilprefs',{detail:{prefersPencilOnly:\(prefers)}}));"
+            webView.evaluateJavaScript(js, completionHandler: nil)
+        }
+    }
+
+    private func actionName(for preferred: UIPencilPreferredAction, fallback: String) -> String? {
+        if #available(iOS 17.5, *) {
+            if preferred == .showContextualPalette {
+                return "showContextualPalette"
+            }
+            if preferred == .runSystemShortcut {
+                return nil
+            }
+        }
+        switch preferred {
+        case .ignore:
+            return nil
+        case .switchEraser:
+            return "switchEraser"
+        case .switchPrevious:
+            return "switchPrevious"
+        case .showColorPalette:
+            return "showColorPalette"
+        case .showInkAttributes:
+            return "showInkAttributes"
+        @unknown default:
+            return fallback
+        }
+    }
+
+    private func dispatchAction(gesture: String, action: String) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let webView = self.webView else { return }
+            self.haptic.impactOccurred()
+            let js = "window.dispatchEvent(new CustomEvent('colormesomething:pencilaction',{detail:{gesture:'\(gesture)',action:'\(action)'}}));"
+            webView.evaluateJavaScript(js, completionHandler: nil)
+        }
+    }
+
+    func pencilInteractionDidTap(_ interaction: UIPencilInteraction) {
+        guard let action = actionName(for: UIPencilInteraction.preferredTapAction, fallback: "switchEraser") else {
+            return
+        }
+        dispatchAction(gesture: "tap", action: action)
+    }
+
+    @available(iOS 17.5, *)
+    func pencilInteraction(_ interaction: UIPencilInteraction, didReceiveTap tap: UIPencilInteraction.Tap) {
+        guard let action = actionName(for: UIPencilInteraction.preferredTapAction, fallback: "switchEraser") else {
+            return
+        }
+        dispatchAction(gesture: "tap", action: action)
+    }
+
+    @available(iOS 17.5, *)
+    func pencilInteraction(_ interaction: UIPencilInteraction, didReceiveSqueeze squeeze: UIPencilInteraction.Squeeze) {
+        guard squeeze.phase == .ended else { return }
+        guard let action = actionName(
+            for: UIPencilInteraction.preferredSqueezeAction,
+            fallback: "showContextualPalette"
+        ) else {
+            return
+        }
+        dispatchAction(gesture: "squeeze", action: action)
+    }
+}
+
 final class ColorMeSomethingBridgeViewController: CAPBridgeViewController {
     private static let nativeBridgeName = "colorMeNative"
     private static let storageBridgeName = "colorMeStorage"
     private var nativeHandler: NativeActionsMessageHandler?
     private var storageHandler: NativeStorageMessageHandler?
     private var dropDelegate: NativeDropInteractionDelegate?
+    private var pencilDelegate: NativePencilInteractionDelegate?
 
     override func capacitorDidLoad() {
         super.capacitorDidLoad()
@@ -904,6 +1006,13 @@ final class ColorMeSomethingBridgeViewController: CAPBridgeViewController {
         let drop = NativeDropInteractionDelegate()
         dropDelegate = drop
         webView.addInteraction(UIDropInteraction(delegate: drop))
+
+        let pencil = NativePencilInteractionDelegate(webView: webView)
+        pencilDelegate = pencil
+        let pencilInteraction = UIPencilInteraction()
+        pencilInteraction.delegate = pencil
+        webView.addInteraction(pencilInteraction)
+        pencil.syncSystemPreferences()
     }
 }
 

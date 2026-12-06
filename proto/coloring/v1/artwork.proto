@@ -22,6 +22,8 @@ message StrokePoint {
   float tilt = 4;
   // Elapsed milliseconds since the previous point (0 on first point or legacy strokes).
   float dt_ms = 5;
+  // Apple Pencil Pro barrel roll angle in degrees [0, 360) (0 when unsupported/default).
+  float twist = 6;
 }
 
 message StrokeOperation {

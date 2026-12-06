@@ -70,6 +70,82 @@ interface PencilKitDockProps {
  * Authored upright SVG illustrations modeled on iPadOS Apple Notes / PencilKit tools.
  * Each coloring tool reflects the user's live color and opacity on its tip and barrel band.
  */
+const PaintBucketArtwork: React.FC<{ color: string; opacity: number; gradId: string }> = ({
+  color,
+  opacity,
+  gradId,
+}) => {
+  const paintOpacity = Math.max(0.55, opacity);
+  return (
+    <>
+      {/* Wire bucket bail anchored at side rivet ears */}
+      <path
+        d="M11 28 C11 16.5 33 16.5 33 28"
+        fill="none"
+        stroke="var(--pk-tool-handle)"
+        strokeWidth="1.9"
+        strokeLinecap="round"
+      />
+      {/* Rounded paint bucket body */}
+      <path
+        d="M11 28 L33 28 L31.2 50 C30.9 53 28.4 55 24.8 55 L19.2 55 C15.6 55 13.1 53 12.8 50 Z"
+        fill={`url(#${gradId})`}
+        stroke="var(--pk-tool-stroke)"
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+      />
+      {/* Open oval rim brimming with glossy liquid paint */}
+      <ellipse
+        cx="22"
+        cy="28"
+        rx="11.2"
+        ry="3.9"
+        fill={color}
+        fillOpacity={paintOpacity}
+        stroke="var(--pk-tool-rim)"
+        strokeWidth="1.7"
+      />
+      {/* Specular highlight across the liquid paint surface */}
+      <path
+        d="M16 27.6 C18.2 26.2 23.6 26 26.6 27.1"
+        fill="none"
+        stroke="var(--pk-tool-sheen)"
+        strokeWidth="1.4"
+        strokeLinecap="round"
+      />
+      {/* Thick glossy paint drips spilling over the front rim down the can */}
+      <path
+        d="M11.6 29.2 C14.4 31.6 29.6 31.6 32.4 29.2 L32.1 33.4 C30.2 34.4 28.6 33.4 28.2 35.6 L27.9 39.2 C27.8 41.2 24.6 41.2 24.5 39.2 L24.3 34.4 C22.5 34.8 20.6 34.7 19.6 36.2 L19.1 45.2 C19 47.7 15.2 47.7 15.1 45.2 L14.8 35.5 C13.6 34.8 12.4 34.4 11.9 33.5 Z"
+        fill={color}
+        fillOpacity={paintOpacity}
+        stroke="var(--pk-tool-stroke)"
+        strokeWidth="1.2"
+        strokeLinejoin="round"
+      />
+      {/* Glossy gleam highlights on the paint drips */}
+      <ellipse cx="16.8" cy="43.8" rx="0.9" ry="1.7" fill="var(--pk-tool-sheen)" />
+      <circle cx="26.1" cy="38.4" r="0.85" fill="var(--pk-tool-sheen)" />
+      {/* Side rivet ears for the wire bail */}
+      <circle
+        cx="10.8"
+        cy="28.4"
+        r="1.5"
+        fill="var(--pk-tool-ring)"
+        stroke="var(--pk-tool-stroke)"
+        strokeWidth="1"
+      />
+      <circle
+        cx="33.2"
+        cy="28.4"
+        r="1.5"
+        fill="var(--pk-tool-ring)"
+        stroke="var(--pk-tool-stroke)"
+        strokeWidth="1"
+      />
+    </>
+  );
+};
+
 const FillBucketToolSvg: React.FC<{
   color: string;
   opacity: number;
@@ -81,7 +157,7 @@ const FillBucketToolSvg: React.FC<{
     return (
       <svg viewBox="0 0 44 88" className="pk-tool-svg" aria-hidden="true">
         <defs>
-          <linearGradient id="pk-bucket-grad" x1="0%" y1="0%" x2="100%" y2="0%">
+          <linearGradient id="pk-bucket-grad-top" x1="0%" y1="0%" x2="100%" y2="0%">
             <stop offset="0%" stopColor="var(--pk-tool-barrel-lo)" />
             <stop offset="35%" stopColor="var(--pk-tool-barrel-hi)" />
             <stop offset="72%" stopColor="var(--pk-tool-barrel-mid)" />
@@ -116,43 +192,17 @@ const FillBucketToolSvg: React.FC<{
               strokeWidth="1.2"
             />
           </g>
-          {/* Upright inside top capsule when unselected; flips upside-down pouring when selected */}
+          {/* Tilted paint bucket when resting; tips upside-down pouring when selected */}
           <g
             className="pk-bucket-body"
             style={{
               transformOrigin: '22px 38px',
-              transform: selected ? 'translate(2px, -2px) rotate(-152deg)' : 'translate(0px, 34px) rotate(0deg)',
+              transform: selected
+                ? 'translate(2px, -2px) rotate(-152deg)'
+                : 'translate(1px, 34px) rotate(-14deg)',
             }}
           >
-            {/* Arched wire handle */}
-            <path
-              d="M14 27 C14 18 30 18 30 27"
-              fill="none"
-              stroke="var(--pk-tool-handle)"
-              strokeWidth="1.9"
-              strokeLinecap="round"
-            />
-            {/* Cylindrical upright paint can body */}
-            <path
-              d="M11 27 L33 27 L31.5 51 C31.2 53.8 29 55.5 26 55.5 L18 55.5 C15 55.5 12.8 53.8 12.5 51 Z"
-              fill="url(#pk-bucket-grad)"
-              stroke="var(--pk-tool-stroke)"
-              strokeWidth="1.5"
-              strokeLinejoin="round"
-            />
-            {/* Paint color band */}
-            <path
-              d="M11.6 33 L32.4 33 L31.8 44 L12.2 44 Z"
-              fill={color}
-              fillOpacity={Math.max(0.4, opacity)}
-            />
-            {/* Crisp bucket rim lip */}
-            <path
-              d="M9.5 27 L34.5 27"
-              stroke="var(--pk-tool-rim)"
-              strokeWidth="2.4"
-              strokeLinecap="round"
-            />
+            <PaintBucketArtwork color={color} opacity={opacity} gradId="pk-bucket-grad-top" />
           </g>
         </g>
       </svg>
@@ -182,55 +232,27 @@ const FillBucketToolSvg: React.FC<{
           <path
             d="M9.5 31 C9.5 31 4.5 38 4.5 42 C4.5 45.2 6.8 47.5 9.5 47.5 C12.2 47.5 14.5 45.2 14.5 42 C14.5 38 9.5 31 9.5 31 Z"
             fill={color}
-            fillOpacity={Math.max(0.4, opacity)}
+            fillOpacity={Math.max(0.45, opacity)}
             stroke="var(--pk-tool-stroke)"
             strokeWidth="1.4"
           />
           <circle cx="8.1" cy="41.5" r="1.2" fill="var(--pk-tool-sheen)" />
         </g>
-        {/* Upright paint can when resting; tips smoothly inward when selected */}
+        {/* Slightly tilted brimming paint bucket at rest; tips further inward when selected */}
         <g
           className="pk-bucket-body"
           style={{
             transformOrigin: '22px 38px',
             transform: selected
               ? isVerticalEdge
-                ? 'translate(3px, 1px) rotate(-32deg)'
-                : 'translate(2px, -3px) rotate(-32deg)'
+                ? 'translate(3px, 1px) rotate(-36deg)'
+                : 'translate(2px, -3px) rotate(-36deg)'
               : isVerticalEdge
-                ? 'translate(0px, 2px) rotate(0deg)'
-                : 'translate(0px, 11px) rotate(0deg)',
+                ? 'translate(1px, 2px) rotate(-14deg)'
+                : 'translate(1px, 11px) rotate(-14deg)',
           }}
         >
-          {/* Arched wire handle */}
-          <path
-            d="M14 27 C14 18 30 18 30 27"
-            fill="none"
-            stroke="var(--pk-tool-handle)"
-            strokeWidth="1.9"
-            strokeLinecap="round"
-          />
-          {/* Clean cylindrical paint can body */}
-          <path
-            d="M11 27 L33 27 L31.5 51 C31.2 53.8 29 55.5 26 55.5 L18 55.5 C15 55.5 12.8 53.8 12.5 51 Z"
-            fill="url(#pk-bucket-grad)"
-            stroke="var(--pk-tool-stroke)"
-            strokeWidth="1.5"
-            strokeLinejoin="round"
-          />
-          {/* Live paint color label band */}
-          <path
-            d="M11.6 33 L32.4 33 L31.8 44 L12.2 44 Z"
-            fill={color}
-            fillOpacity={Math.max(0.4, opacity)}
-          />
-          {/* Crisp bucket rim lip */}
-          <path
-            d="M9.5 27 L34.5 27"
-            stroke="var(--pk-tool-rim)"
-            strokeWidth="2.4"
-            strokeLinecap="round"
-          />
+          <PaintBucketArtwork color={color} opacity={opacity} gradId="pk-bucket-grad" />
         </g>
       </g>
     </svg>
@@ -740,25 +762,13 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
     const liveH = liveRectMatchesOrientation ? liveRect.height : drag.height;
 
     // On the first move after React has actually rendered the flipped bar, sync grab offset
-    // to the exact rendered dimensions while keeping the bar pinned to its newly-flipped wall.
+    // to the exact rendered dimensions while keeping the bar centered directly under the cursor.
     if (drag.justFlipped && liveRectMatchesOrientation) {
       drag.justFlipped = false;
       drag.width = liveW;
       drag.height = liveH;
-      const pinnedLeft =
-        drag.liveEdge === 'left'
-          ? minX
-          : drag.liveEdge === 'right'
-            ? Math.max(minX, maxX - liveW)
-            : drag.lastLeft;
-      const pinnedTop =
-        drag.liveEdge === 'top'
-          ? minY
-          : drag.liveEdge === 'bottom'
-            ? Math.max(minY, maxY - liveH)
-            : drag.lastTop;
-      const syncedLeft = Math.min(Math.max(pinnedLeft, minX), Math.max(minX, maxX - liveW));
-      const syncedTop = Math.min(Math.max(pinnedTop, minY), Math.max(minY, maxY - liveH));
+      const syncedLeft = Math.min(Math.max(e.clientX - liveW / 2, minX), Math.max(minX, maxX - liveW));
+      const syncedTop = Math.min(Math.max(e.clientY - liveH / 2, minY), Math.max(minY, maxY - liveH));
       drag.offsetX = e.clientX - syncedLeft;
       drag.offsetY = e.clientY - syncedTop;
     }
@@ -825,21 +835,9 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
       drag.justFlipped = !collapsed;
       drag.wallPush = { ...ZERO_DOCK_PRESSURE };
 
-      let flippedLeft: number;
-      let flippedTop: number;
-      if (nextEdge === 'left') {
-        flippedLeft = minX;
-        flippedTop = e.clientY - estH / 2;
-      } else if (nextEdge === 'right') {
-        flippedLeft = Math.max(minX, maxX - estW);
-        flippedTop = e.clientY - estH / 2;
-      } else if (nextEdge === 'top') {
-        flippedLeft = e.clientX - estW / 2;
-        flippedTop = minY;
-      } else {
-        flippedLeft = e.clientX - estW / 2;
-        flippedTop = Math.max(minY, maxY - estH);
-      }
+      // Always keep the newly-oriented bar centered directly under the user's cursor
+      const flippedLeft = e.clientX - estW / 2;
+      const flippedTop = e.clientY - estH / 2;
 
       const clampedFlippedLeft = Math.min(Math.max(flippedLeft, minX), Math.max(minX, maxX - estW));
       const clampedFlippedTop = Math.min(Math.max(flippedTop, minY), Math.max(minY, maxY - estH));
@@ -1056,15 +1054,11 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
         onPointerUp={endDockDrag}
         onPointerCancel={endDockDrag}
       >
-        {/* Dedicated drag handle (also supports dragging any empty area of the bar) */}
+        {/* Dedicated drag handle (bubbles to .pk-capsule so capture & move/up share one element) */}
         <div
           className="pk-drag-handle"
           aria-label="Drag to move palette"
           title="Drag to move (touch any edge to switch vertical or horizontal)"
-          onPointerDown={(e) => {
-            e.stopPropagation();
-            startDockDrag(e);
-          }}
         >
           {isVertical ? <GripHorizontal size={15} /> : <GripVertical size={15} />}
         </div>

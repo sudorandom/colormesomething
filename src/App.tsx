@@ -1,15 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { create } from '@bufbuild/protobuf';
 import {
+  BookmarkPlus,
   BookOpen,
-  ClipboardPaste,
   Download,
   FilePlus2,
+  FolderHeart,
   ImagePlus,
   Info,
-  LayoutGrid,
-  Monitor,
-  Moon,
   MoreHorizontal,
   PenTool,
   Play,
@@ -18,10 +16,10 @@ import {
   RotateCcw,
   Share,
   Sparkles,
-  Sun,
   Undo2,
   Volume2,
   VolumeX,
+  X,
 } from 'lucide-react';
 import {
   SavedArtworkSchema,
@@ -45,13 +43,7 @@ import {
   type ClampedDockRect,
   type DockAnchor,
 } from './lib/dockLayout';
-import {
-  applyResolvedTheme,
-  readThemePreference,
-  resolveTheme,
-  writeThemePreference,
-  type ThemePreference,
-} from './lib/theme';
+import { applyResolvedTheme, resolveTheme } from './lib/theme';
 import { instrumentSound, readSoundPreference } from './lib/soundEffects';
 import {
   getElementAnchor,
@@ -63,16 +55,19 @@ import {
 import { parseAppRoute, pushAppRoute, type AppRoute } from './lib/appRoutes';
 import {
   penInteraction,
+  readStoredPencilOnlyPreference,
+  resolveNativePencilAction,
   shouldDismissPopoversOnOutsidePointerDown,
+  writeStoredPencilOnlyPreference,
+  type NativePencilAction,
 } from './lib/pencilInteraction';
 import { renderArtworkPreviewCanvas } from './lib/artworkEngine';
-import { normalizeHex } from './lib/color';
+import { normalizeHex, rgbToHex } from './lib/color';
 import {
   extractFileFromClipboardData,
   extractImageUrlFromTransfer,
   fileFromNativeDropPayload,
   isLikelyImportableDrag,
-  readFileFromAsyncClipboard,
   resolveImportedSheetTitle,
   type NativeDropPayload,
 } from './lib/clipboardImport';
@@ -91,11 +86,15 @@ import {
 } from './lib/pngArtwork';
 import { createZipArchive, extractZipArchive, isZipBytes, type ZipEntry } from './lib/zipArchive';
 import {
+  buildCustomTemplateTitle,
+  CUSTOM_TEMPLATES_CATEGORY_ID,
   customSheetToColoringSheet,
   deleteCustomCategory,
   listCustomCategories,
   saveCustomCategory,
+  upsertCustomTemplateInCategories,
   type CustomCategory,
+  type CustomCategorySheet,
 } from './lib/customPacks';
 import {
   exportStoredBookZipNatively,
@@ -354,6 +353,16 @@ export function App() {
   const [dockAnchor, setDockAnchor] = useState<DockAnchor>(() => readStoredDockAnchor());
   const [dockRect, setDockRect] = useState<ClampedDockRect | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [infoPanelOpen, setInfoPanelOpen] = useState(false);
+  const [infoPreviewCorsFallback, setInfoPreviewCorsFallback] = useState(false);
+  const [infoLoupe, setInfoLoupe] = useState<{ x: number; y: number; hex: string } | null>(null);
+  const infoPreviewImgRef = useRef<HTMLImageElement | null>(null);
+  const infoSampleCacheRef = useRef<{
+    src: string;
+    canvas: HTMLCanvasElement;
+    ctx: CanvasRenderingContext2D;
+  } | null>(null);
+  const infoEyedropperPointerRef = useRef<number | null>(null);
 
   const handleChangeDockAnchor = useCallback((next: DockAnchor) => {
     setDockAnchor(next);
@@ -420,28 +429,36 @@ export function App() {
       return next;
     });
   }, []);
-  const [pencilOnly, setPencilOnly] = useState(false);
+  const [pencilOnly, setPencilOnly] = useState<boolean>(() => {
+    const stored = readStoredPencilOnlyPreference();
+    if (stored !== null) return stored;
+    const win =
+      typeof window !== 'undefined'
+        ? (window as unknown as { __colorMeSystemPrefersPencilOnly?: boolean })
+        : null;
+    return Boolean(win?.__colorMeSystemPrefersPencilOnly);
+  });
+  const activeDockToolRef = useRef<DockToolId>(activeDockTool);
+  activeDockToolRef.current = activeDockTool;
+  const previousDockToolRef = useRef<DockToolId>('pencil');
+  const previousNonEraserToolRef = useRef<DockToolId>(
+    activeDockTool === 'eraser' ? 'pencil' : activeDockTool,
+  );
 
   // Install global Apple Pencil priority & tap-to-click bridge so resting a wrist on the
   // drawing area never suppresses Pencil taps on buttons or lets the wrist interfere with controls
   useEffect(() => penInteraction.install(), []);
   const [soundEnabled, setSoundEnabled] = useState<boolean>(() => readSoundPreference());
-  const [themePref, setThemePref] = useState<ThemePreference>(() => readThemePreference());
   const [isReplaying, setIsReplaying] = useState(false);
+  const [savingTemplate, setSavingTemplate] = useState(false);
 
   useEffect(() => {
-    applyResolvedTheme(resolveTheme(themePref));
-    if (themePref !== 'system' || typeof window === 'undefined' || !window.matchMedia) return;
+    applyResolvedTheme(resolveTheme('system'));
+    if (typeof window === 'undefined' || !window.matchMedia) return;
     const mql = window.matchMedia('(prefers-color-scheme: dark)');
     const onChange = () => applyResolvedTheme(resolveTheme('system'));
     mql.addEventListener('change', onChange);
     return () => mql.removeEventListener('change', onChange);
-  }, [themePref]);
-
-  const handleSelectTheme = useCallback((next: ThemePreference) => {
-    setThemePref(next);
-    writeThemePreference(next);
-    applyResolvedTheme(resolveTheme(next));
   }, []);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -1181,6 +1198,16 @@ export function App() {
 
   // Selecting an illustrated tool in the floating PencilKit dock (stays in Color or Trace mode)
   const handleSelectDockTool = useCallback((tool: DockToolId) => {
+    const current = activeDockToolRef.current;
+    if (current !== tool) {
+      previousDockToolRef.current = current;
+      if (current !== 'eraser') {
+        previousNonEraserToolRef.current = current;
+      }
+    }
+    if (tool !== 'eraser') {
+      previousNonEraserToolRef.current = tool;
+    }
     setEyedropperActive(false);
     setToolOptionsOpen(false);
     setColorPickerOpen(false);
@@ -1613,6 +1640,30 @@ export function App() {
           return;
         }
         if (modalBlocking || isReplaying) return;
+        if (e.shiftKey) {
+          const codeMatch = /^(?:Digit|Numpad)([1-6])$/.exec(e.code);
+          const shiftedKeyIdx = '!@#$%^'.indexOf(e.key);
+          const toolIdx = codeMatch
+            ? Number(codeMatch[1]) - 1
+            : shiftedKeyIdx >= 0
+              ? shiftedKeyIdx
+              : /^[1-6]$/.test(e.key)
+                ? Number(e.key) - 1
+                : -1;
+          const dockToolOrder: DockToolId[] = [
+            'fill',
+            'pencil',
+            'pen',
+            'marker',
+            'crayon',
+            'eraser',
+          ];
+          if (toolIdx >= 0 && toolIdx < dockToolOrder.length) {
+            e.preventDefault();
+            handleSelectDockTool(dockToolOrder[toolIdx]);
+            return;
+          }
+        }
         if (!e.shiftKey && /^[0-9]$/.test(e.key)) {
           const idx = e.key === '0' ? 9 : Number(e.key) - 1;
           if (idx >= 0 && idx < activePalette.length) {
@@ -1778,17 +1829,21 @@ export function App() {
   }, [flushPendingSave, closeAllPopovers]);
 
   const handleSaveCustomCategory = useCallback(
-    async (category: CustomCategory) => {
+    async (category: CustomCategory, toastMessage?: string) => {
       await saveCustomCategory(category);
       const all = await listCustomCategories();
       setCustomCategories(all);
-      showToast(`Saved "${category.label}" (${category.sheets.length} pages)`);
+      showToast(
+        toastMessage ??
+          `Saved "${category.label}" (${category.sheets.length} ${category.sheets.length === 1 ? 'page' : 'pages'})`,
+      );
     },
     [showToast],
   );
 
   const handleDeleteCustomCategory = useCallback(
     async (id: string) => {
+      if (id === CUSTOM_TEMPLATES_CATEGORY_ID) return;
       await deleteCustomCategory(id);
       const all = await listCustomCategories();
       setCustomCategories(all);
@@ -1845,9 +1900,9 @@ export function App() {
         return;
       }
 
-      // Remote sheet (Dream World, Pastelki, Open Archive, or custom pack):
-      // Switch to the canvas immediately so there is zero UI stall, then apply extracted palette & inline SVG
-      if (/^https?:\/\//i.test(sheet.svgUrl)) {
+      // Remote sheet or full-color custom template (data:image/png;...):
+      // Switch to the canvas immediately so there is zero UI stall, then dynamically convert to outlines
+      if (/^https?:\/\//i.test(sheet.svgUrl) || /^data:image\/(?!svg\+xml)/i.test(sheet.svgUrl)) {
         const initialPalette =
           sheet.suggestedColors && sheet.suggestedColors.length > 0
             ? sheet.suggestedColors.slice(0, 6)
@@ -2141,6 +2196,150 @@ export function App() {
 
   const handleDownloadPngRef = useRef(handleDownloadPng);
   handleDownloadPngRef.current = handleDownloadPng;
+
+  const handleDownloadSheet = useCallback(
+    async (sheet: ColoringSheet, anchor?: PopoverAnchor) => {
+      try {
+        const slug =
+          (sheet.title || sheet.id || 'coloring-page')
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, '-')
+            .replace(/^-+|-+$/g, '') || 'coloring-page';
+        const filename = `${slug}.png`;
+        const prepared = await prepareLineArt(`sheet:${sheet.id}`, {
+          svgUrl: sheet.inlineSvg ? undefined : sheet.svgUrl,
+          inlineSvg: sheet.inlineSvg,
+          cropPreset: sheet.cropPreset,
+        });
+        const canvas = renderArtworkPreviewCanvas(prepared, [], 0, 1600, false);
+        let blob: Blob | null = null;
+        try {
+          blob = await new Promise<Blob | null>((resolve) =>
+            canvas.toBlob((b) => resolve(b), 'image/png'),
+          );
+          if (!blob) {
+            const bytes = dataUrlToUint8Array(canvas.toDataURL('image/png'));
+            blob = new Blob([new Uint8Array(bytes)], { type: 'image/png' });
+          }
+        } finally {
+          canvas.width = 0;
+          canvas.height = 0;
+        }
+        const shareResult = await sharePngIfSupported(blob, filename, sheet.title, anchor);
+        if (shareResult === 'shared' || shareResult === 'cancelled') {
+          return;
+        }
+        downloadBlob(blob, filename);
+        showToast(`Saved "${sheet.title}"`);
+      } catch {
+        showToast(`Could not download "${sheet.title}"`);
+      }
+    },
+    [showToast],
+  );
+
+  const handleDownloadSaved = useCallback(
+    async (item: SavedArtworkListItem, anchor?: PopoverAnchor) => {
+      const title = item.artwork.sheetTitle || 'drawing';
+      try {
+        const slug =
+          (item.artwork.sheetTitle || item.artwork.sheetId || 'drawing')
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, '-')
+            .replace(/^-+|-+$/g, '') || 'drawing';
+        const filename = `${slug}.png`;
+
+        if (!item.needsPngSync && item.pngFilename) {
+          if (isNativePngStorageAvailable()) {
+            const nativeResult = await shareStoredPngNatively(item.pngFilename, filename, anchor);
+            if (nativeResult === 'shared' || nativeResult === 'cancelled') {
+              return;
+            }
+          }
+          const storedBytes = await readStoredPngByFilename(item.pngFilename);
+          if (storedBytes) {
+            const blob = new Blob([new Uint8Array(storedBytes)], { type: 'image/png' });
+            const shareResult = await sharePngIfSupported(blob, filename, title, anchor);
+            if (shareResult === 'shared' || shareResult === 'cancelled') {
+              return;
+            }
+            downloadBlob(blob, filename);
+            showToast(`Saved "${title}"`);
+            return;
+          }
+        }
+
+        const { artwork: enriched, pngBytes } = await renderArtworkToEmbeddedPngBytes(
+          item.artwork,
+          customCategoriesRef.current,
+        );
+        const stored = await saveArtworkPngFile(enriched, pngBytes);
+        if (isNativePngStorageAvailable()) {
+          const nativeResult = await shareStoredPngNatively(stored.filename, filename, anchor);
+          if (nativeResult === 'shared' || nativeResult === 'cancelled') {
+            return;
+          }
+        }
+        const blob = new Blob([new Uint8Array(pngBytes)], { type: 'image/png' });
+        const shareResult = await sharePngIfSupported(blob, filename, title, anchor);
+        if (shareResult === 'shared' || shareResult === 'cancelled') {
+          return;
+        }
+        downloadBlob(blob, filename);
+        showToast(`Saved "${title}"`);
+      } catch {
+        showToast(`Could not download "${title}"`);
+      }
+    },
+    [renderArtworkToEmbeddedPngBytes, showToast],
+  );
+
+  const handleSaveAsCustomTemplate = useCallback(async () => {
+    setMenuOpen(false);
+    if (savingTemplate) return;
+    setSavingTemplate(true);
+    try {
+      // Preserve the original full-color drawing (omitting only the temporary blue trace guide)
+      // so the app converts it to outlines dynamically with the latest algorithm when opened.
+      const dataUrl = canvasRef.current?.exportPngDataUrl({ hideTraceGuide: traceMode });
+      if (!dataUrl) {
+        showToast('Could not read the current canvas');
+        return;
+      }
+
+      const existingTemplatesCat = customCategories.find(
+        (cat) => cat.id === CUSTOM_TEMPLATES_CATEGORY_ID,
+      );
+      const title = buildCustomTemplateTitle(
+        artwork.sheetTitle,
+        isBlankPage,
+        (existingTemplatesCat?.sheets ?? []).map((s) => s.title),
+      );
+      const usedColors = extractArtworkUsedColors(artwork);
+      const palette =
+        usedColors.length >= 2 ? usedColors.slice(0, 6) : artwork.paletteColors.slice(0, 6);
+
+      const newSheet: CustomCategorySheet = {
+        id: `${CUSTOM_TEMPLATES_CATEGORY_ID}:${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+        title,
+        difficulty: 'medium',
+        svgUrl: dataUrl,
+        suggestedColors: palette.length > 0 ? palette : undefined,
+      };
+
+      const { updatedCategory, nextCategories } = upsertCustomTemplateInCategories(
+        customCategories,
+        newSheet,
+      );
+      await saveCustomCategory(updatedCategory);
+      setCustomCategories(nextCategories);
+      showToast(`Saved "${title}" to My Pages`);
+    } catch {
+      showToast('Could not save drawing as a template');
+    } finally {
+      setSavingTemplate(false);
+    }
+  }, [savingTemplate, traceMode, artwork, customCategories, isBlankPage, showToast]);
 
   const handleExportArchive = useCallback(
     async (anchor?: PopoverAnchor) => {
@@ -2570,31 +2769,10 @@ export function App() {
     return () => window.removeEventListener('paste', onPaste);
   }, [handleFileDrop]);
 
-  const handlePasteFromMenu = useCallback(async () => {
-    setMenuOpen(false);
-    if (
-      typeof navigator === 'undefined' ||
-      !navigator.clipboard ||
-      typeof navigator.clipboard.read !== 'function'
-    ) {
-      showToast('Press Cmd+V or Ctrl+V to paste an image');
-      return;
-    }
-    try {
-      const file = await readFileFromAsyncClipboard();
-      if (!file) {
-        showToast('No image found on the clipboard');
-        return;
-      }
-      await handleFileDrop(file, 'paste');
-    } catch {
-      showToast('Clipboard access blocked. Try Cmd+V or Ctrl+V to paste');
-    }
-  }, [handleFileDrop, showToast]);
-
   const togglePencilOnly = useCallback(() => {
     setPencilOnly((prev) => {
       const next = !prev;
+      writeStoredPencilOnlyPreference(next);
       showToast(
         next
           ? 'Apple Pencil only: finger pans, pencil draws'
@@ -2603,6 +2781,80 @@ export function App() {
       return next;
     });
   }, [showToast]);
+
+  // Listen for native iPadOS UIPencilInteraction events (double-tap, squeeze, and system pencil-only setting)
+  useEffect(() => {
+    const onPencilPrefs = (e: Event) => {
+      const detail = (e as CustomEvent<{ prefersPencilOnly?: boolean }>).detail;
+      if (typeof detail?.prefersPencilOnly !== 'boolean') return;
+      if (readStoredPencilOnlyPreference() === null) {
+        setPencilOnly(detail.prefersPencilOnly);
+      }
+    };
+
+    const onPencilAction = (e: Event) => {
+      if (galleryOpenRef.current || creditsOpenRef.current || aboutOpenRef.current || isReplaying) {
+        return;
+      }
+      const detail = (e as CustomEvent<{ gesture?: string; action?: NativePencilAction }>).detail;
+      const action = detail?.action;
+      if (!action) return;
+
+      const effect = resolveNativePencilAction<DockToolId>({
+        action,
+        activeTool: activeDockToolRef.current,
+        previousTool: previousDockToolRef.current,
+        previousNonEraserTool: previousNonEraserToolRef.current,
+        dockCollapsed,
+        colorPickerOpen,
+        toolOptionsOpen,
+      });
+
+      switch (effect.type) {
+        case 'selectTool':
+          handleSelectDockTool(effect.tool);
+          break;
+        case 'toggleColorPicker':
+          setToolOptionsOpen(false);
+          setGuidePopoverOpen(false);
+          setMenuOpen(false);
+          setEditingSwatchIndex(null);
+          setColorPickerOpen((prev) => !prev);
+          break;
+        case 'toggleToolOptions':
+          setColorPickerOpen(false);
+          setGuidePopoverOpen(false);
+          setMenuOpen(false);
+          setToolOptionsOpen((prev) => !prev);
+          break;
+        case 'closePopovers':
+          closeAllPopovers();
+          break;
+        case 'expandAndOpenColorPicker':
+          setDockCollapsed(false);
+          setToolOptionsOpen(false);
+          setGuidePopoverOpen(false);
+          setMenuOpen(false);
+          setEditingSwatchIndex(null);
+          setColorPickerOpen(true);
+          break;
+      }
+    };
+
+    window.addEventListener('colormesomething:pencilprefs', onPencilPrefs);
+    window.addEventListener('colormesomething:pencilaction', onPencilAction);
+    return () => {
+      window.removeEventListener('colormesomething:pencilprefs', onPencilPrefs);
+      window.removeEventListener('colormesomething:pencilaction', onPencilAction);
+    };
+  }, [
+    isReplaying,
+    dockCollapsed,
+    colorPickerOpen,
+    toolOptionsOpen,
+    handleSelectDockTool,
+    closeAllPopovers,
+  ]);
 
   const toggleSoundEnabled = useCallback(() => {
     setSoundEnabled((prev) => {
@@ -2617,6 +2869,106 @@ export function App() {
   }, [activeDockTool, showToast]);
 
   const currentSheet = resolveSheetById(artwork.sheetId);
+  const originalPreviewSrc = useMemo(() => {
+    if (isBlankPage) return null;
+    if (currentSheet?.svgUrl) return currentSheet.svgUrl;
+    const rawSvg = currentSheet?.inlineSvg || artwork.customSheetSvg;
+    if (rawSvg) {
+      return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(rawSvg)}`;
+    }
+    return null;
+  }, [isBlankPage, currentSheet?.svgUrl, currentSheet?.inlineSvg, artwork.customSheetSvg]);
+
+  useEffect(() => {
+    setInfoPreviewCorsFallback(false);
+    infoSampleCacheRef.current = null;
+    setInfoLoupe(null);
+    infoEyedropperPointerRef.current = null;
+  }, [originalPreviewSrc]);
+
+  useEffect(() => {
+    if (!eyedropperActive) {
+      setInfoLoupe(null);
+      infoEyedropperPointerRef.current = null;
+    }
+  }, [eyedropperActive]);
+
+  const handleEyedropperPick = useCallback(
+    (hex: string) => {
+      setEyedropperActive(false);
+      setInfoLoupe(null);
+      infoEyedropperPointerRef.current = null;
+      if (editingSwatchIndex !== null) {
+        handleReplaceSwatch(editingSwatchIndex, hex);
+        setEditingSwatchIndex(null);
+      } else {
+        selectColor(hex, true);
+        showToast(`Picked ${hex}`);
+      }
+    },
+    [editingSwatchIndex, handleReplaceSwatch, selectColor, showToast],
+  );
+
+  const sampleInfoPreviewColor = useCallback(
+    (clientX: number, clientY: number): string | null => {
+      const img = infoPreviewImgRef.current;
+      if (!img || !originalPreviewSrc || !img.complete || img.naturalWidth === 0 || img.naturalHeight === 0) {
+        return null;
+      }
+      const rect = img.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return null;
+
+      let cache = infoSampleCacheRef.current;
+      if (!cache || cache.src !== originalPreviewSrc) {
+        const maxDim = 512;
+        const scaleDown = Math.min(1, maxDim / Math.max(img.naturalWidth, img.naturalHeight));
+        const w = Math.max(1, Math.round(img.naturalWidth * scaleDown));
+        const h = Math.max(1, Math.round(img.naturalHeight * scaleDown));
+        const off = document.createElement('canvas');
+        off.width = w;
+        off.height = h;
+        const ctx = off.getContext('2d', { willReadFrequently: true });
+        if (!ctx) return null;
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, w, h);
+        try {
+          ctx.drawImage(img, 0, 0, w, h);
+          // Verify pixels are readable (not tainted by CORS)
+          ctx.getImageData(0, 0, 1, 1);
+        } catch {
+          return null;
+        }
+        cache = { src: originalPreviewSrc, canvas: off, ctx };
+        infoSampleCacheRef.current = cache;
+      }
+
+      // Map client coordinates onto the object-fit: contain box inside the img element
+      const fitScale = Math.min(rect.width / img.naturalWidth, rect.height / img.naturalHeight);
+      const drawW = img.naturalWidth * fitScale;
+      const drawH = img.naturalHeight * fitScale;
+      const offsetX = rect.left + (rect.width - drawW) / 2;
+      const offsetY = rect.top + (rect.height - drawH) / 2;
+      const u = (clientX - offsetX) / drawW;
+      const v = (clientY - offsetY) / drawH;
+      if (u < 0 || u > 1 || v < 0 || v > 1) {
+        return '#FFFFFF';
+      }
+      const px = Math.min(cache.canvas.width - 1, Math.max(0, Math.floor(u * cache.canvas.width)));
+      const py = Math.min(cache.canvas.height - 1, Math.max(0, Math.floor(v * cache.canvas.height)));
+      try {
+        const data = cache.ctx.getImageData(px, py, 1, 1).data;
+        const a = data[3] / 255;
+        const r = Math.round(data[0] * a + 255 * (1 - a));
+        const g = Math.round(data[1] * a + 255 * (1 - a));
+        const b = Math.round(data[2] * a + 255 * (1 - a));
+        return rgbToHex(r, g, b);
+      } catch {
+        return null;
+      }
+    },
+    [originalPreviewSrc],
+  );
+
   const { strokes, fills } = countArtworkOps(artwork);
   const totalSteps = strokes + fills;
   const pictureColors = useMemo(
@@ -2783,21 +3135,53 @@ export function App() {
       {/* Minimal Single-Row iOS / iPadOS Notes Top Navigation */}
       <header className="notes-nav">
         <div className="notes-nav-left">
-          <button
-            type="button"
-            className="notes-pages-btn"
-            onClick={() => openGallery('sheets')}
-            aria-label="Browse coloring pages"
-            aria-haspopup="dialog"
-            aria-expanded={galleryOpen}
+          <div
+            className="gallery-tabs notes-nav-tabs"
+            role="navigation"
+            aria-label="Pages and My Book"
           >
-            <LayoutGrid size={16} strokeWidth={2.2} />
-            <span>Pages</span>
-          </button>
-
-          <span className="notes-doc-title" title={startupReady ? artwork.sheetTitle : ''}>
-            {startupReady ? artwork.sheetTitle : ''}
-          </span>
+            <button
+              type="button"
+              className="gallery-tab notes-pages-btn"
+              onClick={() => openGallery('sheets')}
+              aria-label="Browse coloring pages"
+              aria-haspopup="dialog"
+              aria-expanded={galleryOpen && galleryView.tab === 'sheets'}
+            >
+              <BookOpen size={15} />
+              <span>Pages</span>
+            </button>
+            <button
+              type="button"
+              className="gallery-tab"
+              onClick={() => openGallery('saved')}
+              aria-label="Open My Book"
+              aria-haspopup="dialog"
+              aria-expanded={galleryOpen && galleryView.tab === 'saved'}
+            >
+              <FolderHeart size={15} />
+              <span>
+                {savedArtworksLoaded
+                  ? `My Book (${savedArtworks.length})`
+                  : savedArtworks.length > 0
+                    ? `My Book (${savedArtworks.length})`
+                    : savedCountHint && savedCountHint > 0
+                      ? `My Book (${savedCountHint})`
+                      : 'My Book'}
+              </span>
+            </button>
+            <button
+              type="button"
+              className={`gallery-tab gallery-tab-icon ${infoPanelOpen ? 'active' : ''}`}
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={() => setInfoPanelOpen((prev) => !prev)}
+              aria-label={infoPanelOpen ? 'Hide template info' : 'Show template info'}
+              aria-expanded={infoPanelOpen}
+              title="Template preview & title"
+            >
+              <Info size={15} />
+            </button>
+          </div>
         </div>
 
         {/* Native iOS Notes Right Action Cluster */}
@@ -2828,31 +3212,10 @@ export function App() {
 
           <button
             type="button"
-            className={`notes-circle-btn hide-on-phone ${pencilOnly ? 'active' : ''}`}
-            aria-pressed={pencilOnly}
-            onClick={togglePencilOnly}
-            aria-label="Apple Pencil palm guard"
-            title="Apple Pencil only (finger pans, pencil draws)"
-          >
-            <PenTool size={17} strokeWidth={2} />
-          </button>
-
-          <button
-            type="button"
-            className="notes-circle-btn hide-on-phone"
-            onClick={(e) => handlePrintPage(getElementAnchor(e.currentTarget))}
-            aria-label="Print page"
-            title="Print coloring page"
-          >
-            <Printer size={17} strokeWidth={2} />
-          </button>
-
-          <button
-            type="button"
             className="notes-circle-btn hide-on-phone"
             onClick={(e) => handleDownloadPng(traceMode, getElementAnchor(e.currentTarget))}
             aria-label="Share or save image"
-            title={isBlankPage || traceMode ? 'Share or save my drawing (.png)' : 'Share or save picture (.png)'}
+            title="Save or share image (Cmd+S)"
           >
             <Share size={17} strokeWidth={2} />
           </button>
@@ -2895,16 +3258,7 @@ export function App() {
           controlsOpen={colorPickerOpen || toolOptionsOpen || guidePopoverOpen || menuOpen}
           suspended={galleryOpen || creditsOpen || aboutOpen}
           onCommitOperation={handleCommitOperation}
-          onPickColor={(hex) => {
-            setEyedropperActive(false);
-            if (editingSwatchIndex !== null) {
-              handleReplaceSwatch(editingSwatchIndex, hex);
-              setEditingSwatchIndex(null);
-            } else {
-              selectColor(hex, true);
-              showToast(`Picked ${hex}`);
-            }
-          }}
+          onPickColor={handleEyedropperPick}
           onUndoGesture={() => {
             if (canUndo) {
               handleUndo();
@@ -2931,6 +3285,128 @@ export function App() {
         />
       ) : (
         <div className="canvas-stage" aria-busy="true" />
+      )}
+
+      {/* Persistent Template Reference & Info Panel */}
+      {infoPanelOpen && startupReady && (
+        <aside
+          className="canvas-info-panel"
+          aria-label="Template preview and title"
+          onPointerDown={(e) => e.stopPropagation()}
+        >
+          <div className="canvas-info-header">
+            <span className="canvas-info-title" title={artwork.sheetTitle}>
+              {artwork.sheetTitle}
+            </span>
+            <button
+              type="button"
+              className="ios-close-circle"
+              onClick={() => setInfoPanelOpen(false)}
+              aria-label="Dismiss template info"
+            >
+              <X size={13} />
+            </button>
+          </div>
+          <div
+            className={`canvas-info-preview ${eyedropperActive && originalPreviewSrc ? 'mode-eyedropper' : ''}`}
+            onPointerDown={(e) => {
+              if (!eyedropperActive || !originalPreviewSrc) return;
+              e.preventDefault();
+              e.stopPropagation();
+              infoEyedropperPointerRef.current = e.pointerId;
+              try {
+                e.currentTarget.setPointerCapture(e.pointerId);
+              } catch {
+                // Ignore unsupported capture
+              }
+              const hex = sampleInfoPreviewColor(e.clientX, e.clientY);
+              if (hex) {
+                setInfoLoupe({ x: e.clientX, y: e.clientY, hex });
+              }
+            }}
+            onPointerMove={(e) => {
+              if (!eyedropperActive || !originalPreviewSrc) return;
+              if (
+                infoEyedropperPointerRef.current !== null &&
+                infoEyedropperPointerRef.current !== e.pointerId
+              ) {
+                return;
+              }
+              if (infoEyedropperPointerRef.current !== null || e.pointerType === 'mouse' || e.pointerType === 'pen') {
+                const hex = sampleInfoPreviewColor(e.clientX, e.clientY);
+                if (hex) {
+                  setInfoLoupe({ x: e.clientX, y: e.clientY, hex });
+                }
+              }
+            }}
+            onPointerUp={(e) => {
+              if (infoEyedropperPointerRef.current !== e.pointerId) return;
+              e.preventDefault();
+              e.stopPropagation();
+              infoEyedropperPointerRef.current = null;
+              try {
+                e.currentTarget.releasePointerCapture(e.pointerId);
+              } catch {
+                // Ignore if already released
+              }
+              const hex = sampleInfoPreviewColor(e.clientX, e.clientY) ?? infoLoupe?.hex ?? null;
+              setInfoLoupe(null);
+              if (hex) {
+                handleEyedropperPick(hex);
+              } else {
+                showToast('Could not sample color from this remote image');
+              }
+            }}
+            onPointerCancel={(e) => {
+              if (infoEyedropperPointerRef.current === e.pointerId) {
+                infoEyedropperPointerRef.current = null;
+                setInfoLoupe(null);
+              }
+            }}
+            onPointerLeave={() => {
+              if (infoEyedropperPointerRef.current === null) {
+                setInfoLoupe(null);
+              }
+            }}
+          >
+            {originalPreviewSrc ? (
+              <img
+                ref={infoPreviewImgRef}
+                src={originalPreviewSrc}
+                alt={artwork.sheetTitle}
+                crossOrigin={
+                  !infoPreviewCorsFallback && /^https?:\/\//i.test(originalPreviewSrc)
+                    ? 'anonymous'
+                    : undefined
+                }
+                onError={() => {
+                  if (!infoPreviewCorsFallback && /^https?:\/\//i.test(originalPreviewSrc)) {
+                    setInfoPreviewCorsFallback(true);
+                  }
+                }}
+                draggable={false}
+              />
+            ) : (
+              <div className="canvas-info-blank">
+                <FilePlus2 size={24} strokeWidth={1.6} aria-hidden="true" />
+                <span>Blank Page</span>
+              </div>
+            )}
+          </div>
+        </aside>
+      )}
+
+      {infoLoupe && (
+        <div
+          className="eyedropper-loupe"
+          style={{
+            left: Math.max(40, infoLoupe.x),
+            top: Math.max(92, infoLoupe.y),
+            backgroundColor: infoLoupe.hex,
+          }}
+        >
+          <span>{infoLoupe.hex}</span>
+        </div>
       )}
 
       {/* Floating Movable Apple Notes / PencilKit Palette Dock (hidden during Replay playback) */}
@@ -3075,6 +3551,45 @@ export function App() {
           role="menu"
           onPointerDown={(e) => e.stopPropagation()}
         >
+          {/* Compact icon-only quick actions row: Save, Print, Import */}
+          <div className="menu-icon-row" role="group" aria-label="Quick actions">
+            <button
+              type="button"
+              className="menu-icon-tile"
+              role="menuitem"
+              aria-label="Save Image"
+              title="Save Image (Cmd+S)"
+              onClick={(e) => handleDownloadPng(traceMode, getElementAnchor(e.currentTarget))}
+            >
+              <Download size={18} />
+            </button>
+            <button
+              type="button"
+              className="menu-icon-tile"
+              role="menuitem"
+              aria-label="Print"
+              title="Print (Cmd+P)"
+              onClick={(e) => handlePrintPage(getElementAnchor(e.currentTarget))}
+            >
+              <Printer size={18} />
+            </button>
+            <button
+              type="button"
+              className="menu-icon-tile"
+              role="menuitem"
+              aria-label="Import Image"
+              title="Import Image"
+              onClick={() => {
+                setMenuOpen(false);
+                menuImportRef.current?.click();
+              }}
+            >
+              <ImagePlus size={18} />
+            </button>
+          </div>
+
+          <div className="menu-divider" />
+
           <button
             type="button"
             className="menu-item"
@@ -3082,26 +3597,7 @@ export function App() {
             onClick={handleNewBlankPage}
           >
             <FilePlus2 size={17} />
-            <span>New Blank Page</span>
-          </button>
-
-          <button
-            type="button"
-            className="menu-item"
-            role="menuitem"
-            onClick={() => {
-              setMenuOpen(false);
-              openGallery('saved');
-            }}
-          >
-            <BookOpen size={17} />
-            <span>
-              {savedArtworksLoaded
-                ? `My Saved Book (${savedArtworks.length})`
-                : savedCountHint && savedCountHint > 0
-                  ? `My Saved Book (${savedCountHint})`
-                  : 'My Saved Book'}
-            </span>
+            <span>Blank Page</span>
           </button>
 
           <button
@@ -3116,137 +3612,73 @@ export function App() {
             }}
           >
             <Play size={17} />
-            <span>{isReplaying ? 'Stop Replay' : `Replay Steps (${totalSteps})`}</span>
+            <span className="menu-item-label">{isReplaying ? 'Stop Replay' : 'Replay'}</span>
+            {!isReplaying && totalSteps > 0 && (
+              <span className="menu-item-badge">{totalSteps}</span>
+            )}
           </button>
 
           <button
             type="button"
             className="menu-item"
             role="menuitem"
+            disabled={totalSteps === 0 || isReplaying || savingTemplate}
             onClick={() => {
-              setMenuOpen(false);
-              togglePencilOnly();
+              void handleSaveAsCustomTemplate();
             }}
+          >
+            <BookmarkPlus size={17} />
+            <span>{savingTemplate ? 'Saving...' : 'Save as Template'}</span>
+          </button>
+
+          <div className="menu-divider" />
+
+          <button
+            type="button"
+            className="menu-item menu-toggle-item"
+            role="menuitemcheckbox"
+            aria-checked={pencilOnly}
+            onClick={togglePencilOnly}
           >
             <PenTool size={17} />
-            <span>{pencilOnly ? 'Apple Pencil Only: ON' : 'Apple Pencil Only: OFF'}</span>
+            <span className="menu-item-label">Pencil Only</span>
+            <span className={`menu-switch ${pencilOnly ? 'on' : ''}`} aria-hidden="true" />
           </button>
 
           <button
             type="button"
-            className="menu-item"
-            role="menuitem"
-            onClick={() => {
-              setMenuOpen(false);
-              toggleSoundEnabled();
-            }}
+            className="menu-item menu-toggle-item"
+            role="menuitemcheckbox"
+            aria-checked={soundEnabled}
+            onClick={toggleSoundEnabled}
           >
             {soundEnabled ? <Volume2 size={17} /> : <VolumeX size={17} />}
-            <span>{soundEnabled ? 'Sound Effects: ON' : 'Sound Effects: OFF'}</span>
+            <span className="menu-item-label">Sounds</span>
+            <span className={`menu-switch ${soundEnabled ? 'on' : ''}`} aria-hidden="true" />
           </button>
 
-          <div className="menu-theme-row" role="group" aria-label="Appearance">
-            <span className="menu-theme-label">Theme</span>
-            <div className="menu-theme-seg">
-              <button
-                type="button"
-                className={`menu-theme-btn ${themePref === 'system' ? 'active' : ''}`}
-                aria-pressed={themePref === 'system'}
-                onClick={() => handleSelectTheme('system')}
-                title="Match system appearance"
-              >
-                <Monitor size={13} />
-                <span>Auto</span>
-              </button>
-              <button
-                type="button"
-                className={`menu-theme-btn ${themePref === 'light' ? 'active' : ''}`}
-                aria-pressed={themePref === 'light'}
-                onClick={() => handleSelectTheme('light')}
-                title="Light mode"
-              >
-                <Sun size={13} />
-              </button>
-              <button
-                type="button"
-                className={`menu-theme-btn ${themePref === 'dark' ? 'active' : ''}`}
-                aria-pressed={themePref === 'dark'}
-                onClick={() => handleSelectTheme('dark')}
-                title="Dark mode"
-              >
-                <Moon size={13} />
-              </button>
-            </div>
+          <div className="menu-divider" />
+
+          <div className="menu-footer-row">
+            <button
+              type="button"
+              className="menu-footer-btn"
+              role="menuitem"
+              onClick={openAbout}
+            >
+              <Info size={15} />
+              <span>About</span>
+            </button>
+            <button
+              type="button"
+              className="menu-footer-btn"
+              role="menuitem"
+              onClick={openCredits}
+            >
+              <Sparkles size={15} />
+              <span>Credits</span>
+            </button>
           </div>
-
-          <div className="menu-divider" />
-
-          <button
-            type="button"
-            className="menu-item"
-            role="menuitem"
-            onClick={(e) => handlePrintPage(getElementAnchor(e.currentTarget))}
-          >
-            <Printer size={17} />
-            <span>Print Page</span>
-          </button>
-
-          <button
-            type="button"
-            className="menu-item"
-            role="menuitem"
-            onClick={(e) => handleDownloadPng(traceMode, getElementAnchor(e.currentTarget))}
-          >
-            <Download size={17} />
-            <span>{isBlankPage || traceMode ? 'Save My Drawing (.png)' : 'Save Picture (.png)'}</span>
-          </button>
-
-          <button
-            type="button"
-            className="menu-item"
-            role="menuitem"
-            onClick={() => {
-              setMenuOpen(false);
-              menuImportRef.current?.click();
-            }}
-          >
-            <ImagePlus size={17} />
-            <span>Import Image</span>
-          </button>
-
-          <button
-            type="button"
-            className="menu-item"
-            role="menuitem"
-            onClick={() => {
-              void handlePasteFromMenu();
-            }}
-          >
-            <ClipboardPaste size={17} />
-            <span>Paste Image</span>
-          </button>
-
-          <button
-            type="button"
-            className="menu-item"
-            role="menuitem"
-            onClick={openAbout}
-          >
-            <Info size={17} />
-            <span>About Color Me Something</span>
-          </button>
-
-          <button
-            type="button"
-            className="menu-item"
-            role="menuitem"
-            onClick={openCredits}
-          >
-            <Sparkles size={17} />
-            <span>Sheet Credits &amp; Licenses</span>
-          </button>
-
-          <div className="menu-divider" />
 
           <button
             type="button"
@@ -3256,7 +3688,7 @@ export function App() {
             onClick={handleClearPage}
           >
             <RotateCcw size={17} />
-            <span>Clear This Page</span>
+            <span>Clear Page</span>
           </button>
         </div>
       )}
@@ -3272,8 +3704,10 @@ export function App() {
           customCategories={customCategories}
           activeArtworkId={artwork.id}
           onSelectSheet={handleSelectSheet}
+          onDownloadSheet={handleDownloadSheet}
           onStartBlankPage={handleNewBlankPage}
           onSelectSaved={handleSelectSaved}
+          onDownloadSaved={handleDownloadSaved}
           onDeleteSaved={handleDeleteSaved}
           onUploadCustomSheet={handleUploadCustomSheet}
           onSaveCustomCategory={handleSaveCustomCategory}

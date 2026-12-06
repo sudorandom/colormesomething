@@ -569,6 +569,117 @@ export async function buildSheetsFromFiles(
   return out;
 }
 
+export const CUSTOM_TEMPLATES_CATEGORY_ID = 'custom-my-pages';
+export const CUSTOM_TEMPLATES_CATEGORY_LABEL = 'My Pages';
+
+/**
+ * Generates a readable, collision-free title for a custom coloring page template
+ * created from a user's drawing.
+ */
+export function buildCustomTemplateTitle(
+  sheetTitle: string,
+  isBlankPage: boolean,
+  existingTitles: string[],
+): string {
+  const taken = new Set(existingTitles.map((t) => t.trim().toLowerCase()));
+  const trimmed = sheetTitle.trim();
+  const base =
+    isBlankPage || !trimmed || /^blank page$/i.test(trimmed)
+      ? 'My Drawing'
+      : `${trimmed} Template`;
+  if (!taken.has(base.toLowerCase())) return base;
+  for (let n = 2; n < 1000; n++) {
+    const candidate = `${base} ${n}`;
+    if (!taken.has(candidate.toLowerCase())) return candidate;
+  }
+  return `${base} ${Date.now().toString(36)}`;
+}
+
+/**
+ * Inserts a new custom coloring page template into the dedicated "My Pages" custom category,
+ * creating the category if it does not yet exist.
+ */
+export function upsertCustomTemplateInCategories(
+  existingCategories: CustomCategory[],
+  sheet: CustomCategorySheet,
+  nowMs: number = Date.now(),
+): { updatedCategory: CustomCategory; nextCategories: CustomCategory[] } {
+  const existing = existingCategories.find((cat) => cat.id === CUSTOM_TEMPLATES_CATEGORY_ID);
+  const updatedCategory: CustomCategory = existing
+    ? {
+        ...existing,
+        updatedAtMs: nowMs,
+        sheets: [sheet, ...existing.sheets],
+      }
+    : {
+        id: CUSTOM_TEMPLATES_CATEGORY_ID,
+        label: CUSTOM_TEMPLATES_CATEGORY_LABEL,
+        createdAtMs: nowMs,
+        updatedAtMs: nowMs,
+        sheets: [sheet],
+      };
+
+  const nextCategories = existing
+    ? existingCategories.map((cat) =>
+        cat.id === CUSTOM_TEMPLATES_CATEGORY_ID ? updatedCategory : cat,
+      )
+    : [updatedCategory, ...existingCategories];
+
+  return { updatedCategory, nextCategories };
+}
+
+/**
+ * Updates metadata or artwork source for a single sheet inside a custom category.
+ */
+export function updateSheetInCustomCategory(
+  existingCategories: CustomCategory[],
+  categoryId: string,
+  sheetId: string,
+  patch: Partial<Pick<CustomCategorySheet, 'title' | 'svgUrl' | 'inlineSvg' | 'suggestedColors'>>,
+  nowMs: number = Date.now(),
+): { updatedCategory: CustomCategory | null; nextCategories: CustomCategory[] } {
+  const existing = existingCategories.find((cat) => cat.id === categoryId);
+  if (!existing) return { updatedCategory: null, nextCategories: existingCategories };
+  let matched = false;
+  const nextSheets = existing.sheets.map((s) => {
+    if (s.id !== sheetId) return s;
+    matched = true;
+    return { ...s, ...patch };
+  });
+  if (!matched) return { updatedCategory: null, nextCategories: existingCategories };
+  const updatedCategory: CustomCategory = {
+    ...existing,
+    updatedAtMs: nowMs,
+    sheets: nextSheets,
+  };
+  const nextCategories = existingCategories.map((cat) =>
+    cat.id === categoryId ? updatedCategory : cat,
+  );
+  return { updatedCategory, nextCategories };
+}
+
+/**
+ * Removes a single sheet from a custom category without deleting the category itself.
+ */
+export function removeSheetFromCustomCategory(
+  existingCategories: CustomCategory[],
+  categoryId: string,
+  sheetId: string,
+  nowMs: number = Date.now(),
+): { updatedCategory: CustomCategory | null; nextCategories: CustomCategory[] } {
+  const existing = existingCategories.find((cat) => cat.id === categoryId);
+  if (!existing) return { updatedCategory: null, nextCategories: existingCategories };
+  const updatedCategory: CustomCategory = {
+    ...existing,
+    updatedAtMs: nowMs,
+    sheets: existing.sheets.filter((s) => s.id !== sheetId),
+  };
+  const nextCategories = existingCategories.map((cat) =>
+    cat.id === categoryId ? updatedCategory : cat,
+  );
+  return { updatedCategory, nextCategories };
+}
+
 /**
  * Converts a CustomCategorySheet into the standard ColoringSheet shape used by the gallery.
  */

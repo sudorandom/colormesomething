@@ -64,7 +64,11 @@ export interface ControlTouchCheck {
 export function shouldIgnoreControlTouch(input: ControlTouchCheck): boolean {
   if (input.pointerType !== 'touch') return false;
   if (input.penActive) return true;
-  if (isPalmLikeTouch(input.pointerType, input.width, input.height)) return true;
+  // Use relaxed palm threshold on UI controls so thumbs/angled fingertips dragging the dock or
+  // sliders on iPadOS (often 55-80px contact width) still work reliably while palms are rejected.
+  if (isPalmLikeTouch(input.pointerType, input.width, input.height, RELAXED_PALM_CONTACT_PX)) {
+    return true;
+  }
   if (input.pencilOnly && input.lastPenUpAt > 0 && input.now - input.lastPenUpAt < PEN_LOCKOUT_MS) {
     return true;
   }
@@ -208,6 +212,7 @@ interface SuppressedTrustedClick {
 export class PenInteractionCoordinator {
   private activePenIds = new Set<number>();
   private lastPenUpAt = 0;
+  private lastPenEventAt = 0;
   private penDownListeners = new Set<PenDownListener>();
   private installedCount = 0;
   private pendingTap: PendingPenTap | null = null;
@@ -215,7 +220,14 @@ export class PenInteractionCoordinator {
   private suppressedClick: SuppressedTrustedClick | null = null;
 
   isPenActive(): boolean {
-    return this.activePenIds.size > 0;
+    if (this.activePenIds.size === 0) return false;
+    // Defensive self-healing: if iPadOS drops a pen pointerup/pointercancel near a system edge,
+    // never leave finger controls permanently locked out once the pen has gone silent.
+    if (this.lastPenEventAt > 0 && performance.now() - this.lastPenEventAt > 1500) {
+      this.activePenIds.clear();
+      return false;
+    }
+    return true;
   }
 
   getLastPenUpAt(): number {
@@ -234,6 +246,7 @@ export class PenInteractionCoordinator {
     if (this.installedCount === 1) {
       targetWindow.addEventListener('pointerdown', this.onPointerDownCapture, { capture: true });
       targetWindow.addEventListener('pointermove', this.onPointerMoveCapture, { capture: true });
+      targetWindow.addEventListener('pointerup', this.onPointerUpCapture, { capture: true });
       targetWindow.addEventListener('pointercancel', this.onPointerCancelCapture, { capture: true });
       targetWindow.addEventListener('pointerup', this.onPointerUpBubble, { capture: false });
       targetWindow.addEventListener('click', this.onClickCapture, { capture: true });
@@ -248,6 +261,7 @@ export class PenInteractionCoordinator {
       if (this.installedCount === 0) {
         targetWindow.removeEventListener('pointerdown', this.onPointerDownCapture, { capture: true });
         targetWindow.removeEventListener('pointermove', this.onPointerMoveCapture, { capture: true });
+        targetWindow.removeEventListener('pointerup', this.onPointerUpCapture, { capture: true });
         targetWindow.removeEventListener('pointercancel', this.onPointerCancelCapture, {
           capture: true,
         });
@@ -280,6 +294,7 @@ export class PenInteractionCoordinator {
     if (e.button !== 0 && e.button !== -1) return;
 
     this.activePenIds.add(e.pointerId);
+    this.lastPenEventAt = performance.now();
     this.notifyPenDown();
 
     const target = e.target;
@@ -316,6 +331,9 @@ export class PenInteractionCoordinator {
 
   private readonly onPointerMoveCapture = (e: PointerEvent): void => {
     if (e.pointerType !== 'pen') return;
+    if (e.buttons !== 0 && this.activePenIds.has(e.pointerId)) {
+      this.lastPenEventAt = performance.now();
+    }
 
     // Guard against missed pointerup on iPadOS if Apple Pencil hover reports buttons === 0
     if (e.buttons === 0 && this.activePenIds.has(e.pointerId)) {
@@ -341,6 +359,15 @@ export class PenInteractionCoordinator {
       ) {
         this.pendingInputFocus.moved = true;
       }
+    }
+  };
+
+  private readonly onPointerUpCapture = (e: PointerEvent): void => {
+    if (e.pointerType !== 'pen') return;
+    // Always release active pen tracking in capture phase so stopPropagation() or unmounted
+    // popover children can never leave isPenActive() stuck true and block finger controls.
+    if (this.activePenIds.delete(e.pointerId)) {
+      this.lastPenUpAt = performance.now();
     }
   };
 
@@ -430,3 +457,86 @@ export class PenInteractionCoordinator {
 }
 
 export const penInteraction = new PenInteractionCoordinator();
+
+export const PENCIL_ONLY_STORAGE_KEY = 'cms.pencilOnly.v1';
+
+export type NativePencilAction =
+  | 'switchEraser'
+  | 'switchPrevious'
+  | 'showColorPalette'
+  | 'showInkAttributes'
+  | 'showContextualPalette';
+
+export function readStoredPencilOnlyPreference(): boolean | null {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return null;
+    const raw = window.localStorage.getItem(PENCIL_ONLY_STORAGE_KEY);
+    if (raw === '1' || raw === 'true') return true;
+    if (raw === '0' || raw === 'false') return false;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function writeStoredPencilOnlyPreference(enabled: boolean): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    window.localStorage.setItem(PENCIL_ONLY_STORAGE_KEY, enabled ? '1' : '0');
+  } catch {
+    // Ignore storage quota / privacy failures
+  }
+}
+
+export interface NativePencilActionState<TTool extends string> {
+  action: NativePencilAction;
+  activeTool: TTool;
+  previousTool: TTool;
+  previousNonEraserTool: TTool;
+  dockCollapsed: boolean;
+  colorPickerOpen: boolean;
+  toolOptionsOpen: boolean;
+}
+
+export type NativePencilActionEffect<TTool extends string> =
+  | { type: 'selectTool'; tool: TTool }
+  | { type: 'toggleColorPicker' }
+  | { type: 'toggleToolOptions' }
+  | { type: 'closePopovers' }
+  | { type: 'expandAndOpenColorPicker' };
+
+/**
+ * Maps an iPadOS UIPencilInteraction action (double-tap or squeeze) and current UI state
+ * into a deterministic app command.
+ */
+export function resolveNativePencilAction<TTool extends string>(
+  state: NativePencilActionState<TTool>,
+): NativePencilActionEffect<TTool> {
+  switch (state.action) {
+    case 'switchEraser':
+      return {
+        type: 'selectTool',
+        tool: (state.activeTool === 'eraser' ? state.previousNonEraserTool : 'eraser') as TTool,
+      };
+    case 'switchPrevious':
+      return {
+        type: 'selectTool',
+        tool:
+          state.previousTool !== state.activeTool
+            ? state.previousTool
+            : ((state.activeTool === 'eraser' ? state.previousNonEraserTool : 'eraser') as TTool),
+      };
+    case 'showColorPalette':
+      return state.dockCollapsed ? { type: 'expandAndOpenColorPicker' } : { type: 'toggleColorPicker' };
+    case 'showInkAttributes':
+      return state.activeTool === 'fill'
+        ? { type: 'toggleColorPicker' }
+        : { type: 'toggleToolOptions' };
+    case 'showContextualPalette':
+      if (state.dockCollapsed) return { type: 'expandAndOpenColorPicker' };
+      if (state.colorPickerOpen || state.toolOptionsOpen) return { type: 'closePopovers' };
+      return state.activeTool === 'fill'
+        ? { type: 'toggleColorPicker' }
+        : { type: 'toggleToolOptions' };
+  }
+}

@@ -57,7 +57,6 @@ import {
   computePopoverStyleForDock,
   detectDockEdgeForDrag,
   detectDockEdgeForPoint,
-  DOCK_BEZEL_MIN_PUSH_PX,
   DOCK_EDGE_FLIP_PRESSURE_PX,
 } from '../dockLayout';
 import {
@@ -95,8 +94,10 @@ import {
   createSeededRng,
   getStrokePreviewDiameterPx,
   INK_DEFAULT_SPEED,
+  INK_NIB_ANGLE,
   MARKER_CHISEL_ANGLE,
   MARKER_CHISEL_ASPECT,
+  resolveNibAngle,
   samplePaperTooth,
 } from '../strokeRenderer';
 import {
@@ -109,7 +110,17 @@ import {
   isBlankSheetId,
   SHEET_CATEGORIES,
 } from '../../types/sheets';
-import { humanizeFilename, inferTcgCardCropPreset, parsePackSourceUrl } from '../customPacks';
+import {
+  buildCustomTemplateTitle,
+  CUSTOM_TEMPLATES_CATEGORY_ID,
+  CUSTOM_TEMPLATES_CATEGORY_LABEL,
+  humanizeFilename,
+  inferTcgCardCropPreset,
+  parsePackSourceUrl,
+  removeSheetFromCustomCategory,
+  updateSheetInCustomCategory,
+  upsertCustomTemplateInCategories,
+} from '../customPacks';
 import {
   extractFileFromClipboardData,
   extractImageUrlFromTransfer,
@@ -128,6 +139,7 @@ import {
   isPalmLikeTouch,
   PALM_CONTACT_PX,
   PEN_LOCKOUT_MS,
+  resolveNativePencilAction,
   shouldDismissPopoversOnOutsidePointerDown,
   shouldIgnoreControlTouch,
   shouldSuppressCanvasTouch,
@@ -1279,17 +1291,20 @@ describe('PNG embedded stroke data', () => {
     expect(detectDockEdgeForPoint(512, 70, vp, 'left')).toBe('top');
     expect(detectDockEdgeForPoint(512, 740, vp, 'right')).toBe('bottom');
     // Bar must touch the side AND pointer must enter the edge band; corners stay stable with zero oscillation
-    // Bumping right edge while pointer is still on the left handle stays horizontal (no 700px teleport!)
-    expect(detectDockEdgeForDrag(312, 350, 700, 66, 330, 383, vp, 'bottom')).toBe('bottom');
-    // Pushing pointer to the right edge flips cleanly to vertical right
-    expect(detectDockEdgeForDrag(312, 350, 700, 66, 995, 383, vp, 'bottom')).toBe('right');
+    // Floating mid-canvas never flips cross-orientation before touching a side
+    expect(detectDockEdgeForDrag(120, 420, 700, 66, 200, 453, vp, 'bottom')).toBe('bottom');
+    expect(detectDockEdgeForDrag(200, 140, 66, 560, 233, 200, vp, 'left')).toBe('left');
+    // Touching left/right side while closer to side flips to vertical; touching top/bottom while closer to top/bottom flips to horizontal
+    expect(detectDockEdgeForDrag(12, 350, 700, 66, 200, 383, vp, 'bottom')).toBe('left');
+    expect(detectDockEdgeForDrag(312, 350, 700, 66, 820, 383, vp, 'bottom')).toBe('right');
+    expect(detectDockEdgeForDrag(12, 56, 66, 560, 500, 140, vp, 'left')).toBe('top');
+    expect(detectDockEdgeForDrag(12, 196, 66, 560, 500, 660, vp, 'left')).toBe('bottom');
+    // Sliding along the bottom edge into the left wall stays horizontal (closer to bottom than left)
+    expect(detectDockEdgeForDrag(12, 690, 700, 66, 320, 720, vp, 'bottom')).toBe('bottom');
+    // Sliding along the left wall into the bottom edge stays vertical (closer to left than bottom)
+    expect(detectDockEdgeForDrag(12, 196, 66, 560, 45, 500, vp, 'left')).toBe('left');
     // Wall pressure: pushing the horizontal bar's right edge firmly against the right wall flips
-    // vertical even when the cursor is still on the far-left drag handle (330px vs 1012px edge)
-    expect(
-      detectDockEdgeForDrag(312, 350, 700, 66, 330, 383, vp, 'bottom', {
-        right: DOCK_EDGE_FLIP_PRESSURE_PX - 10,
-      }),
-    ).toBe('bottom');
+    // vertical even when the cursor is still on the far-left drag handle
     expect(
       detectDockEdgeForDrag(312, 350, 700, 66, 330, 383, vp, 'bottom', {
         right: DOCK_EDGE_FLIP_PRESSURE_PX,
@@ -1299,24 +1314,9 @@ describe('PNG embedded stroke data', () => {
     // horizontal even while grabbing the top drag handle
     expect(
       detectDockEdgeForDrag(946, 196, 66, 560, 975, 210, vp, 'right', {
-        bottom: DOCK_EDGE_FLIP_PRESSURE_PX - 12,
-      }),
-    ).toBe('right');
-    expect(
-      detectDockEdgeForDrag(946, 196, 66, 560, 975, 210, vp, 'right', {
         bottom: DOCK_EDGE_FLIP_PRESSURE_PX,
       }),
     ).toBe('bottom');
-    // Near-handle bezel press: grabbing the left handle of a horizontal bar and pressing into the
-    // left screen edge flips vertical once minimum bezel push is reached (even when screen edge limits overscroll)
-    expect(
-      detectDockEdgeForDrag(12, 350, 700, 66, 18, 383, vp, 'bottom', { left: 4 }),
-    ).toBe('bottom');
-    expect(
-      detectDockEdgeForDrag(12, 350, 700, 66, 18, 383, vp, 'bottom', {
-        left: DOCK_BEZEL_MIN_PUSH_PX,
-      }),
-    ).toBe('left');
     // Corner stability under wall pressure: pushing harder down than right keeps horizontal bottom
     expect(
       detectDockEdgeForDrag(312, 690, 700, 66, 600, 720, vp, 'bottom', {
@@ -1333,20 +1333,18 @@ describe('PNG embedded stroke data', () => {
         bottom: 40,
       }),
     ).toEqual({ edge: 'right', ratio: 0.5 });
-    // Dragging into bottom-right corner keeps current orientation (no ping-pong)
+    // Dragging into bottom-right corner keeps current orientation (diagonal hysteresis prevents ping-pong)
     expect(detectDockEdgeForDrag(312, 690, 700, 66, 1002, 748, vp, 'bottom')).toBe('bottom');
     expect(detectDockEdgeForDrag(946, 196, 66, 560, 1002, 748, vp, 'right')).toBe('right');
-    // Vertical bar touching opposite side immediately inverts left <-> right
-    expect(detectDockEdgeForDrag(946, 100, 66, 560, 975, 380, vp, 'left')).toBe('right');
-    expect(detectDockEdgeForDrag(12, 100, 66, 560, 45, 380, vp, 'right')).toBe('left');
-    // Horizontal bar touching top immediately inverts bottom -> top
-    expect(detectDockEdgeForDrag(160, 56, 700, 66, 510, 88, vp, 'bottom')).toBe('top');
-    // Vertical bar pushed into top/bottom edge band flips cleanly to horizontal
-    expect(detectDockEdgeForDrag(12, 56, 66, 560, 400, 72, vp, 'left')).toBe('top');
-    expect(detectDockEdgeForDrag(12, 196, 66, 560, 400, 744, vp, 'left')).toBe('bottom');
+    // Vertical bar flips left <-> right when dragged past horizontal center of the screen
+    expect(detectDockEdgeForDrag(600, 100, 66, 560, 633, 380, vp, 'left')).toBe('right');
+    expect(detectDockEdgeForDrag(350, 100, 66, 560, 383, 380, vp, 'right')).toBe('left');
+    // Horizontal bar flips bottom <-> top when dragged past vertical center of the screen
+    expect(detectDockEdgeForDrag(160, 260, 700, 66, 510, 293, vp, 'bottom')).toBe('top');
+    expect(detectDockEdgeForDrag(160, 480, 700, 66, 510, 513, vp, 'top')).toBe('bottom');
 
-    // Dragging collapsed bubble into extreme bottom-right corner and expanding clamps cleanly inside viewport
-    const cornerAnchor = anchorFromDragCenter(1018, 760, vp, 'bottom', true);
+    // Dragging collapsed bubble into extreme bottom-right corner clamps cleanly inside viewport
+    const cornerAnchor = anchorFromDragCenter(1018, 420, vp, 'bottom', true);
     expect(cornerAnchor.edge).toBe('right');
     expect(cornerAnchor.orientation).toBe('vertical');
     const expandedRect = computeClampedDockRect(cornerAnchor, 68, 620, vp);
@@ -1373,7 +1371,7 @@ describe('PNG embedded stroke data', () => {
     expect(still.primaryGain).toBe(0);
     expect(still.secondaryGain).toBe(0);
 
-    // Distinct spectral characters: eraser < crayon < marker < pencil < pen
+    // Distinct spectral characters: eraser < crayon < marker < pen < pencil (wet ink glides softer & warmer than dry graphite)
     const eraser = computeStrokeAcousticTargets(StrokeTool.ERASER, 400, 0.6, 0.025);
     const crayon = computeStrokeAcousticTargets(StrokeTool.CRAYON, 400, 0.6, 0.025);
     const marker = computeStrokeAcousticTargets(StrokeTool.MARKER, 400, 0.6, 0.025);
@@ -1382,8 +1380,9 @@ describe('PNG embedded stroke data', () => {
 
     expect(eraser.primaryFreq).toBeLessThan(crayon.primaryFreq);
     expect(crayon.primaryFreq).toBeLessThan(marker.primaryFreq);
-    expect(marker.primaryFreq).toBeLessThan(pencil.primaryFreq);
-    expect(pencil.primaryFreq).toBeLessThan(pen.primaryFreq);
+    expect(marker.primaryFreq).toBeLessThan(pen.primaryFreq);
+    expect(pen.primaryFreq).toBeLessThan(pencil.primaryFreq);
+    expect(pen.primaryGain).toBeLessThan(pencil.primaryGain * 0.6);
 
     // Faster strokes and higher pressure increase brightness, texture rate, & volume noticeably
     const slowPencil = computeStrokeAcousticTargets(StrokeTool.PENCIL, 120, 0.4, 0.015);
@@ -1663,13 +1662,24 @@ describe('Apple Pencil only mode & wrist-rejection interaction rules', () => {
       shouldIgnoreControlTouch({
         pencilOnly: true,
         pointerType: 'touch',
-        width: 20,
-        height: 20,
+        width: 72,
+        height: 72,
         penActive: false,
         lastPenUpAt: 1000,
         now: 1000 + PEN_LOCKOUT_MS + 50,
       }),
     ).toBe(false);
+    expect(
+      shouldIgnoreControlTouch({
+        pencilOnly: true,
+        pointerType: 'touch',
+        width: 110,
+        height: 110,
+        penActive: false,
+        lastPenUpAt: 0,
+        now: 1000,
+      }),
+    ).toBe(true);
   });
 
   it('maps pointer-driven range slider positions cleanly to stepped brush size and opacity values', () => {
@@ -1995,5 +2005,167 @@ describe('Marching Squares Bezier line-art vectorization', () => {
     for (const [cat, count] of counts.entries()) {
       expect(count, `category ${cat} overrepresented in top 18`).toBeLessThanOrEqual(3);
     }
+  });
+
+  it('resolves native Apple Pencil double-tap, squeeze, and barrel-roll nib angles cleanly', () => {
+    // Double-tap switchEraser toggles between active tool and eraser
+    expect(
+      resolveNativePencilAction({
+        action: 'switchEraser',
+        activeTool: 'pencil',
+        previousTool: 'fill',
+        previousNonEraserTool: 'pencil',
+        dockCollapsed: false,
+        colorPickerOpen: false,
+        toolOptionsOpen: false,
+      }),
+    ).toEqual({ type: 'selectTool', tool: 'eraser' });
+    expect(
+      resolveNativePencilAction({
+        action: 'switchEraser',
+        activeTool: 'eraser',
+        previousTool: 'pencil',
+        previousNonEraserTool: 'pencil',
+        dockCollapsed: false,
+        colorPickerOpen: false,
+        toolOptionsOpen: false,
+      }),
+    ).toEqual({ type: 'selectTool', tool: 'pencil' });
+
+    // Switch previous toggles between any two recent tools
+    expect(
+      resolveNativePencilAction({
+        action: 'switchPrevious',
+        activeTool: 'marker',
+        previousTool: 'pen',
+        previousNonEraserTool: 'marker',
+        dockCollapsed: false,
+        colorPickerOpen: false,
+        toolOptionsOpen: false,
+      }),
+    ).toEqual({ type: 'selectTool', tool: 'pen' });
+
+    // Squeeze contextual palette expands collapsed dock, closes open popovers, or opens options
+    expect(
+      resolveNativePencilAction({
+        action: 'showContextualPalette',
+        activeTool: 'pen',
+        previousTool: 'pencil',
+        previousNonEraserTool: 'pen',
+        dockCollapsed: true,
+        colorPickerOpen: false,
+        toolOptionsOpen: false,
+      }),
+    ).toEqual({ type: 'expandAndOpenColorPicker' });
+    expect(
+      resolveNativePencilAction({
+        action: 'showContextualPalette',
+        activeTool: 'pen',
+        previousTool: 'pencil',
+        previousNonEraserTool: 'pen',
+        dockCollapsed: false,
+        colorPickerOpen: true,
+        toolOptionsOpen: false,
+      }),
+    ).toEqual({ type: 'closePopovers' });
+    expect(
+      resolveNativePencilAction({
+        action: 'showContextualPalette',
+        activeTool: 'pen',
+        previousTool: 'pencil',
+        previousNonEraserTool: 'pen',
+        dockCollapsed: false,
+        colorPickerOpen: false,
+        toolOptionsOpen: false,
+      }),
+    ).toEqual({ type: 'toggleToolOptions' });
+
+    // Barrel roll rotates Ink Pen & Marker nib angles cleanly and round-trips through Protobuf
+    expect(resolveNibAngle(INK_NIB_ANGLE, 0)).toBe(INK_NIB_ANGLE);
+    expect(resolveNibAngle(INK_NIB_ANGLE, 90)).toBeCloseTo(INK_NIB_ANGLE + Math.PI / 2, 5);
+    const defaultNib = computeInkNibOffset(10, 0, 10);
+    const rolledNib = computeInkNibOffset(10, 0, 10, undefined, resolveNibAngle(INK_NIB_ANGLE, 90));
+    expect(Math.hypot(rolledNib.x - defaultNib.x, rolledNib.y - defaultNib.y)).toBeGreaterThan(2);
+
+    const art = createNewArtwork({ sheetId: 'squirrel', sheetTitle: 'Squirrel' });
+    art.operations.push(
+      createStrokeOp({
+        tool: StrokeTool.PEN,
+        color: '#18181B',
+        opacity: 1,
+        size: 0.02,
+        seed: 7,
+        points: [
+          { x: 0.2, y: 0.2, pressure: 0.7, tilt: 0.1, dtMs: 0, twist: 45 },
+          { x: 0.4, y: 0.4, pressure: 0.7, tilt: 0.1, dtMs: 16, twist: 135 },
+        ],
+      }),
+    );
+    const roundTripped = decodeArtwork(encodeArtwork(art));
+    const op = roundTripped.operations[0].action;
+    expect(op.case).toBe('stroke');
+    if (op.case === 'stroke') {
+      expect(op.value.points[0].twist).toBeCloseTo(45, 2);
+      expect(op.value.points[1].twist).toBeCloseTo(135, 2);
+    }
+  });
+
+  it('builds collision-free titles and upserts custom coloring page templates into My Pages', () => {
+    expect(buildCustomTemplateTitle('Blank Page', true, [])).toBe('My Drawing');
+    expect(buildCustomTemplateTitle('Blank Page', true, ['My Drawing'])).toBe('My Drawing 2');
+    expect(buildCustomTemplateTitle('Friendly Fox', false, [])).toBe('Friendly Fox Template');
+    expect(
+      buildCustomTemplateTitle('Friendly Fox', false, ['Friendly Fox Template']),
+    ).toBe('Friendly Fox Template 2');
+
+    const first = upsertCustomTemplateInCategories(
+      [],
+      {
+        id: 't1',
+        title: 'My Drawing',
+        difficulty: 'medium',
+        svgUrl: '',
+        inlineSvg: '<svg viewBox="0 0 100 100"></svg>',
+      },
+      1000,
+    );
+    expect(first.updatedCategory.id).toBe(CUSTOM_TEMPLATES_CATEGORY_ID);
+    expect(first.updatedCategory.label).toBe(CUSTOM_TEMPLATES_CATEGORY_LABEL);
+    expect(first.nextCategories).toHaveLength(1);
+    expect(first.updatedCategory.sheets.map((s) => s.id)).toEqual(['t1']);
+
+    const second = upsertCustomTemplateInCategories(
+      first.nextCategories,
+      {
+        id: 't2',
+        title: 'My Drawing 2',
+        difficulty: 'medium',
+        svgUrl: '',
+        inlineSvg: '<svg viewBox="0 0 100 100"></svg>',
+      },
+      2000,
+    );
+    expect(second.nextCategories).toHaveLength(1);
+    expect(second.updatedCategory.sheets.map((s) => s.id)).toEqual(['t2', 't1']);
+
+    const afterEdit = updateSheetInCustomCategory(
+      second.nextCategories,
+      CUSTOM_TEMPLATES_CATEGORY_ID,
+      't1',
+      { title: 'Renamed Template' },
+      2500,
+    );
+    expect(afterEdit.updatedCategory?.sheets.find((s) => s.id === 't1')?.title).toBe(
+      'Renamed Template',
+    );
+
+    const afterDelete = removeSheetFromCustomCategory(
+      afterEdit.nextCategories,
+      CUSTOM_TEMPLATES_CATEGORY_ID,
+      't2',
+      3000,
+    );
+    expect(afterDelete.updatedCategory?.sheets.map((s) => s.id)).toEqual(['t1']);
+    expect(afterDelete.nextCategories).toHaveLength(1);
   });
 });

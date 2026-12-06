@@ -990,13 +990,18 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         const pressure = e.pressure > 0 ? clamp(e.pressure, 0.08, 1) : 0.55;
         const tiltMag = Math.hypot(e.tiltX || 0, e.tiltY || 0);
         const tilt = clamp((tiltMag - 12) / 50, 0, 1);
-        return { pressure, tilt };
+        const rawTwist = Number.isFinite(e.twist) && e.twist > 0 ? e.twist : 0;
+        const twist =
+          rawTwist > 0
+            ? (((rawTwist - (viewRef.current.rotation * 180) / Math.PI) % 360) + 360) % 360
+            : 0;
+        return { pressure, tilt, twist };
       }
       if (e.pointerType === 'touch') {
         const pressure = e.pressure > 0 && e.pressure !== 0.5 ? clamp(e.pressure, 0.2, 1) : 0.65;
-        return { pressure, tilt: 0 };
+        return { pressure, tilt: 0, twist: 0 };
       }
-      return { pressure: 0.65, tilt: 0 };
+      return { pressure: 0.65, tilt: 0, twist: 0 };
     };
 
     const zoomByFactor = useCallback(
@@ -1261,6 +1266,11 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         brushCursorPosRef.current = { x, y };
         brushCursorVisibleRef.current = true;
         el.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+        const hoverTwist =
+          native.pointerType === 'pen' && Number.isFinite(native.twist) && native.twist > 0
+            ? native.twist
+            : 0;
+        el.style.setProperty('--nib-twist', `${hoverTwist.toFixed(1)}deg`);
         el.style.opacity = '1';
       },
       [showBrushCursor, hideBrushCursor],
@@ -1460,7 +1470,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
 
       // FREEHAND / TRACE MODE: direct GPU-layered Apple Pencil & touch stroke
       e.currentTarget.setPointerCapture(native.pointerId);
-      const { pressure, tilt } = extractPressureAndTilt(native);
+      const { pressure, tilt, twist } = extractPressureAndTilt(native);
       const seed = (Math.floor(Math.random() * 0xffffffff) >>> 0) || 1;
       const rng = createSeededRng(seed);
       const firstTime = native.timeStamp > 0 ? native.timeStamp : performance.now();
@@ -1470,6 +1480,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         pressure,
         tilt,
         dtMs: 0,
+        twist,
       };
 
       const scratchEl = scratchCanvasRef.current;
@@ -1662,15 +1673,24 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         return;
       }
 
-      if (eyedropperPointerRef.current === native.pointerId && engineRef.current) {
-        const coords = clientToCanvas(native.clientX, native.clientY);
-        if (coords && coords.inside) {
-          const sampled = engineRef.current.sampleColorAt(coords.px, coords.py);
-          const nextLoupe = { x: native.clientX, y: native.clientY, hex: sampled };
-          loupeRef.current = nextLoupe;
-          setLoupe(nextLoupe);
+      if (eyedropperActive && engineRef.current) {
+        const isDraggingEyedropper = eyedropperPointerRef.current === native.pointerId;
+        const isHoveringEyedropper =
+          eyedropperPointerRef.current === null &&
+          (native.pointerType === 'mouse' || native.pointerType === 'pen');
+        if (isDraggingEyedropper || isHoveringEyedropper) {
+          const coords = clientToCanvas(native.clientX, native.clientY);
+          if (coords && coords.inside) {
+            const sampled = engineRef.current.sampleColorAt(coords.px, coords.py);
+            const nextLoupe = { x: native.clientX, y: native.clientY, hex: sampled };
+            loupeRef.current = nextLoupe;
+            setLoupe(nextLoupe);
+          } else if (isHoveringEyedropper && loupeRef.current) {
+            loupeRef.current = null;
+            setLoupe(null);
+          }
+          return;
         }
-        return;
       }
 
       // Active Freehand / Trace stroke: queue coalesced 120Hz Apple Pencil events & flush once per rAF
@@ -1715,14 +1735,14 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         );
         if (movePx < 0.75) return;
 
-        const { pressure, tilt } = extractPressureAndTilt(ev);
+        const { pressure, tilt, twist } = extractPressureAndTilt(ev);
         active.points.length = active.straightAnchorIndex + 1;
         const distFromAnchorPx = Math.hypot(
           (snapped.x - anchor.x) * lineArt.width,
           (snapped.y - anchor.y) * lineArt.height,
         );
         if (distFromAnchorPx >= 1.0) {
-          active.points.push({ x: snapped.x, y: snapped.y, pressure, tilt, dtMs: 0 });
+          active.points.push({ x: snapped.x, y: snapped.y, pressure, tilt, dtMs: 0, twist });
         }
 
         const dtMs = clamp(batchNow - active.lastPointTime, 1, 250);
@@ -1765,8 +1785,8 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         const dtMs = clamp(evTime - active.lastPointTime, 1, 250);
         active.lastPointTime = evTime;
 
-        const { pressure, tilt } = extractPressureAndTilt(ev);
-        active.points.push({ x: nx, y: ny, pressure, tilt, dtMs });
+        const { pressure, tilt, twist } = extractPressureAndTilt(ev);
+        active.points.push({ x: nx, y: ny, pressure, tilt, dtMs, twist });
         batchDistPx += distPx;
         batchDtMs += dtMs;
         lastPressure = pressure;
@@ -1948,6 +1968,10 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         onPointerLeave={() => {
           brushCursorPosRef.current = null;
           hideBrushCursor();
+          if (eyedropperPointerRef.current === null && loupeRef.current) {
+            loupeRef.current = null;
+            setLoupe(null);
+          }
         }}
       >
         {loading && (
@@ -2154,9 +2178,9 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
                     borderRadius: isMarkerChiselCursor ? '24%' : undefined,
                     backgroundColor: cursorFillColor,
                     transform: isInkNibCursor
-                      ? `translate(-50%, -50%) rotate(${((INK_NIB_ANGLE * 180) / Math.PI).toFixed(1)}deg)`
+                      ? `translate(-50%, -50%) rotate(calc(${((INK_NIB_ANGLE * 180) / Math.PI).toFixed(1)}deg + var(--nib-twist, 0deg)))`
                       : isMarkerChiselCursor
-                        ? `translate(-50%, -50%) rotate(${((MARKER_CHISEL_ANGLE * 180) / Math.PI).toFixed(1)}deg)`
+                        ? `translate(-50%, -50%) rotate(calc(${((MARKER_CHISEL_ANGLE * 180) / Math.PI).toFixed(1)}deg + var(--nib-twist, 0deg)))`
                         : 'translate(-50%, -50%)',
                   }}
                 />
@@ -2167,12 +2191,12 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         )}
 
         {/* Live Eyedropper Loupe */}
-        {loupe && (
+        {eyedropperActive && loupe && (
           <div
             className="eyedropper-loupe"
             style={{
-              left: loupe.x,
-              top: loupe.y,
+              left: Math.max(40, loupe.x),
+              top: Math.max(92, loupe.y),
               backgroundColor: loupe.hex,
             }}
           >

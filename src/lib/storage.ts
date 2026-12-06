@@ -328,7 +328,7 @@ export function createStrokeOp(params: {
   opacity: number;
   size: number;
   seed: number;
-  points: { x: number; y: number; pressure: number; tilt: number; dtMs?: number }[];
+  points: { x: number; y: number; pressure: number; tilt: number; dtMs?: number; twist?: number }[];
 }): DrawingOperation {
   return create(DrawingOperationSchema, {
     id: generateId(),
@@ -348,6 +348,7 @@ export function createStrokeOp(params: {
             pressure: pt.pressure,
             tilt: pt.tilt,
             dtMs: pt.dtMs ?? 0,
+            twist: pt.twist ?? 0,
           }),
         ),
       }),

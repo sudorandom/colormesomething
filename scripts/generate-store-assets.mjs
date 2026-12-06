@@ -789,7 +789,7 @@ async function captureViewportSuite(cdp, baseUrl, profile) {
     cdp,
     `(() => {
       const btns = Array.from(document.querySelectorAll('button'));
-      const replay = btns.find((el) => /replay steps/i.test(el.textContent || ''));
+      const replay = btns.find((el) => /^replay/i.test((el.textContent || '').trim()));
       if (replay) {
         replay.click();
         return true;
@@ -1029,7 +1029,7 @@ async function captureViewportSuite(cdp, baseUrl, profile) {
   await evalJs(
     cdp,
     `(() => {
-      const tabs = Array.from(document.querySelectorAll('.gallery-tab'));
+      const tabs = Array.from(document.querySelectorAll('.gallery-view .gallery-tab'));
       const bookTab = tabs.find((el) => /my book/i.test(el.textContent || ''));
       if (bookTab) bookTab.click();
     })()`,

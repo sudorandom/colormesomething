@@ -41,7 +41,7 @@ export async function resolveSheetSvgText(
   if (cached) return cached;
 
   let svgText: string;
-  if (/^https?:\/\//i.test(svgUrl)) {
+  if (/^https?:\/\//i.test(svgUrl) || /^data:image\/(?!svg\+xml)/i.test(svgUrl)) {
     const remote = await fetchRemoteSheetAsLineArt(svgUrl, cropPreset);
     svgText = remote.svg;
   } else {
@@ -2144,6 +2144,13 @@ export function fetchRemoteSheetAsLineArt(
   if (existing) return existing;
 
   const promise = (async () => {
+    // Raster data URL (e.g. saved full-color custom template): convert dynamically with latest algorithm
+    if (/^data:image\/(?!svg\+xml)/i.test(url)) {
+      const img = await loadImage(url);
+      const crop = cropPreset && cropPreset !== 'none' ? CARD_CROP_RECTS[cropPreset] : undefined;
+      return convertRasterImageToLineArtSvg(img, crop);
+    }
+
     const res = await fetch(url);
     if (!res.ok) {
       throw new Error(`HTTP ${res.status}`);
