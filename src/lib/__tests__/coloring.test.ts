@@ -23,8 +23,11 @@ import {
   trackActiveSheetUsage,
 } from '../analytics';
 import {
+  advancePinchRotation,
   canvasToStagePoint,
   computePinchRotateView,
+  createPinchRotationState,
+  PINCH_ROTATION_MIN_DIST_PX,
   rotateViewAroundPivot,
   snapCardinalAngle,
   stageToCanvasPoint,
@@ -771,6 +774,23 @@ describe('Color and deterministic RNG helpers', () => {
     const afterCanvas = stageToCanvasPoint(485, 365, nextView);
     expect(afterCanvas.px).toBeCloseTo(beforeCanvas.px, 4);
     expect(afterCanvas.py).toBeCloseTo(beforeCanvas.py, 4);
+
+    // Pinch rotation guardrails: tight pinch crossing, 180-deg flip spikes, and mild wrist twist stay upright
+    const state = createPinchRotationState(0, 0, 140);
+    // 10 deg natural wrist drift while zooming stays locked at 0
+    expect(advancePinchRotation(state, (10 * Math.PI) / 180, 120)).toBe(0);
+    // Tight pinch (< 48px) crossing over by 180 deg never flips upside down
+    expect(advancePinchRotation(state, Math.PI, PINCH_ROTATION_MIN_DIST_PX - 12)).toBe(0);
+    expect(advancePinchRotation(state, Math.PI, 120)).toBe(0);
+    // Sudden single-frame 180 deg angle jump (e.g. swapped finger vector) is rejected
+    expect(advancePinchRotation(state, 0, 120)).toBe(0);
+    // Intentional smooth rotation past 14 deg unlocks cleanly without jumping
+    // (+10 deg prior drift + 40 deg smooth twist = 50 deg accumulated, minus 14 deg deadzone = 36 deg)
+    let rot = 0;
+    for (let deg = 5; deg <= 40; deg += 5) {
+      rot = advancePinchRotation(state, (deg * Math.PI) / 180, 140);
+    }
+    expect(rot).toBeCloseTo((36 * Math.PI) / 180, 4);
 
     // Resetting rotation around a pivot keeps that pivot's canvas point stationary
     const straightened = rotateViewAroundPivot(nextView, 0, 500, 400);

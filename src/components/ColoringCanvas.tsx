@@ -13,13 +13,15 @@ import {
 import { ReplayTimeline } from './ReplayTimeline';
 import { clamp, hexToRgb } from '../lib/color';
 import {
+  advancePinchRotation,
   computePinchRotateView,
+  createPinchRotationState,
   normalizeAngle,
-  ROTATION_UNLOCK_RAD,
   rotateViewAroundPivot,
   snapCardinalAngle,
   stageToCanvasPoint,
   type CanvasView,
+  type PinchRotationState,
 } from '../lib/canvasTransform';
 import { getCachedLineArt, prepareLineArt, type PreparedLineArt } from '../lib/lineArt';
 import {
@@ -196,6 +198,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
     const activeStrokeRef = useRef<ActiveStrokeState | null>(null);
     const strokeRafRef = useRef<number | null>(null);
     const touchPointersRef = useRef<Map<number, GesturePoint>>(new Map());
+    const lastTouchTimeRef = useRef(0);
     const maxTouchCountRef = useRef(0);
     const gestureStartTimeRef = useRef(0);
     const wasMultiTouchRef = useRef(false);
@@ -209,13 +212,12 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       dynamicBoundary: boolean;
     } | null>(null);
     const pinchStartRef = useRef<{
+      pointerIds: [number, number];
       dist: number;
-      angle: number;
       midX: number;
       midY: number;
       startView: CanvasView;
-      rotationUnlocked: boolean;
-      angleOffset: number;
+      rotationState: PinchRotationState;
     } | null>(null);
     const panDragRef = useRef<{
       pointerId: number;
@@ -972,46 +974,49 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
 
       let gestureStartView: CanvasView | null = null;
       let gestureStartScale = 1;
-      let gestureStartRotationDeg = 0;
       let gestureStartX = 0;
       let gestureStartY = 0;
-      let gestureRotationUnlocked = false;
-      let gestureAngleOffset = 0;
+      let gestureRotationState: PinchRotationState | null = null;
       let wheelRotateRaw = 0;
       let wheelRotateLastTime = 0;
 
+      const isRecentTouch = () =>
+        touchPointersRef.current.size > 0 || performance.now() - lastTouchTimeRef.current < 800;
+
       const onGestureStart = (e: Event) => {
         e.preventDefault();
+        // On iPad/iOS touchscreens, pointer events handle pinch/rotate/pan; ignore WebKit
+        // gesture events so trailing gesturechange events after pointerup can never flip the view.
+        if (isRecentTouch()) {
+          gestureStartView = null;
+          gestureRotationState = null;
+          return;
+        }
         const ge = e as SafariGestureEvent;
         const rect = stage.getBoundingClientRect();
         gestureStartView = { ...viewRef.current };
         gestureStartScale = ge.scale ?? 1;
-        gestureStartRotationDeg = ge.rotation ?? 0;
+        const startAngleRad = ((ge.rotation ?? 0) * Math.PI) / 180;
         gestureStartX = ge.clientX !== undefined ? ge.clientX - rect.left : rect.width * 0.5;
         gestureStartY = ge.clientY !== undefined ? ge.clientY - rect.top : rect.height * 0.5;
-        gestureRotationUnlocked = Math.abs(viewRef.current.rotation) > 0.001;
-        gestureAngleOffset = 0;
+        gestureRotationState = createPinchRotationState(viewRef.current.rotation, startAngleRad, 100);
       };
 
       const onGestureChange = (e: Event) => {
         e.preventDefault();
-        // On iPad/iOS touchscreens, 2-finger pointermove already handles pinch/rotate/pan.
-        // On macOS Safari, trackpad pinch+rotate fires gesturechange with no active touch pointers.
-        if (touchPointersRef.current.size > 0 || !gestureStartView) return;
+        if (isRecentTouch() || !gestureStartView || !gestureRotationState) {
+          gestureStartView = null;
+          gestureRotationState = null;
+          return;
+        }
         const ge = e as SafariGestureEvent;
         const rect = stage.getBoundingClientRect();
         const cx = ge.clientX !== undefined ? ge.clientX - rect.left : gestureStartX;
         const cy = ge.clientY !== undefined ? ge.clientY - rect.top : gestureStartY;
 
         const currScale = ge.scale ?? 1;
-        const rawDeltaRad = (((ge.rotation ?? 0) - gestureStartRotationDeg) * Math.PI) / 180;
-        if (!gestureRotationUnlocked && Math.abs(rawDeltaRad) >= ROTATION_UNLOCK_RAD) {
-          gestureRotationUnlocked = true;
-          gestureAngleOffset = Math.sign(rawDeltaRad) * ROTATION_UNLOCK_RAD;
-        }
-        const nextRotation = gestureRotationUnlocked
-          ? snapCardinalAngle(gestureStartView.rotation + (rawDeltaRad - gestureAngleOffset))
-          : gestureStartView.rotation;
+        const currAngleRad = ((ge.rotation ?? 0) * Math.PI) / 180;
+        const nextRotation = advancePinchRotation(gestureRotationState, currAngleRad, 100);
 
         const minScale = Math.min(0.22, fitScaleRef.current * 0.65);
         setView(
@@ -1033,14 +1038,17 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       const onGestureEnd = (e: Event) => {
         e.preventDefault();
         gestureStartView = null;
+        gestureRotationState = null;
       };
 
       const onTouchMove = (e: TouchEvent) => {
+        lastTouchTimeRef.current = performance.now();
         // Prevent Safari page bounce / native zoom whenever touching the canvas stage
         e.preventDefault();
       };
 
       const onTouchStartReconcile = (e: TouchEvent) => {
+        lastTouchTimeRef.current = performance.now();
         // OS ground truth: if only 1 physical finger is down, prune any stale ghost pointers
         if (e.touches.length === 1 && touchPointersRef.current.size > 1) {
           let newestId: number | null = null;
@@ -1063,6 +1071,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       };
 
       const onWindowTouchEndOrCancel = (e: TouchEvent) => {
+        lastTouchTimeRef.current = performance.now();
         // When zero physical fingers remain on screen, sweep any ghost pointer whose pointerup was dropped
         if (e.touches.length === 0 && touchPointersRef.current.size > 0) {
           resetTouchGestures();
@@ -1291,6 +1300,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           gestureStartTimeRef.current = now;
         }
 
+        lastTouchTimeRef.current = now;
         touchPointersRef.current.set(native.pointerId, {
           x: native.clientX,
           y: native.clientY,
@@ -1324,21 +1334,25 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           }
 
           if (touchPointersRef.current.size === 2 && stageRef.current) {
-            const pts = Array.from(touchPointersRef.current.values());
-            const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
-            const angle = Math.atan2(pts[1].y - pts[0].y, pts[1].x - pts[0].x);
+            const entries = Array.from(touchPointersRef.current.entries());
+            const [id0, p0] = entries[0];
+            const [id1, p1] = entries[1];
+            const dist = Math.hypot(p1.x - p0.x, p1.y - p0.y);
+            const angle = Math.atan2(p1.y - p0.y, p1.x - p0.x);
             const stageRect = stageRef.current.getBoundingClientRect();
-            const midX = (pts[0].x + pts[1].x) * 0.5 - stageRect.left;
-            const midY = (pts[0].y + pts[1].y) * 0.5 - stageRect.top;
+            const midX = (p0.x + p1.x) * 0.5 - stageRect.left;
+            const midY = (p0.y + p1.y) * 0.5 - stageRect.top;
             pinchStartRef.current = {
+              pointerIds: [id0, id1],
               dist: Math.max(8, dist),
-              angle,
               midX,
               midY,
               startView: { ...viewRef.current },
-              rotationUnlocked: Math.abs(viewRef.current.rotation) > 0.001,
-              angleOffset: 0,
+              rotationState: createPinchRotationState(viewRef.current.rotation, angle, dist),
             };
+          } else {
+            // Clear pinch anchor on 3+ fingers so dropping back to a different 2-finger pair re-anchors cleanly
+            pinchStartRef.current = null;
           }
           return;
         }
@@ -1558,24 +1572,37 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           return;
         }
 
-        if (touchPointersRef.current.size === 2 && pinchStartRef.current && stageRef.current) {
-          const pts = Array.from(touchPointersRef.current.values());
-          const dist = Math.max(8, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y));
-          const currAngle = Math.atan2(pts[1].y - pts[0].y, pts[1].x - pts[0].x);
+        if (touchPointersRef.current.size === 2 && stageRef.current) {
+          const entries = Array.from(touchPointersRef.current.entries());
+          const [id0, p0] = entries[0];
+          const [id1, p1] = entries[1];
+          const rawDist = Math.hypot(p1.x - p0.x, p1.y - p0.y);
+          const dist = Math.max(8, rawDist);
+          const currAngle = Math.atan2(p1.y - p0.y, p1.x - p0.x);
           const stageRect = stageRef.current.getBoundingClientRect();
-          const midX = (pts[0].x + pts[1].x) * 0.5 - stageRect.left;
-          const midY = (pts[0].y + pts[1].y) * 0.5 - stageRect.top;
+          const midX = (p0.x + p1.x) * 0.5 - stageRect.left;
+          const midY = (p0.y + p1.y) * 0.5 - stageRect.top;
 
           const start = pinchStartRef.current;
-          const rawDelta = normalizeAngle(currAngle - start.angle);
-          if (!start.rotationUnlocked && Math.abs(rawDelta) >= ROTATION_UNLOCK_RAD) {
-            start.rotationUnlocked = true;
-            start.angleOffset = Math.sign(rawDelta) * ROTATION_UNLOCK_RAD;
+          // If the active 2-finger pair changed (e.g. after a 3rd finger/palm lifted), re-anchor
+          // cleanly instead of comparing against a swapped or stale pointer vector.
+          if (
+            !start ||
+            start.pointerIds[0] !== id0 ||
+            start.pointerIds[1] !== id1
+          ) {
+            pinchStartRef.current = {
+              pointerIds: [id0, id1],
+              dist,
+              midX,
+              midY,
+              startView: { ...viewRef.current },
+              rotationState: createPinchRotationState(viewRef.current.rotation, currAngle, rawDist),
+            };
+            return;
           }
-          const nextRotation = start.rotationUnlocked
-            ? snapCardinalAngle(start.startView.rotation + (rawDelta - start.angleOffset))
-            : start.startView.rotation;
 
+          const nextRotation = advancePinchRotation(start.rotationState, currAngle, rawDist);
           const minScale = Math.min(0.22, fitScaleRef.current * 0.65);
           setView(
             computePinchRotateView({
@@ -1786,8 +1813,13 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         const moveDist = Math.hypot(info.x - info.startX, info.y - info.startY);
         touchPointersRef.current.delete(native.pointerId);
 
-        if (touchPointersRef.current.size < 2) {
+        if (touchPointersRef.current.size !== 2) {
           pinchStartRef.current = null;
+        } else if (pinchStartRef.current) {
+          const [id0, id1] = pinchStartRef.current.pointerIds;
+          if (!touchPointersRef.current.has(id0) || !touchPointersRef.current.has(id1)) {
+            pinchStartRef.current = null;
+          }
         }
 
         if (touchPointersRef.current.size === 0) {

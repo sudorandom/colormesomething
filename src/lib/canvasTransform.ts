@@ -7,8 +7,66 @@ export interface CanvasView {
   rotation: number; // radians
 }
 
-export const ROTATION_UNLOCK_RAD = (7 * Math.PI) / 180; // 7 deg deadzone from upright
+export const ROTATION_UNLOCK_RAD = (14 * Math.PI) / 180; // 14 deg deadzone from upright so pinch-zoom stays level
 export const ROTATION_SNAP_RAD = (5 * Math.PI) / 180; // 5 deg magnetic snap to 0/90/180/-90
+export const PINCH_ROTATION_MIN_DIST_PX = 48; // Freeze angle when fingers pinch tightly together to avoid 180 deg atan2 flips
+export const PINCH_ROTATION_MAX_STEP_RAD = (45 * Math.PI) / 180; // Reject impossible single-frame angle teleports
+
+export interface PinchRotationState {
+  startRotation: number;
+  lastAngle: number;
+  accumulatedDelta: number;
+  rotationUnlocked: boolean;
+  angleOffset: number;
+  anglePaused: boolean;
+}
+
+export function createPinchRotationState(
+  startRotation: number,
+  startAngle: number,
+  startDistPx: number,
+): PinchRotationState {
+  return {
+    startRotation,
+    lastAngle: startAngle,
+    accumulatedDelta: 0,
+    rotationUnlocked: Math.abs(startRotation) > 0.001,
+    angleOffset: 0,
+    anglePaused: startDistPx < PINCH_ROTATION_MIN_DIST_PX,
+  };
+}
+
+/**
+ * Incrementally advances pinch rotation from frame to frame while preventing
+ * 180-degree flips when fingers pinch close together or swap order.
+ */
+export function advancePinchRotation(
+  state: PinchRotationState,
+  currAngle: number,
+  currDistPx: number,
+): number {
+  if (currDistPx < PINCH_ROTATION_MIN_DIST_PX) {
+    state.anglePaused = true;
+  } else if (state.anglePaused) {
+    state.lastAngle = currAngle;
+    state.anglePaused = false;
+  } else {
+    const step = normalizeAngle(currAngle - state.lastAngle);
+    state.lastAngle = currAngle;
+    if (Math.abs(step) <= PINCH_ROTATION_MAX_STEP_RAD) {
+      state.accumulatedDelta += step;
+    }
+  }
+
+  if (!state.rotationUnlocked && Math.abs(state.accumulatedDelta) >= ROTATION_UNLOCK_RAD) {
+    state.rotationUnlocked = true;
+    state.angleOffset = Math.sign(state.accumulatedDelta) * ROTATION_UNLOCK_RAD;
+  }
+
+  return state.rotationUnlocked
+    ? snapCardinalAngle(state.startRotation + (state.accumulatedDelta - state.angleOffset))
+    : state.startRotation;
+}
 
 export function normalizeAngle(rad: number): number {
   let a = rad;
