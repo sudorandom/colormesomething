@@ -162,13 +162,19 @@ export function computeFloodFillRegion(
 }
 
 /**
- * Dynamic scanline flood-fill directly over the user's painted RGBA buffer (used in Trace mode).
+ * Dynamic scanline flood-fill over the user's painted RGBA buffer (used in both Color mode
+ * and Trace/Blank mode).
  *
+ * - When `boundaryMask` is provided (Color mode on a coloring sheet), pixels with
+ *   `boundaryMask[idx] !== 0` act as impassable printed outlines in addition to drawn strokes,
+ *   and the filled region always expands 1px into adjacent printed outline pixels so crisp
+ *   line-art overlays never show white or stale-color halos.
  * - If the tapped pixel is empty/transparent (`alpha < 85`), discovers the connected empty interior
- *   bounded by the user's own hand-drawn strokes, expands 2px under anti-aliased stroke fringes,
- *   and returns `compositeMode: 'destination-over'` so the fill slips cleanly UNDER drawn outlines.
+ *   bounded by printed outlines and/or hand-drawn strokes, expands 2px under anti-aliased stroke
+ *   fringes, and returns `compositeMode: 'destination-over'` so the fill slips cleanly UNDER drawn ink.
  * - If the tapped pixel is already painted (`alpha >= 85`), discovers the contiguous same-color
- *   region within color tolerance and returns `compositeMode: 'source-over'` to recolor/glaze it.
+ *   region within color tolerance (bounded by printed outlines and differently-colored strokes)
+ *   and returns `compositeMode: 'source-over'` to recolor/glaze it.
  */
 export function computeDynamicFloodFill(
   rgba: Uint8ClampedArray,
@@ -178,11 +184,17 @@ export function computeDynamicFloodFill(
   startY: number,
   colorHex: string,
   tolerance = 48,
+  boundaryMask?: Uint8Array,
 ): FloodFillResult | null {
   const sx = Math.floor(startX);
   const sy = Math.floor(startY);
 
   if (sx < 0 || sx >= width || sy < 0 || sy >= height) {
+    return null;
+  }
+
+  // If the tap landed directly on a printed line-art pixel in Color mode, do nothing.
+  if (boundaryMask && boundaryMask[sy * width + sx] !== 0) {
     return null;
   }
 
@@ -196,6 +208,9 @@ export function computeDynamicFloodFill(
   const { r: targetR, g: targetG, b: targetB } = hexToRgb(colorHex);
 
   const matchesPixel = (idx: number): boolean => {
+    if (boundaryMask && boundaryMask[idx] !== 0) {
+      return false;
+    }
     const off = idx * 4;
     if (isEmptyInterior) {
       return rgba[off + 3] < 85;
@@ -271,9 +286,12 @@ export function computeDynamicFloodFill(
     return null;
   }
 
-  // For empty interiors bounded by drawn strokes, expand 2px under the anti-aliased stroke fringes
-  // (safe because we composite with 'destination-over', slipping cleanly behind opaque stroke ink).
-  const expandPx = isEmptyInterior ? 2 : 0;
+  // Expand 2px under anti-aliased drawn stroke fringes when filling empty interiors
+  // (safe with 'destination-over'), and always expand 1px under printed outlines when present
+  // (safe because the crisp line-art overlay renders above paintCanvas).
+  const strokeExpandPx = isEmptyInterior ? 2 : 0;
+  const outlineExpandPx = boundaryMask ? 1 : 0;
+  const expandPx = Math.max(strokeExpandPx, outlineExpandPx);
   const expMinX = Math.max(0, minX - expandPx);
   const expMinY = Math.max(0, minY - expandPx);
   const expMaxX = Math.min(width - 1, maxX + expandPx);
@@ -281,7 +299,7 @@ export function computeDynamicFloodFill(
   const boxWidth = expMaxX - expMinX + 1;
   const boxHeight = expMaxY - expMinY + 1;
 
-  // Build local mask inside bounding box and optionally dilate under stroke edges
+  // Build local mask inside bounding box and optionally dilate under drawn stroke edges
   let mask = new Uint8Array(boxWidth * boxHeight);
   for (let y = expMinY; y <= expMaxY; y++) {
     const rowOff = y * width;
@@ -293,7 +311,7 @@ export function computeDynamicFloodFill(
     }
   }
 
-  for (let pass = 0; pass < expandPx; pass++) {
+  for (let pass = 0; pass < strokeExpandPx; pass++) {
     const nextMask = new Uint8Array(mask);
     for (let y = 0; y < boxHeight; y++) {
       const row = y * boxWidth;
@@ -301,8 +319,10 @@ export function computeDynamicFloodFill(
       for (let x = 0; x < boxWidth; x++) {
         const i = row + x;
         if (mask[i] === 1) continue;
-        // Only dilate into existing painted boundary pixels so thin 1px strokes never bleed through
-        const globalOff = (globalRow + expMinX + x) * 4;
+        const globalIdx = globalRow + expMinX + x;
+        // Keep stroke dilation strictly inside painted stroke pixels (never jumping printed outlines)
+        if (boundaryMask && boundaryMask[globalIdx] !== 0) continue;
+        const globalOff = globalIdx * 4;
         if (rgba[globalOff + 3] < 85) continue;
         if (
           (x > 0 && mask[i - 1] === 1) ||
@@ -315,6 +335,26 @@ export function computeDynamicFloodFill(
       }
     }
     mask = nextMask;
+  }
+
+  // 1px dilation into adjacent printed line-art boundary pixels (strictly from original interior)
+  if (boundaryMask) {
+    for (let y = expMinY; y <= expMaxY; y++) {
+      const rowOff = y * width;
+      const outRow = (y - expMinY) * boxWidth;
+      for (let x = expMinX; x <= expMaxX; x++) {
+        const idx = rowOff + x;
+        if (boundaryMask[idx] !== 1) continue;
+        if (
+          (x > 0 && visited[idx - 1] === 1) ||
+          (x < width - 1 && visited[idx + 1] === 1) ||
+          (y > 0 && visited[idx - width] === 1) ||
+          (y < height - 1 && visited[idx + width] === 1)
+        ) {
+          mask[outRow + (x - expMinX)] = 1;
+        }
+      }
+    }
   }
 
   const data = new Uint8ClampedArray(boxWidth * boxHeight * 4);

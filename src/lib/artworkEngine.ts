@@ -183,16 +183,22 @@ export class ArtworkEngine {
       const fill = op.action.value;
       const px = fill.x * width;
       const py = fill.y * height;
-      const region = fill.dynamicBoundary
-        ? computeDynamicFloodFill(
-            this.paintCtx.getImageData(0, 0, width, height).data,
-            width,
-            height,
-            px,
-            py,
-            fill.color,
-          )
-        : computeFloodFillRegion(boundaryMask, width, height, px, py, fill.color);
+      // Fast path on a completely empty Color-mode canvas avoids a GPU getImageData readback;
+      // once any paint or stroke exists, unify Color and Trace fill via computeDynamicFloodFill
+      // so both modes respect hand-drawn strokes and painted color boundaries identically.
+      const region =
+        !fill.dynamicBoundary && this.renderedCount === 0
+          ? computeFloodFillRegion(boundaryMask, width, height, px, py, fill.color)
+          : computeDynamicFloodFill(
+              this.paintCtx.getImageData(0, 0, width, height).data,
+              width,
+              height,
+              px,
+              py,
+              fill.color,
+              48,
+              fill.dynamicBoundary ? undefined : boundaryMask,
+            );
       if (!region) return false;
 
       // Put the region mask into scratchCanvas, then composite once at fill.opacity

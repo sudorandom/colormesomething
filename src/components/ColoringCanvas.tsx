@@ -1418,8 +1418,8 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       if (!coords.inside) return;
 
       // FILL TOOL:
-      // In Color mode on a coloring sheet, fills against the sheet's line-art mask;
-      // in Trace mode or on a Blank Page, dynamically discovers sections bounded by drawn strokes & fills.
+      // Both Color and Trace modes dynamically respect hand-drawn strokes and painted boundaries;
+      // Color mode on a coloring sheet additionally treats the printed black outlines as boundaries.
       // For pen/mouse, fill immediately on down for instant response.
       // For touch, defer until pointerup so a 2-finger pinch-to-zoom never accidentally fills a section!
       if (isFillTool) {

@@ -667,6 +667,73 @@ describe('Scanline flood fill on line-art boundary mask', () => {
     expect(fill2!.data[2]).toBe(0x30);
     expect(fill2!.data[3]).toBe(255);
   });
+
+  it('respects both printed sheet outlines and hand-drawn strokes in Color mode without painting over strokes', () => {
+    // 12x12 canvas with a printed black box at x/y in [2..9] and a hand-drawn vertical line at x=5
+    const w = 12;
+    const h = 12;
+    const boundaryMask = new Uint8Array(w * h);
+    for (let y = 2; y <= 9; y++) {
+      for (let x = 2; x <= 9; x++) {
+        if (x === 2 || x === 9 || y === 2 || y === 9) {
+          boundaryMask[y * w + x] = 1;
+        }
+      }
+    }
+
+    const rgba = new Uint8ClampedArray(w * h * 4);
+    const setPx = (x: number, y: number, r: number, g: number, b: number, a: number) => {
+      const o = (y * w + x) * 4;
+      rgba[o] = r;
+      rgba[o + 1] = g;
+      rgba[o + 2] = b;
+      rgba[o + 3] = a;
+    };
+    // Hand-drawn vertical charcoal divider at x = 5 inside the box (y in [3..8])
+    for (let y = 3; y <= 8; y++) {
+      setPx(5, y, 28, 28, 30, 255);
+    }
+
+    // Tapping directly on a printed outline returns null
+    expect(computeDynamicFloodFill(rgba, w, h, 2, 5, '#F25C54', 48, boundaryMask)).toBeNull();
+
+    // Tapping left half (3, 5) fills only x in [3..4], y in [3..8] (12 interior pixels),
+    // stops at BOTH printed outline (x=2) AND drawn line (x=5), slips under drawn line via destination-over
+    const leftFill = computeDynamicFloodFill(rgba, w, h, 3, 5, '#F25C54', 48, boundaryMask);
+    expect(leftFill).not.toBeNull();
+    expect(leftFill!.compositeMode).toBe('destination-over');
+    expect(leftFill!.pixelCount).toBe(12);
+
+    // Must dilate 1px into printed outline at (2, 5)
+    const printedEdge = ((5 - leftFill!.minY) * leftFill!.boxWidth + (2 - leftFill!.minX)) * 4;
+    expect(leftFill!.data[printedEdge + 3]).toBe(255);
+
+    // Must NOT leak into the right half (x=6, y=5) across the drawn divider
+    if (6 >= leftFill!.minX && 6 < leftFill!.minX + leftFill!.boxWidth) {
+      const rightSide = ((5 - leftFill!.minY) * leftFill!.boxWidth + (6 - leftFill!.minX)) * 4;
+      expect(leftFill!.data[rightSide + 3]).toBe(0);
+    }
+
+    // Now simulate that left half painted Coral, then recolor it Teal:
+    // must still stop at the drawn divider (x=5) and dilate 1px into printed outline (x=2)
+    for (let y = 3; y <= 8; y++) {
+      for (let x = 3; x <= 4; x++) {
+        setPx(x, y, 0xf2, 0x5c, 0x54, 255);
+      }
+    }
+    const recolor = computeDynamicFloodFill(rgba, w, h, 3, 5, '#1CA89E', 48, boundaryMask);
+    expect(recolor).not.toBeNull();
+    expect(recolor!.compositeMode).toBe('source-over');
+    expect(recolor!.pixelCount).toBe(12);
+    // Printed outline pixel (2, 5) gets 1px under-bleed even on recolor so old Coral doesn't fringe
+    const recolorPrintedEdge = ((5 - recolor!.minY) * recolor!.boxWidth + (2 - recolor!.minX)) * 4;
+    expect(recolor!.data[recolorPrintedEdge + 3]).toBe(255);
+    // Drawn divider pixel (5, 5) is NOT overwritten by source-over recolor
+    if (5 >= recolor!.minX && 5 < recolor!.minX + recolor!.boxWidth) {
+      const dividerIdx = ((5 - recolor!.minY) * recolor!.boxWidth + (5 - recolor!.minX)) * 4;
+      expect(recolor!.data[dividerIdx + 3]).toBe(0);
+    }
+  });
 });
 
 describe('Color and deterministic RNG helpers', () => {
