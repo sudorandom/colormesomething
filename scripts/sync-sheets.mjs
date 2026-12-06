@@ -31,21 +31,42 @@ const POKEAPI_DREAM_BASE =
 /** @typedef {'easy' | 'medium' | 'detailed'} Difficulty */
 
 const DEFAULT_LANDING_SHEET = {
-  id: 'ipad-apple',
-  title: 'iPad & Apple',
-  category: 'food',
+  id: 'color-me-something-logo',
+  title: 'Color Me Something Flower & Crayon',
+  category: 'nature',
   difficulty: 'easy',
-  svgUrl: '/sheets/ipad-apple.svg',
-  suggestedColors: ['#E63946', '#2B9348', '#FFE14D', '#38BDF8', '#8B5E3C', '#475569'],
+  svgUrl: '/sheets/color-me-something-logo.svg',
+  suggestedColors: ['#F25C54', '#F5B731', '#4AA3E8', '#1CA89E', '#7B5CE6', '#58B957'],
   sourceName: 'colormesomething.com Original',
   author: 'colormesomething.com',
   license: 'CC0-1.0',
   licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/',
-  sourceUrl: 'https://colormesomething.com/sheets/ipad-apple.svg',
+  sourceUrl: 'https://colormesomething.com/sheets/color-me-something-logo.svg',
   adapted: false,
 };
 
 const CUSTOM_ORIGINAL_SHEETS = [
+  {
+    "id": "ipad-apple",
+    "title": "iPad & Apple",
+    "category": "food",
+    "difficulty": "easy",
+    "svgUrl": "/sheets/ipad-apple.svg",
+    "suggestedColors": [
+      "#E63946",
+      "#2B9348",
+      "#FFE14D",
+      "#38BDF8",
+      "#8B5E3C",
+      "#475569"
+    ],
+    "sourceName": "colormesomething.com Original",
+    "author": "colormesomething.com",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/ipad-apple.svg",
+    "adapted": false
+  },
   {
     "id": "food-sunny-banana",
     "title": "Sunny Banana",

@@ -125,7 +125,7 @@ export const FEATURED_ALL_IDS_BY_CATEGORY: Partial<Record<BuiltInCategory, reado
   ...(INCLUDE_POKEMON ? { pokemon: ['pokemon-dw-25', 'pokemon-dw-471'] } : {}),
   shapes: ['shapes-octagon', 'shapes-sierpinski-triangle'],
   holidays: ['gingerbread-man', 'holiday-valentine-bear'],
-  nature: ['nature-stained-glass-monarch', 'long-neck-dino'],
+  nature: ['color-me-something-logo', 'nature-stained-glass-monarch'],
   space: ['space-black-hole', 'ringed-planet'],
   people: ['people-soccer-player', 'chibi-princess'],
   everyday: ['everyday-hand-fan', 'helicopter'],
@@ -134,7 +134,7 @@ export const FEATURED_ALL_IDS_BY_CATEGORY: Partial<Record<BuiltInCategory, reado
 
 /**
  * Builds an organic, random-feeling `All` ordering with a curated top showcase:
- * - Pins the starter page (`ipad-apple`) first.
+ * - Pins the starter page (`color-me-something-logo`) first.
  * - Emits the curated featured picks (2 per core category) across the top showcase rows
  *   in shuffled category order without back-to-back category repeats.
  * - Deterministically shuffles the remaining items inside every category (so numbered or
@@ -150,7 +150,7 @@ function buildInterleavedSheets(all: ColoringSheet[]): ColoringSheet[] {
   const usedIds = new Set<string>();
   const result: ColoringSheet[] = [];
 
-  const starter = byId.get('ipad-apple');
+  const starter = byId.get('color-me-something-logo');
   if (starter) {
     result.push(starter);
     usedIds.add(starter.id);

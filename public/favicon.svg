@@ -2,42 +2,63 @@
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0%" stop-color="#FFFDF8" />
-      <stop offset="100%" stop-color="#F2EFE8" />
+      <stop offset="100%" stop-color="#F2EEE5" />
     </linearGradient>
-    <linearGradient id="pencilBody" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#FFFFFF" />
-      <stop offset="100%" stop-color="#E5E5EA" />
+    <linearGradient id="waxGrad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#6142CF" />
+      <stop offset="34%" stop-color="#977AF5" />
+      <stop offset="72%" stop-color="#7B5CE6" />
+      <stop offset="100%" stop-color="#6142CF" />
     </linearGradient>
+    <clipPath id="whitePetalClip">
+      <path d="M216 288 L228.88 166.16 A74 74 0 1 1 337.84 275.12 Z" />
+    </clipPath>
+    <filter id="crayonShadow" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="#1C1C1E" flood-opacity="0.22" />
+    </filter>
+    <filter id="flowerShadow" x="-15%" y="-15%" width="130%" height="130%">
+      <feDropShadow dx="0" dy="5" stdDeviation="7" flood-color="#1C1C1E" flood-opacity="0.08" />
+    </filter>
   </defs>
 
   <!-- Rounded tile background -->
-  <rect x="0" y="0" width="512" height="512" rx="112" fill="url(#bg)" />
+  <rect id="icon-bg" x="0" y="0" width="512" height="512" rx="112" fill="url(#bg)" />
 
-  <!-- Colorful segmented palette arc behind pencil -->
-  <g fill="none" stroke-width="46" stroke-linecap="round">
-    <path d="M126 336 A150 150 0 0 1 138 166" stroke="#E63946" />
-    <path d="M168 134 A150 150 0 0 1 324 126" stroke="#FF9F1C" />
-    <path d="M358 152 A150 150 0 0 1 388 318" stroke="#2B9348" />
-    <path d="M362 354 A150 150 0 0 1 182 384" stroke="#2563EB" />
-  </g>
+  <!-- Icon foreground mark -->
+  <g id="icon-mark">
+    <!-- 5-petal storybook flower (4 colored petals + 1 white petal mid-coloring) -->
+    <g filter="url(#flowerShadow)">
+      <path d="M216 288 L104.14 238.2 A74 74 0 1 1 228.88 166.16 Z" fill="#F25C54" stroke="#232226" stroke-width="11" stroke-linejoin="round" />
+      <path d="M216 288 L134.15 378.91 A74 74 0 1 1 104.14 238.2 Z" fill="#F5B731" stroke="#232226" stroke-width="11" stroke-linejoin="round" />
+      <path d="M216 288 L277.22 394.04 A74 74 0 1 1 134.15 378.91 Z" fill="#4AA3E8" stroke="#232226" stroke-width="11" stroke-linejoin="round" />
+      <path d="M216 288 L337.84 275.12 A74 74 0 1 1 277.22 394.04 Z" fill="#1CA89E" stroke="#232226" stroke-width="11" stroke-linejoin="round" />
+      <path d="M216 288 L228.88 166.16 A74 74 0 1 1 337.84 275.12 Z" fill="#FFFFFF" />
 
-  <!-- Soft center paper disc -->
-  <circle cx="256" cy="256" r="106" fill="#FFFFFF" stroke="#1C1C1E" stroke-width="10" />
+      <!-- Flowing violet crayon stroke clipped cleanly inside the petal, ending at the crayon tip -->
+      <g clip-path="url(#whitePetalClip)">
+        <path d="M234 268 C246 224 256 196 266 192 C274 190 274 250 282 252 C290 254 298 236 306 224" fill="none" stroke="#7B5CE6" stroke-width="34" stroke-linecap="round" stroke-linejoin="round" />
+      </g>
 
-  <!-- Crisp angled drawing pencil -->
-  <g transform="translate(256 256) rotate(-38) translate(-44 -146)">
-    <!-- Colored tip -->
-    <polygon points="44,8 18,74 70,74" fill="#F4DFC0" stroke="#1C1C1E" stroke-width="10" stroke-linejoin="round" />
-    <polygon points="44,8 30,44 58,44" fill="#E63946" stroke="#1C1C1E" stroke-width="8" stroke-linejoin="round" />
-    <!-- Barrel -->
-    <rect x="18" y="74" width="52" height="154" fill="url(#pencilBody)" stroke="#1C1C1E" stroke-width="10" stroke-linejoin="round" />
-    <!-- Vibrant color band -->
-    <rect x="23" y="96" width="42" height="34" fill="#FF9F1C" />
-    <!-- Facet lines -->
-    <line x1="35" y1="74" x2="35" y2="228" stroke="#1C1C1E" stroke-opacity="0.2" stroke-width="4" />
-    <line x1="53" y1="74" x2="53" y2="228" stroke="#1C1C1E" stroke-opacity="0.2" stroke-width="4" />
-    <!-- Ferrule + pink eraser -->
-    <rect x="18" y="228" width="52" height="22" fill="#D1D1D6" stroke="#1C1C1E" stroke-width="10" stroke-linejoin="round" />
-    <path d="M18 250 L70 250 L70 274 C70 286 60 294 44 294 C28 294 18 286 18 274 Z" fill="#F7A6B8" stroke="#1C1C1E" stroke-width="10" stroke-linejoin="round" />
+      <!-- Crisp flower outlines stay on top -->
+      <path d="M216 288 L228.88 166.16 A74 74 0 1 1 337.84 275.12 Z" fill="none" stroke="#232226" stroke-width="11" stroke-linejoin="round" />
+      <circle cx="216" cy="288" r="49" fill="#FFFDF8" stroke="#232226" stroke-width="11" />
+    </g>
+
+    <!-- Tactile violet crayon with tip resting directly at the end of the stroke -->
+    <g transform="translate(306 224) rotate(44) scale(0.94)" filter="url(#crayonShadow)">
+      <!-- Tapered rounded wax tip -->
+      <path d="M-11 -3 Q0 5 11 -3 L34 -66 L-34 -66 Z" fill="url(#waxGrad)" stroke="rgba(35,34,38,0.82)" stroke-width="6.5" stroke-linejoin="round" />
+      <!-- Exposed wax body -->
+      <rect x="-39" y="-218" width="78" height="152" rx="16" fill="url(#waxGrad)" stroke="rgba(35,34,38,0.82)" stroke-width="6.5" stroke-linejoin="round" />
+      <!-- Warm cream paper wrapper -->
+      <rect x="-39" y="-192" width="78" height="104" fill="#FFFDF8" stroke="rgba(35,34,38,0.82)" stroke-width="6.5" stroke-linejoin="round" />
+      <!-- Classic crayon wrapper bands and oval -->
+      <rect x="-33.5" y="-108" width="67" height="13" fill="rgba(35,34,38,0.85)" />
+      <rect x="-33.5" y="-177" width="67" height="13" fill="rgba(35,34,38,0.85)" />
+      <ellipse cx="0" cy="-140" rx="18" ry="22" fill="#7B5CE6" stroke="rgba(35,34,38,0.85)" stroke-width="5" />
+      <!-- Subtle glossy wax highlights -->
+      <line x1="-17" y1="-78" x2="-17" y2="-72" stroke="#FFFFFF" stroke-opacity="0.45" stroke-width="5.5" stroke-linecap="round" />
+      <line x1="-8" y1="-48" x2="-3" y2="-15" stroke="#FFFFFF" stroke-opacity="0.34" stroke-width="4.5" stroke-linecap="round" />
+    </g>
   </g>
 </svg>

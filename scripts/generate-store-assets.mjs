@@ -1186,6 +1186,15 @@ function readDataUri(filePath) {
   return `data:${mime};base64,${b64}`;
 }
 
+function readLogoMarkDataUri(svgPath) {
+  const raw = fs.readFileSync(svgPath, 'utf8');
+  // Strip the rounded-square tile background and crop tightly around the flower + crayon mark
+  const markOnly = raw
+    .replace(/viewBox="0 0 512 512"/, 'viewBox="14 36 470 450"')
+    .replace(/<rect[^>]*id="icon-bg"[^>]*\/>/, '');
+  return `data:image/svg+xml;base64,${Buffer.from(markOnly).toString('base64')}`;
+}
+
 async function renderHtmlToPng(cdp, html, width, height, outPath) {
   await cdp.send('Emulation.setDeviceMetricsOverride', {
     width,
@@ -1219,9 +1228,10 @@ const SLIDES = [
     eyebrow: 'FREE  ·  NO ADS  ·  NO ACCOUNTS',
     headline: 'Just open and\nstart coloring.',
     subtitle: 'Tap to fill, or sketch with pencil, ink, marker, and crayon.',
-    bg: 'radial-gradient(circle at 18% 12%, rgba(245, 158, 11, 0.24) 0%, #141519 46%, #0D0E12 100%)',
-    accent: '#FBBF24',
-    pillBg: 'rgba(251, 191, 36, 0.14)',
+    bg: 'radial-gradient(circle at 18% 12%, rgba(245, 158, 11, 0.18) 0%, rgba(245, 158, 11, 0) 48%), linear-gradient(180deg, #141519 0%, #0D0E12 100%)',
+    accent: '#FDE047',
+    pillBg: 'rgba(251, 191, 36, 0.16)',
+    pillBorder: 'rgba(253, 224, 71, 0.34)',
   },
   {
     slug: '02-color',
@@ -1240,9 +1250,10 @@ const SLIDES = [
     eyebrow: 'TRACE MODE',
     headline: 'Learn to draw\nany page.',
     subtitle: 'Fade any outline into a soft blue guide and trace over it at your own pace.',
-    bg: 'radial-gradient(circle at 80% 14%, rgba(59, 130, 246, 0.26) 0%, #13151B 48%, #0C0E13 100%)',
-    accent: '#60A5FA',
-    pillBg: 'rgba(96, 165, 250, 0.15)',
+    bg: 'radial-gradient(circle at 80% 14%, rgba(59, 130, 246, 0.20) 0%, rgba(59, 130, 246, 0) 48%), linear-gradient(180deg, #13151B 0%, #0C0E13 100%)',
+    accent: '#93C5FD',
+    pillBg: 'rgba(96, 165, 250, 0.16)',
+    pillBorder: 'rgba(147, 197, 253, 0.34)',
   },
   {
     slug: '05-pages',
@@ -1267,11 +1278,12 @@ function clearPngsInDir(dir) {
 
 function buildPortraitStoreHtml({ width, height, slide, imgDataUri, iconDataUri, isIphone }) {
   const padX = Math.round(width * 0.065);
-  const topPad = Math.round(height * 0.044);
-  const bottomPad = Math.round(height * 0.038);
-  const titleSize = Math.round(width * 0.072);
-  const subSize = Math.round(width * 0.030);
+  const topPad = Math.round(height * 0.030);
+  const bottomPad = Math.round(height * 0.035);
+  const titleSize = Math.round(width * 0.070);
+  const subSize = Math.round(width * 0.029);
   const eyebrowSize = Math.round(width * 0.021);
+  const logoSize = Math.round(width * 0.165);
   const frameRadius = Math.round(width * 0.072);
   const bezel = Math.round(width * 0.017);
   const statusBarH = Math.round(height * (isIphone ? 0.022 : 0.014));
@@ -1282,6 +1294,7 @@ function buildPortraitStoreHtml({ width, height, slide, imgDataUri, iconDataUri,
 <meta charset="utf-8" />
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
+  html { background: #0D0E12; }
   body {
     width: ${width}px;
     height: ${height}px;
@@ -1294,17 +1307,20 @@ function buildPortraitStoreHtml({ width, height, slide, imgDataUri, iconDataUri,
     align-items: center;
     padding: ${topPad}px ${padX}px ${bottomPad}px;
   }
-  .brand-row {
+  .brand-lockup {
     display: flex;
+    flex-direction: column;
     align-items: center;
-    gap: ${Math.round(width * 0.018)}px;
-    margin-bottom: ${Math.round(height * 0.014)}px;
+    gap: ${Math.round(height * 0.010)}px;
+    margin-bottom: ${Math.round(height * 0.012)}px;
   }
-  .brand-icon {
-    width: ${Math.round(width * 0.048)}px;
-    height: ${Math.round(width * 0.048)}px;
-    border-radius: ${Math.round(width * 0.012)}px;
-    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
+  .brand-mark {
+    width: ${logoSize}px;
+    height: ${logoSize}px;
+    object-fit: contain;
+    filter:
+      drop-shadow(0 0 2px rgba(255, 253, 248, 0.55))
+      drop-shadow(0 12px 28px rgba(0, 0, 0, 0.50));
   }
   .eyebrow {
     font-size: ${eyebrowSize}px;
@@ -1312,29 +1328,29 @@ function buildPortraitStoreHtml({ width, height, slide, imgDataUri, iconDataUri,
     letter-spacing: 0.09em;
     color: ${slide.accent};
     background: ${slide.pillBg};
-    border: 1px solid rgba(255, 255, 255, 0.08);
+    border: 1px solid ${slide.pillBorder || 'rgba(255, 255, 255, 0.14)'};
     padding: ${Math.round(height * 0.005)}px ${Math.round(width * 0.026)}px;
     border-radius: 999px;
   }
   h1 {
     font-size: ${titleSize}px;
-    line-height: 1.06;
+    line-height: 1.05;
     font-weight: 800;
     letter-spacing: -0.03em;
     text-align: center;
     white-space: pre-line;
-    margin-bottom: ${Math.round(height * 0.013)}px;
+    margin-bottom: ${Math.round(height * 0.011)}px;
     color: #FAFAFA;
   }
   .subtitle {
     font-size: ${subSize}px;
-    line-height: 1.4;
+    line-height: 1.38;
     font-weight: 500;
-    color: #A1A1AA;
+    color: #D4D4D8;
     text-align: center;
     text-wrap: balance;
     max-width: ${Math.round(width * 0.84)}px;
-    margin-bottom: ${Math.round(height * 0.026)}px;
+    margin-bottom: ${Math.round(height * 0.022)}px;
   }
   .device-wrap {
     flex: 1;
@@ -1393,8 +1409,8 @@ function buildPortraitStoreHtml({ width, height, slide, imgDataUri, iconDataUri,
 </style>
 </head>
 <body>
-  <div class="brand-row">
-    <img class="brand-icon" src="${iconDataUri}" alt="" />
+  <div class="brand-lockup">
+    <img class="brand-mark" src="${iconDataUri}" alt="" />
     <span class="eyebrow">${slide.eyebrow}</span>
   </div>
   <h1>${slide.headline}</h1>
@@ -1413,10 +1429,11 @@ function buildPortraitStoreHtml({ width, height, slide, imgDataUri, iconDataUri,
 
 function buildLandscapeStoreHtml({ width, height, slide, imgDataUri, iconDataUri, frameStyle }) {
   const padX = Math.round(width * 0.055);
-  const topPad = Math.round(height * 0.044);
+  const topPad = Math.round(height * 0.036);
   const titleSize = Math.round(height * 0.054);
   const subSize = Math.round(height * 0.021);
   const eyebrowSize = Math.round(height * 0.015);
+  const logoSize = Math.round(height * 0.125);
   const isMac = frameStyle === 'mac';
 
   return `<!doctype html>
@@ -1425,6 +1442,7 @@ function buildLandscapeStoreHtml({ width, height, slide, imgDataUri, iconDataUri
 <meta charset="utf-8" />
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
+  html { background: #0D0E12; }
   body {
     width: ${width}px;
     height: ${height}px;
@@ -1435,32 +1453,36 @@ function buildLandscapeStoreHtml({ width, height, slide, imgDataUri, iconDataUri
     display: flex;
     flex-direction: column;
     align-items: center;
-    padding: ${topPad}px ${padX}px ${Math.round(height * 0.042)}px;
+    padding: ${topPad}px ${padX}px ${Math.round(height * 0.040)}px;
   }
   .header {
     width: 100%;
     max-width: ${Math.round(width * 0.88)}px;
     display: flex;
-    align-items: flex-end;
+    align-items: center;
     justify-content: space-between;
-    gap: ${Math.round(width * 0.04)}px;
-    margin-bottom: ${Math.round(height * 0.030)}px;
+    gap: ${Math.round(width * 0.035)}px;
+    margin-bottom: ${Math.round(height * 0.026)}px;
   }
   .header-left {
     display: flex;
-    flex-direction: column;
-    gap: ${Math.round(height * 0.011)}px;
-  }
-  .brand-row {
-    display: flex;
     align-items: center;
-    gap: ${Math.round(height * 0.014)}px;
+    gap: ${Math.round(height * 0.024)}px;
   }
-  .brand-icon {
-    width: ${Math.round(height * 0.036)}px;
-    height: ${Math.round(height * 0.036)}px;
-    border-radius: ${Math.round(height * 0.009)}px;
-    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  .brand-mark {
+    width: ${logoSize}px;
+    height: ${logoSize}px;
+    object-fit: contain;
+    flex-shrink: 0;
+    filter:
+      drop-shadow(0 0 2px rgba(255, 253, 248, 0.55))
+      drop-shadow(0 10px 26px rgba(0, 0, 0, 0.50));
+  }
+  .header-copy {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: ${Math.round(height * 0.011)}px;
   }
   .eyebrow {
     font-size: ${eyebrowSize}px;
@@ -1468,7 +1490,7 @@ function buildLandscapeStoreHtml({ width, height, slide, imgDataUri, iconDataUri
     letter-spacing: 0.09em;
     color: ${slide.accent};
     background: ${slide.pillBg};
-    border: 1px solid rgba(255, 255, 255, 0.08);
+    border: 1px solid ${slide.pillBorder || 'rgba(255, 255, 255, 0.14)'};
     padding: ${Math.round(height * 0.005)}px ${Math.round(height * 0.018)}px;
     border-radius: 999px;
   }
@@ -1483,7 +1505,7 @@ function buildLandscapeStoreHtml({ width, height, slide, imgDataUri, iconDataUri
     font-size: ${subSize}px;
     line-height: 1.42;
     font-weight: 500;
-    color: #A1A1AA;
+    color: #D4D4D8;
     max-width: ${Math.round(width * 0.38)}px;
     text-align: right;
     text-wrap: balance;
@@ -1557,11 +1579,11 @@ function buildLandscapeStoreHtml({ width, height, slide, imgDataUri, iconDataUri
 <body>
   <div class="header">
     <div class="header-left">
-      <div class="brand-row">
-        <img class="brand-icon" src="${iconDataUri}" alt="" />
+      <img class="brand-mark" src="${iconDataUri}" alt="" />
+      <div class="header-copy">
         <span class="eyebrow">${slide.eyebrow}</span>
+        <h1>${slide.headline.replace(/\n/g, ' ')}</h1>
       </div>
-      <h1>${slide.headline.replace(/\n/g, ' ')}</h1>
     </div>
     <p class="subtitle">${slide.subtitle}</p>
   </div>
@@ -1620,27 +1642,33 @@ function buildSocialOgHtml({ width, height, iconDataUri, colorImgUri, sunflowerI
   .pill {
     display: inline-flex;
     align-items: center;
-    gap: ${Math.round(10 * scale)}px;
     align-self: flex-start;
     background: rgba(255, 255, 255, 0.92);
     border: 1px solid rgba(24, 24, 27, 0.08);
-    padding: ${Math.round(8 * scale)}px ${Math.round(16 * scale)}px ${Math.round(8 * scale)}px ${Math.round(10 * scale)}px;
+    padding: ${Math.round(7 * scale)}px ${Math.round(16 * scale)}px;
     border-radius: 999px;
     box-shadow: 0 6px 18px rgba(24, 24, 27, 0.07);
   }
-  .pill img {
-    width: ${Math.round(28 * scale)}px;
-    height: ${Math.round(28 * scale)}px;
-    border-radius: ${Math.round(7 * scale)}px;
-  }
   .pill span {
-    font-size: ${Math.round(16 * scale)}px;
+    font-size: ${Math.round(15.5 * scale)}px;
     font-weight: 700;
     color: #27272A;
     letter-spacing: -0.01em;
   }
+  .title-lockup {
+    display: flex;
+    align-items: center;
+    gap: ${Math.round(18 * scale)}px;
+  }
+  .brand-mark {
+    width: ${Math.round((isFeatureGraphic ? 112 : 122) * scale)}px;
+    height: ${Math.round((isFeatureGraphic ? 112 : 122) * scale)}px;
+    object-fit: contain;
+    flex-shrink: 0;
+    filter: drop-shadow(0 10px 20px rgba(24, 24, 27, 0.14));
+  }
   h1 {
-    font-size: ${Math.round((isFeatureGraphic ? 56 : 62) * scale)}px;
+    font-size: ${Math.round((isFeatureGraphic ? 54 : 60) * scale)}px;
     line-height: 1.02;
     font-weight: 800;
     letter-spacing: -0.035em;
@@ -1745,10 +1773,12 @@ function buildSocialOgHtml({ width, height, iconDataUri, colorImgUri, sunflowerI
 <body>
   <div class="left">
     <div class="pill">
-      <img src="${iconDataUri}" alt="" />
       <span>${isFeatureGraphic ? 'Free · No ads · Works offline' : 'colormesomething.com'}</span>
     </div>
-    <h1>Color Me<br/>Something</h1>
+    <div class="title-lockup">
+      <img class="brand-mark" src="${iconDataUri}" alt="" />
+      <h1>Color Me<br/>Something</h1>
+    </div>
     <p class="tagline">
       ${
         isFeatureGraphic
@@ -1805,30 +1835,37 @@ function buildSquareSocialHtml({ width, height, iconDataUri, colorImgUri, traceI
   .pill {
     display: inline-flex;
     align-items: center;
-    gap: 12px;
     background: rgba(255, 255, 255, 0.94);
     border: 1px solid rgba(24, 24, 27, 0.08);
-    padding: 10px 20px 10px 12px;
+    padding: 9px 22px;
     border-radius: 999px;
     box-shadow: 0 6px 18px rgba(24, 24, 27, 0.07);
-    margin-bottom: 22px;
-  }
-  .pill img {
-    width: 34px;
-    height: 34px;
-    border-radius: 8px;
+    margin-bottom: 18px;
   }
   .pill span {
     font-size: 20px;
     font-weight: 700;
     color: #27272A;
   }
+  .title-lockup {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 24px;
+    margin-bottom: 18px;
+  }
+  .brand-mark {
+    width: 126px;
+    height: 126px;
+    object-fit: contain;
+    flex-shrink: 0;
+    filter: drop-shadow(0 12px 24px rgba(24, 24, 27, 0.14));
+  }
   h1 {
-    font-size: 84px;
+    font-size: 80px;
     line-height: 1.02;
     font-weight: 800;
     letter-spacing: -0.035em;
-    margin-bottom: 18px;
     color: #141417;
   }
   .tagline {
@@ -1909,10 +1946,12 @@ function buildSquareSocialHtml({ width, height, iconDataUri, colorImgUri, traceI
 </head>
 <body>
   <div class="pill">
-    <img src="${iconDataUri}" alt="" />
     <span>colormesomething.com</span>
   </div>
-  <h1>Color Me Something</h1>
+  <div class="title-lockup">
+    <img class="brand-mark" src="${iconDataUri}" alt="" />
+    <h1>Color Me Something</h1>
+  </div>
   <p class="tagline">A calm coloring and drawing book with 1,000+ pages. No ads, no subscriptions, no accounts.</p>
   <div class="chips">
     <span class="chip"><span class="dot" style="background:#F97316"></span>1,000+ Pages</span>
@@ -2131,7 +2170,7 @@ async function main() {
     }
 
     console.log('3/3 Composing social OG images and store screenshots...');
-    const iconDataUri = readDataUri(path.join(PUBLIC_DIR, 'icon-512.png'));
+    const iconDataUri = readLogoMarkDataUri(path.join(PUBLIC_DIR, 'favicon.svg'));
     const desktopColorUri = readDataUri(path.join(CAPTURE_DIR, 'desktop-2-color.png'));
     const desktopReplayUri = readDataUri(path.join(CAPTURE_DIR, 'desktop-3-replay.png'));
     const desktopDragonUri = readDataUri(path.join(CAPTURE_DIR, 'desktop-dragon-done.png'));

@@ -5,7 +5,8 @@ import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
-const FAVICON_SVG = path.join(ROOT, 'public', 'favicon.svg');
+const PUBLIC_DIR = path.join(ROOT, 'public');
+const FAVICON_SVG = path.join(PUBLIC_DIR, 'favicon.svg');
 const ASSETS_DIR = path.join(ROOT, 'assets');
 const TMP_DIR = path.join(ROOT, '.cache', 'icon-gen');
 
@@ -136,28 +137,55 @@ async function renderSvgToPng(cdp, svgMarkup, size, outPath, { transparent = fal
   fs.writeFileSync(outPath, Buffer.from(data, 'base64'));
 }
 
+function buildIcoFromPngs(entries) {
+  const header = Buffer.alloc(6);
+  header.writeUInt16LE(0, 0); // reserved
+  header.writeUInt16LE(1, 2); // type: ICO
+  header.writeUInt16LE(entries.length, 4);
+
+  let offset = 6 + entries.length * 16;
+  const dirBuffers = [];
+  const dataBuffers = [];
+
+  for (const { size, png } of entries) {
+    const dir = Buffer.alloc(16);
+    dir.writeUInt8(size >= 256 ? 0 : size, 0);
+    dir.writeUInt8(size >= 256 ? 0 : size, 1);
+    dir.writeUInt8(0, 2); // palette count
+    dir.writeUInt8(0, 3); // reserved
+    dir.writeUInt16LE(1, 4); // color planes
+    dir.writeUInt16LE(32, 6); // bits per pixel
+    dir.writeUInt32LE(png.length, 8);
+    dir.writeUInt32LE(offset, 12);
+    dirBuffers.push(dir);
+    dataBuffers.push(png);
+    offset += png.length;
+  }
+
+  return Buffer.concat([header, ...dirBuffers, ...dataBuffers]);
+}
+
 async function main() {
   const baseSvg = fs.readFileSync(FAVICON_SVG, 'utf8');
-  // Full-bleed opaque SVG for iOS AppIcon (no alpha corners; iOS masks it)
+  // Full-bleed opaque SVG for iOS AppIcon and apple-touch-icon (no alpha corners; iOS masks it)
   const fullBleedSvg = baseSvg.replace('rx="112"', 'rx="0"');
 
   const bgOnlySvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
     <defs>
       <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
         <stop offset="0%" stop-color="#FFFDF8" />
-        <stop offset="100%" stop-color="#F2EFE8" />
+        <stop offset="100%" stop-color="#F2EEE5" />
       </linearGradient>
     </defs>
     <rect x="0" y="0" width="512" height="512" fill="url(#bg)" />
   </svg>`;
 
   const fgOnlySvg = baseSvg
-    .replace(/<rect x="0" y="0" width="512" height="512" rx="112" fill="url\(#bg\)" \/>/, '')
+    .replace(/<rect[^>]*id="icon-bg"[^>]*\/>/, '')
     .replace(
-      '<!-- Colorful segmented palette arc behind pencil -->',
-      '<g transform="translate(256 256) scale(0.68) translate(-256 -256)"><!-- Colorful segmented palette arc behind pencil -->',
-    )
-    .replace('</svg>', '</g></svg>');
+      '<g id="icon-mark">',
+      '<g id="icon-mark" transform="translate(256 256) scale(0.68) translate(-256 -256)">',
+    );
 
   const makeSplashSvg = (bgHex) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2732 2732">
     <rect x="0" y="0" width="2732" height="2732" fill="${bgHex}" />
@@ -172,6 +200,32 @@ async function main() {
 
   try {
     await cdp.send('Page.enable');
+
+    // Web favicons & PWA icons under public/
+    const fav16Path = path.join(PUBLIC_DIR, 'favicon-16x16.png');
+    const fav32Path = path.join(PUBLIC_DIR, 'favicon-32x32.png');
+    await renderSvgToPng(cdp, baseSvg, 16, fav16Path, { transparent: true });
+    await renderSvgToPng(cdp, baseSvg, 32, fav32Path, { transparent: true });
+    await renderSvgToPng(cdp, fullBleedSvg, 180, path.join(PUBLIC_DIR, 'apple-touch-icon.png'), {
+      transparent: false,
+      bg: '#F6F4EE',
+    });
+    await renderSvgToPng(cdp, baseSvg, 192, path.join(PUBLIC_DIR, 'icon-192.png'), {
+      transparent: true,
+    });
+    await renderSvgToPng(cdp, baseSvg, 512, path.join(PUBLIC_DIR, 'icon-512.png'), {
+      transparent: true,
+    });
+    const fav48Tmp = path.join(TMP_DIR, 'favicon-48x48.png');
+    await renderSvgToPng(cdp, baseSvg, 48, fav48Tmp, { transparent: true });
+    fs.writeFileSync(
+      path.join(PUBLIC_DIR, 'favicon.ico'),
+      buildIcoFromPngs([
+        { size: 16, png: fs.readFileSync(fav16Path) },
+        { size: 32, png: fs.readFileSync(fav32Path) },
+        { size: 48, png: fs.readFileSync(fav48Tmp) },
+      ]),
+    );
 
     // Capacitor mobile assets
     await renderSvgToPng(cdp, fullBleedSvg, 1024, path.join(ASSETS_DIR, 'icon-only.png'), {
@@ -196,7 +250,7 @@ async function main() {
       path.join(ASSETS_DIR, 'splash-dark.png'),
       { transparent: false, bg: '#1C1C1E' },
     );
-    console.log('Wrote Capacitor source assets under assets/');
+    console.log('Wrote web icons under public/ and Capacitor source assets under assets/');
   } finally {
     cdp.close();
     proc.kill('SIGTERM');

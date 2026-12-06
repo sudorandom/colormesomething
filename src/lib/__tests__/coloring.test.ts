@@ -1182,6 +1182,26 @@ describe('Color and deterministic RNG helpers', () => {
     const swMatch = largeVbConv.svg.match(/stroke-width="([0-9.]+)"/);
     expect(swMatch).not.toBeNull();
     expect(parseFloat(swMatch![1])).toBeGreaterThan(20);
+
+    // Strips color-only reference layers and drop-shadow filters while preserving crisp B&W outlines
+    const logoSheetSample = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 800">
+      <g stroke="#18181B" stroke-width="14">
+        <path d="M10 10 L90 10 L90 90 Z" fill="#F25C54" />
+        <g data-cm-color-only="1"><path d="M20 20 L80 80" stroke="#7B5CE6" stroke-width="30" /></g>
+      </g>
+      <g filter="url(#crayonDrop)" stroke="#18181B">
+        <rect x="40" y="40" width="20" height="40" fill="#7B5CE6" />
+        <line x1="45" y1="45" x2="45" y2="55" stroke="#FFFFFF" data-cm-color-only="1" />
+      </g>
+    </svg>`;
+    const logoConv = convertColoredSvgToLineArt(logoSheetSample);
+    expect(logoConv.converted).toBe(true);
+    expect(logoConv.svg).not.toContain('data-cm-color-only');
+    expect(logoConv.svg).not.toContain('#7B5CE6');
+    expect(logoConv.svg).not.toContain('#F25C54');
+    expect(logoConv.svg).not.toContain('filter="url(#crayonDrop)"');
+    expect(logoConv.svg).toContain('fill="#FFFFFF"');
+    expect(COLORING_SHEETS.some((s) => s.id === 'color-me-something-logo')).toBe(true);
   });
 
   it('hollows thick solid-black regions into colorable outlines while leaving thin strokes intact', () => {
@@ -2227,7 +2247,7 @@ describe('Marching Squares Bezier line-art vectorization', () => {
   it('pins curated featured picks at the top of All and interleaves remaining categories organically', () => {
     expect(COLORING_SHEETS.length).toBe(CATEGORY_ORDERED_SHEETS.length);
     expect(new Set(COLORING_SHEETS.map((s) => s.id)).size).toBe(COLORING_SHEETS.length);
-    expect(COLORING_SHEETS[0].id).toBe('ipad-apple');
+    expect(COLORING_SHEETS[0].id).toBe('color-me-something-logo');
 
     const expectedFeaturedIds = Object.values(FEATURED_ALL_IDS_BY_CATEGORY).flat();
     const showcase = COLORING_SHEETS.slice(0, expectedFeaturedIds.length);
@@ -2236,9 +2256,12 @@ describe('Marching Squares Bezier line-art vectorization', () => {
       expect(showcaseIds.has(id), `featured sheet ${id} should be pinned in the top showcase`).toBe(true);
     }
 
-    // New artwork leads individual category tabs (with ipad-apple preserved first in food)
+    // Logo leads nature; new artwork leads remaining individual category tabs (with ipad-apple preserved first in food)
     expect(CATEGORY_ORDERED_SHEETS.find((s) => s.category === 'space')?.id).toBe('space-rocket-moon');
     expect(CATEGORY_ORDERED_SHEETS.find((s) => s.category === 'nature')?.id).toBe(
+      'color-me-something-logo',
+    );
+    expect(CATEGORY_ORDERED_SHEETS.filter((s) => s.category === 'nature')[1]?.id).toBe(
       'nature-triceratops-volcano',
     );
     expect(CATEGORY_ORDERED_SHEETS.find((s) => s.category === 'mythical')?.id).toBe(

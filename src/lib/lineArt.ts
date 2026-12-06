@@ -47,7 +47,9 @@ export async function resolveSheetSvgText(
   } else {
     const res = await fetch(svgUrl);
     if (!res.ok) throw new Error(`Failed to load sheet: ${res.status}`);
-    svgText = await res.text();
+    const rawSvg = await res.text();
+    const { svg, converted } = convertColoredSvgToLineArt(rawSvg);
+    svgText = converted ? svg : rawSvg;
   }
   storeSvgTextCache(key, svgText);
   return svgText;
@@ -1087,6 +1089,12 @@ export function convertColoredSvgToLineArt(svgText: string): {
   if (chromaticFillCount === 0) {
     return { svg: out, suggestedColors: [], converted: false };
   }
+
+  // Strip decorative color-only layers (e.g. reference strokes, highlights) and drop-shadow filters
+  out = out
+    .replace(/<g\b[^>]*\bdata-cm-color-only=["']1["'][^>]*>[\s\S]*?<\/g>/gi, '')
+    .replace(/<[a-z0-9_-]+\b[^>]*\bdata-cm-color-only=["']1["'][^>]*\/>/gi, '')
+    .replace(/\s*\bfilter\s*=\s*["']url\([^)]+\)["']/gi, '');
 
   let darkStrokeCount = 0;
   const strokeScan = /(?:stroke\s*=\s*["']([^"']+)["']|stroke\s*:\s*([^;"'\s}]+))/gi;
