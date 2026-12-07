@@ -363,8 +363,14 @@ export function packStrokePoints(
  */
 export function unpackStrokePoints(packed: PackedStrokePoints): StrokePoint[] {
   const count = packed.count;
-  const coordScale = packed.coordScale || PACKED_COORD_SCALE;
-  const attrScale = packed.attrScale || PACKED_ATTR_SCALE;
+  const coordScale =
+    Number.isFinite(packed.coordScale) && packed.coordScale > 0
+      ? packed.coordScale
+      : PACKED_COORD_SCALE;
+  const attrScale =
+    Number.isFinite(packed.attrScale) && packed.attrScale > 0
+      ? packed.attrScale
+      : PACKED_ATTR_SCALE;
 
   if (count === 0 || packed.ddx.length < count || packed.ddy.length < count) {
     return [];
@@ -408,8 +414,8 @@ export function unpackStrokePoints(packed: PackedStrokePoints): StrokePoint[] {
     }
 
     points[i] = create(StrokePointSchema, {
-      x: qx * invCoord,
-      y: qy * invCoord,
+      x: clamp(qx * invCoord, -2, 3),
+      y: clamp(qy * invCoord, -2, 3),
       pressure: clamp(qp * invAttr, 0, 1),
       tilt: clamp(qt * invAttr, 0, 1),
       dtMs: hasDt ? packed.dtMs[i] : 0,

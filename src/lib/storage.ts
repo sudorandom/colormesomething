@@ -129,7 +129,7 @@ export function stampArtworkWrite(
       createdByVersion: prev?.createdByVersion || version,
       lastWrittenByVersion: version,
       lastReadByVersion: prev?.lastReadByVersion || version,
-      saveCount: (prev?.saveCount ?? 0) + (shouldIncrement ? 1 : 0),
+      saveCount: Math.min(0xffffffff, (prev?.saveCount ?? 0) + (shouldIncrement ? 1 : 0)),
       lastWrittenPlatform: platform,
       seenVersions: mergeSeenVersions(prev?.seenVersions, version),
     }),

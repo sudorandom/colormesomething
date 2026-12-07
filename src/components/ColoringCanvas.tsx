@@ -7,7 +7,8 @@ import {
 } from '../gen/coloring/v1/artwork_pb';
 import {
   ArtworkEngine,
-  renderReplayFilmstrip,
+  renderReplayFilmstripAsync,
+  type AsyncRenderHandle,
   type ReplayFilmstripFrame,
 } from '../lib/artworkEngine';
 import { ReplayTimeline } from './ReplayTimeline';
@@ -181,6 +182,45 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
     const [loadError, setLoadError] = useState<string | null>(null);
     const [loadRetryCount, setLoadRetryCount] = useState(0);
 
+    // Off-main-thread render progress & cancellation refs
+    const renderJobRef = useRef<AsyncRenderHandle<unknown> | null>(null);
+    const renderJobKindRef = useRef<'render' | 'filmstrip'>('render');
+    const renderShowTimerRef = useRef<number | null>(null);
+    const renderActiveRef = useRef(false);
+    const [renderProgress, setRenderProgress] = useState<{
+      active: boolean;
+      visible: boolean;
+      cancelled: boolean;
+      completed: number;
+      total: number;
+      label: string;
+    }>({
+      active: false,
+      visible: false,
+      cancelled: false,
+      completed: 0,
+      total: 0,
+      label: 'Rendering artwork...',
+    });
+
+    const cancelPendingRender = useCallback((hard = false) => {
+      if (renderShowTimerRef.current !== null) {
+        window.clearTimeout(renderShowTimerRef.current);
+        renderShowTimerRef.current = null;
+      }
+      if (renderJobRef.current) {
+        const job = renderJobRef.current;
+        renderJobRef.current = null;
+        job.cancel(hard);
+      }
+      renderActiveRef.current = false;
+      setRenderProgress((prev) =>
+        prev.active || prev.visible || prev.cancelled
+          ? { ...prev, active: false, visible: false, cancelled: false }
+          : prev,
+      );
+    }, []);
+
     const sheetCacheKey = artwork.customSheetSvg
       ? `custom:${artwork.id}:${artwork.customSheetSvg.length}`
       : `sheet:${artwork.sheetId}`;
@@ -343,13 +383,14 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       engineRef.current = engine;
       setEngineVersion((v) => v + 1);
       return () => {
+        cancelPendingRender();
         lastArtworkIdRef.current = '';
         engine.dispose();
         if (engineRef.current === engine) {
           engineRef.current = null;
         }
       };
-    }, [lineArt, loading]);
+    }, [lineArt, loading, cancelPendingRender]);
 
     // Draw line overlay / trace guide canvas whenever artwork, sheet, mode, or guide line thickness changes
     useEffect(() => {
@@ -382,6 +423,113 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
     const lastArtworkIdRef = useRef<string>('');
     const lastOpsRef = useRef(artwork.operations);
 
+    const runCanvasRender = useCallback(
+      (
+        engine: ArtworkEngine,
+        operations: typeof artwork.operations,
+        cursor: number,
+        options?: { forceFull?: boolean; label?: string },
+      ): Promise<boolean> => {
+        cancelPendingRender();
+        const total = Math.max(0, Math.min(cursor, operations.length));
+        const label = options?.label ?? 'Rendering artwork...';
+        const handle = engine.renderUpToAsync(operations, cursor, {
+          forceFull: options?.forceFull,
+          maskKey: sheetCacheKey,
+          onProgress: (completed, jobTotal) => {
+            if (renderJobRef.current !== handle) return;
+            setRenderProgress((prev) => ({
+              ...prev,
+              completed,
+              total: jobTotal,
+            }));
+          },
+        });
+
+        if (!handle.isAsync) {
+          return handle.promise;
+        }
+
+        renderJobRef.current = handle;
+        renderJobKindRef.current = 'render';
+        renderActiveRef.current = true;
+        setRenderProgress({
+          active: true,
+          visible: false,
+          cancelled: false,
+          completed: 0,
+          total,
+          label,
+        });
+        renderShowTimerRef.current = window.setTimeout(() => {
+          renderShowTimerRef.current = null;
+          if (renderJobRef.current === handle) {
+            setRenderProgress((prev) => (prev.active ? { ...prev, visible: true } : prev));
+          }
+        }, 140);
+
+        return handle.promise.finally(() => {
+          if (renderJobRef.current === handle) {
+            if (renderShowTimerRef.current !== null) {
+              window.clearTimeout(renderShowTimerRef.current);
+              renderShowTimerRef.current = null;
+            }
+            renderJobRef.current = null;
+            renderActiveRef.current = false;
+            setRenderProgress((prev) => ({
+              ...prev,
+              active: false,
+              visible: false,
+              cancelled: false,
+            }));
+          }
+        });
+      },
+      [cancelPendingRender, sheetCacheKey],
+    );
+
+    const handleUserCancelRender = useCallback(() => {
+      const kind = renderJobKindRef.current;
+      if (renderShowTimerRef.current !== null) {
+        window.clearTimeout(renderShowTimerRef.current);
+        renderShowTimerRef.current = null;
+      }
+      if (renderJobRef.current) {
+        const job = renderJobRef.current;
+        renderJobRef.current = null;
+        // Hard-terminate the worker so even a massive single stroke stops in <1ms
+        job.cancel(true);
+      }
+      if (kind === 'filmstrip') {
+        renderActiveRef.current = false;
+        setRenderProgress((prev) => ({
+          ...prev,
+          active: false,
+          visible: false,
+          cancelled: false,
+        }));
+      } else {
+        // Keep drawing/saving guarded until user resumes or switches pages
+        renderActiveRef.current = true;
+        setRenderProgress((prev) => ({
+          ...prev,
+          active: false,
+          visible: true,
+          cancelled: true,
+          label: 'Rendering cancelled',
+        }));
+      }
+    }, []);
+
+    const handleResumeCancelledRender = useCallback(() => {
+      const engine = engineRef.current;
+      if (!engine) return;
+      void runCanvasRender(engine, artwork.operations, artwork.cursor, {
+        forceFull: false,
+        label: 'Rendering artwork...',
+      });
+    }, [artwork.operations, artwork.cursor, runCanvasRender]);
+
     useEffect(() => {
       const engine = engineRef.current;
       if (!engine || !lineArt || loading || replayProgress.active) return;
@@ -408,7 +556,10 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       lastArtworkIdRef.current = artwork.id;
       lastOpsRef.current = artwork.operations;
 
-      engine.renderUpTo(artwork.operations, artwork.cursor, artworkChanged);
+      void runCanvasRender(engine, artwork.operations, artwork.cursor, {
+        forceFull: artworkChanged,
+        label: switchedArtwork ? 'Rendering artwork...' : 'Updating canvas...',
+      });
     }, [
       artwork.id,
       artwork.operations,
@@ -418,6 +569,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       engineVersion,
       replayProgress.active,
       fitToStage,
+      runCanvasRender,
     ]);
 
     // Flush queued Apple Pencil / finger points to scratchCanvas (or directly via destination-out for Eraser)
@@ -553,15 +705,26 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
     // Stop replay cleanly and restore canvas to the current saved cursor
     const stopReplay = useCallback(() => {
       clearReplayTimer();
+      cancelPendingRender();
       setReplayProgress((prev) => ({ ...prev, active: false, playing: false }));
       setReplayFrames([]);
       onReplayStateChange(false);
 
       const engine = engineRef.current;
       if (engine) {
-        engine.renderUpTo(artwork.operations, artwork.cursor, false);
+        void runCanvasRender(engine, artwork.operations, artwork.cursor, {
+          forceFull: false,
+          label: 'Restoring canvas...',
+        });
       }
-    }, [artwork.operations, artwork.cursor, clearReplayTimer, onReplayStateChange]);
+    }, [
+      artwork.operations,
+      artwork.cursor,
+      clearReplayTimer,
+      cancelPendingRender,
+      onReplayStateChange,
+      runCanvasRender,
+    ]);
 
     const scheduleReplayStep = useCallback(() => {
       clearReplayTimer();
@@ -607,7 +770,10 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         if (!engine) return;
         const clamped = Math.max(0, Math.min(targetStep, total));
         replayStepRef.current = clamped;
-        engine.renderUpTo(artwork.operations, clamped, false);
+        void runCanvasRender(engine, artwork.operations, clamped, {
+          forceFull: false,
+          label: 'Seeking replay...',
+        });
         setReplayProgress((prev) => ({
           ...prev,
           active: true,
@@ -616,7 +782,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           total,
         }));
       },
-      [artwork.operations, clearReplayTimer],
+      [artwork.operations, clearReplayTimer, runCanvasRender],
     );
 
     const toggleReplayPlayback = useCallback(() => {
@@ -651,53 +817,123 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
     const handleRestoreReplayStep = useCallback(
       (targetStep: number) => {
         clearReplayTimer();
+        cancelPendingRender();
         setReplayProgress((prev) => ({ ...prev, active: false, playing: false }));
         setReplayFrames([]);
         onReplayStateChange(false);
         const engine = engineRef.current;
         if (engine) {
-          engine.renderUpTo(artwork.operations, targetStep, false);
+          void runCanvasRender(engine, artwork.operations, targetStep, {
+            forceFull: false,
+            label: 'Restoring step...',
+          });
         }
         onRestoreCursor?.(targetStep);
       },
-      [artwork.operations, clearReplayTimer, onReplayStateChange, onRestoreCursor],
+      [
+        artwork.operations,
+        clearReplayTimer,
+        cancelPendingRender,
+        onReplayStateChange,
+        onRestoreCursor,
+        runCanvasRender,
+      ],
     );
 
-    // Start step-by-step replay with visual filmstrip timeline
+    // Start step-by-step replay with visual filmstrip timeline (rendered off-main-thread when heavy)
     const startReplay = useCallback(() => {
       const engine = engineRef.current;
       const total = Math.min(artwork.cursor, artwork.operations.length);
       if (!engine || !lineArt || total === 0) return;
 
       clearReplayTimer();
+      cancelPendingRender();
 
-      const frames = renderReplayFilmstrip(lineArt, artwork.operations, total, {
+      const beginPlayback = (frames: ReplayFilmstripFrame[]) => {
+        if (engineRef.current !== engine) return;
+        setReplayFrames(frames);
+        engine.clear();
+        replayStepRef.current = 0;
+        replayTotalRef.current = total;
+        replayActiveRef.current = true;
+        onReplayStateChange(true);
+        setReplayProgress({
+          active: true,
+          playing: true,
+          step: 0,
+          total,
+          speed: replaySpeedRef.current,
+        });
+        replayTimerRef.current = window.setTimeout(scheduleReplayStep, 220);
+      };
+
+      const handle = renderReplayFilmstripAsync(lineArt, artwork.operations, total, {
         maxFrames: 10,
         thumbDim: 96,
         traceMode: isTraceMode,
+        maskKey: sheetCacheKey,
+        onProgress: (completed, jobTotal) => {
+          if (renderJobRef.current !== handle) return;
+          setRenderProgress((prev) => ({
+            ...prev,
+            completed,
+            total: jobTotal,
+          }));
+        },
       });
-      setReplayFrames(frames);
 
-      engine.clear();
-      replayStepRef.current = 0;
-      replayTotalRef.current = total;
-      replayActiveRef.current = true;
-      onReplayStateChange(true);
-      setReplayProgress({
+      if (!handle.isAsync) {
+        void handle.promise.then((frames) => {
+          if (frames) beginPlayback(frames);
+        });
+        return;
+      }
+
+      renderJobRef.current = handle;
+      renderJobKindRef.current = 'filmstrip';
+      renderActiveRef.current = true;
+      setRenderProgress({
         active: true,
-        playing: true,
-        step: 0,
+        visible: false,
+        cancelled: false,
+        completed: 0,
         total,
-        speed: replaySpeedRef.current,
+        label: 'Preparing replay...',
       });
+      renderShowTimerRef.current = window.setTimeout(() => {
+        renderShowTimerRef.current = null;
+        if (renderJobRef.current === handle) {
+          setRenderProgress((prev) => (prev.active ? { ...prev, visible: true } : prev));
+        }
+      }, 140);
 
-      replayTimerRef.current = window.setTimeout(scheduleReplayStep, 220);
+      void handle.promise
+        .then((frames) => {
+          if (renderJobRef.current !== handle) return;
+          if (renderShowTimerRef.current !== null) {
+            window.clearTimeout(renderShowTimerRef.current);
+            renderShowTimerRef.current = null;
+          }
+          renderJobRef.current = null;
+          renderActiveRef.current = false;
+          setRenderProgress((prev) => ({ ...prev, active: false, visible: false }));
+          if (frames) {
+            beginPlayback(frames);
+          }
+        })
+        .catch(() => {
+          if (renderJobRef.current === handle) {
+            cancelPendingRender();
+          }
+        });
     }, [
       artwork.operations,
       artwork.cursor,
       lineArt,
       isTraceMode,
+      sheetCacheKey,
       clearReplayTimer,
+      cancelPendingRender,
       onReplayStateChange,
       scheduleReplayStep,
     ]);
@@ -771,7 +1007,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         },
         capturePngBlob: async (expectedArtworkId, expectedCursor, options) => {
           const engine = engineRef.current;
-          if (!engine || loading || replayProgress.active) return null;
+          if (!engine || loading || replayProgress.active || renderActiveRef.current) return null;
           if (artwork.id !== expectedArtworkId) return null;
           const clampedExpected = Math.min(expectedCursor, artwork.operations.length);
           if (engine.renderedCount !== clampedExpected) return null;
@@ -799,7 +1035,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         },
         captureThumbnailDataUrl: (expectedArtworkId, maxDim = 320) => {
           const engine = engineRef.current;
-          if (!engine || loading || replayProgress.active) return null;
+          if (!engine || loading || replayProgress.active || renderActiveRef.current) return null;
           if (artwork.id !== expectedArtworkId) return null;
           const expectedCursor = Math.min(artwork.cursor, artwork.operations.length);
           if (engine.renderedCount !== expectedCursor) return null;
@@ -1487,6 +1723,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
 
       if (eyedropperActive) {
         if (!coords.inside) return;
+      if (renderActiveRef.current) return;
         eyedropperPointerRef.current = native.pointerId;
         try {
           e.currentTarget.setPointerCapture(native.pointerId);
@@ -1501,6 +1738,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       }
 
       if (!coords.inside) return;
+      if (renderActiveRef.current) return;
 
       // FILL TOOL:
       // Both Color and Trace modes dynamically respect hand-drawn strokes and painted boundaries;
@@ -2202,6 +2440,78 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
                 style={{ zIndex: 3 }}
                 aria-hidden="true"
               />
+            </div>
+          </div>
+        )}
+
+        {/* Off-main-thread render progress pill (only shown when rendering takes >140ms) */}
+        {renderProgress.visible && !loading && (
+          <div
+            className="stage-render-progress"
+            role={renderProgress.cancelled ? 'status' : 'progressbar'}
+            aria-label={renderProgress.label}
+            aria-valuemin={renderProgress.cancelled ? undefined : 0}
+            aria-valuemax={renderProgress.cancelled ? undefined : Math.max(1, renderProgress.total)}
+            aria-valuenow={
+              renderProgress.cancelled
+                ? undefined
+                : Math.min(renderProgress.completed, renderProgress.total)
+            }
+            onPointerDown={(e) => e.stopPropagation()}
+          >
+            <div className="stage-render-progress-header">
+              <span className="stage-render-progress-label">{renderProgress.label}</span>
+              <span className="stage-render-progress-meta">
+                {renderProgress.total > 0
+                  ? `${Math.min(renderProgress.completed, renderProgress.total).toLocaleString()} / ${renderProgress.total.toLocaleString()} (${Math.min(
+                      100,
+                      Math.round((renderProgress.completed / renderProgress.total) * 100),
+                    )}%)`
+                  : 'Working...'}
+              </span>
+            </div>
+            {!renderProgress.cancelled && (
+              <div className="stage-render-progress-track">
+                <div
+                  className={`stage-render-progress-bar ${renderProgress.completed === 0 ? 'indeterminate' : ''}`}
+                  style={{
+                    width:
+                      renderProgress.total > 0 && renderProgress.completed > 0
+                        ? `${Math.max(4, Math.min(100, (renderProgress.completed / renderProgress.total) * 100))}%`
+                        : undefined,
+                  }}
+                />
+              </div>
+            )}
+            <div className="stage-render-progress-actions">
+              {renderProgress.cancelled ? (
+                <>
+                  <button
+                    type="button"
+                    className="stage-render-btn primary"
+                    onClick={handleResumeCancelledRender}
+                  >
+                    Resume
+                  </button>
+                  {onOpenPages && (
+                    <button
+                      type="button"
+                      className="stage-render-btn"
+                      onClick={onOpenPages}
+                    >
+                      Open Pages
+                    </button>
+                  )}
+                </>
+              ) : (
+                <button
+                  type="button"
+                  className="stage-render-btn"
+                  onClick={handleUserCancelRender}
+                >
+                  Cancel
+                </button>
+              )}
             </div>
           </div>
         )}

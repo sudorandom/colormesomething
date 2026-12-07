@@ -1,5 +1,73 @@
-import { StrokeTool, type StrokeOperation, type StrokePoint } from '../gen/coloring/v1/artwork_pb';
-import { hexToRgb } from './color';
+import { StrokeTool, type StrokeOperation } from '../gen/coloring/v1/artwork_pb';
+import { hexToRgb, normalizeHex } from './color';
+
+const MAX_PENCIL_SEGMENT_STEPS = 2048;
+const PENCIL_FLUSH_INTERVAL = 64;
+
+function sanitizeStrokeSize(size: number): number {
+  return Number.isFinite(size) ? Math.max(0.001, Math.min(0.5, size)) : 0.02;
+}
+
+function clampNormalizedCoord(v: number): number {
+  return v < -2 ? -2 : v > 3 ? 3 : v;
+}
+
+/**
+ * Liang-Barsky line segment clipping against [minX, maxX] x [minY, maxY].
+ * Returns `[t0, t1]` in `[0, 1]` for the visible interval, or `null` if completely outside.
+ */
+function clipSegmentToRect(
+  x0: number,
+  y0: number,
+  dx: number,
+  dy: number,
+  minX: number,
+  minY: number,
+  maxX: number,
+  maxY: number,
+): [number, number] | null {
+  let t0 = 0;
+  let t1 = 1;
+  const checks: readonly [number, number][] = [
+    [-dx, x0 - minX],
+    [dx, maxX - x0],
+    [-dy, y0 - minY],
+    [dy, maxY - y0],
+  ];
+  for (let i = 0; i < 4; i++) {
+    const p = checks[i][0];
+    const q = checks[i][1];
+    if (p === 0) {
+      if (q < 0) return null;
+    } else {
+      const r = q / p;
+      if (p < 0) {
+        if (r > t1) return null;
+        if (r > t0) t0 = r;
+      } else {
+        if (r < t0) return null;
+        if (r < t1) t1 = r;
+      }
+    }
+  }
+  return [t0, t1];
+}
+
+export type Render2DContext = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+type TileCanvas = HTMLCanvasElement | OffscreenCanvas;
+
+function createTileCanvas(size: number): TileCanvas | null {
+  if (typeof document !== 'undefined') {
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    return canvas;
+  }
+  if (typeof OffscreenCanvas !== 'undefined') {
+    return new OffscreenCanvas(size, size);
+  }
+  return null;
+}
 
 export interface StrokePointLike {
   x: number;
@@ -142,7 +210,7 @@ const PENCIL_SHADE_SIN = Math.sin(-0.61);
 const pencilGrainBuckets: [number[], number[], number[], number[]] = [[], [], [], []];
 
 function flushPencilGrainBuckets(
-  ctx: CanvasRenderingContext2D,
+  ctx: Render2DContext,
   styles: [string, string, string, string],
 ) {
   const hasRect = typeof ctx.rect === 'function';
@@ -205,7 +273,7 @@ function collectPencilDabGrains(
  * crisp sketched core; tilted strokes broaden into soft side shading.
  */
 function drawPencilDab(
-  ctx: CanvasRenderingContext2D,
+  ctx: Render2DContext,
   x: number,
   y: number,
   radius: number,
@@ -214,6 +282,9 @@ function drawPencilDab(
   styles: [string, string, string, string],
   rng: () => number,
 ) {
+  if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(radius) || radius <= 0) {
+    return;
+  }
   const p = Number.isFinite(pressure) ? Math.max(0.08, Math.min(1, pressure)) : 0.65;
   const t = Number.isFinite(tilt) ? Math.max(0, Math.min(1, tilt)) : 0;
 
@@ -232,7 +303,7 @@ function drawPencilDab(
 }
 
 function drawPencilSegment(
-  ctx: CanvasRenderingContext2D,
+  ctx: Render2DContext,
   x0: number,
   y0: number,
   r0: number,
@@ -246,20 +317,65 @@ function drawPencilSegment(
   styles: [string, string, string, string],
   rng: () => number,
 ) {
-  const dx = x1 - x0;
-  const dy = y1 - y0;
-  const dist = Math.hypot(dx, dy);
-  const avgR = (r0 + r1) * 0.5;
-  const step = Math.max(1.1, avgR * 0.28);
-  const steps = Math.max(1, Math.ceil(dist / step));
-
-  if (dist < 0.35) {
-    drawPencilDab(ctx, x0, y0, Math.max(r0, r1), p0, t0, styles, rng);
+  if (
+    !Number.isFinite(x0) ||
+    !Number.isFinite(y0) ||
+    !Number.isFinite(x1) ||
+    !Number.isFinite(y1) ||
+    !Number.isFinite(r0) ||
+    !Number.isFinite(r1)
+  ) {
     return;
   }
 
-  const avgP = Number.isFinite(p0 + p1) ? Math.max(0.08, Math.min(1, (p0 + p1) * 0.5)) : 0.65;
-  const avgT = Number.isFinite(t0 + t1) ? Math.max(0, Math.min(1, (t0 + t1) * 0.5)) : 0;
+  let sx0 = x0;
+  let sy0 = y0;
+  let sr0 = r0;
+  let sp0 = p0;
+  let st0 = t0;
+  let sx1 = x1;
+  let sy1 = y1;
+  let sr1 = r1;
+  let sp1 = p1;
+  let st1 = t1;
+
+  // Clip off-canvas spans against the canvas bounds so corrupt/exploding coordinates never stall
+  const cw = ctx.canvas?.width;
+  const ch = ctx.canvas?.height;
+  if (Number.isFinite(cw) && Number.isFinite(ch) && cw > 0 && ch > 0) {
+    const margin = Math.max(r0, r1) + 4;
+    const clipped = clipSegmentToRect(x0, y0, x1 - x0, y1 - y0, -margin, -margin, cw + margin, ch + margin);
+    if (!clipped) return;
+    const [c0, c1] = clipped;
+    if (c0 > 0 || c1 < 1) {
+      sx0 = x0 + (x1 - x0) * c0;
+      sy0 = y0 + (y1 - y0) * c0;
+      sr0 = r0 + (r1 - r0) * c0;
+      sp0 = p0 + (p1 - p0) * c0;
+      st0 = t0 + (t1 - t0) * c0;
+      sx1 = x0 + (x1 - x0) * c1;
+      sy1 = y0 + (y1 - y0) * c1;
+      sr1 = r0 + (r1 - r0) * c1;
+      sp1 = p0 + (p1 - p0) * c1;
+      st1 = t0 + (t1 - t0) * c1;
+    }
+  }
+
+  const dx = sx1 - sx0;
+  const dy = sy1 - sy0;
+  const dist = Math.hypot(dx, dy);
+  if (!Number.isFinite(dist)) return;
+  const avgR = (sr0 + sr1) * 0.5;
+  const step = Math.max(1.1, avgR * 0.28);
+  const steps = Math.max(1, Math.min(MAX_PENCIL_SEGMENT_STEPS, Math.ceil(dist / step)));
+
+  if (dist < 0.35) {
+    drawPencilDab(ctx, sx0, sy0, Math.max(sr0, sr1), sp0, st0, styles, rng);
+    return;
+  }
+
+  const avgP = Number.isFinite(sp0 + sp1) ? Math.max(0.08, Math.min(1, (sp0 + sp1) * 0.5)) : 0.65;
+  const avgT = Number.isFinite(st0 + st1) ? Math.max(0, Math.min(1, (st0 + st1) * 0.5)) : 0;
   const coreWeight = (0.34 + avgP * 0.36) * (1 - avgT * 0.55);
   if (coreWeight > 0.08) {
     const coreRadius = Math.max(0.75, avgR * (0.76 - avgT * 0.18));
@@ -268,18 +384,21 @@ function drawPencilSegment(
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     ctx.beginPath();
-    ctx.moveTo(x0, y0);
-    ctx.lineTo(x1, y1);
+    ctx.moveTo(sx0, sy0);
+    ctx.lineTo(sx1, sy1);
     ctx.stroke();
   }
 
   for (let i = 0; i <= steps; i++) {
     const f = i / steps;
-    const pRaw = p0 + (p1 - p0) * f;
-    const tRaw = t0 + (t1 - t0) * f;
+    const pRaw = sp0 + (sp1 - sp0) * f;
+    const tRaw = st0 + (st1 - st0) * f;
     const p = Number.isFinite(pRaw) ? Math.max(0.08, Math.min(1, pRaw)) : 0.65;
     const t = Number.isFinite(tRaw) ? Math.max(0, Math.min(1, tRaw)) : 0;
-    collectPencilDabGrains(x0 + dx * f, y0 + dy * f, r0 + (r1 - r0) * f, p, t, rng);
+    collectPencilDabGrains(sx0 + dx * f, sy0 + dy * f, sr0 + (sr1 - sr0) * f, p, t, rng);
+    if ((i + 1) % PENCIL_FLUSH_INTERVAL === 0) {
+      flushPencilGrainBuckets(ctx, styles);
+    }
   }
   flushPencilGrainBuckets(ctx, styles);
 }
@@ -369,7 +488,7 @@ interface CrayonBrushStyles {
 
 const crayonTileCache = new Map<
   string,
-  [HTMLCanvasElement, HTMLCanvasElement, HTMLCanvasElement, HTMLCanvasElement]
+  [TileCanvas, TileCanvas, TileCanvas, TileCanvas]
 >();
 const MAX_CRAYON_CACHE_COLORS = 24;
 
@@ -397,8 +516,7 @@ function getCrayonPatternTiles(
   r: number,
   g: number,
   b: number,
-): [HTMLCanvasElement, HTMLCanvasElement, HTMLCanvasElement, HTMLCanvasElement] | null {
-  if (typeof document === 'undefined') return null;
+): [TileCanvas, TileCanvas, TileCanvas, TileCanvas] | null {
   const key = `${r},${g},${b}`;
   const existing = crayonTileCache.get(key);
   if (existing) return existing;
@@ -406,13 +524,15 @@ function getCrayonPatternTiles(
   const size = CRAYON_TILE_SIZE;
   const field = getCrayonPaperHeightfield();
 
-  const tiles: HTMLCanvasElement[] = [];
+  const tiles: TileCanvas[] = [];
   for (let tierIdx = 0; tierIdx < CRAYON_TIER_SPECS.length; tierIdx++) {
     const tier = tierIdx as CrayonTier;
-    const canvas = document.createElement('canvas');
-    canvas.width = size;
-    canvas.height = size;
-    const tctx = canvas.getContext('2d');
+    const canvas = createTileCanvas(size);
+    if (!canvas) return null;
+    const tctx = canvas.getContext(
+      '2d',
+      typeof document === 'undefined' ? { willReadFrequently: true } : undefined,
+    ) as Render2DContext | null;
     if (!tctx) return null;
     const img = tctx.createImageData(size, size);
     const data = img.data;
@@ -432,23 +552,15 @@ function getCrayonPatternTiles(
     const oldest = crayonTileCache.keys().next().value;
     if (oldest !== undefined) crayonTileCache.delete(oldest);
   }
-  const quad = tiles as [
-    HTMLCanvasElement,
-    HTMLCanvasElement,
-    HTMLCanvasElement,
-    HTMLCanvasElement,
-  ];
+  const quad = tiles as [TileCanvas, TileCanvas, TileCanvas, TileCanvas];
   crayonTileCache.set(key, quad);
   return quad;
 }
 
-const crayonPatternCacheByCtx = new WeakMap<
-  CanvasRenderingContext2D,
-  Map<string, CrayonBrushStyles>
->();
+const crayonPatternCacheByCtx = new WeakMap<Render2DContext, Map<string, CrayonBrushStyles>>();
 
 function makeCrayonStyles(
-  ctx: CanvasRenderingContext2D,
+  ctx: Render2DContext,
   r: number,
   g: number,
   b: number,
@@ -512,7 +624,7 @@ const CRAYON_WAX_RIBS: ReadonlyArray<{
  * Stamps a single textured cold-press wax crayon dab (used for single taps).
  */
 function drawCrayonDab(
-  ctx: CanvasRenderingContext2D,
+  ctx: Render2DContext,
   x: number,
   y: number,
   radius: number,
@@ -521,6 +633,9 @@ function drawCrayonDab(
   styles: CrayonBrushStyles,
   rng: () => number,
 ) {
+  if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(radius) || radius <= 0) {
+    return;
+  }
   const p = Number.isFinite(pressure) ? Math.max(0.08, Math.min(1, pressure)) : 0.65;
   const t = Number.isFinite(tilt) ? Math.max(0, Math.min(1, tilt)) : 0;
 
@@ -619,13 +734,16 @@ export function computeInkNibOffset(
 }
 
 function drawInkDab(
-  ctx: CanvasRenderingContext2D,
+  ctx: Render2DContext,
   x: number,
   y: number,
   radius: number,
   color: string,
   angle: number = INK_NIB_ANGLE,
 ) {
+  if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(radius) || radius <= 0) {
+    return;
+  }
   const a = Math.max(0.9, radius);
   const b = Math.max(0.55, a * INK_NIB_ASPECT);
   ctx.fillStyle = color;
@@ -639,7 +757,7 @@ function drawInkDab(
  * and elliptical end caps for fluid thick-and-thin fountain-pen shapes at 120fps.
  */
 function drawInkSegment(
-  ctx: CanvasRenderingContext2D,
+  ctx: Render2DContext,
   x0: number,
   y0: number,
   r0: number,
@@ -649,6 +767,16 @@ function drawInkSegment(
   color: string,
   angle: number = INK_NIB_ANGLE,
 ) {
+  if (
+    !Number.isFinite(x0) ||
+    !Number.isFinite(y0) ||
+    !Number.isFinite(x1) ||
+    !Number.isFinite(y1) ||
+    !Number.isFinite(r0) ||
+    !Number.isFinite(r1)
+  ) {
+    return;
+  }
   const dx = x1 - x0;
   const dy = y1 - y0;
   const dist = Math.hypot(dx, dy);
@@ -690,7 +818,7 @@ function drawInkSegment(
  * and subdivides cleanly only when pressure changes sharply over a longer jump.
  */
 function drawSmoothSegment(
-  ctx: CanvasRenderingContext2D,
+  ctx: Render2DContext,
   x0: number,
   y0: number,
   r0: number,
@@ -699,6 +827,16 @@ function drawSmoothSegment(
   r1: number,
   color: string,
 ) {
+  if (
+    !Number.isFinite(x0) ||
+    !Number.isFinite(y0) ||
+    !Number.isFinite(x1) ||
+    !Number.isFinite(y1) ||
+    !Number.isFinite(r0) ||
+    !Number.isFinite(r1)
+  ) {
+    return;
+  }
   const dx = x1 - x0;
   const dy = y1 - y0;
   const dist = Math.hypot(dx, dy);
@@ -749,7 +887,7 @@ function drawSmoothSegment(
  * combined with directional wax-tip bristle striations along the stroke path.
  */
 function drawCrayonSegment(
-  ctx: CanvasRenderingContext2D,
+  ctx: Render2DContext,
   x0: number,
   y0: number,
   r0: number,
@@ -763,6 +901,16 @@ function drawCrayonSegment(
   styles: CrayonBrushStyles,
   rng: () => number,
 ) {
+  if (
+    !Number.isFinite(x0) ||
+    !Number.isFinite(y0) ||
+    !Number.isFinite(x1) ||
+    !Number.isFinite(y1) ||
+    !Number.isFinite(r0) ||
+    !Number.isFinite(r1)
+  ) {
+    return;
+  }
   const dx = x1 - x0;
   const dy = y1 - y0;
   const dist = Math.hypot(dx, dy);
@@ -834,17 +982,32 @@ function drawCrayonSegment(
  * (or with `destination-out` for Eraser) so translucent strokes never self-compound.
  */
 export function renderStrokeToScratch(
-  scratchCtx: CanvasRenderingContext2D,
-  op: StrokeOperation,
+  scratchCtx: Render2DContext,
+  op: Pick<StrokeOperation, 'tool' | 'color' | 'size' | 'seed'> & {
+    points: readonly StrokePointLike[];
+  },
   width: number,
   height: number,
 ): void {
-  const points = op.points;
+  const rawPoints = op.points;
+  if (rawPoints.length === 0) return;
+
+  // Fast scan so normal strokes incur zero allocation, while NaN/Infinity points are stripped safely
+  let hasNonFinite = false;
+  for (let i = 0; i < rawPoints.length; i++) {
+    if (!Number.isFinite(rawPoints[i].x) || !Number.isFinite(rawPoints[i].y)) {
+      hasNonFinite = true;
+      break;
+    }
+  }
+  const points = hasNonFinite
+    ? rawPoints.filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y))
+    : rawPoints;
   if (points.length === 0) return;
 
-  const baseDiameterPx = Math.max(2, op.size * width);
+  const baseDiameterPx = Math.max(2, sanitizeStrokeSize(op.size) * width);
   const tool = op.tool;
-  const drawColor = tool === StrokeTool.ERASER ? '#000000' : op.color;
+  const drawColor = tool === StrokeTool.ERASER ? '#000000' : normalizeHex(op.color);
   const rgb = tool === StrokeTool.CRAYON || tool === StrokeTool.PENCIL ? hexToRgb(drawColor) : null;
   const crayonStyles =
     tool === StrokeTool.CRAYON && rgb ? makeCrayonStyles(scratchCtx, rgb.r, rgb.g, rgb.b) : null;
@@ -852,8 +1015,8 @@ export function renderStrokeToScratch(
   const rng =
     tool === StrokeTool.CRAYON || tool === StrokeTool.PENCIL ? createSeededRng(op.seed || 1) : null;
 
-  const ptX = (p: StrokePoint) => p.x * width;
-  const ptY = (p: StrokePoint) => p.y * height;
+  const ptX = (p: StrokePointLike) => clampNormalizedCoord(p.x) * width;
+  const ptY = (p: StrokePointLike) => clampNormalizedCoord(p.y) * height;
 
   // Precompute per-point radii sequentially so velocity-sensitive Ink Pen matches live drawing exactly
   const radii = new Float32Array(points.length);
@@ -1020,7 +1183,7 @@ export function renderStrokeToScratch(
  * drawing straight to the GPU-composited scratch canvas layer with zero full-canvas redraws.
  */
 export function renderLiveSegmentToScratch(
-  scratchCtx: CanvasRenderingContext2D,
+  scratchCtx: Render2DContext,
   prev: StrokePointLike,
   curr: StrokePointLike,
   tool: StrokeTool,
@@ -1032,15 +1195,23 @@ export function renderLiveSegmentToScratch(
   prevInkSpeed: number = INK_DEFAULT_SPEED,
   currInkSpeed: number = prevInkSpeed,
 ): void {
-  const baseDiameterPx = Math.max(2, size * width);
+  if (
+    !Number.isFinite(prev.x) ||
+    !Number.isFinite(prev.y) ||
+    !Number.isFinite(curr.x) ||
+    !Number.isFinite(curr.y)
+  ) {
+    return;
+  }
+  const baseDiameterPx = Math.max(2, sanitizeStrokeSize(size) * width);
   // Live eraser draws crisp white onto the scratch layer (above paintCanvas) for zero-copy preview;
   // on pointerup, scratchCanvas's alpha channel is stamped onto paintCanvas with `destination-out`.
-  const drawColor = tool === StrokeTool.ERASER ? '#FFFFFF' : color;
-  const x0 = prev.x * width;
-  const y0 = prev.y * height;
+  const drawColor = tool === StrokeTool.ERASER ? '#FFFFFF' : normalizeHex(color);
+  const x0 = clampNormalizedCoord(prev.x) * width;
+  const y0 = clampNormalizedCoord(prev.y) * height;
   const r0 = getEffectiveRadius(baseDiameterPx, prev.pressure, prev.tilt, tool, prevInkSpeed);
-  const x1 = curr.x * width;
-  const y1 = curr.y * height;
+  const x1 = clampNormalizedCoord(curr.x) * width;
+  const y1 = clampNormalizedCoord(curr.y) * height;
   const r1 = getEffectiveRadius(baseDiameterPx, curr.pressure, curr.tilt, tool, currInkSpeed);
 
   if (tool === StrokeTool.CRAYON) {

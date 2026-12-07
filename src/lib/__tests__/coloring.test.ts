@@ -1,7 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import { create } from '@bufbuild/protobuf';
-import { SavedArtworkSchema, StrokeTool } from '../../gen/coloring/v1/artwork_pb';
+import {
+  PackedStrokePointsSchema,
+  SavedArtworkSchema,
+  SaveMetadataSchema,
+  StrokeOperationSchema,
+  StrokePointSchema,
+  StrokeTool,
+} from '../../gen/coloring/v1/artwork_pb';
 import { ArtworkEngine, computeFilmstripSampleSteps } from '../artworkEngine';
+import {
+  packWorkerOperations,
+  shouldUseAsyncRender,
+  unpackWorkerStrokePoints,
+} from '../artworkRenderWorkerProtocol';
 import {
   COLOR_PICKER_GRID,
   colorDistance,
@@ -3465,5 +3477,227 @@ describe('Compact stroke compression, delta packing, and legacy PNG compatibilit
     expect(normalizeBlankArtworkTitle('   ')).toBe('Blank Page');
     expect(normalizeArtworkTitle('   ', 'Sleeping Dragon')).toBe('Sleeping Dragon');
     expect(normalizeArtworkTitle('a'.repeat(120)).length).toBe(MAX_ARTWORK_TITLE_LENGTH);
+  });
+
+  it('safely clamps corrupt PackedStrokePoints, bounds adversarial Pencil rendering, and caps uint32 saveCount', () => {
+    // 1. Exploding 2nd-order deltas and zero scales unpack safely within [-2, 3]
+    const exploding = create(PackedStrokePointsSchema, {
+      coordScale: 0,
+      attrScale: 0,
+      count: 6,
+      ddx: [8000, 500000, -1000000, 2000000, -3000000, 500000],
+      ddy: [8000, -500000, 1000000, -2000000, 3000000, -500000],
+      defaultPressure: 999999,
+      defaultTilt: 999999,
+    });
+    const unpacked = unpackStrokePoints(exploding);
+    expect(unpacked.length).toBe(6);
+    for (const pt of unpacked) {
+      expect(Number.isFinite(pt.x)).toBe(true);
+      expect(Number.isFinite(pt.y)).toBe(true);
+      expect(pt.x).toBeGreaterThanOrEqual(-2);
+      expect(pt.x).toBeLessThanOrEqual(3);
+      expect(pt.y).toBeGreaterThanOrEqual(-2);
+      expect(pt.y).toBeLessThanOrEqual(3);
+      expect(pt.pressure).toBeLessThanOrEqual(1);
+      expect(pt.tilt).toBeLessThanOrEqual(1);
+    }
+
+    // 2. Truncated packed points return empty array instead of throwing
+    const truncated = create(PackedStrokePointsSchema, {
+      coordScale: 16384,
+      attrScale: 1000,
+      count: 50000,
+      ddx: [8192, 10],
+      ddy: [8192, -10],
+    });
+    expect(unpackStrokePoints(truncated)).toEqual([]);
+
+    // 3. Adversarial Pencil stroke with NaN, Infinity, giant size, and wild coords renders with bounded rect batches
+    let maxRectsPerFill = 0;
+    let currentRects = 0;
+    let totalFills = 0;
+    const mockCtx = {
+      canvas: { width: 1200, height: 1200 },
+      fillStyle: '#000000',
+      strokeStyle: '#000000',
+      lineWidth: 1,
+      lineCap: 'round',
+      lineJoin: 'round',
+      beginPath() {
+        currentRects = 0;
+      },
+      closePath() {},
+      moveTo() {},
+      lineTo() {},
+      arc() {},
+      ellipse() {},
+      rect() {
+        currentRects++;
+      },
+      fill() {
+        totalFills++;
+        if (currentRects > maxRectsPerFill) maxRectsPerFill = currentRects;
+        currentRects = 0;
+      },
+      stroke() {},
+      fillRect() {},
+    } as unknown as CanvasRenderingContext2D;
+
+    const wildPencil = create(StrokeOperationSchema, {
+      tool: StrokeTool.PENCIL,
+      color: 'not-a-hex',
+      opacity: NaN,
+      size: 999,
+      seed: 0,
+      points: [
+        create(StrokePointSchema, { x: NaN, y: Infinity, pressure: -5, tilt: 99 }),
+        create(StrokePointSchema, { x: -50, y: 50, pressure: 1, tilt: 0.5 }),
+        create(StrokePointSchema, { x: 50, y: -50, pressure: 1, tilt: 0.5 }),
+        create(StrokePointSchema, { x: 0.5, y: 0.5, pressure: 0.8, tilt: 0.2 }),
+      ],
+    });
+    expect(() => renderStrokeToScratch(mockCtx, wildPencil, 1200, 1200)).not.toThrow();
+    expect(totalFills).toBeGreaterThan(0);
+    // Chunked flushing keeps each single Canvas2D fill path well under a few thousand rects
+    expect(maxRectsPerFill).toBeLessThan(5000);
+
+    // 4. stampArtworkWrite caps saveCount at uint32 max so encodeArtwork never throws
+    const maxSavesArt = create(SavedArtworkSchema, {
+      id: 'max-saves',
+      sheetId: 'blank-page',
+      sheetTitle: 'Max Saves',
+      metadata: create(SaveMetadataSchema, {
+        saveCount: 0xffffffff,
+      }),
+    });
+    const stamped = stampArtworkWrite(maxSavesArt, { version: 'test', platform: 'test' });
+    expect(stamped.metadata?.saveCount).toBe(0xffffffff);
+    expect(() => encodeArtwork(stamped)).not.toThrow();
+  });
+
+  it('decides async worker thresholds, packs/unpacks transferable worker operations, and supports cancellable async rendering', async () => {
+    const makeSmallMarker = (n: number) =>
+      createStrokeOp({
+        tool: StrokeTool.MARKER,
+        color: '#2563EB',
+        opacity: 0.9,
+        size: 0.02,
+        seed: n + 1,
+        points: [
+          { x: 0.1, y: 0.1, pressure: 0.5, tilt: 0.1, dtMs: 0, twist: 15 },
+          { x: 0.4, y: 0.4, pressure: 0.75, tilt: 0.2, dtMs: 12, twist: 45 },
+        ],
+      });
+
+    // Small single-op or short undo stays synchronous
+    const smallOps = [makeSmallMarker(0), makeSmallMarker(1), createFillOp({ x: 0.5, y: 0.5, color: '#E63946', opacity: 1 })];
+    expect(shouldUseAsyncRender(smallOps, 0, smallOps.length)).toBe(false);
+
+    // >2 fills triggers async worker rendering
+    const manyFills = Array.from({ length: 4 }, () =>
+      createFillOp({ x: 0.5, y: 0.5, color: '#E63946', opacity: 1 }),
+    );
+    expect(shouldUseAsyncRender(manyFills, 0, manyFills.length)).toBe(true);
+
+    // >24 ops triggers async worker rendering
+    const manyStrokes = Array.from({ length: 30 }, (_, i) => makeSmallMarker(i));
+    expect(shouldUseAsyncRender(manyStrokes, 0, manyStrokes.length)).toBe(true);
+
+    // Single dense Pencil stroke (>600 points) triggers async worker rendering
+    const densePencil = createStrokeOp({
+      tool: StrokeTool.PENCIL,
+      color: '#18181B',
+      opacity: 0.85,
+      size: 0.03,
+      seed: 7,
+      points: Array.from({ length: 700 }, (_, i) => ({
+        x: i / 700,
+        y: 0.5,
+        pressure: 0.6,
+        tilt: 0.4,
+      })),
+    });
+    expect(shouldUseAsyncRender([densePencil], 0, 1)).toBe(true);
+
+    // Zero-copy Float32Array worker packing round-trips all point attributes and boundary flag
+    const packed = packWorkerOperations(smallOps, 0, smallOps.length);
+    expect(packed.hasBoundaryFill).toBe(true);
+    expect(packed.ops.length).toBe(3);
+    expect(packed.ops[0].kind).toBe('stroke');
+    if (packed.ops[0].kind === 'stroke') {
+      const pts = unpackWorkerStrokePoints(
+        packed.pointsBuffer,
+        packed.ops[0].pointOffset,
+        packed.ops[0].pointCount,
+      );
+      expect(pts.length).toBe(2);
+      expect(pts[1].x).toBeCloseTo(0.4, 5);
+      expect(pts[1].pressure).toBeCloseTo(0.75, 5);
+      expect(pts[1].dtMs).toBe(12);
+      expect(pts[1].twist).toBe(45);
+    }
+
+    // Async fallback in ArtworkEngine reports progress and supports clean cancellation
+    const makeStubCanvas = (): HTMLCanvasElement => {
+      const ctx = {
+        clearRect() {},
+        drawImage() {},
+        save() {},
+        restore() {},
+        beginPath() {},
+        closePath() {},
+        moveTo() {},
+        lineTo() {},
+        arc() {},
+        ellipse() {},
+        rect() {},
+        fill() {},
+        stroke() {},
+        fillRect() {},
+        putImageData() {},
+        getImageData: () => ({ data: new Uint8ClampedArray(16 * 16 * 4) }),
+        globalCompositeOperation: 'source-over',
+        globalAlpha: 1,
+        fillStyle: '#000000',
+        strokeStyle: '#000000',
+        lineWidth: 1,
+        lineCap: 'round',
+        lineJoin: 'round',
+      };
+      const canvas = {
+        width: 16,
+        height: 16,
+        getContext: () => ctx,
+      };
+      (ctx as unknown as { canvas: unknown }).canvas = canvas;
+      return canvas as unknown as HTMLCanvasElement;
+    };
+
+    const lineArt = {
+      width: 16,
+      height: 16,
+      lineOverlayCanvas: makeStubCanvas(),
+      traceGuideCanvas: makeStubCanvas(),
+      boundaryMask: new Uint8Array(16 * 16),
+    };
+    const engine = new ArtworkEngine(lineArt, makeStubCanvas(), makeStubCanvas());
+    const progressCalls: Array<[number, number]> = [];
+    const job = engine.renderUpToAsync(manyStrokes, manyStrokes.length, {
+      forceFull: true,
+      onProgress: (completed, total) => progressCalls.push([completed, total]),
+    });
+    expect(job.isAsync).toBe(true);
+    const finished = await job.promise;
+    expect(finished).toBe(true);
+    expect(engine.renderedCount).toBe(manyStrokes.length);
+    expect(progressCalls[progressCalls.length - 1]).toEqual([manyStrokes.length, manyStrokes.length]);
+
+    // Cancelling immediately resolves false without advancing to target
+    const cancelJob = engine.renderUpToAsync(manyStrokes, manyStrokes.length, { forceFull: true });
+    cancelJob.cancel();
+    const cancelledResult = await cancelJob.promise;
+    expect(cancelledResult).toBe(false);
+    expect(engine.renderedCount).toBe(0);
   });
 });
