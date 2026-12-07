@@ -4105,6 +4105,7 @@ export function App() {
           }}
           onRestoreCursor={handleRestoreCursor}
           onOpenPages={() => openGallery('sheets')}
+          onDismissPopovers={closeAllPopovers}
         />
       ) : (
         <div className="canvas-stage" aria-busy="true" />
@@ -4534,7 +4535,10 @@ export function App() {
             className="menu-item menu-toggle-item"
             role="menuitemcheckbox"
             aria-checked={pencilOnly}
-            onClick={togglePencilOnly}
+            onClick={() => {
+              setMenuOpen(false);
+              togglePencilOnly();
+            }}
           >
             <PenTool size={17} />
             <span className="menu-item-label">Pencil Only</span>

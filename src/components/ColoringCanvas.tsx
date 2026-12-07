@@ -34,7 +34,10 @@ import { reportAppError } from '../lib/errorReporter';
 import { exportArtworkToSvg } from '../lib/svgExport';
 import {
   isPalmLikeTouch,
+  PEN_LOCKOUT_MS,
   penInteraction,
+  RELAXED_PALM_CONTACT_PX,
+  shouldDropCanvasTouch,
   shouldSuppressCanvasTouch,
   TOUCH_PAN_DEADZONE_PX,
 } from '../lib/pencilInteraction';
@@ -95,6 +98,7 @@ interface ColoringCanvasProps {
   onReplayStateChange: (replaying: boolean) => void;
   onRestoreCursor?: (cursor: number) => void;
   onOpenPages?: () => void;
+  onDismissPopovers?: () => void;
 }
 
 interface ActiveStrokeState {
@@ -153,6 +157,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       onReplayStateChange,
       onRestoreCursor,
       onOpenPages,
+      onDismissPopovers,
     },
     ref,
   ) => {
@@ -218,7 +223,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
     const maxTouchCountRef = useRef(0);
     const gestureStartTimeRef = useRef(0);
     const wasMultiTouchRef = useRef(false);
-    const touchSuppressedRef = useRef(false);
+    const suppressedTouchIdsRef = useRef<Set<number>>(new Set());
     const pendingFillTapRef = useRef<{
       pointerId: number;
       startX: number;
@@ -980,11 +985,11 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
 
     const resetTouchGestures = useCallback(() => {
       touchPointersRef.current.clear();
+      suppressedTouchIdsRef.current.clear();
       pinchStartRef.current = null;
       pendingFillTapRef.current = null;
       maxTouchCountRef.current = 0;
       wasMultiTouchRef.current = false;
-      touchSuppressedRef.current = false;
       if (panDragRef.current?.isTouch) {
         panDragRef.current = null;
         setIsPanning(false);
@@ -1118,12 +1123,22 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           wasMultiTouchRef.current = false;
           maxTouchCountRef.current = touchPointersRef.current.size;
         }
+        if (
+          e.touches.length === 1 &&
+          touchPointersRef.current.size >= 1 &&
+          suppressedTouchIdsRef.current.size > 0
+        ) {
+          suppressedTouchIdsRef.current.clear();
+        }
       };
 
       const onWindowTouchEndOrCancel = (e: TouchEvent) => {
         lastTouchTimeRef.current = performance.now();
         // When zero physical fingers remain on screen, sweep any ghost pointer whose pointerup was dropped
-        if (e.touches.length === 0 && touchPointersRef.current.size > 0) {
+        if (
+          e.touches.length === 0 &&
+          (touchPointersRef.current.size > 0 || suppressedTouchIdsRef.current.size > 0)
+        ) {
           resetTouchGestures();
         }
       };
@@ -1219,6 +1234,8 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
 
     // Whenever Apple Pencil touches ANYWHERE (canvas, dock, popovers, header), immediately cancel
     // any resting-wrist pan/pinch/tap on the canvas so the wrist never interferes with controls or strokes.
+    // Only the currently resting touch pointers are suppressed so new non-dominant-hand fingers can still
+    // pinch-to-zoom or pan once the Pencil lifts.
     useEffect(() => {
       return penInteraction.subscribePenDown(() => {
         if (panDragRef.current?.isTouch) {
@@ -1228,7 +1245,12 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         pinchStartRef.current = null;
         pendingFillTapRef.current = null;
         if (touchPointersRef.current.size > 0) {
-          touchSuppressedRef.current = true;
+          for (const id of touchPointersRef.current.keys()) {
+            suppressedTouchIdsRef.current.add(id);
+          }
+          touchPointersRef.current.clear();
+          maxTouchCountRef.current = 0;
+          wasMultiTouchRef.current = false;
         }
       });
     }, []);
@@ -1244,7 +1266,12 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       pinchStartRef.current = null;
       pendingFillTapRef.current = null;
       if (touchPointersRef.current.size > 0) {
-        touchSuppressedRef.current = true;
+        for (const id of touchPointersRef.current.keys()) {
+          suppressedTouchIdsRef.current.add(id);
+        }
+        touchPointersRef.current.clear();
+        maxTouchCountRef.current = 0;
+        wasMultiTouchRef.current = false;
       }
     }, [pencilOnly, controlsOpen]);
 
@@ -1321,32 +1348,34 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         const now = performance.now();
         // A primary touch pointerdown means zero other fingers are physically down on iOS/WebKit,
         // so any lingering entries in touchPointersRef are dead ghost pointers from a dropped pointerup.
-        if (native.isPrimary && touchPointersRef.current.size > 0) {
+        if (
+          native.isPrimary &&
+          (touchPointersRef.current.size > 0 || suppressedTouchIdsRef.current.size > 0)
+        ) {
           resetTouchGestures();
         }
         const penActive =
           activeStrokeRef.current?.pointerType === 'pen' || penInteraction.isPenActive();
-        if (
-          touchSuppressedRef.current ||
-          shouldSuppressCanvasTouch({
-            pencilOnly,
-            controlsOpen,
-            eyedropperActive,
-            penActive,
-            lastPenUpAt: penInteraction.getLastPenUpAt(),
-            now,
-            width: native.width,
-            height: native.height,
-            activeTouchCount: touchPointersRef.current.size,
-          })
-        ) {
+        const touchCheck = {
+          pencilOnly,
+          controlsOpen,
+          eyedropperActive,
+          penActive,
+          lastPenUpAt: penInteraction.getLastPenUpAt(),
+          now,
+          width: native.width,
+          height: native.height,
+          activeTouchCount: touchPointersRef.current.size,
+        };
+        if (shouldDropCanvasTouch(touchCheck)) {
+          suppressedTouchIdsRef.current.add(native.pointerId);
           return;
         }
+        const suppressSingleTouch = shouldSuppressCanvasTouch(touchCheck);
 
         if (touchPointersRef.current.size === 0) {
           maxTouchCountRef.current = 0;
           wasMultiTouchRef.current = false;
-          touchSuppressedRef.current = false;
           gestureStartTimeRef.current = now;
         }
 
@@ -1409,6 +1438,12 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
 
         // If a multi-touch pinch was just happening and one finger is still down, don't start drawing
         if (wasMultiTouchRef.current) {
+          return;
+        }
+
+        // Single-finger gesture suppressed (e.g. popover open or brief post-pen lockout in Pencil Only),
+        // while keeping this finger tracked so a 2nd finger can still start a 2-finger pinch immediately.
+        if (suppressSingleTouch) {
           return;
         }
 
@@ -1611,8 +1646,6 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         existing.y = native.clientY;
 
         if (
-          touchSuppressedRef.current ||
-          (pencilOnly && controlsOpen) ||
           activeStrokeRef.current?.pointerType === 'pen' ||
           penInteraction.isPenActive()
         ) {
@@ -1689,7 +1722,6 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       if (activePan && activePan.pointerId === native.pointerId) {
         if (activePan.isTouch) {
           if (
-            touchSuppressedRef.current ||
             (pencilOnly && controlsOpen) ||
             activeStrokeRef.current?.pointerType === 'pen' ||
             penInteraction.isPenActive()
@@ -1698,7 +1730,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
             return;
           }
           if (!activePan.activated) {
-            if (isPalmLikeTouch('touch', native.width, native.height)) {
+            if (isPalmLikeTouch('touch', native.width, native.height, RELAXED_PALM_CONTACT_PX)) {
               panDragRef.current = null;
               return;
             }
@@ -1860,6 +1892,10 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
     const finishPointer = (e: React.PointerEvent<HTMLDivElement>, cancelled: boolean) => {
       const native = e.nativeEvent;
 
+      if (native.pointerType === 'touch') {
+        suppressedTouchIdsRef.current.delete(native.pointerId);
+      }
+
       if (native.pointerType === 'touch' && touchPointersRef.current.has(native.pointerId)) {
         const info = touchPointersRef.current.get(native.pointerId)!;
         const moveDist = Math.hypot(info.x - info.startX, info.y - info.startY);
@@ -1875,14 +1911,22 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         }
 
         if (touchPointersRef.current.size === 0) {
-          if (
-            !cancelled &&
-            !touchSuppressedRef.current &&
-            !(pencilOnly && controlsOpen) &&
-            !penInteraction.isPenActive()
-          ) {
-            const duration = performance.now() - gestureStartTimeRef.current;
-            if (duration < 280 && moveDist < 20) {
+          const now = performance.now();
+          const duration = now - gestureStartTimeRef.current;
+          if (!cancelled && !penInteraction.isPenActive()) {
+            if (pencilOnly && controlsOpen) {
+              const lastPenUpAt = penInteraction.getLastPenUpAt();
+              const inPenLockout = lastPenUpAt > 0 && now - lastPenUpAt < PEN_LOCKOUT_MS;
+              if (
+                maxTouchCountRef.current === 1 &&
+                !wasMultiTouchRef.current &&
+                !inPenLockout &&
+                duration < 260 &&
+                moveDist < 14
+              ) {
+                onDismissPopovers?.();
+              }
+            } else if (duration < 280 && moveDist < 20) {
               if (maxTouchCountRef.current === 2) {
                 onUndoGesture();
               } else if (maxTouchCountRef.current === 3) {
@@ -1892,7 +1936,6 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           }
           maxTouchCountRef.current = 0;
           wasMultiTouchRef.current = false;
-          touchSuppressedRef.current = false;
         }
       }
 

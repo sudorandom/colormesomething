@@ -15,7 +15,7 @@ export const RELAXED_PALM_CONTACT_PX = 96;
  * Grace window (ms) after an Apple Pencil lifts during which resting/shifting wrist touches
  * on the canvas or controls remain suppressed.
  */
-export const PEN_LOCKOUT_MS = 320;
+export const PEN_LOCKOUT_MS = 180;
 
 /**
  * Minimum finger travel (CSS px) before single-finger touch panning starts in Apple Pencil Only mode.
@@ -108,32 +108,39 @@ export interface CanvasTouchCheck {
 }
 
 /**
- * Determines whether a touch pointer landing on the drawing canvas should be suppressed.
- * Keeps Apple Pencil Only mode immune to resting wrists while drawing, sampling colors,
- * or adjusting controls in open popovers, without breaking intentional finger pan/zoom.
+ * Determines whether a touch pointer landing on the drawing canvas must be dropped outright
+ * (not even tracked for multi-touch pinch-to-zoom).
+ * Uses RELAXED_PALM_CONTACT_PX (96px) in both modes because thumbs and angled fingertips on
+ * iPadOS frequently report 55-85px contact diameters, while flat palms exceed 96px.
  */
-export function shouldSuppressCanvasTouch(input: CanvasTouchCheck): boolean {
+export function shouldDropCanvasTouch(input: CanvasTouchCheck): boolean {
   if (input.penActive) return true;
-
-  if (input.pencilOnly) {
-    if (input.controlsOpen) return true;
-    if (input.eyedropperActive) return true;
-    if (input.lastPenUpAt > 0 && input.now - input.lastPenUpAt < PEN_LOCKOUT_MS) {
-      return true;
-    }
-    if (input.activeTouchCount === 0 && isPalmLikeTouch('touch', input.width, input.height)) {
-      return true;
-    }
-    return false;
-  }
-
-  // Touch & Pencil mode: only drop massive single-contact palm rests so 2-finger pinch always works
+  if (input.pencilOnly && input.eyedropperActive) return true;
   if (
     input.activeTouchCount === 0 &&
     isPalmLikeTouch('touch', input.width, input.height, RELAXED_PALM_CONTACT_PX)
   ) {
     return true;
   }
+  return false;
+}
+
+/**
+ * Determines whether a touch pointer landing on the drawing canvas should be blocked from
+ * starting a single-finger gesture (pan/fill/stroke).
+ * Keeps Apple Pencil Only mode immune to resting wrists while drawing, sampling colors,
+ * or adjusting controls in open popovers, without breaking intentional finger pan/zoom.
+ */
+export function shouldSuppressCanvasTouch(input: CanvasTouchCheck): boolean {
+  if (shouldDropCanvasTouch(input)) return true;
+
+  if (input.pencilOnly) {
+    if (input.controlsOpen) return true;
+    if (input.lastPenUpAt > 0 && input.now - input.lastPenUpAt < PEN_LOCKOUT_MS) {
+      return true;
+    }
+  }
+
   return false;
 }
 

@@ -193,8 +193,10 @@ import {
   isPalmLikeTouch,
   PALM_CONTACT_PX,
   PEN_LOCKOUT_MS,
+  RELAXED_PALM_CONTACT_PX,
   resolveNativePencilAction,
   shouldDismissPopoversOnOutsidePointerDown,
+  shouldDropCanvasTouch,
   shouldIgnoreControlTouch,
   shouldSuppressCanvasTouch,
   shouldTakeControlPointer,
@@ -1899,7 +1901,8 @@ describe('Apple Pencil only mode & wrist-rejection interaction rules', () => {
       }),
     ).toBe(true);
 
-    // Intentional finger pan/pinch in Apple Pencil Only mode still works when no popover or pen is active
+    // Intentional finger pan/pinch in Apple Pencil Only mode still works when no popover or pen is active,
+    // including thumbs and angled fingertips on iPadOS (often 55-85px contact width)
     expect(
       shouldSuppressCanvasTouch({
         pencilOnly: true,
@@ -1913,6 +1916,76 @@ describe('Apple Pencil only mode & wrist-rejection interaction rules', () => {
         activeTouchCount: 0,
       }),
     ).toBe(false);
+    expect(
+      shouldSuppressCanvasTouch({
+        pencilOnly: true,
+        controlsOpen: false,
+        eyedropperActive: false,
+        penActive: false,
+        lastPenUpAt: 1000,
+        now: 1000 + PEN_LOCKOUT_MS + 100,
+        width: 78,
+        height: 78,
+        activeTouchCount: 0,
+      }),
+    ).toBe(false);
+
+    // Massive flat palm (>96px) is still dropped outright in Pencil Only mode
+    expect(
+      shouldDropCanvasTouch({
+        pencilOnly: true,
+        controlsOpen: false,
+        eyedropperActive: false,
+        penActive: false,
+        lastPenUpAt: 0,
+        now: 5000,
+        width: RELAXED_PALM_CONTACT_PX + 10,
+        height: 80,
+        activeTouchCount: 0,
+      }),
+    ).toBe(true);
+
+    // During open popovers or brief post-pen lockout, pointers are NOT dropped outright so a 2nd
+    // finger can still promote directly into a 2-finger pinch-to-zoom, while pen-active touches are dropped
+    expect(
+      shouldDropCanvasTouch({
+        pencilOnly: true,
+        controlsOpen: true,
+        eyedropperActive: false,
+        penActive: false,
+        lastPenUpAt: 0,
+        now: 5000,
+        width: 72,
+        height: 72,
+        activeTouchCount: 0,
+      }),
+    ).toBe(false);
+    expect(
+      shouldDropCanvasTouch({
+        pencilOnly: true,
+        controlsOpen: false,
+        eyedropperActive: false,
+        penActive: false,
+        lastPenUpAt: 4900,
+        now: 4900 + PEN_LOCKOUT_MS - 10,
+        width: 72,
+        height: 72,
+        activeTouchCount: 0,
+      }),
+    ).toBe(false);
+    expect(
+      shouldDropCanvasTouch({
+        pencilOnly: true,
+        controlsOpen: false,
+        eyedropperActive: false,
+        penActive: true,
+        lastPenUpAt: 0,
+        now: 5000,
+        width: 24,
+        height: 24,
+        activeTouchCount: 0,
+      }),
+    ).toBe(true);
   });
 
   it('prevents resting wrist touches from dismissing popovers or hijacking controls', () => {
