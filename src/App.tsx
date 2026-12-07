@@ -3,6 +3,7 @@ import { create } from '@bufbuild/protobuf';
 import {
   BookmarkPlus,
   BookOpen,
+  ChevronDown,
   Download,
   FilePlus2,
   FolderHeart,
@@ -35,7 +36,7 @@ import { CreditsView } from './components/CreditsView';
 import { GalleryModal, type GalleryTab, type GalleryViewState } from './components/GalleryModal';
 import { PencilKitDock, type DockToolId } from './components/PencilKitDock';
 import { ToolOptionsPopover } from './components/ToolOptionsPopover';
-import { TraceGuidePopover } from './components/TraceGuidePopover';
+import { SheetModeGlyph, SheetModePopover } from './components/SheetModePopover';
 import {
   computePopoverStyleForDock,
   readStoredDockAnchor,
@@ -130,6 +131,9 @@ import {
 } from './lib/storage';
 import {
   buildProtoToolState,
+  DEFAULT_GUIDE_OPACITY,
+  DEFAULT_GUIDE_STROKE_DELTA,
+  DEFAULT_GUIDE_VISIBLE,
   DEFAULT_TOOL_OPACITIES,
   DEFAULT_TOOL_SIZES,
   deleteStoredStudioToolState,
@@ -378,8 +382,15 @@ export function App() {
   const [toolOpacities, setToolOpacities] = useState<Record<DockToolId, number>>(
     () => initialStartup.storedToolState?.toolOpacities ?? DEFAULT_TOOL_OPACITIES,
   );
-  const [guideOpacity, setGuideOpacity] = useState<number>(0.28);
-  const [guideVisible, setGuideVisible] = useState<boolean>(true);
+  const [guideOpacity, setGuideOpacity] = useState<number>(
+    () => initialStartup.storedToolState?.guideOpacity ?? DEFAULT_GUIDE_OPACITY,
+  );
+  const [guideVisible, setGuideVisible] = useState<boolean>(
+    () => initialStartup.storedToolState?.guideVisible ?? DEFAULT_GUIDE_VISIBLE,
+  );
+  const [guideStrokeDelta, setGuideStrokeDelta] = useState<number>(
+    () => initialStartup.storedToolState?.guideStrokeDelta ?? DEFAULT_GUIDE_STROKE_DELTA,
+  );
   const [recentColors, setRecentColors] = useState<string[]>([]);
 
   // Remember coloring vs tracing defaults when toggling Color | Trace
@@ -403,7 +414,8 @@ export function App() {
   const [eyedropperActive, setEyedropperActive] = useState(false);
   const [colorPickerOpen, setColorPickerOpen] = useState(false);
   const [toolOptionsOpen, setToolOptionsOpen] = useState(false);
-  const [guidePopoverOpen, setGuidePopoverOpen] = useState(false);
+  const [sheetModeOpen, setSheetModeOpen] = useState(false);
+  const sheetModeBtnRef = useRef<HTMLButtonElement | null>(null);
   const [dockCollapsed, setDockCollapsed] = useState(false);
   const [dockAnchor, setDockAnchor] = useState<DockAnchor>(() => readStoredDockAnchor());
   const [dockRect, setDockRect] = useState<ClampedDockRect | null>(null);
@@ -501,12 +513,18 @@ export function App() {
     color,
     toolSizes,
     toolOpacities,
+    guideOpacity,
+    guideVisible,
+    guideStrokeDelta,
   });
   currentToolStateRef.current = {
     dockTool: activeDockTool,
     color,
     toolSizes,
     toolOpacities,
+    guideOpacity,
+    guideVisible,
+    guideStrokeDelta,
   };
   const previousDockToolRef = useRef<DockToolId>('pencil');
   const previousNonEraserToolRef = useRef<DockToolId>(
@@ -538,6 +556,9 @@ export function App() {
       paletteColors: resolvedPalette,
       traceMode: effectiveTrace,
       isBlankPage: isBlank,
+      guideOpacity,
+      guideVisible,
+      guideStrokeDelta,
     };
     const prefsKey = getStudioPrefsKey({
       id: artwork.id,
@@ -580,6 +601,9 @@ export function App() {
     color,
     toolSizes,
     toolOpacities,
+    guideOpacity,
+    guideVisible,
+    guideStrokeDelta,
   ]);
 
   useEffect(() => {
@@ -902,12 +926,10 @@ export function App() {
         fallbackSwatchIndex: effectiveTrace ? null : resolvedPalette.length > 0 ? 0 : null,
         stored,
       });
-      if (effectiveTrace) {
-        setTraceMode(true);
-        setGuideVisible(true);
-      } else {
-        setTraceMode(false);
-      }
+      setTraceMode(effectiveTrace);
+      setGuideOpacity(stored?.guideOpacity ?? DEFAULT_GUIDE_OPACITY);
+      setGuideVisible(stored?.guideVisible ?? DEFAULT_GUIDE_VISIBLE);
+      setGuideStrokeDelta(stored?.guideStrokeDelta ?? DEFAULT_GUIDE_STROKE_DELTA);
       setActiveDockTool(restored.dockTool);
       setColor(restored.color);
       setSelectedSwatchIndex(restored.selectedSwatchIndex);
@@ -951,12 +973,10 @@ export function App() {
         fallbackSwatchIndex: wantsTrace ? null : sheetPalette.length > 0 ? 0 : null,
         stored,
       });
-      if (wantsTrace) {
-        setTraceMode(true);
-        setGuideVisible(true);
-      } else {
-        setTraceMode(false);
-      }
+      setTraceMode(wantsTrace);
+      setGuideOpacity(stored?.guideOpacity ?? DEFAULT_GUIDE_OPACITY);
+      setGuideVisible(stored?.guideVisible ?? DEFAULT_GUIDE_VISIBLE);
+      setGuideStrokeDelta(stored?.guideStrokeDelta ?? DEFAULT_GUIDE_STROKE_DELTA);
       setActiveDockTool(restored.dockTool);
       setColor(restored.color);
       setSelectedSwatchIndex(restored.selectedSwatchIndex);
@@ -1431,7 +1451,7 @@ export function App() {
     setColorPickerOpen(false);
     setEditingSwatchIndex(null);
     setToolOptionsOpen(false);
-    setGuidePopoverOpen(false);
+    setSheetModeOpen(false);
     setMenuOpen(false);
   }, []);
 
@@ -1439,11 +1459,18 @@ export function App() {
 
   // Toggle between Coloring (Fill/Draw under outlines) and Trace (Learn-to-Draw lightbox)
   const switchTraceMode = useCallback(
-    (wantsTrace: boolean) => {
+    (wantsTrace: boolean, options?: { keepPopoverOpen?: boolean }) => {
       if (isBlankPage) return;
       userInteractedRef.current = true;
       setEyedropperActive(false);
-      closeAllPopovers();
+      if (options?.keepPopoverOpen) {
+        setColorPickerOpen(false);
+        setEditingSwatchIndex(null);
+        setToolOptionsOpen(false);
+        setMenuOpen(false);
+      } else {
+        closeAllPopovers();
+      }
 
       let nextColor = color;
       let nextTool = activeDockTool;
@@ -1496,6 +1523,9 @@ export function App() {
         paletteColors: resolvedPalette,
         traceMode: wantsTrace,
         isBlankPage: false,
+        guideOpacity: currentToolStateRef.current.guideOpacity,
+        guideVisible: wantsTrace && !traceMode ? true : currentToolStateRef.current.guideVisible,
+        guideStrokeDelta: currentToolStateRef.current.guideStrokeDelta,
         savedAtMs: nextUpdatedAtMs,
       };
       currentToolStateRef.current = nextToolState;
@@ -1558,7 +1588,7 @@ export function App() {
     setEyedropperActive(false);
     setToolOptionsOpen(false);
     setColorPickerOpen(false);
-    setGuidePopoverOpen(false);
+    setSheetModeOpen(false);
     setMenuOpen(false);
     setActiveDockTool(tool);
     instrumentSound.playToolSelectSound(tool);
@@ -1567,7 +1597,7 @@ export function App() {
   // Tapping the already-selected tool opens Apple Notes' thickness & opacity popover
   const handleTapActiveTool = useCallback(() => {
     setColorPickerOpen(false);
-    setGuidePopoverOpen(false);
+    setSheetModeOpen(false);
     setMenuOpen(false);
     setToolOptionsOpen((prev) => !prev);
   }, []);
@@ -2038,7 +2068,11 @@ export function App() {
         else if (k === 'b' || k === 'm') handleSelectDockTool('marker');
         else if (k === 'c') handleSelectDockTool('crayon');
         else if (k === 'e') handleSelectDockTool('eraser');
-        else if (k === 't' && !isBlankPage) switchTraceMode(!traceMode);
+        else if (k === 't' && !isBlankPage) {
+          const nextTrace = !traceMode;
+          switchTraceMode(nextTrace, { keepPopoverOpen: sheetModeOpen });
+          showToast(nextTrace ? 'Trace Mode' : 'Color Mode');
+        }
         else if (k === 'g' && traceMode && !isBlankPage) setGuideVisible((prev) => !prev);
         else if (k === 'i') setEyedropperActive((prev) => !prev);
       }
@@ -2051,6 +2085,8 @@ export function App() {
     handleSelectDockTool,
     switchTraceMode,
     traceMode,
+    sheetModeOpen,
+    showToast,
     isBlankPage,
     closeAllPopovers,
     closeGallery,
@@ -2154,7 +2190,7 @@ export function App() {
     setEditingSwatchIndex(newIndex);
     setEyedropperActive(false);
     setToolOptionsOpen(false);
-    setGuidePopoverOpen(false);
+    setSheetModeOpen(false);
     setMenuOpen(false);
     setActiveDockTool((prev) =>
       prev === 'eraser' ? (traceMode ? 'pencil' : 'marker') : prev,
@@ -2407,13 +2443,10 @@ export function App() {
           fallbackSwatchIndex: effectiveTrace ? null : savedPalette.length > 0 ? 0 : null,
           stored: storedForDrawing,
         });
-        if (effectiveTrace) {
-          setTraceMode(true);
-          setGuideVisible(true);
-          setGuideOpacity((prev) => (prev < 0.08 ? 0.28 : prev));
-        } else {
-          setTraceMode(false);
-        }
+        setTraceMode(effectiveTrace);
+        setGuideOpacity(storedForDrawing.guideOpacity ?? DEFAULT_GUIDE_OPACITY);
+        setGuideVisible(storedForDrawing.guideVisible ?? DEFAULT_GUIDE_VISIBLE);
+        setGuideStrokeDelta(storedForDrawing.guideStrokeDelta ?? DEFAULT_GUIDE_STROKE_DELTA);
         setActiveDockTool(restored.dockTool);
         setColor(restored.color);
         setSelectedSwatchIndex(restored.selectedSwatchIndex);
@@ -2427,8 +2460,9 @@ export function App() {
           setSelectedSwatchIndex(0);
         }
       } else if (saved.traceMode) {
-        setGuideVisible(true);
-        setGuideOpacity((prev) => (prev < 0.08 ? 0.28 : prev));
+        setGuideOpacity(DEFAULT_GUIDE_OPACITY);
+        setGuideVisible(DEFAULT_GUIDE_VISIBLE);
+        setGuideStrokeDelta(DEFAULT_GUIDE_STROKE_DELTA);
         if (!traceMode) {
           setTraceMode(true);
           setActiveDockTool('pencil');
@@ -2436,6 +2470,9 @@ export function App() {
           setSelectedSwatchIndex(null);
         }
       } else {
+        setGuideOpacity(DEFAULT_GUIDE_OPACITY);
+        setGuideVisible(DEFAULT_GUIDE_VISIBLE);
+        setGuideStrokeDelta(DEFAULT_GUIDE_STROKE_DELTA);
         if (traceMode) {
           setTraceMode(false);
           setActiveDockTool('fill');
@@ -2473,10 +2510,20 @@ export function App() {
             pushAppRoute({ view: 'drawing', artworkId: fallback.id }, 'replace');
           }
           setTraceMode(fallbackIsBlank ? false : fallback.traceMode);
-          if (!fallbackIsBlank && fallback.traceMode) {
-            setGuideVisible(true);
-            setGuideOpacity((prev) => (prev < 0.08 ? 0.28 : prev));
-          }
+          const fallbackStored = pickFreshestToolState(
+            fallback.toolState,
+            fallback.updatedAtMs,
+            readStoredStudioToolState(
+              getStudioPrefsKey({
+                id: fallback.id,
+                sheetId: fallback.sheetId,
+                hasEdits: fallback.operations.length > 0,
+              }),
+            ),
+          );
+          setGuideOpacity(fallbackStored?.guideOpacity ?? DEFAULT_GUIDE_OPACITY);
+          setGuideVisible(fallbackStored?.guideVisible ?? DEFAULT_GUIDE_VISIBLE);
+          setGuideStrokeDelta(fallbackStored?.guideStrokeDelta ?? DEFAULT_GUIDE_STROKE_DELTA);
         } else {
           setArtwork(
             createNewArtwork({
@@ -2533,7 +2580,18 @@ export function App() {
           : 'colored';
       const filename = `${artwork.sheetId}-${suffix}.png`;
 
-      const artworkToEmbed = await attachBaseSvgForPersistence(artwork);
+      const effectiveTrace = isBlankPage ? false : traceMode;
+      const currentTool = currentToolStateRef.current;
+      const artworkWithSettings =
+        artwork.traceMode === effectiveTrace &&
+        isProtoToolStateEqual(artwork.toolState, currentTool)
+          ? artwork
+          : create(SavedArtworkSchema, {
+              ...artwork,
+              traceMode: effectiveTrace,
+              toolState: buildProtoToolState(currentTool),
+            });
+      const artworkToEmbed = await attachBaseSvgForPersistence(artworkWithSettings);
       if (needsBaseSvgBackfill(artwork) && artworkToEmbed.customSheetSvg) {
         void backfillArtworkBaseSvg(artwork.id, artworkToEmbed.customSheetSvg).catch(() => {
           // Ignore background backfill errors gracefully
@@ -3220,14 +3278,14 @@ export function App() {
           break;
         case 'toggleColorPicker':
           setToolOptionsOpen(false);
-          setGuidePopoverOpen(false);
+          setSheetModeOpen(false);
           setMenuOpen(false);
           setEditingSwatchIndex(null);
           setColorPickerOpen((prev) => !prev);
           break;
         case 'toggleToolOptions':
           setColorPickerOpen(false);
-          setGuidePopoverOpen(false);
+          setSheetModeOpen(false);
           setMenuOpen(false);
           setToolOptionsOpen((prev) => !prev);
           break;
@@ -3237,7 +3295,7 @@ export function App() {
         case 'expandAndOpenColorPicker':
           setDockCollapsed(false);
           setToolOptionsOpen(false);
-          setGuidePopoverOpen(false);
+          setSheetModeOpen(false);
           setMenuOpen(false);
           setEditingSwatchIndex(null);
           setColorPickerOpen(true);
@@ -3394,6 +3452,26 @@ export function App() {
     };
   };
 
+  const makeSheetModePopoverStyle = (): React.CSSProperties | undefined => {
+    const btnRect = sheetModeBtnRef.current?.getBoundingClientRect();
+    if (!btnRect) return undefined;
+    const width = Math.min(304, Math.max(240, popoverViewport.width - 24));
+    const minLeft = 12 + (popoverViewport.safeLeft ?? 0);
+    const maxLeft = Math.max(
+      minLeft,
+      popoverViewport.width - width - 12 - (popoverViewport.safeRight ?? 0),
+    );
+    const left = Math.round(Math.min(Math.max(btnRect.left, minLeft), maxLeft));
+    const top = Math.round(btnRect.bottom + 8);
+    return {
+      left,
+      top,
+      right: 'auto',
+      bottom: 'auto',
+      transform: 'none',
+    };
+  };
+
   const shellRef = useRef<HTMLDivElement>(null);
   const printImgRef = useRef<HTMLImageElement>(null);
   const printInFlightRef = useRef(false);
@@ -3490,7 +3568,7 @@ export function App() {
       className="notes-shell"
       onPointerDown={(e) => {
         if (
-          (colorPickerOpen || toolOptionsOpen || guidePopoverOpen || menuOpen) &&
+          (colorPickerOpen || toolOptionsOpen || sheetModeOpen || menuOpen) &&
           shouldDismissPopoversOnOutsidePointerDown({
             pencilOnly,
             pointerType: e.pointerType,
@@ -3587,6 +3665,38 @@ export function App() {
           >
             <Info size={18} strokeWidth={2.1} />
           </button>
+
+          {!isBlankPage && (
+            <button
+              ref={sheetModeBtnRef}
+              type="button"
+              className={`notes-sheet-mode-btn ${traceMode ? 'is-trace' : ''} ${sheetModeOpen ? 'open' : ''}`}
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={() => {
+                setColorPickerOpen(false);
+                setToolOptionsOpen(false);
+                setMenuOpen(false);
+                setSheetModeOpen((prev) => !prev);
+              }}
+              aria-label={traceMode ? 'Sheet mode: Trace' : 'Sheet mode: Color'}
+              aria-haspopup="dialog"
+              aria-expanded={sheetModeOpen}
+              title={
+                traceMode
+                  ? 'Sheet mode: Trace (T to switch, G to toggle guide)'
+                  : 'Sheet mode: Color (T to switch)'
+              }
+            >
+              <SheetModeGlyph traceMode={traceMode} size={17} />
+              <span className="notes-sheet-mode-label">{traceMode ? 'Trace' : 'Color'}</span>
+              <ChevronDown
+                size={13}
+                strokeWidth={2.3}
+                className="notes-sheet-mode-caret"
+                aria-hidden="true"
+              />
+            </button>
+          )}
         </div>
 
         {/* Native iOS Notes Right Action Cluster */}
@@ -3632,7 +3742,7 @@ export function App() {
             onClick={() => {
               setColorPickerOpen(false);
               setToolOptionsOpen(false);
-              setGuidePopoverOpen(false);
+              setSheetModeOpen(false);
               setMenuOpen((prev) => !prev);
             }}
             aria-label="More options"
@@ -3658,9 +3768,10 @@ export function App() {
           brushSize={activeBrushSize}
           guideOpacity={guideOpacity}
           guideVisible={guideVisible}
+          guideStrokeDelta={guideStrokeDelta}
           eyedropperActive={eyedropperActive}
           pencilOnly={pencilOnly}
-          controlsOpen={colorPickerOpen || toolOptionsOpen || guidePopoverOpen || menuOpen}
+          controlsOpen={colorPickerOpen || toolOptionsOpen || sheetModeOpen || menuOpen}
           suspended={galleryOpen || creditsOpen || aboutOpen}
           onCommitOperation={handleCommitOperation}
           onPickColor={handleEyedropperPick}
@@ -3834,11 +3945,6 @@ export function App() {
           dockAnchor={dockAnchor}
           canUndo={canUndo}
           canRedo={canRedo}
-          isBlankPage={isBlankPage}
-          traceMode={traceMode}
-          guideVisible={guideVisible}
-          guideOpacity={guideOpacity}
-          guidePopoverOpen={guidePopoverOpen}
           pencilOnly={pencilOnly}
           onChangeDockAnchor={handleChangeDockAnchor}
           onDockRectChange={setDockRect}
@@ -3856,14 +3962,14 @@ export function App() {
             selectColor(hex, false, idx);
             setEditingSwatchIndex(idx);
             setToolOptionsOpen(false);
-            setGuidePopoverOpen(false);
+            setSheetModeOpen(false);
             setMenuOpen(false);
             setColorPickerOpen(true);
           }}
           onOpenColorMixer={() => {
             setEditingSwatchIndex(selectedSwatchIndex);
             setToolOptionsOpen(false);
-            setGuidePopoverOpen(false);
+            setSheetModeOpen(false);
             setMenuOpen(false);
             setColorPickerOpen((prev) => !prev);
           }}
@@ -3874,13 +3980,6 @@ export function App() {
           }}
           onUndo={handleUndo}
           onRedo={handleRedo}
-          onSwitchTraceMode={switchTraceMode}
-          onToggleGuidePopover={() => {
-            setToolOptionsOpen(false);
-            setColorPickerOpen(false);
-            setMenuOpen(false);
-            setGuidePopoverOpen((prev) => !prev);
-          }}
         />
       )}
 
@@ -3899,16 +3998,20 @@ export function App() {
         />
       )}
 
-      {/* Trace Mode Guide Popover (anchored beside movable palette dock) */}
-      {guidePopoverOpen && traceMode && !isBlankPage && (
-        <TraceGuidePopover
+      {/* Sheet Mode & Tracing Guide Popover (anchored below top-left Sheet Mode button) */}
+      {sheetModeOpen && !isBlankPage && (
+        <SheetModePopover
+          traceMode={traceMode}
           guideVisible={guideVisible}
           guideOpacity={guideOpacity}
+          guideStrokeDelta={guideStrokeDelta}
           pencilOnly={pencilOnly}
-          style={makeDockedPopoverStyle(282, 210)}
-          onToggleVisible={() => setGuideVisible((prev) => !prev)}
-          onChangeOpacity={setGuideOpacity}
-          onClose={() => setGuidePopoverOpen(false)}
+          style={makeSheetModePopoverStyle()}
+          onSelectMode={(wantsTrace) => switchTraceMode(wantsTrace, { keepPopoverOpen: true })}
+          onToggleGuideVisible={() => setGuideVisible((prev) => !prev)}
+          onChangeGuideOpacity={setGuideOpacity}
+          onChangeGuideStrokeDelta={setGuideStrokeDelta}
+          onClose={() => setSheetModeOpen(false)}
         />
       )}
 

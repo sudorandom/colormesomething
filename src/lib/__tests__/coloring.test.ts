@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { create } from '@bufbuild/protobuf';
 import { SavedArtworkSchema, StrokeTool } from '../../gen/coloring/v1/artwork_pb';
-import { computeFilmstripSampleSteps } from '../artworkEngine';
+import { ArtworkEngine, computeFilmstripSampleSteps } from '../artworkEngine';
 import {
   COLOR_PICKER_GRID,
   colorDistance,
@@ -34,6 +34,8 @@ import {
 } from '../canvasTransform';
 import { computeDynamicFloodFill, computeFloodFillRegion } from '../floodFill';
 import {
+  applyTraceGuideStrokeDelta,
+  computeTraceGuideSdf,
   convertColoredSvgToLineArt,
   despeckleLineArtMask,
   extractPaletteFromSvg,
@@ -912,7 +914,7 @@ describe('Color and deterministic RNG helpers', () => {
 
   it('parses and formats browser history routes for pages, sheets, and saved drawings', () => {
     expect(formatAppRouteUrl({ view: 'pages', tab: 'sheets' })).toBe('/pages');
-    expect(formatAppRouteUrl({ view: 'pages', tab: 'saved' })).toBe('/pages?tab=saved');
+    expect(formatAppRouteUrl({ view: 'pages', tab: 'saved' })).toBe('/saved');
     expect(formatAppRouteUrl({ view: 'credits' })).toBe('/credits');
     expect(formatAppRouteUrl({ view: 'about' })).toBe('/about');
     expect(formatAppRouteUrl({ view: 'sheet', sheetId: 'christmas-hot-cocoa' })).toBe(
@@ -924,6 +926,7 @@ describe('Color and deterministic RNG helpers', () => {
     expect(formatAppRouteUrl({ view: 'drawing', artworkId: 'art-123' })).toBe('/drawing/art-123');
 
     expect(parseAppRoute('/pages')).toEqual({ view: 'pages', tab: 'sheets' });
+    expect(parseAppRoute('/saved')).toEqual({ view: 'pages', tab: 'saved' });
     expect(parseAppRoute('/pages', '?tab=saved')).toEqual({ view: 'pages', tab: 'saved' });
     expect(parseAppRoute('/credits')).toEqual({ view: 'credits' });
     expect(parseAppRoute('/about')).toEqual({ view: 'about' });
@@ -3017,5 +3020,221 @@ describe('Compact stroke compression, delta packing, and legacy PNG compatibilit
     expect(deletedDbs).toContain('extra-legacy-db');
     expect(removedOpfs).toEqual([{ name: WEB_OPFS_DIR_NAME, recursive: true }]);
     expect(deletedCaches).toEqual(['v1-cache']);
+  });
+
+  it('grows and shrinks trace guide strokes via SDF while preserving thin hairlines', () => {
+    const w = 48;
+    const h = 48;
+    const alpha = new Uint8Array(w * h);
+
+    // Draw a 10px thick vertical bar (x = 8..17, y = 6..41)
+    for (let y = 6; y <= 41; y++) {
+      for (let x = 8; x <= 17; x++) {
+        alpha[y * w + x] = 255;
+      }
+    }
+    // Draw a thin 2px vertical hairline (x = 34..35, y = 6..41)
+    for (let y = 6; y <= 41; y++) {
+      alpha[y * w + 34] = 255;
+      alpha[y * w + 35] = 255;
+    }
+
+    const sdf = computeTraceGuideSdf(alpha, w, h);
+    const out = new Uint8Array(w * h);
+
+    const countInkInCols = (buf: Uint8Array, x0: number, x1: number) => {
+      let n = 0;
+      for (let y = 12; y <= 35; y++) {
+        for (let x = x0; x <= x1; x++) {
+          if (buf[y * w + x] >= 128) n++;
+        }
+      }
+      return n;
+    };
+
+    // Delta 0 preserves exact original alpha
+    applyTraceGuideStrokeDelta(sdf, 0, out);
+    expect(Array.from(out)).toEqual(Array.from(alpha));
+
+    const origThick = countInkInCols(alpha, 0, 24);
+    const origThin = countInkInCols(alpha, 28, 42);
+
+    // Growing (+3px) expands both thick and thin strokes cleanly
+    applyTraceGuideStrokeDelta(sdf, 3, out);
+    expect(countInkInCols(out, 0, 24)).toBeGreaterThan(origThick * 1.4);
+    expect(countInkInCols(out, 28, 42)).toBeGreaterThan(origThin * 2);
+
+    // Shrinking (-3px) slims the 10px bar down while keeping the 2px hairline unbroken
+    applyTraceGuideStrokeDelta(sdf, -3, out);
+    const shrunkThick = countInkInCols(out, 0, 24);
+    const shrunkThin = countInkInCols(out, 28, 42);
+    expect(shrunkThick).toBeLessThan(origThick * 0.65);
+    expect(shrunkThick).toBeGreaterThan(0);
+    expect(shrunkThin).toBeGreaterThanOrEqual(24);
+  });
+
+  it('persists trace guide opacity, visibility, and stroke delta in Protobuf ToolState, PNG zTXt, and localStorage', async () => {
+    const tracePrefs = {
+      dockTool: 'pencil' as const,
+      color: '#1C1C1E',
+      toolSizes: { ...DEFAULT_TOOL_SIZES, pencil: 0.02 },
+      toolOpacities: { ...DEFAULT_TOOL_OPACITIES, pencil: 0.9 },
+      traceMode: true,
+      guideOpacity: 0.52,
+      guideVisible: false,
+      guideStrokeDelta: -3,
+    };
+
+    const protoTool = buildProtoToolState(tracePrefs);
+    expect(protoTool.guideOpacity).toBeCloseTo(0.52, 4);
+    expect(protoTool.guideHidden).toBe(true);
+    expect(protoTool.guideStrokeDelta).toBeCloseTo(-3, 4);
+
+    // Equality check detects changes to any guide setting
+    expect(isProtoToolStateEqual(protoTool, tracePrefs)).toBe(true);
+    expect(isProtoToolStateEqual(protoTool, { ...tracePrefs, guideOpacity: 0.75 })).toBe(false);
+    expect(isProtoToolStateEqual(protoTool, { ...tracePrefs, guideVisible: true })).toBe(false);
+    expect(isProtoToolStateEqual(protoTool, { ...tracePrefs, guideStrokeDelta: 4.5 })).toBe(false);
+
+    // Full PNG zTXt round-trip preserves trace guide settings alongside the image
+    const artwork = create(SavedArtworkSchema, {
+      ...createNewArtwork({ sheetId: 'ipad-apple', sheetTitle: 'iPad & Apple', traceMode: true }),
+      toolState: protoTool,
+    });
+    const pngBytes = await embedArtworkInPng(buildMinimal1x1Png(), artwork);
+    const extracted = await extractArtworkFromPng(pngBytes);
+    expect(extracted).not.toBeNull();
+    const parsedFromPng = parseProtoToolState(extracted!.toolState);
+    expect(parsedFromPng).not.toBeNull();
+    expect(parsedFromPng!.guideOpacity).toBeCloseTo(0.52, 4);
+    expect(parsedFromPng!.guideVisible).toBe(false);
+    expect(parsedFromPng!.guideStrokeDelta).toBeCloseTo(-3, 4);
+
+    // Positive stroke delta round-trip
+    const boldTool = buildProtoToolState({ ...tracePrefs, guideVisible: true, guideStrokeDelta: 4.5 });
+    const boldParsed = parseProtoToolState(
+      decodeArtwork(encodeArtwork(create(SavedArtworkSchema, { ...artwork, toolState: boldTool }))).toolState,
+    );
+    expect(boldParsed!.guideVisible).toBe(true);
+    expect(boldParsed!.guideStrokeDelta).toBeCloseTo(4.5, 4);
+
+    // Legacy ToolState without guide fields defaults cleanly (0.28, visible, 0)
+    const legacyProto = buildProtoToolState({
+      dockTool: 'fill',
+      color: '#E63946',
+      toolSizes: DEFAULT_TOOL_SIZES,
+      toolOpacities: DEFAULT_TOOL_OPACITIES,
+    });
+    legacyProto.guideOpacity = 0;
+    legacyProto.guideHidden = false;
+    legacyProto.guideStrokeDelta = 0;
+    const legacyParsed = parseProtoToolState(legacyProto);
+    expect(legacyParsed!.guideOpacity).toBeCloseTo(0.28, 4);
+    expect(legacyParsed!.guideVisible).toBe(true);
+    expect(legacyParsed!.guideStrokeDelta).toBe(0);
+
+    // localStorage snapshot preserves all three trace guide settings
+    const mem = new Map<string, string>();
+    const mockStorage = {
+      getItem: (k: string) => mem.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        mem.set(k, v);
+      },
+    };
+    writeStoredStudioToolState('art:trace-guide-test', tracePrefs, mockStorage);
+    const fromStorage = readStoredStudioToolState('art:trace-guide-test', mockStorage);
+    expect(fromStorage?.guideOpacity).toBeCloseTo(0.52, 4);
+    expect(fromStorage?.guideVisible).toBe(false);
+    expect(fromStorage?.guideStrokeDelta).toBeCloseTo(-3, 4);
+  });
+
+  it('advances renderedCount during renderUpTo so replayed Color-mode fills respect prior drawn strokes', () => {
+    const w = 16;
+    const h = 16;
+    const paintPixels = new Uint8ClampedArray(w * h * 4);
+    let readbackCount = 0;
+    const stubCtx = {
+      globalCompositeOperation: 'source-over',
+      globalAlpha: 1,
+      strokeStyle: '#000',
+      fillStyle: '#000',
+      lineWidth: 1,
+      lineCap: 'round',
+      lineJoin: 'round',
+      save() {},
+      restore() {},
+      clearRect() {},
+      beginPath() {},
+      moveTo() {},
+      lineTo() {},
+      arc() {},
+      fill() {},
+      stroke() {},
+      drawImage() {},
+      putImageData() {},
+      getImageData() {
+        readbackCount += 1;
+        return { data: paintPixels, width: w, height: h };
+      },
+    };
+    const makeStubCanvas = () =>
+      ({
+        width: w,
+        height: h,
+        getContext: () => stubCtx,
+      }) as unknown as HTMLCanvasElement;
+
+    const origImageData = globalThis.ImageData;
+    if (typeof globalThis.ImageData === 'undefined') {
+      (globalThis as unknown as { ImageData: unknown }).ImageData = class {
+        data: Uint8ClampedArray;
+        width: number;
+        height: number;
+        constructor(data: Uint8ClampedArray, width: number, height: number) {
+          this.data = data;
+          this.width = width;
+          this.height = height;
+        }
+      };
+    }
+
+    try {
+      const lineArt = {
+        width: w,
+        height: h,
+        lineOverlayCanvas: makeStubCanvas(),
+        traceGuideCanvas: makeStubCanvas(),
+        boundaryMask: new Uint8Array(w * h),
+      };
+      const engine = new ArtworkEngine(lineArt, makeStubCanvas(), makeStubCanvas());
+      const strokeOp = createStrokeOp({
+        tool: StrokeTool.MARKER,
+        color: '#9333EA',
+        opacity: 1,
+        size: 0.05,
+        seed: 1,
+        points: [
+          { x: 0.5, y: 0.1, pressure: 0.5, tilt: 0, dtMs: 0 },
+          { x: 0.5, y: 0.9, pressure: 0.5, tilt: 0, dtMs: 16 },
+        ],
+      });
+      const colorFillOp = createFillOp({
+        x: 0.2,
+        y: 0.5,
+        color: '#EC4899',
+        opacity: 1,
+        dynamicBoundary: false,
+      });
+
+      // Full replay from op 0: op 0 is a stroke, so op 1 (Color-mode fill) MUST read paintCanvas
+      // via computeDynamicFloodFill instead of mistakenly taking the renderedCount === 0 fast path.
+      engine.renderUpTo([strokeOp, colorFillOp], 2, true);
+      expect(engine.renderedCount).toBe(2);
+      expect(readbackCount).toBe(1);
+    } finally {
+      if (typeof origImageData === 'undefined') {
+        delete (globalThis as unknown as { ImageData?: unknown }).ImageData;
+      }
+    }
   });
 });

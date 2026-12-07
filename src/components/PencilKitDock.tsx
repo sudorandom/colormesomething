@@ -4,8 +4,6 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronUp,
-  Eye,
-  EyeOff,
   GripHorizontal,
   GripVertical,
   PenTool,
@@ -50,11 +48,6 @@ interface PencilKitDockProps {
   dockAnchor: DockAnchor;
   canUndo: boolean;
   canRedo: boolean;
-  isBlankPage: boolean;
-  traceMode: boolean;
-  guideVisible: boolean;
-  guideOpacity: number;
-  guidePopoverOpen: boolean;
   pencilOnly?: boolean;
   onChangeDockAnchor: (next: DockAnchor) => void;
   onDockRectChange?: (rect: ClampedDockRect) => void;
@@ -67,8 +60,6 @@ interface PencilKitDockProps {
   onToggleCollapsed: () => void;
   onUndo: () => void;
   onRedo: () => void;
-  onSwitchTraceMode: (nextTraceMode: boolean) => void;
-  onToggleGuidePopover: () => void;
 }
 
 /**
@@ -529,11 +520,6 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
   dockAnchor,
   canUndo,
   canRedo,
-  isBlankPage,
-  traceMode,
-  guideVisible,
-  guideOpacity,
-  guidePopoverOpen,
   pencilOnly = false,
   onChangeDockAnchor,
   onDockRectChange,
@@ -546,8 +532,6 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
   onToggleCollapsed,
   onUndo,
   onRedo,
-  onSwitchTraceMode,
-  onToggleGuidePopover,
 }) => {
   const longPressTimerRef = useRef<number | null>(null);
   const longPressPointerIdRef = useRef<number | null>(null);
@@ -559,8 +543,8 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
     horizontal: { width: number; height: number };
     vertical: { width: number; height: number };
   }>({
-    horizontal: { width: 820, height: 66 },
-    vertical: { width: 66, height: 680 },
+    horizontal: { width: 690, height: 66 },
+    vertical: { width: 66, height: 610 },
   });
   const collapseTailOffsetRef = useRef<{ rightFromBtnCx: number; bottomFromBtnCy: number }>({
     rightFromBtnCx: 29,
@@ -571,8 +555,8 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
     collapsed
       ? { width: 52, height: 52 }
       : dockAnchor.orientation === 'vertical'
-        ? { width: 66, height: 680 }
-        : { width: 820, height: 66 },
+        ? { width: 66, height: 610 }
+        : { width: 690, height: 66 },
   );
 
   // Live pixel drag state (1:1 locked to the exact point the user grabbed, zero center jump!)
@@ -641,7 +625,7 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
       return () => ro.disconnect();
     }
     return undefined;
-  }, [collapsed, isVertical, traceMode, isBlankPage, paletteColors.length]);
+  }, [collapsed, isVertical, paletteColors.length]);
 
   useEffect(() => {
     const onResize = () => setViewport(readViewportRect());
@@ -980,7 +964,6 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
     [collapsed, onChangeDockAnchor],
   );
 
-  const guidePct = Math.round(guideOpacity * 100);
   const collapseIcon =
     effectiveEdge === 'top' ? (
       <ChevronUp size={16} />
@@ -1102,7 +1085,7 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
       onPointerDown={(e) => e.stopPropagation()}
     >
       <div
-        className={`pk-capsule ${isVertical ? 'vertical' : 'horizontal'} ${isBlankPage ? 'blank-page' : ''} ${isDragging ? 'dragging' : ''}`}
+        className={`pk-capsule ${isVertical ? 'vertical' : 'horizontal'} ${isDragging ? 'dragging' : ''}`}
         style={pressStyle}
         role="toolbar"
         aria-label="Drawing tools and colors"
@@ -1125,48 +1108,6 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
         >
           {isVertical ? <GripHorizontal size={15} /> : <GripVertical size={15} />}
         </div>
-
-        {/* Color | Trace toggle + Guide control (hidden on Blank Page) */}
-        {!isBlankPage && (
-          <>
-            <div className="pk-mode-group">
-              <div className="pk-mode-seg" role="group" aria-label="Sheet mode">
-                <button
-                  type="button"
-                  className={`pk-mode-btn ${!traceMode ? 'active' : ''}`}
-                  aria-pressed={!traceMode}
-                  onClick={() => onSwitchTraceMode(false)}
-                >
-                  Color
-                </button>
-                <button
-                  type="button"
-                  className={`pk-mode-btn ${traceMode ? 'active' : ''}`}
-                  aria-pressed={traceMode}
-                  onClick={() => onSwitchTraceMode(true)}
-                >
-                  Trace
-                </button>
-              </div>
-
-              {traceMode && (
-                <button
-                  type="button"
-                  className={`pk-guide-btn ${guideVisible ? 'on' : 'off'} ${guidePopoverOpen ? 'open' : ''}`}
-                  aria-expanded={guidePopoverOpen}
-                  aria-label="Tracing guide controls"
-                  title="Adjust tracing guide visibility and opacity (G)"
-                  onClick={onToggleGuidePopover}
-                >
-                  {guideVisible ? <Eye size={13} /> : <EyeOff size={13} />}
-                  <span>{guideVisible ? `${guidePct}%` : 'Off'}</span>
-                </button>
-              )}
-            </div>
-
-            <div className="pk-divider" aria-hidden="true" />
-          </>
-        )}
 
         {/* Illustrated PencilKit tools (point inward toward the canvas on all 4 edges) */}
         <div className="pk-tools-group" role="group" aria-label="Tools">

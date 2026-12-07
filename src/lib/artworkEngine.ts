@@ -1,6 +1,6 @@
 import { StrokeTool, type DrawingOperation } from '../gen/coloring/v1/artwork_pb';
 import { computeDynamicFloodFill, computeFloodFillRegion } from './floodFill';
-import type { PreparedLineArt } from './lineArt';
+import { getAdjustedTraceGuideCanvas, type PreparedLineArt } from './lineArt';
 import { renderStrokeToScratch } from './strokeRenderer';
 
 const CHECKPOINT_INTERVAL = 12;
@@ -276,9 +276,9 @@ export class ArtworkEngine {
     if (!forceFull && target >= this.renderedCount && this.renderedCount > 0) {
       for (let i = this.renderedCount; i < target; i++) {
         this.applyOperation(operations[i]);
+        this.renderedCount = i + 1;
         this.maybeSaveCheckpoint(i + 1, target);
       }
-      this.renderedCount = target;
       return;
     }
 
@@ -298,12 +298,13 @@ export class ArtworkEngine {
     } else {
       startIdx = 0;
     }
+    this.renderedCount = startIdx;
 
     for (let i = startIdx; i < target; i++) {
       this.applyOperation(operations[i]);
+      this.renderedCount = i + 1;
       this.maybeSaveCheckpoint(i + 1, target);
     }
-    this.renderedCount = target;
   }
 
   /**
@@ -311,11 +312,12 @@ export class ArtworkEngine {
    */
   compositeForExport(
     targetCtx: CanvasRenderingContext2D,
-    options?: { traceMode?: boolean; guideOpacity?: number },
+    options?: { traceMode?: boolean; guideOpacity?: number; guideStrokeDelta?: number },
   ): void {
-    const { width, height, lineOverlayCanvas, traceGuideCanvas } = this.lineArt;
+    const { width, height, lineOverlayCanvas } = this.lineArt;
     const traceMode = options?.traceMode ?? false;
     const guideOpacity = Math.max(0, Math.min(1, options?.guideOpacity ?? 0.28));
+    const guideStrokeDelta = options?.guideStrokeDelta ?? 0;
 
     targetCtx.save();
     targetCtx.globalCompositeOperation = 'source-over';
@@ -326,7 +328,7 @@ export class ArtworkEngine {
     if (traceMode && guideOpacity > 0.005) {
       targetCtx.save();
       targetCtx.globalAlpha = guideOpacity;
-      targetCtx.drawImage(traceGuideCanvas, 0, 0);
+      targetCtx.drawImage(getAdjustedTraceGuideCanvas(this.lineArt, guideStrokeDelta), 0, 0);
       targetCtx.restore();
     }
 
@@ -557,6 +559,7 @@ export function renderReplayFilmstrip(
   for (let i = 0; i < clampedTotal && sampleIdx < sampleSteps.length; i++) {
     engine.applyOperation(operations[i], false);
     const currentStep = i + 1;
+    engine.renderedCount = currentStep;
     if (currentStep === sampleSteps[sampleIdx]) {
       frames.push({ step: currentStep, dataUrl: captureFrame(currentStep) });
       sampleIdx += 1;

@@ -25,6 +25,7 @@ import {
 } from '../lib/canvasTransform';
 import {
   clearCachedLineArt,
+  getAdjustedTraceGuideCanvas,
   getCachedLineArt,
   prepareLineArt,
   type PreparedLineArt,
@@ -79,6 +80,7 @@ interface ColoringCanvasProps {
   brushSize: number; // normalized 0.008 .. 0.085
   guideOpacity: number; // 0 .. 0.85 for Trace mode
   guideVisible: boolean;
+  guideStrokeDelta?: number; // canonical px delta to shrink (<0) or grow (>0) trace guide lines
   eyedropperActive: boolean;
   pencilOnly: boolean;
   controlsOpen?: boolean;
@@ -136,6 +138,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       brushSize,
       guideOpacity,
       guideVisible,
+      guideStrokeDelta = 0,
       eyedropperActive,
       pencilOnly,
       controlsOpen = false,
@@ -341,7 +344,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       };
     }, [lineArt, loading]);
 
-    // Draw line overlay / trace guide canvas whenever artwork, sheet, or Color/Trace mode changes
+    // Draw line overlay / trace guide canvas whenever artwork, sheet, mode, or guide line thickness changes
     useEffect(() => {
       if (!lineArt || loading) return;
       const lineEl = lineCanvasRef.current;
@@ -350,8 +353,11 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       if (!ctx) return;
 
       ctx.clearRect(0, 0, lineArt.width, lineArt.height);
-      ctx.drawImage(isTraceMode ? lineArt.traceGuideCanvas : lineArt.lineOverlayCanvas, 0, 0);
-    }, [artwork.id, lineArt, loading, isTraceMode]);
+      const source = isTraceMode
+        ? getAdjustedTraceGuideCanvas(lineArt, guideStrokeDelta)
+        : lineArt.lineOverlayCanvas;
+      ctx.drawImage(source, 0, 0);
+    }, [artwork.id, lineArt, loading, isTraceMode, guideStrokeDelta]);
 
     // Refit cleanly on container resize (e.g. iPad orientation flip)
     useEffect(() => {
@@ -716,6 +722,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
             engine.compositeForExport(ctx, {
               traceMode: isTraceMode,
               guideOpacity: options?.hideTraceGuide ? 0 : effectiveGuideOpacity,
+              guideStrokeDelta,
             });
             return out.toDataURL('image/png');
           } finally {
@@ -738,6 +745,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           engine.compositeForExport(ctx, {
             traceMode: isTraceMode,
             guideOpacity: options?.hideTraceGuide ? 0 : effectiveGuideOpacity,
+            guideStrokeDelta,
           });
           return new Promise<Blob | null>((resolve) => {
             out.toBlob((blob) => {
@@ -765,6 +773,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           engine.compositeForExport(ctx, {
             traceMode: isTraceMode,
             guideOpacity: options?.hideTraceGuide ? 0 : effectiveGuideOpacity,
+            guideStrokeDelta,
           });
           return new Promise<Blob | null>((resolve) => {
             out.toBlob((blob) => {
@@ -799,6 +808,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         artwork.operations.length,
         isTraceMode,
         effectiveGuideOpacity,
+        guideStrokeDelta,
         loading,
         replayProgress.active,
         startReplay,

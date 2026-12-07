@@ -141,6 +141,12 @@ message ToolState {
   float marker_opacity = 11;
   float crayon_opacity = 12;
   float eraser_opacity = 13;
+  // Trace mode guide opacity in [0.08, 0.8] (0 when unset -> defaults to 0.28).
+  float guide_opacity = 14;
+  // When true, the blue tracing guide is hidden (defaults to false -> visible).
+  bool guide_hidden = 15;
+  // Signed canonical pixel offset in [-5, 6] to shrink (<0) or grow (>0) trace guide lines.
+  float guide_stroke_delta = 16;
 }
 
 // Persisted coloring artwork. Stores only the ordered sequence of strokes and fills,

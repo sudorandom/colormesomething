@@ -1148,7 +1148,7 @@ async function captureReadmeScreenshots(cdp, baseUrl) {
   await evalJs(
     cdp,
     `(() => {
-      const btn = document.querySelector('button[aria-label="Tracing guide controls"]');
+      const btn = document.querySelector('button.notes-sheet-mode-btn');
       if (btn) btn.click();
     })()`,
   );

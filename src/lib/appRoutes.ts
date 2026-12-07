@@ -10,7 +10,7 @@ export type AppRoute =
 
 export function formatAppRouteUrl(route: AppRoute): string {
   if (route.view === 'pages') {
-    return route.tab === 'sheets' ? '/pages' : `/pages?tab=${encodeURIComponent(route.tab)}`;
+    return route.tab === 'saved' ? '/saved' : '/pages';
   }
   if (route.view === 'credits') {
     return '/credits';
@@ -38,6 +38,10 @@ export function parseAppRoute(pathname: string, search = ''): AppRoute {
 
   if (cleanPath === '/about') {
     return { view: 'about' };
+  }
+
+  if (cleanPath === '/saved') {
+    return { view: 'pages', tab: 'saved' };
   }
 
   if (cleanPath === '/pages') {

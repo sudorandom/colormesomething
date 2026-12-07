@@ -29,6 +29,10 @@ export const DEFAULT_TOOL_OPACITIES: Record<DockToolId, number> = {
   eraser: 1,
 };
 
+export const DEFAULT_GUIDE_OPACITY = 0.28;
+export const DEFAULT_GUIDE_VISIBLE = true;
+export const DEFAULT_GUIDE_STROKE_DELTA = 0;
+
 const VALID_DOCK_TOOLS: readonly DockToolId[] = [
   'fill',
   'pencil',
@@ -53,6 +57,12 @@ export interface StoredStudioToolState {
   traceMode?: boolean;
   /** Cached blank-page flag so startup knows whether the Color | Trace toggle applies. */
   isBlankPage?: boolean;
+  /** Persisted Trace mode guide opacity in [0.08, 0.8]. */
+  guideOpacity?: number;
+  /** Persisted Trace mode blue guide visibility (defaults to true). */
+  guideVisible?: boolean;
+  /** Persisted Trace mode guide stroke thickness delta in [-5, 6]. */
+  guideStrokeDelta?: number;
 }
 
 interface StoredDrawingPrefsMap {
@@ -108,9 +118,21 @@ function validOpacityOrDefault(v: number, fallback: number): number {
   return Number.isFinite(v) && v >= 0.05 && v <= 1 ? v : fallback;
 }
 
+function validGuideOpacityOrDefault(v: number | undefined): number {
+  return typeof v === 'number' && Number.isFinite(v) && v >= 0.08 && v <= 0.8
+    ? v
+    : DEFAULT_GUIDE_OPACITY;
+}
+
+function validGuideStrokeDeltaOrDefault(v: number | undefined): number {
+  return typeof v === 'number' && Number.isFinite(v) && v >= -5 && v <= 6
+    ? v
+    : DEFAULT_GUIDE_STROKE_DELTA;
+}
+
 /**
- * Serializes runtime tool, color, size, and opacity state into a Protobuf `ToolState` message
- * embedded directly inside `SavedArtwork` (so it travels across devices inside PNGs and backups).
+ * Serializes runtime tool, color, size, opacity, and trace guide state into a Protobuf `ToolState`
+ * message embedded directly inside `SavedArtwork` (so it travels across devices inside PNGs and backups).
  */
 export function buildProtoToolState(state: StoredStudioToolState): ToolState {
   return create(ToolStateSchema, {
@@ -127,6 +149,9 @@ export function buildProtoToolState(state: StoredStudioToolState): ToolState {
     markerOpacity: state.toolOpacities.marker,
     crayonOpacity: state.toolOpacities.crayon,
     eraserOpacity: state.toolOpacities.eraser,
+    guideOpacity: validGuideOpacityOrDefault(state.guideOpacity),
+    guideHidden: state.guideVisible === false,
+    guideStrokeDelta: validGuideStrokeDeltaOrDefault(state.guideStrokeDelta),
   });
 }
 
@@ -157,6 +182,9 @@ export function parseProtoToolState(proto: ToolState | undefined): StoredStudioT
       crayon: validOpacityOrDefault(proto.crayonOpacity, DEFAULT_TOOL_OPACITIES.crayon),
       eraser: validOpacityOrDefault(proto.eraserOpacity, DEFAULT_TOOL_OPACITIES.eraser),
     },
+    guideOpacity: validGuideOpacityOrDefault(proto.guideOpacity),
+    guideVisible: !proto.guideHidden,
+    guideStrokeDelta: validGuideStrokeDeltaOrDefault(proto.guideStrokeDelta),
   };
 }
 
@@ -182,6 +210,25 @@ export function isProtoToolStateEqual(
   for (const tool of VALID_DOCK_TOOLS) {
     if (!approxEqual(parsed.toolOpacities[tool], next.toolOpacities[tool])) return false;
   }
+  if (
+    !approxEqual(
+      validGuideOpacityOrDefault(parsed.guideOpacity),
+      validGuideOpacityOrDefault(next.guideOpacity),
+    )
+  ) {
+    return false;
+  }
+  if ((parsed.guideVisible ?? DEFAULT_GUIDE_VISIBLE) !== (next.guideVisible ?? DEFAULT_GUIDE_VISIBLE)) {
+    return false;
+  }
+  if (
+    !approxEqual(
+      validGuideStrokeDeltaOrDefault(parsed.guideStrokeDelta),
+      validGuideStrokeDeltaOrDefault(next.guideStrokeDelta),
+    )
+  ) {
+    return false;
+  }
   return true;
 }
 
@@ -196,6 +243,9 @@ function parseEntry(raw: unknown): StoredStudioToolState | null {
     paletteColors: unknown;
     traceMode: unknown;
     isBlankPage: unknown;
+    guideOpacity: unknown;
+    guideVisible: unknown;
+    guideStrokeDelta: unknown;
   }>;
   if (!isDockToolId(parsed.dockTool)) return null;
   if (typeof parsed.color !== 'string' || !isValidHex(parsed.color)) return null;
@@ -226,6 +276,21 @@ function parseEntry(raw: unknown): StoredStudioToolState | null {
         .map((hex) => normalizeHex(hex))
     : undefined;
 
+  const guideOpacity =
+    typeof parsed.guideOpacity === 'number' &&
+    Number.isFinite(parsed.guideOpacity) &&
+    parsed.guideOpacity >= 0.08 &&
+    parsed.guideOpacity <= 0.8
+      ? parsed.guideOpacity
+      : undefined;
+  const guideStrokeDelta =
+    typeof parsed.guideStrokeDelta === 'number' &&
+    Number.isFinite(parsed.guideStrokeDelta) &&
+    parsed.guideStrokeDelta >= -5 &&
+    parsed.guideStrokeDelta <= 6
+      ? parsed.guideStrokeDelta
+      : undefined;
+
   return {
     dockTool: parsed.dockTool,
     color: normalizeHex(parsed.color),
@@ -238,6 +303,9 @@ function parseEntry(raw: unknown): StoredStudioToolState | null {
     ...(paletteColors && paletteColors.length > 0 ? { paletteColors } : {}),
     ...(typeof parsed.traceMode === 'boolean' ? { traceMode: parsed.traceMode } : {}),
     ...(typeof parsed.isBlankPage === 'boolean' ? { isBlankPage: parsed.isBlankPage } : {}),
+    ...(guideOpacity !== undefined ? { guideOpacity } : {}),
+    ...(typeof parsed.guideVisible === 'boolean' ? { guideVisible: parsed.guideVisible } : {}),
+    ...(guideStrokeDelta !== undefined ? { guideStrokeDelta } : {}),
   };
 }
 
@@ -311,6 +379,13 @@ export function writeStoredStudioToolState(
       ...(paletteColors && paletteColors.length > 0 ? { paletteColors } : {}),
       ...(typeof state.traceMode === 'boolean' ? { traceMode: state.traceMode } : {}),
       ...(typeof state.isBlankPage === 'boolean' ? { isBlankPage: state.isBlankPage } : {}),
+      ...(typeof state.guideOpacity === 'number'
+        ? { guideOpacity: validGuideOpacityOrDefault(state.guideOpacity) }
+        : {}),
+      ...(typeof state.guideVisible === 'boolean' ? { guideVisible: state.guideVisible } : {}),
+      ...(typeof state.guideStrokeDelta === 'number'
+        ? { guideStrokeDelta: validGuideStrokeDeltaOrDefault(state.guideStrokeDelta) }
+        : {}),
     };
     const nextOrder = map.order.filter((k) => k !== key);
     nextOrder.push(key);
