@@ -3289,7 +3289,7 @@ export function App() {
           if (stamped.toolState) deleteStoredStudioToolState(stamped.id);
           await refreshSavedList();
           handleSelectSaved(stamped);
-          showToast(`Opened "${stamped.sheetTitle}" from PNG`);
+          showToast(`Opened "${stamped.sheetTitle || 'Untitled Drawing'}" from PNG`);
           return;
         }
         const imported = await decodeBackupBytes(bytes);
@@ -3354,7 +3354,7 @@ export function App() {
             setAboutOpen(false);
             closeAllPopovers();
             handleSelectSaved(stamped);
-            showToast(`Opened "${stamped.sheetTitle}" from PNG`);
+            showToast(`Opened "${stamped.sheetTitle || 'Untitled Drawing'}" from PNG`);
             return;
           }
         }

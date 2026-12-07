@@ -692,7 +692,8 @@ button:disabled {
 
 .canvas-stage.mode-brush-cursor .zoom-pill,
 .canvas-stage.mode-brush-cursor .replay-timeline-wrap,
-.canvas-stage.mode-brush-cursor .pencil-badge {
+.canvas-stage.mode-brush-cursor .pencil-badge,
+.canvas-stage.mode-brush-cursor .stage-render-progress {
   cursor: default;
 }
 
@@ -869,15 +870,15 @@ button:disabled {
 
 .stage-render-progress {
   position: absolute;
-  top: calc(var(--safe-top, 0px) + 74px);
+  top: 50%;
   left: 50%;
-  transform: translateX(-50%);
+  transform: translate(-50%, -50%);
   z-index: 30;
   width: min(calc(100vw - 32px), 340px);
-  padding: 12px 16px;
+  padding: 16px 20px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
   border-radius: var(--radius-lg);
   background: var(--glass-strong);
   backdrop-filter: blur(20px);
@@ -4979,6 +4980,7 @@ input.hex-input {
 
   .notes-shell:not([data-print-ready='true']) .zoom-pill,
   .notes-shell:not([data-print-ready='true']) .pencil-badge,
+  .notes-shell:not([data-print-ready='true']) .stage-render-progress,
   .notes-shell:not([data-print-ready='true']) .replay-timeline-wrap,
   .notes-shell:not([data-print-ready='true']) .brush-cursor,
   .notes-shell:not([data-print-ready='true']) .eyedropper-loupe {
