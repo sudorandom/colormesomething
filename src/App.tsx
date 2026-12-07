@@ -3,6 +3,7 @@ import { create } from '@bufbuild/protobuf';
 import {
   BookmarkPlus,
   BookOpen,
+  Check,
   ChevronDown,
   Download,
   FilePlus2,
@@ -10,6 +11,7 @@ import {
   ImagePlus,
   Info,
   MoreHorizontal,
+  Pencil,
   PenTool,
   Play,
   Printer,
@@ -32,11 +34,18 @@ import { AboutView } from './components/AboutView';
 import { trackActiveSheetUsage } from './lib/analytics';
 import { ColoringCanvas, type ColoringCanvasHandle } from './components/ColoringCanvas';
 import { ColorPickerPopover } from './components/ColorPickerPopover';
+import { CanvasInfoDetails } from './components/CanvasInfoDetails';
 import { CreditsView } from './components/CreditsView';
 import { GalleryModal, type GalleryTab, type GalleryViewState } from './components/GalleryModal';
 import { PencilKitDock, type DockToolId } from './components/PencilKitDock';
 import { ToolOptionsPopover } from './components/ToolOptionsPopover';
 import { SheetModeGlyph, SheetModePopover } from './components/SheetModePopover';
+import {
+  ExportFormatPopover,
+  useHoldExportMenu,
+  type ExportFormat,
+  type SheetExportFormat,
+} from './components/ExportFormatPopover';
 import {
   computePopoverStyleForDock,
   readStoredDockAnchor,
@@ -90,7 +99,9 @@ import {
   embedArtworkInPng,
   extractArtworkFromPng,
   isPngBytes,
+  stripArtworkFromPng,
 } from './lib/pngArtwork';
+import { exportArtworkToSvg, exportLineArtToSvg } from './lib/svgExport';
 import { createZipArchive, extractZipArchive, isZipBytes, type ZipEntry } from './lib/zipArchive';
 import {
   buildCustomTemplateTitle,
@@ -119,7 +130,10 @@ import {
   isJournalNewerThanPng,
   listArtworks,
   loadArtworkFast,
+  MAX_ARTWORK_TITLE_LENGTH,
   needsBaseSvgBackfill,
+  normalizeArtworkTitle,
+  renameStoredArtwork,
   saveArtwork,
   saveArtworkPngFile,
   saveArtworkThumbnail,
@@ -153,6 +167,7 @@ import {
   getDefaultPaletteForSheet,
   getSheetById,
   isBlankSheetId,
+  SHEET_CATEGORIES,
   type ColoringSheet,
 } from './types/sheets';
 
@@ -420,7 +435,12 @@ export function App() {
   const [dockAnchor, setDockAnchor] = useState<DockAnchor>(() => readStoredDockAnchor());
   const [dockRect, setDockRect] = useState<ClampedDockRect | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [exportMenuAnchor, setExportMenuAnchor] = useState<PopoverAnchor | null>(null);
   const [infoPanelOpen, setInfoPanelOpen] = useState(false);
+  const [infoDetailsExpanded, setInfoDetailsExpanded] = useState(false);
+  const [infoTitleEditing, setInfoTitleEditing] = useState(false);
+  const [infoTitleDraft, setInfoTitleDraft] = useState('');
+  const infoTitleInputRef = useRef<HTMLInputElement | null>(null);
   const [infoPreviewCorsFallback, setInfoPreviewCorsFallback] = useState(false);
   const [infoLoupe, setInfoLoupe] = useState<{ x: number; y: number; hex: string } | null>(null);
   const infoPreviewImgRef = useRef<HTMLImageElement | null>(null);
@@ -1453,6 +1473,7 @@ export function App() {
     setToolOptionsOpen(false);
     setSheetModeOpen(false);
     setMenuOpen(false);
+    setExportMenuAnchor(null);
   }, []);
 
   const isBlankPage = !artwork.customSheetSvg && isBlankSheetId(artwork.sheetId);
@@ -2569,8 +2590,13 @@ export function App() {
   }, [artwork, traceMode, persistArtwork, showToast]);
 
   const handleDownloadPng = useCallback(
-    async (hideTraceGuide = false, anchor?: PopoverAnchor) => {
+    async (
+      hideTraceGuide = false,
+      anchor?: PopoverAnchor,
+      format: ExportFormat = 'png-editable',
+    ) => {
       setMenuOpen(false);
+      setExportMenuAnchor(null);
       const suffix = isBlankPage
         ? 'drawing'
         : traceMode
@@ -2578,7 +2604,50 @@ export function App() {
             ? 'my-drawing'
             : 'traced'
           : 'colored';
+
+      if (format === 'svg') {
+        const svgText = canvasRef.current?.exportSvgString();
+        if (!svgText) return;
+        const filename = `${artwork.sheetId}-${suffix}.svg`;
+        const svgBlob = new Blob([svgText], { type: 'image/svg+xml' });
+        const shareResult = await shareFileIfSupported(
+          svgBlob,
+          filename,
+          artwork.sheetTitle || 'Color Me Something',
+          anchor,
+        );
+        if (shareResult === 'shared' || shareResult === 'cancelled') {
+          return;
+        }
+        downloadBlob(svgBlob, filename);
+        showToast('Saved vector SVG');
+        return;
+      }
+
       const filename = `${artwork.sheetId}-${suffix}.png`;
+
+      if (format === 'png-plain') {
+        let plainBlob = await canvasRef.current?.exportPngBlob({ hideTraceGuide });
+        if (!plainBlob) {
+          const dataUrl = canvasRef.current?.exportPngDataUrl({ hideTraceGuide });
+          if (!dataUrl) return;
+          plainBlob = new Blob([new Uint8Array(dataUrlToUint8Array(dataUrl))], {
+            type: 'image/png',
+          });
+        }
+        const shareResult = await sharePngIfSupported(
+          plainBlob,
+          filename,
+          artwork.sheetTitle || 'Color Me Something',
+          anchor,
+        );
+        if (shareResult === 'shared' || shareResult === 'cancelled') {
+          return;
+        }
+        downloadBlob(plainBlob, filename);
+        showToast('Saved plain PNG');
+        return;
+      }
 
       const effectiveTrace = isBlankPage ? false : traceMode;
       const currentTool = currentToolStateRef.current;
@@ -2656,20 +2725,111 @@ export function App() {
   const handleDownloadPngRef = useRef(handleDownloadPng);
   handleDownloadPngRef.current = handleDownloadPng;
 
+  const bindCanvasExportHold = useHoldExportMenu<undefined>({
+    pencilOnly,
+    onTap: (_target, anchor) => {
+      void handleDownloadPng(traceMode, anchor, 'png-editable');
+    },
+    onHoldOrMenu: (_target, anchor) => {
+      setColorPickerOpen(false);
+      setToolOptionsOpen(false);
+      setSheetModeOpen(false);
+      setMenuOpen(false);
+      setExportMenuAnchor(anchor);
+    },
+  });
+
   const handleDownloadSheet = useCallback(
-    async (sheet: ColoringSheet, anchor?: PopoverAnchor) => {
+    async (
+      sheet: ColoringSheet,
+      anchor?: PopoverAnchor,
+      format: SheetExportFormat = 'original',
+    ) => {
       try {
         const slug =
           (sheet.title || sheet.id || 'coloring-page')
             .toLowerCase()
             .replace(/[^a-z0-9]+/g, '-')
             .replace(/^-+|-+$/g, '') || 'coloring-page';
-        const filename = `${slug}.png`;
+
+        if (format === 'original') {
+          let blob: Blob | null = null;
+          let ext = 'svg';
+
+          if (sheet.inlineSvg && (!sheet.svgUrl || sheet.svgUrl.startsWith('data:'))) {
+            blob = new Blob([sheet.inlineSvg], { type: 'image/svg+xml;charset=utf-8' });
+            ext = 'svg';
+          } else if (sheet.svgUrl) {
+            const urlPath = sheet.svgUrl.split('?')[0].split('#')[0].toLowerCase();
+            const extMatch = urlPath.match(/\.(svg|png|jpe?g|webp)$/);
+            if (extMatch) {
+              ext = extMatch[1] === 'jpeg' ? 'jpg' : extMatch[1];
+            }
+            const res = await fetch(sheet.svgUrl);
+            if (!res.ok) {
+              throw new Error(`HTTP ${res.status}`);
+            }
+            const rawBlob = await res.blob();
+            const mimeFromRes = (rawBlob.type || res.headers.get('content-type') || '')
+              .split(';')[0]
+              .trim()
+              .toLowerCase();
+            if (!extMatch) {
+              if (mimeFromRes.includes('svg')) ext = 'svg';
+              else if (mimeFromRes.includes('png')) ext = 'png';
+              else if (mimeFromRes.includes('jpeg') || mimeFromRes.includes('jpg')) ext = 'jpg';
+              else if (mimeFromRes.includes('webp')) ext = 'webp';
+            }
+            const resolvedMime =
+              mimeFromRes && mimeFromRes !== 'application/octet-stream'
+                ? mimeFromRes
+                : ext === 'svg'
+                  ? 'image/svg+xml'
+                  : ext === 'png'
+                    ? 'image/png'
+                    : ext === 'jpg'
+                      ? 'image/jpeg'
+                      : 'image/webp';
+            blob =
+              rawBlob.type === resolvedMime
+                ? rawBlob
+                : new Blob([rawBlob], { type: resolvedMime });
+          }
+
+          if (!blob) {
+            throw new Error('No source file available');
+          }
+
+          const filename = `${slug}.${ext}`;
+          const shareResult = await shareFileIfSupported(blob, filename, sheet.title, anchor);
+          if (shareResult === 'shared' || shareResult === 'cancelled') {
+            return;
+          }
+          downloadBlob(blob, filename);
+          showToast(`Saved "${sheet.title}"`);
+          return;
+        }
+
         const prepared = await prepareLineArt(`sheet:${sheet.id}`, {
           svgUrl: sheet.inlineSvg ? undefined : sheet.svgUrl,
           inlineSvg: sheet.inlineSvg,
           cropPreset: sheet.cropPreset,
         });
+
+        if (format === 'lineart-svg') {
+          const svgText = exportLineArtToSvg(prepared);
+          const svgBlob = new Blob([svgText], { type: 'image/svg+xml;charset=utf-8' });
+          const filename = `${slug}-lineart.svg`;
+          const shareResult = await shareFileIfSupported(svgBlob, filename, sheet.title, anchor);
+          if (shareResult === 'shared' || shareResult === 'cancelled') {
+            return;
+          }
+          downloadBlob(svgBlob, filename);
+          showToast(`Saved "${sheet.title}" line art SVG`);
+          return;
+        }
+
+        const filename = `${slug}-lineart.png`;
         const canvas = renderArtworkPreviewCanvas(prepared, [], 0, 1600, false);
         let blob: Blob | null = null;
         try {
@@ -2689,7 +2849,7 @@ export function App() {
           return;
         }
         downloadBlob(blob, filename);
-        showToast(`Saved "${sheet.title}"`);
+        showToast(`Saved "${sheet.title}" line art PNG`);
       } catch {
         showToast(`Could not download "${sheet.title}"`);
       }
@@ -2698,7 +2858,11 @@ export function App() {
   );
 
   const handleDownloadSaved = useCallback(
-    async (item: SavedArtworkListItem, anchor?: PopoverAnchor) => {
+    async (
+      item: SavedArtworkListItem,
+      anchor?: PopoverAnchor,
+      format: ExportFormat = 'png-editable',
+    ) => {
       const title = item.artwork.sheetTitle || 'drawing';
       try {
         const slug =
@@ -2706,7 +2870,71 @@ export function App() {
             .toLowerCase()
             .replace(/[^a-z0-9]+/g, '-')
             .replace(/^-+|-+$/g, '') || 'drawing';
+
+        if (format === 'svg') {
+          const isBlank = !item.artwork.customSheetSvg && isBlankSheetId(item.artwork.sheetId);
+          let sheet = getSheetById(item.artwork.sheetId);
+          if (!sheet) {
+            for (const cat of customCategoriesRef.current) {
+              const customSheet = cat.sheets.find((s) => s.id === item.artwork.sheetId);
+              if (customSheet) {
+                sheet = customSheetToColoringSheet(cat, customSheet);
+                break;
+              }
+            }
+          }
+          const cacheKey = item.artwork.customSheetSvg
+            ? `export:${item.artwork.id}:${item.artwork.customSheetSvg.length}`
+            : isBlank
+              ? 'blank'
+              : `sheet:${item.artwork.sheetId}`;
+          const prepared = await prepareLineArt(cacheKey, {
+            svgUrl: item.artwork.customSheetSvg ? undefined : sheet?.svgUrl,
+            inlineSvg: item.artwork.customSheetSvg || sheet?.inlineSvg || undefined,
+            blank: isBlank,
+            cropPreset: sheet?.cropPreset,
+          });
+          const svgText = exportArtworkToSvg(
+            prepared,
+            item.artwork.operations,
+            item.artwork.cursor,
+            { traceMode: !isBlank && item.artwork.traceMode },
+          );
+          const filename = `${slug}.svg`;
+          const svgBlob = new Blob([svgText], { type: 'image/svg+xml' });
+          const shareResult = await shareFileIfSupported(svgBlob, filename, title, anchor);
+          if (shareResult === 'shared' || shareResult === 'cancelled') {
+            return;
+          }
+          downloadBlob(svgBlob, filename);
+          showToast(`Saved "${title}" as SVG`);
+          return;
+        }
+
         const filename = `${slug}.png`;
+
+        if (format === 'png-plain') {
+          let rawPngBytes: Uint8Array | null = null;
+          if (!item.needsPngSync && item.pngFilename) {
+            rawPngBytes = await readStoredPngByFilename(item.pngFilename);
+          }
+          if (!rawPngBytes) {
+            const { pngBytes } = await renderArtworkToEmbeddedPngBytes(
+              item.artwork,
+              customCategoriesRef.current,
+            );
+            rawPngBytes = pngBytes;
+          }
+          const plainBytes = stripArtworkFromPng(rawPngBytes);
+          const blob = new Blob([new Uint8Array(plainBytes)], { type: 'image/png' });
+          const shareResult = await sharePngIfSupported(blob, filename, title, anchor);
+          if (shareResult === 'shared' || shareResult === 'cancelled') {
+            return;
+          }
+          downloadBlob(blob, filename);
+          showToast(`Saved plain PNG for "${title}"`);
+          return;
+        }
 
         if (!item.needsPngSync && item.pngFilename) {
           if (isNativePngStorageAvailable()) {
@@ -2752,6 +2980,71 @@ export function App() {
     },
     [renderArtworkToEmbeddedPngBytes, showToast],
   );
+
+  const handleRenameArtwork = useCallback(
+    async (artworkId: string, rawTitle: string) => {
+      const targetArt =
+        artworkId === artwork.id
+          ? artwork
+          : savedArtworks.find((entry) => entry.artwork.id === artworkId)?.artwork;
+      const fallbackTitle = targetArt
+        ? !targetArt.customSheetSvg && isBlankSheetId(targetArt.sheetId)
+          ? 'Blank Page'
+          : getSheetById(targetArt.sheetId)?.title || targetArt.sheetTitle || 'Untitled Drawing'
+        : 'Untitled Drawing';
+      const nextTitle = normalizeArtworkTitle(rawTitle, fallbackTitle);
+      const nowMs = BigInt(Date.now());
+
+      setSavedArtworks((prev) =>
+        prev.map((entry) =>
+          entry.artwork.id === artworkId
+            ? {
+                ...entry,
+                artwork: create(SavedArtworkSchema, {
+                  ...entry.artwork,
+                  sheetTitle: nextTitle,
+                  updatedAtMs: nowMs,
+                }),
+              }
+            : entry,
+        ),
+      );
+
+      if (artworkId === artwork.id) {
+        if (nextTitle === artwork.sheetTitle) return;
+        const updated = create(SavedArtworkSchema, {
+          ...artwork,
+          sheetTitle: nextTitle,
+          updatedAtMs: nowMs,
+        });
+        setArtwork(updated);
+        persistArtwork(updated, true);
+        void flushPendingSave({ includePng: true }).then(() => refreshSavedList());
+        return;
+      }
+
+      try {
+        await renameStoredArtwork(artworkId, nextTitle, fallbackTitle);
+        await refreshSavedList();
+      } catch {
+        showToast('Could not rename drawing');
+      }
+    },
+    [artwork, savedArtworks, flushPendingSave, persistArtwork, refreshSavedList, showToast],
+  );
+
+  useEffect(() => {
+    setInfoTitleEditing(false);
+    setInfoTitleDraft(artwork.sheetTitle);
+  }, [artwork.id, artwork.sheetTitle, infoPanelOpen]);
+
+  useEffect(() => {
+    if (!infoTitleEditing) return;
+    const input = infoTitleInputRef.current;
+    if (!input) return;
+    input.focus();
+    input.select();
+  }, [infoTitleEditing]);
 
   const handleSaveAsCustomTemplate = useCallback(async () => {
     setMenuOpen(false);
@@ -3331,6 +3624,17 @@ export function App() {
   }, [activeDockTool, showToast]);
 
   const currentSheet = resolveSheetById(artwork.sheetId);
+  const activeSavedItem = useMemo(
+    () => savedArtworks.find((entry) => entry.artwork.id === artwork.id),
+    [savedArtworks, artwork.id],
+  );
+  const currentSheetCategoryLabel = useMemo(() => {
+    if (!currentSheet) return undefined;
+    const builtIn = SHEET_CATEGORIES.find((c) => c.id === currentSheet.category);
+    if (builtIn) return builtIn.label;
+    const custom = customCategories.find((c) => c.id === currentSheet.category);
+    return custom?.label ?? currentSheet.category;
+  }, [currentSheet, customCategories]);
   const originalPreviewSrc = useMemo(() => {
     if (isBlankPage) return null;
     if (currentSheet?.svgUrl) return currentSheet.svgUrl;
@@ -3727,10 +4031,10 @@ export function App() {
 
           <button
             type="button"
-            className="notes-circle-btn hide-on-phone"
-            onClick={(e) => handleDownloadPng(traceMode, getElementAnchor(e.currentTarget))}
+            className={`notes-circle-btn hide-on-phone ${exportMenuAnchor ? 'active' : ''}`}
             aria-label="Share or save image"
-            title="Save or share image (Cmd+S)"
+            title="Save or share image (Cmd+S, hold or right-click for formats)"
+            {...bindCanvasExportHold(undefined)}
           >
             <Share size={17} strokeWidth={2} />
           </button>
@@ -3771,7 +4075,9 @@ export function App() {
           guideStrokeDelta={guideStrokeDelta}
           eyedropperActive={eyedropperActive}
           pencilOnly={pencilOnly}
-          controlsOpen={colorPickerOpen || toolOptionsOpen || sheetModeOpen || menuOpen}
+          controlsOpen={
+            colorPickerOpen || toolOptionsOpen || sheetModeOpen || menuOpen || Boolean(exportMenuAnchor)
+          }
           suspended={galleryOpen || creditsOpen || aboutOpen}
           onCommitOperation={handleCommitOperation}
           onPickColor={handleEyedropperPick}
@@ -3807,22 +4113,88 @@ export function App() {
       {/* Persistent Template Reference & Info Panel */}
       {infoPanelOpen && startupReady && (
         <aside
-          className="canvas-info-panel"
-          aria-label="Template preview and title"
+          className={`canvas-info-panel ${infoDetailsExpanded ? 'is-expanded' : ''}`}
+          aria-label="Template preview and details"
           onPointerDown={(e) => e.stopPropagation()}
         >
           <div className="canvas-info-header">
-            <span className="canvas-info-title" title={artwork.sheetTitle}>
-              {artwork.sheetTitle}
-            </span>
-            <button
-              type="button"
-              className="ios-close-circle"
-              onClick={() => setInfoPanelOpen(false)}
-              aria-label="Dismiss template info"
-            >
-              <X size={13} />
-            </button>
+            {infoTitleEditing ? (
+              <form
+                className="artwork-title-edit-form"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  setInfoTitleEditing(false);
+                  void handleRenameArtwork(artwork.id, infoTitleDraft);
+                }}
+              >
+                <input
+                  ref={infoTitleInputRef}
+                  type="text"
+                  className="artwork-title-input"
+                  value={infoTitleDraft}
+                  maxLength={MAX_ARTWORK_TITLE_LENGTH}
+                  aria-label="Drawing title"
+                  placeholder={isBlankPage ? 'Blank Page' : currentSheet?.title || artwork.sheetTitle}
+                  onChange={(e) => setInfoTitleDraft(e.target.value)}
+                  onBlur={() => {
+                    setInfoTitleEditing(false);
+                    void handleRenameArtwork(artwork.id, infoTitleDraft);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setInfoTitleEditing(false);
+                      setInfoTitleDraft(artwork.sheetTitle);
+                    }
+                  }}
+                />
+                <button
+                  type="submit"
+                  className="artwork-title-save-btn"
+                  aria-label="Save title"
+                  onMouseDown={(e) => e.preventDefault()}
+                >
+                  <Check size={13} strokeWidth={2.4} />
+                </button>
+              </form>
+            ) : (
+              <>
+                <div className="canvas-info-title-group">
+                  <button
+                    type="button"
+                    className="canvas-info-title-btn"
+                    onClick={() => {
+                      setInfoTitleDraft(artwork.sheetTitle);
+                      setInfoTitleEditing(true);
+                    }}
+                    title={`${artwork.sheetTitle} (click to rename)`}
+                  >
+                    <span className="canvas-info-title">{artwork.sheetTitle}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="artwork-title-edit-btn"
+                    onClick={() => {
+                      setInfoTitleDraft(artwork.sheetTitle);
+                      setInfoTitleEditing(true);
+                    }}
+                    aria-label="Rename drawing"
+                    title="Rename"
+                  >
+                    <Pencil size={12} strokeWidth={2.2} />
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  className="ios-close-circle"
+                  onClick={() => setInfoPanelOpen(false)}
+                  aria-label="Dismiss template info"
+                >
+                  <X size={13} />
+                </button>
+              </>
+            )}
           </div>
           <div
             className={`canvas-info-preview ${eyedropperActive && originalPreviewSrc ? 'mode-eyedropper' : ''}`}
@@ -3916,6 +4288,15 @@ export function App() {
               </div>
             )}
           </div>
+          <CanvasInfoDetails
+            artwork={artwork}
+            savedItem={activeSavedItem}
+            sheet={currentSheet}
+            categoryLabel={currentSheetCategoryLabel}
+            isBlankPage={isBlankPage}
+            expanded={infoDetailsExpanded}
+            onToggleExpanded={() => setInfoDetailsExpanded((prev) => !prev)}
+          />
         </aside>
       )}
 
@@ -4073,8 +4454,8 @@ export function App() {
               className="menu-icon-tile"
               role="menuitem"
               aria-label="Save Image"
-              title="Save Image (Cmd+S)"
-              onClick={(e) => handleDownloadPng(traceMode, getElementAnchor(e.currentTarget))}
+              title="Save Image (Cmd+S, hold or right-click for formats)"
+              {...bindCanvasExportHold(undefined)}
             >
               <Download size={18} />
             </button>
@@ -4208,6 +4589,19 @@ export function App() {
         </div>
       )}
 
+      {/* Long-press / right-click Save Format Popover */}
+      {exportMenuAnchor && (
+        <ExportFormatPopover
+          anchor={exportMenuAnchor}
+          onSelect={(format) => {
+            const anchor = exportMenuAnchor;
+            setExportMenuAnchor(null);
+            void handleDownloadPng(traceMode, anchor, format);
+          }}
+          onClose={() => setExportMenuAnchor(null)}
+        />
+      )}
+
       {/* Pages / My Book / Credits Sheet */}
       {galleryOpen && (
         <GalleryModal
@@ -4223,6 +4617,7 @@ export function App() {
           onStartBlankPage={handleNewBlankPage}
           onSelectSaved={handleSelectSaved}
           onDownloadSaved={handleDownloadSaved}
+          onRenameSaved={handleRenameArtwork}
           onDeleteSaved={handleDeleteSaved}
           onUploadCustomSheet={handleUploadCustomSheet}
           onSaveCustomCategory={handleSaveCustomCategory}

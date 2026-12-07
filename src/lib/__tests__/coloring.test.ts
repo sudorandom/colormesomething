@@ -56,14 +56,20 @@ import {
   crc32,
   decodeEmbeddedArtworkText,
   embedArtworkInPng,
+  estimateEmbeddedChunkBytesFromText,
   extractArtworkFromPng,
   hasLegacyArtworkChunk,
+  inspectPngSizeBreakdown,
   isPngBytes,
+  measureCompressedArtworkMetadataBytes,
   PNG_ARTWORK_KEYWORD,
   PNG_SIGNATURE,
+  stripArtworkFromPng,
   uint8ArrayToBase64,
   upgradeLegacyPngBytes,
 } from '../pngArtwork';
+import { computeAnchoredPopoverPosition } from '../popoverPosition';
+import { buildStrokeSvgElement } from '../svgExport';
 import {
   compactArtworkForStorage,
   hydrateArtworkFromStorage,
@@ -121,7 +127,10 @@ import {
   extractArtworkUsedColors,
   isGzipBytes,
   isJournalNewerThanPng,
+  MAX_ARTWORK_TITLE_LENGTH,
   mergeStoredPngsAndJournal,
+  normalizeArtworkTitle,
+  normalizeBlankArtworkTitle,
   stampArtworkRead,
   stampArtworkWrite,
   needsBaseSvgBackfill,
@@ -3236,5 +3245,152 @@ describe('Compact stroke compression, delta packing, and legacy PNG compatibilit
         delete (globalThis as unknown as { ImageData?: unknown }).ImageData;
       }
     }
+  });
+
+  it('strips embedded artwork metadata for Plain PNG export and builds clean vector SVG strokes', async () => {
+    const basePng = buildMinimal1x1Png();
+    const artwork = createNewArtwork({
+      sheetId: 'shapes-3d-torus',
+      sheetTitle: '3D Torus',
+      traceMode: false,
+    });
+    const editablePng = await embedArtworkInPng(basePng, artwork);
+    expect(await extractArtworkFromPng(editablePng)).not.toBeNull();
+
+    const plainPng = stripArtworkFromPng(editablePng);
+    expect(isPngBytes(plainPng)).toBe(true);
+    expect(plainPng.length).toBeLessThan(editablePng.length);
+    expect(await extractArtworkFromPng(plainPng)).toBeNull();
+
+    // Single-point dot -> <circle>
+    const dotStroke = createStrokeOp({
+      tool: StrokeTool.PENCIL,
+      color: '#1C1C1E',
+      opacity: 0.75,
+      size: 0.02,
+      seed: 1,
+      points: [{ x: 0.5, y: 0.5, pressure: 0.65, tilt: 0, dtMs: 0 }],
+    });
+    const dotSvg = buildStrokeSvgElement(
+      dotStroke.action.value as Extract<typeof dotStroke.action, { case: 'stroke' }>['value'],
+      1000,
+      1000,
+    );
+    expect(dotSvg).toContain('<circle ');
+    expect(dotSvg).toContain('fill="#1C1C1E"');
+    expect(dotSvg).toContain('fill-opacity="0.75"');
+
+    // Marker stroke -> smooth stroked Bezier <path>
+    const markerStroke = createStrokeOp({
+      tool: StrokeTool.MARKER,
+      color: '#38BDF8',
+      opacity: 1,
+      size: 0.03,
+      seed: 2,
+      points: [
+        { x: 0.1, y: 0.2, pressure: 0.5, tilt: 0, dtMs: 0 },
+        { x: 0.5, y: 0.3, pressure: 0.5, tilt: 0, dtMs: 16 },
+        { x: 0.8, y: 0.7, pressure: 0.5, tilt: 0, dtMs: 16 },
+      ],
+    });
+    const markerSvg = buildStrokeSvgElement(
+      markerStroke.action.value as Extract<typeof markerStroke.action, { case: 'stroke' }>['value'],
+      1000,
+      1000,
+    );
+    expect(markerSvg).toContain('stroke="#38BDF8"');
+    expect(markerSvg).toContain('stroke-linecap="round"');
+    expect(markerSvg).toContain('Q');
+
+    // Variable-pressure Ink Pen stroke -> filled closed vector ribbon <path>
+    const penStroke = createStrokeOp({
+      tool: StrokeTool.PEN,
+      color: '#111827',
+      opacity: 1,
+      size: 0.04,
+      seed: 3,
+      points: [
+        { x: 0.1, y: 0.1, pressure: 0.15, tilt: 0, dtMs: 0 },
+        { x: 0.3, y: 0.25, pressure: 0.95, tilt: 0, dtMs: 120 },
+        { x: 0.7, y: 0.6, pressure: 0.2, tilt: 0, dtMs: 8 },
+      ],
+    });
+    const penSvg = buildStrokeSvgElement(
+      penStroke.action.value as Extract<typeof penStroke.action, { case: 'stroke' }>['value'],
+      1000,
+      1000,
+    );
+    expect(penSvg).toContain('fill="#111827"');
+    expect(penSvg).toContain('Z"');
+    expect(penSvg).not.toContain('metadata');
+  });
+
+  it('inspects PNG size breakdown (image + compressed metadata) and anchors popovers near cursor', async () => {
+    const basePng = buildMinimal1x1Png();
+    const artwork = createNewArtwork({
+      sheetId: 'shapes-3d-torus',
+      sheetTitle: '3D Torus',
+      traceMode: false,
+    });
+    const editablePng = await embedArtworkInPng(basePng, artwork);
+    const plainPng = stripArtworkFromPng(editablePng);
+    const breakdown = inspectPngSizeBreakdown(editablePng);
+
+    expect(breakdown).not.toBeNull();
+    expect(breakdown!.totalByteSize).toBe(editablePng.byteLength);
+    expect(breakdown!.imageByteSize).toBe(plainPng.byteLength);
+    expect(breakdown!.metadataByteSize).toBe(editablePng.byteLength - plainPng.byteLength);
+    expect(breakdown!.width).toBe(1);
+    expect(breakdown!.height).toBe(1);
+
+    const measuredMeta = await measureCompressedArtworkMetadataBytes(artwork);
+    expect(measuredMeta).toBe(breakdown!.metadataByteSize);
+
+    // Native ztxtb64 estimation matches on-disk zTXt chunk length
+    const fakeCompressed = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    const estimated = estimateEmbeddedChunkBytesFromText(
+      `ztxtb64:${uint8ArrayToBase64(fakeCompressed)}`,
+    );
+    expect(estimated).toBe(12 + PNG_ARTWORK_KEYWORD.length + 2 + fakeCompressed.length);
+
+    // Cursor-anchored popover opens right-below when room exists
+    const desktopVp = { width: 1280, height: 800, safeTop: 0, safeBottom: 0, safeLeft: 0, safeRight: 0 };
+    const nearLeft = computeAnchoredPopoverPosition({
+      anchor: { x: 220, y: 180 },
+      preferredWidth: 256,
+      height: 210,
+      viewport: desktopVp,
+    });
+    expect(nearLeft.left).toBe(230);
+    expect(nearLeft.top).toBe(190);
+    expect(nearLeft.transformOrigin).toBe('top left');
+
+    // Flips left when cursor is near the right edge (e.g. top-right Share button)
+    const nearRight = computeAnchoredPopoverPosition({
+      anchor: { x: 1180, y: 42 },
+      preferredWidth: 256,
+      height: 210,
+      viewport: desktopVp,
+    });
+    expect(nearRight.left).toBe(1180 - 256 - 10);
+    expect(nearRight.top).toBe(52);
+    expect(nearRight.transformOrigin).toBe('top right');
+
+    // Flips above when cursor is near the bottom edge
+    const nearBottom = computeAnchoredPopoverPosition({
+      anchor: { x: 520, y: 740 },
+      preferredWidth: 256,
+      height: 210,
+      viewport: desktopVp,
+    });
+    expect(nearBottom.left).toBe(530);
+    expect(nearBottom.top).toBe(740 - 210 - 10);
+    expect(nearBottom.transformOrigin).toBe('bottom left');
+
+    // Drawing title normalization (blank pages and template fallbacks)
+    expect(normalizeBlankArtworkTitle('   Sunset   Robot  ')).toBe('Sunset Robot');
+    expect(normalizeBlankArtworkTitle('   ')).toBe('Blank Page');
+    expect(normalizeArtworkTitle('   ', 'Sleeping Dragon')).toBe('Sleeping Dragon');
+    expect(normalizeArtworkTitle('a'.repeat(120)).length).toBe(MAX_ARTWORK_TITLE_LENGTH);
   });
 });

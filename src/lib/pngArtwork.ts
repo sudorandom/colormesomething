@@ -241,6 +241,120 @@ export async function embedArtworkInPngBlob(pngBlob: Blob, artwork: SavedArtwork
   return new Blob([new Uint8Array(embedded)], { type: 'image/png' });
 }
 
+export interface PngSizeBreakdown {
+  totalByteSize: number;
+  imageByteSize: number;
+  metadataByteSize: number;
+  width?: number;
+  height?: number;
+}
+
+/**
+ * Inspects a PNG byte buffer in-place (without decoding pixels) and returns total size,
+ * pure image size (without text/artwork metadata chunks), embedded metadata chunk bytes,
+ * and pixel dimensions from `IHDR`.
+ */
+export function inspectPngSizeBreakdown(pngBytes: Uint8Array): PngSizeBreakdown | null {
+  if (!isPngBytes(pngBytes)) return null;
+
+  const view = new DataView(pngBytes.buffer, pngBytes.byteOffset, pngBytes.byteLength);
+  let offset = PNG_SIGNATURE.length;
+  let metadataByteSize = 0;
+  let width: number | undefined;
+  let height: number | undefined;
+
+  while (offset + 12 <= pngBytes.length) {
+    const dataLength = view.getUint32(offset, false);
+    const chunkEnd = offset + 12 + dataLength;
+    if (chunkEnd > pngBytes.length) return null;
+
+    const type = readAscii(pngBytes, offset + 4, offset + 8);
+    if (type === 'IHDR' && dataLength >= 8) {
+      width = view.getUint32(offset + 8, false);
+      height = view.getUint32(offset + 12, false);
+    } else if (type === 'tEXt' || type === 'zTXt' || type === 'iTXt') {
+      metadataByteSize += 12 + dataLength;
+    }
+
+    if (type === 'IEND') break;
+    offset = chunkEnd;
+  }
+
+  return {
+    totalByteSize: pngBytes.byteLength,
+    imageByteSize: Math.max(0, pngBytes.byteLength - metadataByteSize),
+    metadataByteSize,
+    width,
+    height,
+  };
+}
+
+/**
+ * Estimates the exact on-disk PNG chunk size (length + type + payload + CRC) from the
+ * `embeddedText` string returned by native iOS/Android PNG listing bridges.
+ */
+export function estimateEmbeddedChunkBytesFromText(embeddedText: string): number {
+  if (embeddedText.startsWith(ZTXT_B64_PREFIX)) {
+    const b64 = embeddedText.slice(ZTXT_B64_PREFIX.length);
+    const pad = b64.endsWith('==') ? 2 : b64.endsWith('=') ? 1 : 0;
+    const compressedBytes = Math.max(0, Math.floor((b64.length * 3) / 4) - pad);
+    return 12 + PNG_ARTWORK_KEYWORD.length + 2 + compressedBytes;
+  }
+  return 12 + PNG_ARTWORK_KEYWORD.length + 1 + embeddedText.length;
+}
+
+/**
+ * Measures the exact compressed PNG `zTXt` (or fallback `tEXt`) metadata chunk byte size
+ * for a `SavedArtwork`.
+ */
+export async function measureCompressedArtworkMetadataBytes(
+  artwork: SavedArtwork,
+): Promise<number> {
+  const chunk = await buildArtworkChunk(artwork);
+  return chunk.byteLength;
+}
+
+/**
+ * Removes embedded artwork and text metadata chunks (`tEXt`, `zTXt`, `iTXt`) from a PNG,
+ * returning a clean image-only PNG with identical pixels and zero edit history.
+ */
+export function stripArtworkFromPng(pngBytes: Uint8Array): Uint8Array {
+  if (!isPngBytes(pngBytes)) {
+    throw new Error('Input bytes are not a valid PNG image');
+  }
+
+  const view = new DataView(pngBytes.buffer, pngBytes.byteOffset, pngBytes.byteLength);
+  const parts: Uint8Array[] = [PNG_SIGNATURE];
+  let totalLength = PNG_SIGNATURE.length;
+  let offset = PNG_SIGNATURE.length;
+
+  while (offset + 12 <= pngBytes.length) {
+    const dataLength = view.getUint32(offset, false);
+    const chunkEnd = offset + 12 + dataLength;
+    if (chunkEnd > pngBytes.length) {
+      throw new Error('Truncated PNG chunk');
+    }
+
+    const type = readAscii(pngBytes, offset + 4, offset + 8);
+    if (type !== 'tEXt' && type !== 'zTXt' && type !== 'iTXt') {
+      const chunkSlice = pngBytes.subarray(offset, chunkEnd);
+      parts.push(chunkSlice);
+      totalLength += chunkSlice.length;
+    }
+
+    if (type === 'IEND') break;
+    offset = chunkEnd;
+  }
+
+  const out = new Uint8Array(totalLength);
+  let cursor = 0;
+  for (const part of parts) {
+    out.set(part, cursor);
+    cursor += part.length;
+  }
+  return out;
+}
+
 export async function decodeEmbeddedArtworkText(text: string): Promise<SavedArtwork | null> {
   if (text.startsWith(ZTXT_B64_PREFIX)) {
     const compressedBytes = base64ToUint8Array(text.slice(ZTXT_B64_PREFIX.length));

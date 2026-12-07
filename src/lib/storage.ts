@@ -151,6 +151,13 @@ interface StoredRecord {
 export interface SavedArtworkListItem {
   artwork: SavedArtwork;
   byteSize: number;
+  /** Pure PNG image bytes (excluding embedded metadata chunks), when a PNG exists */
+  imageByteSize?: number;
+  /** Compressed embedded artwork metadata chunk bytes (zTXt/tEXt), when known */
+  metadataByteSize?: number;
+  /** Pixel dimensions of the stored PNG, when known */
+  imageWidth?: number;
+  imageHeight?: number;
   thumbnailDataUrl?: string;
   /** Canonical PNG filename in app-specific storage when synced */
   pngFilename?: string;
@@ -192,6 +199,10 @@ export function mergeStoredPngsAndJournal(
       merged.set(png.artwork.id, {
         artwork: png.artwork,
         byteSize: png.byteSize,
+        imageByteSize: png.imageByteSize,
+        metadataByteSize: png.metadataByteSize,
+        imageWidth: png.imageWidth,
+        imageHeight: png.imageHeight,
         thumbnailDataUrl: png.previewUrl,
         pngFilename: png.filename,
         pngPreviewUrl: png.previewUrl,
@@ -213,7 +224,11 @@ export function mergeStoredPngsAndJournal(
     if (isJournalNewerThanPng(journal.artwork, existing.artwork)) {
       merged.set(journal.artwork.id, {
         artwork: journal.artwork,
-        byteSize: journal.byteSize,
+        byteSize: existing.byteSize || journal.byteSize,
+        imageByteSize: existing.imageByteSize,
+        metadataByteSize: existing.metadataByteSize,
+        imageWidth: existing.imageWidth,
+        imageHeight: existing.imageHeight,
         thumbnailDataUrl: journal.thumbnailDataUrl ?? existing.pngPreviewUrl,
         pngFilename: existing.pngFilename,
         pngPreviewUrl: existing.pngPreviewUrl,
@@ -619,6 +634,112 @@ export async function touchArtworkRead(artwork: SavedArtwork): Promise<void> {
     tx.onerror = () => reject(tx.error ?? new Error('Failed to record artwork read metadata'));
   });
   db.close();
+}
+
+export const MAX_ARTWORK_TITLE_LENGTH = 80;
+export const MAX_BLANK_ARTWORK_TITLE_LENGTH = MAX_ARTWORK_TITLE_LENGTH;
+
+export function normalizeArtworkTitle(
+  rawTitle: string,
+  fallbackTitle: string = 'Blank Page',
+): string {
+  const cleaned = rawTitle.trim().replace(/\s+/g, ' ').slice(0, MAX_ARTWORK_TITLE_LENGTH).trim();
+  if (cleaned) return cleaned;
+  const fallback = fallbackTitle.trim().replace(/\s+/g, ' ').slice(0, MAX_ARTWORK_TITLE_LENGTH).trim();
+  return fallback || 'Untitled Drawing';
+}
+
+export function normalizeBlankArtworkTitle(rawTitle: string): string {
+  return normalizeArtworkTitle(rawTitle, 'Blank Page');
+}
+
+/**
+ * Updates `sheetTitle` (and `updatedAtMs`) for a persisted artwork in both the IndexedDB
+ * journal (when present) and its canonical stored PNG `zTXt` chunk without re-rendering pixels.
+ */
+export async function renameStoredArtwork(
+  id: string,
+  rawTitle: string,
+  fallbackTitle?: string,
+): Promise<SavedArtwork | null> {
+  if (!id) return null;
+  const nowMs = BigInt(Date.now());
+  let updatedArtwork: SavedArtwork | null = null;
+
+  if (typeof indexedDB !== 'undefined') {
+    try {
+      const db = await openDb();
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction(STORE_NAME, 'readwrite');
+        const store = tx.objectStore(STORE_NAME);
+        const getReq = store.get(id);
+        getReq.onsuccess = () => {
+          const existing = getReq.result as StoredRecord | undefined;
+          if (!existing?.payload) return;
+          try {
+            const bytes =
+              existing.payload instanceof Uint8Array
+                ? existing.payload
+                : new Uint8Array(existing.payload);
+            const latest = decodeArtwork(bytes);
+            const nextTitle = normalizeArtworkTitle(
+              rawTitle,
+              fallbackTitle ?? (latest.sheetTitle || 'Blank Page'),
+            );
+            const renamed = stampArtworkWrite(
+              create(SavedArtworkSchema, {
+                ...latest,
+                sheetTitle: nextTitle,
+                updatedAtMs: nowMs,
+              }),
+            );
+            store.put({
+              ...existing,
+              updatedAtMs: Number(nowMs),
+              payload: encodeArtwork(renamed),
+            });
+            updatedArtwork = renamed;
+          } catch {
+            // Ignore corrupt legacy records
+          }
+        };
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error ?? new Error('Failed to rename journal artwork'));
+      });
+      db.close();
+    } catch {
+      // Fall through to PNG rename if IndexedDB is unavailable
+    }
+  }
+
+  try {
+    const stored = await readStoredPngById(id);
+    if (stored) {
+      const existingArt = await extractArtworkFromPng(stored.bytes);
+      if (existingArt) {
+        const nextTitle = normalizeArtworkTitle(
+          rawTitle,
+          fallbackTitle ?? (existingArt.sheetTitle || 'Blank Page'),
+        );
+        const renamed =
+          updatedArtwork ??
+          stampArtworkWrite(
+            create(SavedArtworkSchema, {
+              ...existingArt,
+              sheetTitle: nextTitle,
+              updatedAtMs: nowMs,
+            }),
+          );
+        const patched = await embedArtworkInPng(stored.bytes, renamed);
+        await saveArtworkPngFile(renamed, patched);
+        updatedArtwork = renamed;
+      }
+    }
+  } catch {
+    // Keep journal update intact if PNG rewrite fails
+  }
+
+  return updatedArtwork;
 }
 
 /**

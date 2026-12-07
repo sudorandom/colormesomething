@@ -1,0 +1,322 @@
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { FileDown, Image, Layers, Spline, X } from 'lucide-react';
+import { readViewportRect } from '../lib/dockLayout';
+import { getElementAnchor, type PopoverAnchor } from '../lib/nativeBridge';
+import { penInteraction, shouldIgnoreControlTouch } from '../lib/pencilInteraction';
+import { computeAnchoredPopoverPosition } from '../lib/popoverPosition';
+
+export type ExportFormat = 'png-editable' | 'png-plain' | 'svg';
+export type SheetExportFormat = 'original' | 'lineart-png' | 'lineart-svg';
+
+const HOLD_DELAY_MS = 420;
+const HOLD_MOVE_CANCEL_PX = 10;
+
+/**
+ * Provides tap-for-default + press-and-hold / right-click-for-menu pointer bindings
+ * matching PencilKitDock's long-press swatch gesture (420ms hold, 10px move cancel).
+ */
+function anchorFromElement(el: HTMLElement): PopoverAnchor {
+  const fromBridge = getElementAnchor(el);
+  if (fromBridge) return fromBridge;
+  const r = el.getBoundingClientRect();
+  return { x: Math.round(r.left + r.width / 2), y: Math.round(r.bottom) };
+}
+
+function anchorFromPointerOrElement(
+  clientX: number,
+  clientY: number,
+  el: HTMLElement,
+): PopoverAnchor {
+  if (Number.isFinite(clientX) && Number.isFinite(clientY) && (clientX > 0 || clientY > 0)) {
+    return { x: Math.round(clientX), y: Math.round(clientY) };
+  }
+  return anchorFromElement(el);
+}
+
+export function useHoldExportMenu<T = undefined>(options: {
+  pencilOnly?: boolean;
+  onTap: (target: T, anchor: PopoverAnchor) => void;
+  onHoldOrMenu: (target: T, anchor: PopoverAnchor) => void;
+}) {
+  const timerRef = useRef<number | null>(null);
+  const pointerIdRef = useRef<number | null>(null);
+  const startRef = useRef<{ x: number; y: number } | null>(null);
+  const triggeredRef = useRef(false);
+
+  const clearTimer = () => {
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+    pointerIdRef.current = null;
+    startRef.current = null;
+  };
+
+  useEffect(() => clearTimer, []);
+
+  return (target: T) => ({
+    onPointerDown: (e: React.PointerEvent<HTMLButtonElement>) => {
+      e.stopPropagation();
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      if (
+        shouldIgnoreControlTouch({
+          pencilOnly: Boolean(options.pencilOnly),
+          pointerType: e.pointerType,
+          width: e.width,
+          height: e.height,
+          penActive: penInteraction.isPenActive(),
+          lastPenUpAt: penInteraction.getLastPenUpAt(),
+          now: performance.now(),
+        })
+      ) {
+        return;
+      }
+      clearTimer();
+      triggeredRef.current = false;
+      pointerIdRef.current = e.pointerId;
+      startRef.current = { x: e.clientX, y: e.clientY };
+      const anchor = anchorFromPointerOrElement(e.clientX, e.clientY, e.currentTarget);
+      timerRef.current = window.setTimeout(() => {
+        triggeredRef.current = true;
+        clearTimer();
+        options.onHoldOrMenu(target, anchor);
+      }, HOLD_DELAY_MS);
+    },
+    onPointerMove: (e: React.PointerEvent<HTMLButtonElement>) => {
+      if (pointerIdRef.current !== e.pointerId || !startRef.current) return;
+      if (
+        Math.hypot(e.clientX - startRef.current.x, e.clientY - startRef.current.y) >
+        HOLD_MOVE_CANCEL_PX
+      ) {
+        clearTimer();
+      }
+    },
+    onPointerUp: (e: React.PointerEvent<HTMLButtonElement>) => {
+      if (pointerIdRef.current === e.pointerId) clearTimer();
+    },
+    onPointerLeave: (e: React.PointerEvent<HTMLButtonElement>) => {
+      if (pointerIdRef.current === e.pointerId) clearTimer();
+    },
+    onPointerCancel: (e: React.PointerEvent<HTMLButtonElement>) => {
+      if (pointerIdRef.current === e.pointerId) clearTimer();
+    },
+    onContextMenu: (e: React.MouseEvent<HTMLButtonElement>) => {
+      e.preventDefault();
+      e.stopPropagation();
+      clearTimer();
+      options.onHoldOrMenu(target, anchorFromPointerOrElement(e.clientX, e.clientY, e.currentTarget));
+    },
+    onClick: (e: React.MouseEvent<HTMLButtonElement>) => {
+      e.stopPropagation();
+      if (triggeredRef.current) {
+        triggeredRef.current = false;
+        return;
+      }
+      clearTimer();
+      options.onTap(target, anchorFromElement(e.currentTarget));
+    },
+  });
+}
+
+interface FormatOption<T extends string> {
+  id: T;
+  title: string;
+  desc: string;
+  badge?: string;
+  Icon: typeof Layers;
+}
+
+const POPOVER_WIDTH = 256;
+const POPOVER_ESTIMATED_HEIGHT = 216;
+
+const FORMAT_OPTIONS: ReadonlyArray<FormatOption<ExportFormat>> = [
+  {
+    id: 'png-editable',
+    title: 'Editable PNG',
+    desc: 'Keeps history to reopen later',
+    badge: 'Default',
+    Icon: Layers,
+  },
+  {
+    id: 'png-plain',
+    title: 'Plain PNG',
+    desc: 'Image only, no edit data',
+    Icon: Image,
+  },
+  {
+    id: 'svg',
+    title: 'Vector SVG',
+    desc: 'Scalable graphic, no edit data',
+    Icon: Spline,
+  },
+];
+
+const SHEET_FORMAT_OPTIONS: ReadonlyArray<FormatOption<SheetExportFormat>> = [
+  {
+    id: 'original',
+    title: 'Original File',
+    desc: 'Unmodified source artwork',
+    badge: 'Default',
+    Icon: FileDown,
+  },
+  {
+    id: 'lineart-png',
+    title: 'Line Art PNG',
+    desc: 'Printable line art image',
+    Icon: Image,
+  },
+  {
+    id: 'lineart-svg',
+    title: 'Line Art SVG',
+    desc: 'Scalable line art vector',
+    Icon: Spline,
+  },
+];
+
+function FormatOptionPopover<T extends string>({
+  heading,
+  ariaLabel,
+  options,
+  anchor,
+  onSelect,
+  onClose,
+}: {
+  heading: string;
+  ariaLabel: string;
+  options: ReadonlyArray<FormatOption<T>>;
+  anchor: PopoverAnchor;
+  onSelect: (format: T) => void;
+  onClose: () => void;
+}) {
+  const popoverRef = useRef<HTMLDivElement>(null);
+  const [measuredHeight, setMeasuredHeight] = useState(POPOVER_ESTIMATED_HEIGHT);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [onClose]);
+
+  useLayoutEffect(() => {
+    const h = popoverRef.current?.offsetHeight;
+    if (h && h > 0 && Math.abs(h - measuredHeight) > 2) {
+      setMeasuredHeight(h);
+    }
+  }, [measuredHeight]);
+
+  const vp = readViewportRect();
+  const { left, top, width, transformOrigin } = computeAnchoredPopoverPosition({
+    anchor,
+    preferredWidth: POPOVER_WIDTH,
+    minWidth: 220,
+    height: measuredHeight,
+    viewport: vp,
+    margin: 12,
+    offsetX: 10,
+    offsetY: 10,
+  });
+
+  const content = (
+    <div
+      className="export-popover-backdrop"
+      onPointerDown={(e) => {
+        e.stopPropagation();
+        onClose();
+      }}
+    >
+      <div
+        ref={popoverRef}
+        className="ios-popover export-format-popover"
+        role="menu"
+        aria-label={ariaLabel}
+        style={{ left, top, width, transformOrigin }}
+        onPointerDown={(e) => e.stopPropagation()}
+      >
+        <div className="popover-header">
+          <h2 className="popover-title">{heading}</h2>
+          <button
+            type="button"
+            className="ios-close-circle"
+            onClick={onClose}
+            aria-label="Close download options"
+          >
+            <X size={15} />
+          </button>
+        </div>
+
+        <div className="export-format-list">
+          {options.map(({ id, title, desc, badge, Icon }) => (
+            <button
+              key={id}
+              type="button"
+              role="menuitem"
+              className="export-format-item"
+              onClick={() => onSelect(id)}
+            >
+              <span className="export-format-icon" aria-hidden="true">
+                <Icon size={16} strokeWidth={2} />
+              </span>
+              <span className="export-format-copy">
+                <span className="export-format-title-row">
+                  <span className="export-format-title">{title}</span>
+                  {badge && <span className="export-format-badge">{badge}</span>}
+                </span>
+                <span className="export-format-desc">{desc}</span>
+              </span>
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+
+  return typeof document !== 'undefined' ? createPortal(content, document.body) : content;
+}
+
+interface ExportFormatPopoverProps {
+  anchor: PopoverAnchor;
+  onSelect: (format: ExportFormat) => void;
+  onClose: () => void;
+}
+
+export const ExportFormatPopover: React.FC<ExportFormatPopoverProps> = ({
+  anchor,
+  onSelect,
+  onClose,
+}) => (
+  <FormatOptionPopover
+    heading="Save As"
+    ariaLabel="Save format options"
+    options={FORMAT_OPTIONS}
+    anchor={anchor}
+    onSelect={onSelect}
+    onClose={onClose}
+  />
+);
+
+interface SheetExportPopoverProps {
+  anchor: PopoverAnchor;
+  onSelect: (format: SheetExportFormat) => void;
+  onClose: () => void;
+}
+
+export const SheetExportPopover: React.FC<SheetExportPopoverProps> = ({
+  anchor,
+  onSelect,
+  onClose,
+}) => (
+  <FormatOptionPopover
+    heading="Download As"
+    ariaLabel="Template download format options"
+    options={SHEET_FORMAT_OPTIONS}
+    anchor={anchor}
+    onSelect={onSelect}
+    onClose={onClose}
+  />
+);

@@ -31,6 +31,7 @@ import {
   type PreparedLineArt,
 } from '../lib/lineArt';
 import { reportAppError } from '../lib/errorReporter';
+import { exportArtworkToSvg } from '../lib/svgExport';
 import {
   isPalmLikeTouch,
   penInteraction,
@@ -56,6 +57,7 @@ import { isBlankSheetId, type CardCropPreset } from '../types/sheets';
 export interface ColoringCanvasHandle {
   exportPngDataUrl: (options?: { hideTraceGuide?: boolean }) => string | null;
   exportPngBlob: (options?: { hideTraceGuide?: boolean }) => Promise<Blob | null>;
+  exportSvgString: () => string | null;
   capturePngBlob: (
     expectedArtworkId: string,
     expectedCursor: number,
@@ -755,6 +757,13 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
             }, 'image/png');
           });
         },
+        exportSvgString: () => {
+          const engine = engineRef.current;
+          if (!engine) return null;
+          return exportArtworkToSvg(engine.lineArt, artwork.operations, artwork.cursor, {
+            traceMode: isTraceMode,
+          });
+        },
         capturePngBlob: async (expectedArtworkId, expectedCursor, options) => {
           const engine = engineRef.current;
           if (!engine || loading || replayProgress.active) return null;
@@ -804,8 +813,8 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       }),
       [
         artwork.id,
+        artwork.operations,
         artwork.cursor,
-        artwork.operations.length,
         isTraceMode,
         effectiveGuideOpacity,
         guideStrokeDelta,

@@ -8,6 +8,7 @@ import {
   FolderPlus,
   IceCreamCone,
   ImagePlus,
+  Info,
   LayoutGrid,
   Library,
   Link2,
@@ -43,9 +44,17 @@ import {
 } from '../lib/customPacks';
 import { convertUploadedFileToSvg, prepareLineArt } from '../lib/lineArt';
 import { extractArtworkFromPng, isPngBytes } from '../lib/pngArtwork';
+import { ArtworkInfoPopover } from './ArtworkInfoPopover';
+import {
+  ExportFormatPopover,
+  SheetExportPopover,
+  useHoldExportMenu,
+  type ExportFormat,
+  type SheetExportFormat,
+} from './ExportFormatPopover';
+import { SheetInfoPopover } from './SheetInfoPopover';
 import {
   computeThumbnailKey,
-  countArtworkOps,
   type SavedArtworkListItem,
 } from '../lib/storage';
 import {
@@ -137,10 +146,19 @@ interface GalleryModalProps {
   customCategories: CustomCategory[];
   activeArtworkId: string;
   onSelectSheet: (sheet: ColoringSheet) => void;
-  onDownloadSheet: (sheet: ColoringSheet, anchor?: PopoverAnchor) => Promise<void>;
+  onDownloadSheet: (
+    sheet: ColoringSheet,
+    anchor?: PopoverAnchor,
+    format?: SheetExportFormat,
+  ) => Promise<void>;
   onStartBlankPage: () => void;
   onSelectSaved: (artwork: SavedArtwork) => void;
-  onDownloadSaved: (item: SavedArtworkListItem, anchor?: PopoverAnchor) => Promise<void>;
+  onDownloadSaved: (
+    item: SavedArtworkListItem,
+    anchor?: PopoverAnchor,
+    format?: ExportFormat,
+  ) => Promise<void>;
+  onRenameSaved: (id: string, nextTitle: string) => Promise<void>;
   onDeleteSaved: (id: string) => void;
   onUploadCustomSheet: (title: string, svg: string) => void;
   onSaveCustomCategory: (category: CustomCategory, toastMessage?: string) => Promise<void>;
@@ -149,20 +167,6 @@ interface GalleryModalProps {
   onImportArchive: (file: File) => void;
   onCacheThumbnail: (id: string, thumbnailKey: string, thumbnailDataUrl: string) => void;
   onClose: () => void;
-}
-
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
-}
-
-function formatRelativeDate(ms: bigint): string {
-  const diffSec = Math.max(0, Math.floor((Date.now() - Number(ms)) / 1000));
-  if (diffSec < 60) return 'Just now';
-  if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`;
-  if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h ago`;
-  return new Date(Number(ms)).toLocaleDateString();
 }
 
 /** Tracks thumbnail URLs already decoded during this session so revisits are instant */
@@ -409,6 +413,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
   onStartBlankPage,
   onSelectSaved,
   onDownloadSaved,
+  onRenameSaved,
   onDeleteSaved,
   onUploadCustomSheet,
   onSaveCustomCategory,
@@ -434,6 +439,197 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
 
   const [uploading, setUploading] = useState(false);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
+  const [savedExportMenu, setSavedExportMenu] = useState<{
+    item: SavedArtworkListItem;
+    anchor: PopoverAnchor;
+  } | null>(null);
+  const [sheetExportMenu, setSheetExportMenu] = useState<{
+    sheet: ColoringSheet;
+    anchor: PopoverAnchor;
+  } | null>(null);
+  const [savedInfoMenu, setSavedInfoMenu] = useState<{
+    item: SavedArtworkListItem;
+    anchor: PopoverAnchor;
+    pinned: boolean;
+  } | null>(null);
+  const [sheetInfoMenu, setSheetInfoMenu] = useState<{
+    sheet: ColoringSheet;
+    anchor: PopoverAnchor;
+    pinned: boolean;
+  } | null>(null);
+  const infoOpenTimerRef = useRef<number | null>(null);
+  const infoCloseTimerRef = useRef<number | null>(null);
+
+  const clearInfoTimers = useCallback(() => {
+    if (infoOpenTimerRef.current !== null) {
+      window.clearTimeout(infoOpenTimerRef.current);
+      infoOpenTimerRef.current = null;
+    }
+    if (infoCloseTimerRef.current !== null) {
+      window.clearTimeout(infoCloseTimerRef.current);
+      infoCloseTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => clearInfoTimers, [clearInfoTimers]);
+
+  useEffect(() => {
+    clearInfoTimers();
+    if (tab !== 'saved') {
+      setSavedInfoMenu(null);
+      setSavedExportMenu(null);
+    }
+    if (tab !== 'sheets') {
+      setSheetInfoMenu(null);
+      setSheetExportMenu(null);
+    }
+  }, [tab, clearInfoTimers]);
+
+  useEffect(() => {
+    setSavedInfoMenu((prev) => {
+      if (!prev) return null;
+      const refreshed = savedArtworks.find((entry) => entry.artwork.id === prev.item.artwork.id);
+      return refreshed ? { ...prev, item: refreshed } : null;
+    });
+  }, [savedArtworks]);
+
+  const anchorFromEventOrEl = useCallback(
+    (clientX: number, clientY: number, el: HTMLElement): PopoverAnchor => {
+      if (Number.isFinite(clientX) && Number.isFinite(clientY) && (clientX > 0 || clientY > 0)) {
+        return { x: Math.round(clientX), y: Math.round(clientY) };
+      }
+      const fromEl = getElementAnchor(el);
+      if (fromEl) return fromEl;
+      const r = el.getBoundingClientRect();
+      return { x: Math.round(r.left + r.width / 2), y: Math.round(r.bottom) };
+    },
+    [],
+  );
+
+  const handleInfoHoverStart = useCallback(
+    (item: SavedArtworkListItem, el: HTMLElement, clientX: number, clientY: number) => {
+      clearInfoTimers();
+      const anchor = anchorFromEventOrEl(clientX, clientY, el);
+      infoOpenTimerRef.current = window.setTimeout(() => {
+        infoOpenTimerRef.current = null;
+        setSavedInfoMenu((prev) => {
+          if (prev?.pinned) return prev;
+          return { item, anchor, pinned: false };
+        });
+      }, 160);
+    },
+    [anchorFromEventOrEl, clearInfoTimers],
+  );
+
+  const handleSheetInfoHoverStart = useCallback(
+    (sheet: ColoringSheet, el: HTMLElement, clientX: number, clientY: number) => {
+      clearInfoTimers();
+      const anchor = anchorFromEventOrEl(clientX, clientY, el);
+      infoOpenTimerRef.current = window.setTimeout(() => {
+        infoOpenTimerRef.current = null;
+        setSheetInfoMenu((prev) => {
+          if (prev?.pinned) return prev;
+          return { sheet, anchor, pinned: false };
+        });
+      }, 160);
+    },
+    [anchorFromEventOrEl, clearInfoTimers],
+  );
+
+  const scheduleInfoClose = useCallback(() => {
+    if (infoOpenTimerRef.current !== null) {
+      window.clearTimeout(infoOpenTimerRef.current);
+      infoOpenTimerRef.current = null;
+    }
+    if (infoCloseTimerRef.current !== null) {
+      window.clearTimeout(infoCloseTimerRef.current);
+    }
+    infoCloseTimerRef.current = window.setTimeout(() => {
+      infoCloseTimerRef.current = null;
+      setSavedInfoMenu((prev) => (prev && !prev.pinned ? null : prev));
+      setSheetInfoMenu((prev) => (prev && !prev.pinned ? null : prev));
+    }, 180);
+  }, []);
+
+  const handleToggleInfoPinned = useCallback(
+    (item: SavedArtworkListItem, e: React.MouseEvent<HTMLButtonElement>) => {
+      clearInfoTimers();
+      setSavedExportMenu(null);
+      const anchor = anchorFromEventOrEl(e.clientX, e.clientY, e.currentTarget);
+      setSavedInfoMenu((prev) => {
+        if (prev && prev.item.artwork.id === item.artwork.id && prev.pinned) {
+          return null;
+        }
+        return { item, anchor, pinned: true };
+      });
+    },
+    [anchorFromEventOrEl, clearInfoTimers],
+  );
+
+  const handleToggleSheetInfoPinned = useCallback(
+    (sheet: ColoringSheet, e: React.MouseEvent<HTMLButtonElement>) => {
+      clearInfoTimers();
+      setSheetExportMenu(null);
+      const anchor = anchorFromEventOrEl(e.clientX, e.clientY, e.currentTarget);
+      setSheetInfoMenu((prev) => {
+        if (prev && prev.sheet.id === sheet.id && prev.pinned) {
+          return null;
+        }
+        return { sheet, anchor, pinned: true };
+      });
+    },
+    [anchorFromEventOrEl, clearInfoTimers],
+  );
+
+  const runSheetDownload = useCallback(
+    async (sheet: ColoringSheet, anchor: PopoverAnchor, format: SheetExportFormat) => {
+      setDownloadingId(sheet.id);
+      try {
+        await onDownloadSheet(sheet, anchor, format);
+      } finally {
+        setDownloadingId((prev) => (prev === sheet.id ? null : prev));
+      }
+    },
+    [onDownloadSheet],
+  );
+
+  const bindSheetDownloadHold = useHoldExportMenu<ColoringSheet>({
+    onTap: (sheet, anchor) => {
+      clearInfoTimers();
+      setSheetInfoMenu(null);
+      void runSheetDownload(sheet, anchor, 'original');
+    },
+    onHoldOrMenu: (sheet, anchor) => {
+      clearInfoTimers();
+      setSheetInfoMenu(null);
+      setSheetExportMenu({ sheet, anchor });
+    },
+  });
+
+  const runSavedDownload = useCallback(
+    async (item: SavedArtworkListItem, anchor: PopoverAnchor, format: ExportFormat) => {
+      setDownloadingId(item.artwork.id);
+      try {
+        await onDownloadSaved(item, anchor, format);
+      } finally {
+        setDownloadingId((prev) => (prev === item.artwork.id ? null : prev));
+      }
+    },
+    [onDownloadSaved],
+  );
+
+  const bindSavedDownloadHold = useHoldExportMenu<SavedArtworkListItem>({
+    onTap: (item, anchor) => {
+      clearInfoTimers();
+      setSavedInfoMenu(null);
+      void runSavedDownload(item, anchor, 'png-editable');
+    },
+    onHoldOrMenu: (item, anchor) => {
+      clearInfoTimers();
+      setSavedInfoMenu(null);
+      setSavedExportMenu({ item, anchor });
+    },
+  });
   const [sheetsBodyEl, setSheetsBodyEl] = useState<HTMLDivElement | null>(null);
   const [savedBodyEl, setSavedBodyEl] = useState<HTMLDivElement | null>(null);
   const sheetsSentinelRef = useRef<HTMLDivElement>(null);
@@ -1206,6 +1402,10 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
             className="gallery-body"
             tabIndex={-1}
             onScroll={(e) => {
+              if (sheetInfoMenu && !sheetInfoMenu.pinned) {
+                clearInfoTimers();
+                setSheetInfoMenu(null);
+              }
               const nextTop = e.currentTarget.scrollTop;
               latestScrollTopRef.current = nextTop;
               if (scrollSyncTimerRef.current !== null) {
@@ -1279,16 +1479,13 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                       </div>
                       <div className="sheet-card-info">
                         <span className="sheet-card-name">Blank Page</span>
-                        <span className="sheet-card-sub">
-                          <span>Free Draw</span>
-                          <span>Open Canvas</span>
-                        </span>
                       </div>
                     </button>
                   )}
                   {visibleFilteredSheets.map((sheet) => {
                     const canEditSheet = deletableCustomCategoryIds.has(sheet.category);
                     const isDownloading = downloadingId === sheet.id;
+                    const isSheetInfoOpen = sheetInfoMenu?.sheet.id === sheet.id;
                     return (
                       <div key={sheet.id} className="sheet-card-wrap">
                         <button
@@ -1305,47 +1502,21 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                           </div>
                           <div className="sheet-card-info">
                             <span className="sheet-card-name">{sheet.title}</span>
-                            <span className="sheet-card-sub">
-                              <span>{categoryLabelMap.get(sheet.category) ?? sheet.category}</span>
-                              <span>{sheet.license.split(' ')[0]}</span>
-                            </span>
                           </div>
                         </button>
                         <div className="sheet-card-corner-actions">
-                          <button
-                            type="button"
-                            className="sheet-card-action-btn"
-                            disabled={isDownloading}
-                            aria-label={`Download ${sheet.title}`}
-                            title={`Download "${sheet.title}"`}
-                            onClick={async (e) => {
-                              setDownloadingId(sheet.id);
-                              try {
-                                await onDownloadSheet(sheet, getElementAnchor(e.currentTarget));
-                              } finally {
-                                setDownloadingId((prev) => (prev === sheet.id ? null : prev));
-                              }
-                            }}
-                          >
-                            <Download size={13} />
-                          </button>
                           {canEditSheet && (
                             <>
-                              <button
-                                type="button"
-                                className="sheet-card-action-btn"
-                                aria-label={`Edit ${sheet.title}`}
-                                title={`Edit "${sheet.title}"`}
-                                onClick={() => handleStartEditCustomSheet(sheet)}
-                              >
-                                <Pencil size={13} />
-                              </button>
                               <button
                                 type="button"
                                 className="sheet-card-action-btn sheet-card-delete-btn"
                                 aria-label={`Delete ${sheet.title}`}
                                 title={`Delete "${sheet.title}"`}
                                 onClick={() => {
+                                  if (isSheetInfoOpen) {
+                                    clearInfoTimers();
+                                    setSheetInfoMenu(null);
+                                  }
                                   void handleDeleteCustomSheet(
                                     sheet.category,
                                     sheet.id,
@@ -1355,8 +1526,48 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                               >
                                 <Trash2 size={14} />
                               </button>
+                              <button
+                                type="button"
+                                className="sheet-card-action-btn"
+                                aria-label={`Edit ${sheet.title}`}
+                                title={`Edit "${sheet.title}"`}
+                                onClick={() => handleStartEditCustomSheet(sheet)}
+                              >
+                                <Pencil size={13} />
+                              </button>
                             </>
                           )}
+                          <button
+                            type="button"
+                            className="sheet-card-action-btn"
+                            disabled={isDownloading}
+                            aria-label={`Download ${sheet.title}`}
+                            title={`Download "${sheet.title}" (hold or right-click for line art formats)`}
+                            {...bindSheetDownloadHold(sheet)}
+                          >
+                            <Download size={13} />
+                          </button>
+                          <button
+                            type="button"
+                            className={`sheet-card-action-btn sheet-card-info-btn ${isSheetInfoOpen ? 'active' : ''}`}
+                            aria-label={`Details for ${sheet.title}`}
+                            aria-expanded={isSheetInfoOpen}
+                            aria-haspopup="dialog"
+                            onPointerEnter={(e) => {
+                              if (e.pointerType !== 'mouse') return;
+                              handleSheetInfoHoverStart(sheet, e.currentTarget, e.clientX, e.clientY);
+                            }}
+                            onPointerLeave={(e) => {
+                              if (e.pointerType !== 'mouse') return;
+                              scheduleInfoClose();
+                            }}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleToggleSheetInfoPinned(sheet, e);
+                            }}
+                          >
+                            <Info size={14} />
+                          </button>
                         </div>
                       </div>
                     );
@@ -1411,12 +1622,22 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
             </div>
           </div>
 
-          <div ref={setSavedBodyEl} className="gallery-body" tabIndex={-1}>
+          <div
+            ref={setSavedBodyEl}
+            className="gallery-body"
+            tabIndex={-1}
+            onScroll={() => {
+              if (savedInfoMenu && !savedInfoMenu.pinned) {
+                clearInfoTimers();
+                setSavedInfoMenu(null);
+              }
+            }}
+          >
             <div className="gallery-inner">
               {!savedArtworksLoaded && savedArtworks.length === 0 ? (
                 <div className="sheets-grid" aria-busy="true" aria-label="Loading saved drawings">
                   {Array.from({ length: 24 }).map((_, idx) => (
-                    <div key={idx} className="sheet-card" aria-hidden="true">
+                    <div key={idx} className="sheet-card sheet-card-saved" aria-hidden="true">
                       <div className="sheet-card-thumb">
                         <div
                           className="thumb-placeholder"
@@ -1426,9 +1647,6 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                       <div className="sheet-card-info">
                         <span className="sheet-card-name" style={{ opacity: 0 }}>
                           Loading
-                        </span>
-                        <span className="sheet-card-sub" style={{ opacity: 0 }}>
-                          <span>Loading</span>
                         </span>
                       </div>
                     </div>
@@ -1462,16 +1680,15 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
               ) : (
                 <div className="sheets-grid">
                   {savedArtworks.map((item) => {
-                    const { artwork, byteSize, thumbnailDataUrl } = item;
-                    const { strokes, fills } = countArtworkOps(artwork);
+                    const { artwork, thumbnailDataUrl } = item;
                     const isCurrent = artwork.id === activeArtworkId;
-                    const isBlank = !artwork.customSheetSvg && isBlankSheetId(artwork.sheetId);
                     const isDownloading = downloadingId === artwork.id;
+                    const isInfoOpen = savedInfoMenu?.item.artwork.id === artwork.id;
                     return (
                       <div key={artwork.id} className="sheet-card-wrap">
                         <button
                           type="button"
-                          className={`sheet-card ${isCurrent ? 'sheet-card-current' : ''}`}
+                          className={`sheet-card sheet-card-saved ${isCurrent ? 'sheet-card-current' : ''}`}
                           onClick={() => onSelectSaved(artwork)}
                         >
                           <div className="sheet-card-thumb">
@@ -1482,51 +1699,57 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                               observeVisibility={observeSavedVisibility}
                               onCacheThumbnail={onCacheThumbnail}
                             />
-                            <span className="difficulty-tag saved-size-tag">
-                              {isBlank
-                                ? `Free Draw · ${formatBytes(byteSize)}`
-                                : artwork.traceMode
-                                  ? `Trace · ${formatBytes(byteSize)}`
-                                  : formatBytes(byteSize)}
-                            </span>
                           </div>
                           <div className="sheet-card-info">
                             <span className="sheet-card-name">{artwork.sheetTitle}</span>
-                            <span className="sheet-card-sub">
-                              <span>
-                                {fills} fill{fills === 1 ? '' : 's'} · {strokes} stroke
-                                {strokes === 1 ? '' : 's'}
-                              </span>
-                              <span>{formatRelativeDate(artwork.updatedAtMs)}</span>
-                            </span>
                           </div>
                         </button>
                         <div className="sheet-card-corner-actions">
                           <button
                             type="button"
+                            className="sheet-card-action-btn sheet-card-delete-btn"
+                            aria-label={`Delete saved ${artwork.sheetTitle}`}
+                            title={`Delete "${artwork.sheetTitle}"`}
+                            onClick={() => {
+                              if (isInfoOpen) {
+                                clearInfoTimers();
+                                setSavedInfoMenu(null);
+                              }
+                              onDeleteSaved(artwork.id);
+                            }}
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                          <button
+                            type="button"
                             className="sheet-card-action-btn"
                             disabled={isDownloading}
                             aria-label={`Download ${artwork.sheetTitle}`}
-                            title={`Download "${artwork.sheetTitle}"`}
-                            onClick={async (e) => {
-                              setDownloadingId(artwork.id);
-                              try {
-                                await onDownloadSaved(item, getElementAnchor(e.currentTarget));
-                              } finally {
-                                setDownloadingId((prev) => (prev === artwork.id ? null : prev));
-                              }
-                            }}
+                            title={`Download "${artwork.sheetTitle}" (hold or right-click for formats)`}
+                            {...bindSavedDownloadHold(item)}
                           >
                             <Download size={13} />
                           </button>
                           <button
                             type="button"
-                            className="sheet-card-action-btn sheet-card-delete-btn"
-                            aria-label={`Delete saved ${artwork.sheetTitle}`}
-                            title={`Delete "${artwork.sheetTitle}"`}
-                            onClick={() => onDeleteSaved(artwork.id)}
+                            className={`sheet-card-action-btn sheet-card-info-btn ${isInfoOpen ? 'active' : ''}`}
+                            aria-label={`Details for ${artwork.sheetTitle}`}
+                            aria-expanded={isInfoOpen}
+                            aria-haspopup="dialog"
+                            onPointerEnter={(e) => {
+                              if (e.pointerType !== 'mouse') return;
+                              handleInfoHoverStart(item, e.currentTarget, e.clientX, e.clientY);
+                            }}
+                            onPointerLeave={(e) => {
+                              if (e.pointerType !== 'mouse') return;
+                              scheduleInfoClose();
+                            }}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleToggleInfoPinned(item, e);
+                            }}
                           >
-                            <Trash2 size={14} />
+                            <Info size={14} />
                           </button>
                         </div>
                       </div>
@@ -1537,6 +1760,80 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
             </div>
           </div>
         </>
+      )}
+
+      {sheetExportMenu && (
+        <SheetExportPopover
+          anchor={sheetExportMenu.anchor}
+          onSelect={(format) => {
+            const target = sheetExportMenu;
+            setSheetExportMenu(null);
+            void runSheetDownload(target.sheet, target.anchor, format);
+          }}
+          onClose={() => setSheetExportMenu(null)}
+        />
+      )}
+
+      {savedExportMenu && (
+        <ExportFormatPopover
+          anchor={savedExportMenu.anchor}
+          onSelect={(format) => {
+            const target = savedExportMenu;
+            setSavedExportMenu(null);
+            void runSavedDownload(target.item, target.anchor, format);
+          }}
+          onClose={() => setSavedExportMenu(null)}
+        />
+      )}
+
+      {sheetInfoMenu && (
+        <SheetInfoPopover
+          sheet={sheetInfoMenu.sheet}
+          categories={[
+            categoryLabelMap.get(sheetInfoMenu.sheet.category) ?? sheetInfoMenu.sheet.category,
+          ]}
+          anchor={sheetInfoMenu.anchor}
+          pinned={sheetInfoMenu.pinned}
+          onClose={() => {
+            clearInfoTimers();
+            setSheetInfoMenu(null);
+          }}
+          onPointerEnterPopover={() => {
+            if (infoCloseTimerRef.current !== null) {
+              window.clearTimeout(infoCloseTimerRef.current);
+              infoCloseTimerRef.current = null;
+            }
+          }}
+          onPointerLeavePopover={() => {
+            scheduleInfoClose();
+          }}
+        />
+      )}
+
+      {savedInfoMenu && (
+        <ArtworkInfoPopover
+          item={savedInfoMenu.item}
+          anchor={savedInfoMenu.anchor}
+          pinned={savedInfoMenu.pinned}
+          onPin={() => {
+            clearInfoTimers();
+            setSavedInfoMenu((prev) => (prev ? { ...prev, pinned: true } : null));
+          }}
+          onRename={onRenameSaved}
+          onClose={() => {
+            clearInfoTimers();
+            setSavedInfoMenu(null);
+          }}
+          onPointerEnterPopover={() => {
+            if (infoCloseTimerRef.current !== null) {
+              window.clearTimeout(infoCloseTimerRef.current);
+              infoCloseTimerRef.current = null;
+            }
+          }}
+          onPointerLeavePopover={() => {
+            scheduleInfoClose();
+          }}
+        />
       )}
 
       {editingTemplate && (

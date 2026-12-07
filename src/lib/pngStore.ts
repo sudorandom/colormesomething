@@ -11,8 +11,10 @@ import {
   base64ToUint8Array,
   decodeEmbeddedArtworkText,
   decodeEmbeddedArtworkZtxt,
+  estimateEmbeddedChunkBytesFromText,
   extractArtworkFromPng,
   hasLegacyArtworkChunk,
+  inspectPngSizeBreakdown,
   uint8ArrayToBase64,
   upgradeLegacyPngBytes,
 } from './pngArtwork';
@@ -21,6 +23,13 @@ export interface StoredPngArtwork {
   filename: string;
   artwork: SavedArtwork;
   byteSize: number;
+  /** Pure PNG image bytes (excluding text/artwork metadata chunks) */
+  imageByteSize?: number;
+  /** Compressed embedded metadata chunk bytes (zTXt/tEXt) */
+  metadataByteSize?: number;
+  /** Pixel dimensions read from the PNG IHDR chunk */
+  imageWidth?: number;
+  imageHeight?: number;
   modifiedAtMs: number;
   previewUrl?: string;
   /** True when the PNG on disk still uses the legacy `tEXt` chunk instead of compact `zTXt`. */
@@ -85,7 +94,16 @@ let knownFilenameIndexHydrated = false;
 const objectUrlCache = new Map<string, { modifiedAtMs: number; byteSize: number; url: string }>();
 const decodedPngCache = new Map<
   string,
-  { modifiedAtMs: number; byteSize: number; artwork: SavedArtwork; isLegacyChunk: boolean }
+  {
+    modifiedAtMs: number;
+    byteSize: number;
+    artwork: SavedArtwork;
+    isLegacyChunk: boolean;
+    imageByteSize?: number;
+    metadataByteSize?: number;
+    imageWidth?: number;
+    imageHeight?: number;
+  }
 >();
 const attemptedLegacyMigrationFilenames = new Set<string>();
 let legacyMigrationRunning = false;
@@ -232,17 +250,31 @@ function revokeCachedObjectUrl(filename: string): void {
 }
 
 /**
- * Extracts only the `squirrel-coloring-v1` `zTXt` or legacy `tEXt` chunk from a browser `File`
- * by skipping `IDAT` pixel payloads via `File.slice()`, avoiding reading full raster image bytes on cold loads.
+ * Extracts only the `squirrel-coloring-v1` `zTXt` or legacy `tEXt` chunk (plus `IHDR` dimensions
+ * and metadata chunk sizes) from a browser `File` by skipping `IDAT` pixel payloads via
+ * `File.slice()`, avoiding reading full raster image bytes on cold loads.
  */
-async function extractArtworkFromPngFile(
-  file: File,
-): Promise<{ artwork: SavedArtwork; isLegacyChunk: boolean } | null> {
+async function extractArtworkFromPngFile(file: File): Promise<{
+  artwork: SavedArtwork;
+  isLegacyChunk: boolean;
+  imageByteSize?: number;
+  metadataByteSize?: number;
+  imageWidth?: number;
+  imageHeight?: number;
+} | null> {
   if (file.size <= 131_072) {
     const bytes = new Uint8Array(await file.arrayBuffer());
     const artwork = await extractArtworkFromPng(bytes);
     if (!artwork) return null;
-    return { artwork, isLegacyChunk: hasLegacyArtworkChunk(bytes) };
+    const breakdown = inspectPngSizeBreakdown(bytes);
+    return {
+      artwork,
+      isLegacyChunk: hasLegacyArtworkChunk(bytes),
+      imageByteSize: breakdown?.imageByteSize,
+      metadataByteSize: breakdown?.metadataByteSize,
+      imageWidth: breakdown?.width,
+      imageHeight: breakdown?.height,
+    };
   }
   const sigBytes = new Uint8Array(await file.slice(0, 8).arrayBuffer());
   if (
@@ -256,6 +288,11 @@ async function extractArtworkFromPngFile(
   }
 
   let offset = 8;
+  let imageWidth: number | undefined;
+  let imageHeight: number | undefined;
+  let metadataByteSize = 0;
+  let decoded: { artwork: SavedArtwork; isLegacyChunk: boolean } | null = null;
+
   while (offset + 12 <= file.size) {
     const headerBuf = await file.slice(offset, offset + 8).arrayBuffer();
     if (headerBuf.byteLength < 8) break;
@@ -269,28 +306,47 @@ async function extractArtworkFromPngFile(
       headerBytes[7],
     );
 
-    if ((type === 'zTXt' || type === 'tEXt') && length > 0 && offset + 12 + length <= file.size) {
-      const payload = new Uint8Array(await file.slice(offset + 8, offset + 8 + length).arrayBuffer());
-      const nullIdx = payload.indexOf(0);
-      if (nullIdx > 0) {
-        const keyword = String.fromCharCode(...payload.subarray(0, nullIdx));
-        if (keyword === 'squirrel-coloring-v1') {
-          if (type === 'zTXt') {
-            if (nullIdx + 1 < payload.length && payload[nullIdx + 1] === 0) {
-              const artwork = await decodeEmbeddedArtworkZtxt(payload.subarray(nullIdx + 2));
-              return artwork ? { artwork, isLegacyChunk: false } : null;
+    if (type === 'IHDR' && length >= 8 && offset + 16 <= file.size) {
+      const ihdrBuf = await file.slice(offset + 8, offset + 16).arrayBuffer();
+      if (ihdrBuf.byteLength >= 8) {
+        const ihdrView = new DataView(ihdrBuf);
+        imageWidth = ihdrView.getUint32(0, false);
+        imageHeight = ihdrView.getUint32(4, false);
+      }
+    } else if (type === 'tEXt' || type === 'zTXt' || type === 'iTXt') {
+      metadataByteSize += 12 + length;
+      if (
+        !decoded &&
+        (type === 'zTXt' || type === 'tEXt') &&
+        length > 0 &&
+        offset + 12 + length <= file.size
+      ) {
+        const payload = new Uint8Array(
+          await file.slice(offset + 8, offset + 8 + length).arrayBuffer(),
+        );
+        const nullIdx = payload.indexOf(0);
+        if (nullIdx > 0) {
+          const keyword = String.fromCharCode(...payload.subarray(0, nullIdx));
+          if (keyword === 'squirrel-coloring-v1') {
+            if (type === 'zTXt') {
+              if (nullIdx + 1 < payload.length && payload[nullIdx + 1] === 0) {
+                const artwork = await decodeEmbeddedArtworkZtxt(payload.subarray(nullIdx + 2));
+                if (artwork) decoded = { artwork, isLegacyChunk: false };
+              }
+            } else {
+              const textBytes = payload.subarray(nullIdx + 1);
+              const chunkSize = 0x8000;
+              const parts: string[] = [];
+              for (let i = 0; i < textBytes.length; i += chunkSize) {
+                parts.push(
+                  String.fromCharCode(
+                    ...textBytes.subarray(i, Math.min(i + chunkSize, textBytes.length)),
+                  ),
+                );
+              }
+              const artwork = await decodeEmbeddedArtworkText(parts.join(''));
+              if (artwork) decoded = { artwork, isLegacyChunk: true };
             }
-          } else {
-            const textBytes = payload.subarray(nullIdx + 1);
-            const chunkSize = 0x8000;
-            const parts: string[] = [];
-            for (let i = 0; i < textBytes.length; i += chunkSize) {
-              parts.push(
-                String.fromCharCode(...textBytes.subarray(i, Math.min(i + chunkSize, textBytes.length))),
-              );
-            }
-            const artwork = await decodeEmbeddedArtworkText(parts.join(''));
-            return artwork ? { artwork, isLegacyChunk: true } : null;
           }
         }
       }
@@ -299,7 +355,15 @@ async function extractArtworkFromPngFile(
     if (type === 'IEND') break;
     offset += 12 + length;
   }
-  return null;
+
+  if (!decoded) return null;
+  return {
+    ...decoded,
+    imageByteSize: Math.max(0, file.size - metadataByteSize),
+    metadataByteSize,
+    imageWidth,
+    imageHeight,
+  };
 }
 
 async function getOpfsArtworksDir(): Promise<OpfsDirectoryHandle | null> {
@@ -379,15 +443,36 @@ async function listOpfsPngFiles(dir: OpfsDirectoryHandle): Promise<StoredPngArtw
         const cached = decodedPngCache.get(handle.name);
         let artwork: SavedArtwork | null = null;
         let isLegacyChunk = false;
+        let imageByteSize: number | undefined;
+        let metadataByteSize: number | undefined;
+        let imageWidth: number | undefined;
+        let imageHeight: number | undefined;
         if (cached && cached.modifiedAtMs === modifiedAtMs && cached.byteSize === byteSize) {
           artwork = cached.artwork;
           isLegacyChunk = cached.isLegacyChunk;
+          imageByteSize = cached.imageByteSize;
+          metadataByteSize = cached.metadataByteSize;
+          imageWidth = cached.imageWidth;
+          imageHeight = cached.imageHeight;
         } else {
           const extracted = await extractArtworkFromPngFile(file);
           if (extracted) {
             artwork = extracted.artwork;
             isLegacyChunk = extracted.isLegacyChunk;
-            decodedPngCache.set(handle.name, { modifiedAtMs, byteSize, artwork, isLegacyChunk });
+            imageByteSize = extracted.imageByteSize;
+            metadataByteSize = extracted.metadataByteSize;
+            imageWidth = extracted.imageWidth;
+            imageHeight = extracted.imageHeight;
+            decodedPngCache.set(handle.name, {
+              modifiedAtMs,
+              byteSize,
+              artwork,
+              isLegacyChunk,
+              imageByteSize,
+              metadataByteSize,
+              imageWidth,
+              imageHeight,
+            });
           }
         }
         if (!artwork) return null;
@@ -397,6 +482,10 @@ async function listOpfsPngFiles(dir: OpfsDirectoryHandle): Promise<StoredPngArtw
           filename: handle.name,
           artwork,
           byteSize,
+          imageByteSize,
+          metadataByteSize,
+          imageWidth,
+          imageHeight,
           modifiedAtMs: effectiveModMs,
           previewUrl: getOrCreateObjectUrl(handle.name, effectiveModMs, byteSize, file),
           isLegacyChunk,
@@ -444,6 +533,10 @@ async function listIdbPngFiles(): Promise<StoredPngArtwork[]> {
         const cached = decodedPngCache.get(rec.filename);
         let artwork: SavedArtwork | null;
         let isLegacyChunk = false;
+        let imageByteSize: number | undefined;
+        let metadataByteSize: number | undefined;
+        let imageWidth: number | undefined;
+        let imageHeight: number | undefined;
         if (
           cached &&
           cached.modifiedAtMs === rec.modifiedAtMs &&
@@ -451,15 +544,28 @@ async function listIdbPngFiles(): Promise<StoredPngArtwork[]> {
         ) {
           artwork = cached.artwork;
           isLegacyChunk = cached.isLegacyChunk;
+          imageByteSize = cached.imageByteSize;
+          metadataByteSize = cached.metadataByteSize;
+          imageWidth = cached.imageWidth;
+          imageHeight = cached.imageHeight;
         } else {
           artwork = await extractArtworkFromPng(bytes);
           isLegacyChunk = artwork ? hasLegacyArtworkChunk(bytes) : false;
+          const breakdown = artwork ? inspectPngSizeBreakdown(bytes) : null;
+          imageByteSize = breakdown?.imageByteSize;
+          metadataByteSize = breakdown?.metadataByteSize;
+          imageWidth = breakdown?.width;
+          imageHeight = breakdown?.height;
           if (artwork) {
             decodedPngCache.set(rec.filename, {
               modifiedAtMs: rec.modifiedAtMs,
               byteSize: bytes.byteLength,
               artwork,
               isLegacyChunk,
+              imageByteSize,
+              metadataByteSize,
+              imageWidth,
+              imageHeight,
             });
           }
         }
@@ -469,6 +575,10 @@ async function listIdbPngFiles(): Promise<StoredPngArtwork[]> {
           filename: rec.filename,
           artwork,
           byteSize: bytes.byteLength,
+          imageByteSize,
+          metadataByteSize,
+          imageWidth,
+          imageHeight,
           modifiedAtMs: rec.modifiedAtMs,
           previewUrl: getOrCreateObjectUrl(rec.filename, rec.modifiedAtMs, bytes.byteLength, bytes),
           isLegacyChunk,
@@ -516,10 +626,14 @@ export async function listStoredPngArtworks(): Promise<StoredPngArtwork[]> {
         const artwork = await decodeEmbeddedArtworkText(entry.embeddedText);
         if (!artwork) continue;
         rememberKnownPngFilename(artwork.id, entry.filename, false);
+        const metadataByteSize = estimateEmbeddedChunkBytesFromText(entry.embeddedText);
+        const imageByteSize = Math.max(0, entry.byteSize - metadataByteSize);
         results.push({
           filename: entry.filename,
           artwork,
           byteSize: entry.byteSize,
+          imageByteSize,
+          metadataByteSize,
           modifiedAtMs: entry.modifiedAtMs,
           previewUrl: resolveNativePreviewUrl(entry),
           isLegacyChunk: !entry.embeddedText.startsWith('ztxtb64:'),
@@ -550,6 +664,7 @@ export async function writeStoredPngArtwork(
 ): Promise<StoredPngArtwork> {
   const existingFilename = getKnownPngFilename(artwork.id);
   const filename = existingFilename ?? buildCanonicalPngFilename(artwork);
+  const breakdown = inspectPngSizeBreakdown(pngBytes);
 
   const native = getNativeStorageHandler();
   const androidPlugin = !native ? getAndroidNativeStoragePlugin() : null;
@@ -576,6 +691,10 @@ export async function writeStoredPngArtwork(
       filename: savedName,
       artwork,
       byteSize: reply?.byteSize ?? pngBytes.byteLength,
+      imageByteSize: breakdown?.imageByteSize,
+      metadataByteSize: breakdown?.metadataByteSize,
+      imageWidth: breakdown?.width,
+      imageHeight: breakdown?.height,
       modifiedAtMs,
       previewUrl: resolveNativePreviewUrl({
         filePath: reply?.filePath,
@@ -604,11 +723,19 @@ export async function writeStoredPngArtwork(
       byteSize: pngBytes.byteLength,
       artwork,
       isLegacyChunk: hasLegacyArtworkChunk(pngBytes),
+      imageByteSize: breakdown?.imageByteSize,
+      metadataByteSize: breakdown?.metadataByteSize,
+      imageWidth: breakdown?.width,
+      imageHeight: breakdown?.height,
     });
     return {
       filename,
       artwork,
       byteSize: pngBytes.byteLength,
+      imageByteSize: breakdown?.imageByteSize,
+      metadataByteSize: breakdown?.metadataByteSize,
+      imageWidth: breakdown?.width,
+      imageHeight: breakdown?.height,
       modifiedAtMs,
       previewUrl: getOrCreateObjectUrl(filename, modifiedAtMs, pngBytes.byteLength, copy),
     };
@@ -644,11 +771,19 @@ export async function writeStoredPngArtwork(
     byteSize: copy.byteLength,
     artwork,
     isLegacyChunk: hasLegacyArtworkChunk(copy),
+    imageByteSize: breakdown?.imageByteSize,
+    metadataByteSize: breakdown?.metadataByteSize,
+    imageWidth: breakdown?.width,
+    imageHeight: breakdown?.height,
   });
   return {
     filename,
     artwork,
     byteSize: copy.byteLength,
+    imageByteSize: breakdown?.imageByteSize,
+    metadataByteSize: breakdown?.metadataByteSize,
+    imageWidth: breakdown?.width,
+    imageHeight: breakdown?.height,
     modifiedAtMs,
     previewUrl: getOrCreateObjectUrl(filename, modifiedAtMs, copy.byteLength, copy),
   };
@@ -761,6 +896,10 @@ export async function readStoredPngArtworkByIdFast(
         byteSize,
         artwork: extracted.artwork,
         isLegacyChunk: extracted.isLegacyChunk,
+        imageByteSize: extracted.imageByteSize,
+        metadataByteSize: extracted.metadataByteSize,
+        imageWidth: extracted.imageWidth,
+        imageHeight: extracted.imageHeight,
       });
       rememberKnownPngFilename(extracted.artwork.id, filename);
       return extracted.artwork;
@@ -797,11 +936,16 @@ export async function readStoredPngArtworkByIdFast(
       }
       const artwork = await extractArtworkFromPng(bytes);
       if (!artwork || artwork.id !== artworkId) continue;
+      const breakdown = inspectPngSizeBreakdown(bytes);
       decodedPngCache.set(rec.filename, {
         modifiedAtMs: rec.modifiedAtMs,
         byteSize: bytes.byteLength,
         artwork,
         isLegacyChunk: hasLegacyArtworkChunk(bytes),
+        imageByteSize: breakdown?.imageByteSize,
+        metadataByteSize: breakdown?.metadataByteSize,
+        imageWidth: breakdown?.width,
+        imageHeight: breakdown?.height,
       });
       rememberKnownPngFilename(artwork.id, rec.filename);
       return artwork;

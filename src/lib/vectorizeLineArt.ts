@@ -392,11 +392,17 @@ function fmtCoord(v: number): string {
 /**
  * Emits a C1-smooth closed quadratic Bezier SVG subpath (`M ... Q ... Z`) from a closed loop.
  */
-function loopToSmoothSvgPath(pts: readonly Point2D[], maxW: number, maxH: number): string {
+function loopToSmoothSvgPath(
+  pts: readonly Point2D[],
+  maxW: number,
+  maxH: number,
+  offsetX = 0,
+  offsetY = 0,
+): string {
   const n = pts.length;
   if (n < 3) return '';
-  const clampX = (x: number) => (x < 0 ? 0 : x > maxW ? maxW : x);
-  const clampY = (y: number) => (y < 0 ? 0 : y > maxH ? maxH : y);
+  const clampX = (x: number) => offsetX + (x < 0 ? 0 : x > maxW ? maxW : x);
+  const clampY = (y: number) => offsetY + (y < 0 ? 0 : y > maxH ? maxH : y);
 
   const last = pts[n - 1];
   const first = pts[0];
@@ -428,6 +434,44 @@ export interface VectorizeOptions {
   fairingPasses?: number;
   /** Minimum contour area in px^2 to keep (default 2.0) */
   minAreaPx?: number;
+  /** Optional X translation added to emitted SVG coordinates (default 0) */
+  offsetX?: number;
+  /** Optional Y translation added to emitted SVG coordinates (default 0) */
+  offsetY?: number;
+}
+
+/**
+ * Vectorizes a normalized `[0..1]` scalar ink field into a compound SVG path `d` string
+ * using smooth C1 quadratic Bezier curves suitable for `fill-rule="evenodd"`.
+ */
+export function vectorizeInkFieldToPathD(
+  inkField: Float32Array,
+  w: number,
+  h: number,
+  options?: VectorizeOptions,
+): string {
+  const blurPasses = options?.blurPasses ?? 2;
+  const isoLevel = options?.isoLevel ?? 0.47;
+  const simplifyEpsilon = options?.simplifyEpsilon ?? 0.6;
+  const fairingPasses = options?.fairingPasses ?? 2;
+  const minAreaPx = options?.minAreaPx ?? 2.0;
+  const offsetX = options?.offsetX ?? 0;
+  const offsetY = options?.offsetY ?? 0;
+
+  const { field, pw, ph } = buildSmoothedPaddedField(inkField, w, h, blurPasses);
+  const loops = extractMarchingSquaresLoops(field, pw, ph, isoLevel);
+
+  const subpaths: string[] = [];
+  for (const rawLoop of loops) {
+    if (polygonAreaAbs(rawLoop) < minAreaPx) continue;
+    const faired = smoothClosedLoop(rawLoop, fairingPasses);
+    const simplified = simplifyClosedLoop(faired, simplifyEpsilon);
+    if (simplified.length < 3) continue;
+    const d = loopToSmoothSvgPath(simplified, w, h, offsetX, offsetY);
+    if (d) subpaths.push(d);
+  }
+
+  return subpaths.join(' ');
 }
 
 /**
@@ -440,34 +484,40 @@ export function vectorizeInkFieldToSvg(
   h: number,
   options?: VectorizeOptions,
 ): string {
-  const blurPasses = options?.blurPasses ?? 2;
-  const isoLevel = options?.isoLevel ?? 0.47;
-  const simplifyEpsilon = options?.simplifyEpsilon ?? 0.6;
-  const fairingPasses = options?.fairingPasses ?? 2;
-  const minAreaPx = options?.minAreaPx ?? 2.0;
-
-  const { field, pw, ph } = buildSmoothedPaddedField(inkField, w, h, blurPasses);
-  const loops = extractMarchingSquaresLoops(field, pw, ph, isoLevel);
-
-  const subpaths: string[] = [];
-  for (const rawLoop of loops) {
-    if (polygonAreaAbs(rawLoop) < minAreaPx) continue;
-    const faired = smoothClosedLoop(rawLoop, fairingPasses);
-    const simplified = simplifyClosedLoop(faired, simplifyEpsilon);
-    if (simplified.length < 3) continue;
-    const d = loopToSmoothSvgPath(simplified, w, h);
-    if (d) subpaths.push(d);
-  }
-
-  if (subpaths.length === 0) {
+  const pathD = vectorizeInkFieldToPathD(inkField, w, h, options);
+  if (!pathD) {
     return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"></svg>`;
   }
 
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">` +
-    `<path fill="#18181B" fill-rule="evenodd" d="${subpaths.join(' ')}" />` +
+    `<path fill="#18181B" fill-rule="evenodd" d="${pathD}" />` +
     `</svg>`
   );
+}
+
+/**
+ * Vectorizes a binary mask (0 = empty, 1 = filled) into a compound SVG path `d` string.
+ */
+export function vectorizeBinaryMaskToPathD(
+  mask: Uint8Array,
+  w: number,
+  h: number,
+  options?: VectorizeOptions,
+): string {
+  const floatField = new Float32Array(w * h);
+  for (let i = 0; i < floatField.length; i++) {
+    floatField[i] = mask[i] ? 1 : 0;
+  }
+  return vectorizeInkFieldToPathD(floatField, w, h, {
+    blurPasses: options?.blurPasses ?? 1,
+    isoLevel: options?.isoLevel ?? 0.45,
+    simplifyEpsilon: options?.simplifyEpsilon ?? 0.65,
+    fairingPasses: options?.fairingPasses ?? 1,
+    minAreaPx: options?.minAreaPx ?? 1.5,
+    offsetX: options?.offsetX ?? 0,
+    offsetY: options?.offsetY ?? 0,
+  });
 }
 
 /**
