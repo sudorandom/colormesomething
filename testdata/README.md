@@ -10,15 +10,17 @@ node scripts/generate-testdata.mjs
 
 ## Performance Stress Fixtures
 
+All stress fixtures contain real 600x600 canvas-rendered PNG pixels matching their embedded operations.
+
 | File | Size | Ops | What it stresses |
 | --- | ---: | ---: | --- |
-| `stress-obsessive-fills-500.png` | 11.8 KB | 500 | 500 flood fills cycling regions on `color-me-something-logo`. Triggers 499 full-canvas GPU readbacks (`getImageData`) and CPU scanline flood fills. |
-| `stress-obsessive-dynamic-fills-1000.png` | 10.4 KB | 1,026 | 26 marker lines forming a 12x12 grid on `blank-page`, followed by 1,000 `dynamicBoundary` flood fills with 2-pass stroke-edge dilation. |
-| `stress-obsessive-strokes-3000-mixed.png` | 564.4 KB | 3,000 | 3,000 spirograph strokes (~150,000 points) across Marker, Pen, Pencil, Crayon, and Eraser on `shapes-octagon`. Tests scratch-layer compositing and checkpoint churn. |
-| `stress-obsessive-crayon-pencil-800.png` | 159.2 KB | 800 | 800 wide, tilted full-canvas Pencil and Crayon zigzags (~120,000 points). Targets graphite grain-bucket rendering and 8-rib pattern wax strokes. |
-| `stress-obsessive-mega-strokes-300k-points.png` | 130.5 KB | 12 | 12 continuous Lissajous curves with 25,000 points each (300,000 points total). Isolates protobuf decoding, `unpackStrokePoints` allocation, and huge single-stroke rendering. |
-| `stress-obsessive-kitchen-sink-2500.png` | 143.1 KB | 2,500 | ~715 fills interleaved with ~1,785 multi-tool strokes on a custom 16x16 stained-glass lattice SVG. Sets `cursor = 2300` so 200 redo operations sit ahead of the cursor. |
-| `stress-legacy-text-chunk-1000-strokes.png` | 496.7 KB | 1,000 | Legacy `tEXt` (`pbgzb64:`) chunk with 1,000 unpacked `StrokePoint` strokes (~50,000 points). Tests legacy detection, decode cost, and `zTXt` upgrade on import. |
+| `stress-obsessive-fills-500.png` | 61.6 KB | 500 | 500 flood fills cycling regions on `color-me-something-logo`. Triggers 499 full-canvas flood fills. |
+| `stress-obsessive-dynamic-fills-1000.png` | 26.7 KB | 1,026 | 26 marker lines forming a 12x12 grid on `blank-page`, followed by 1,000 `dynamicBoundary` flood fills with 2-pass stroke-edge dilation. |
+| `stress-obsessive-strokes-3000-mixed.png` | 1434.1 KB | 3,000 | 3,000 spirograph strokes (~150,000 points) across Marker, Pen, Pencil, Crayon, and Eraser on `shapes-octagon`. Tests scratch-layer compositing and checkpoint churn. |
+| `stress-obsessive-crayon-pencil-800.png` | 1040.5 KB | 800 | 800 wide, tilted full-canvas Pencil and Crayon zigzags (~120,000 points). Targets graphite grain-bucket rendering and 8-rib pattern wax strokes. |
+| `stress-obsessive-mega-strokes-300k-points.png` | 733.2 KB | 12 | 12 continuous Lissajous curves with 25,000 points each (300,000 points total). Isolates protobuf decoding, `unpackStrokePoints` allocation, and huge single-stroke rendering. |
+| `stress-obsessive-kitchen-sink-2500.png` | 994.1 KB | 2,500 | ~715 fills interleaved with ~1,785 multi-tool strokes on a custom 16x16 stained-glass lattice SVG. Sets `cursor = 2300` so 200 redo operations sit ahead of the cursor. |
+| `stress-legacy-text-chunk-1000-strokes.png` | 1206.9 KB | 1,000 | Legacy `tEXt` (`pbgzb64:`) chunk with 1,000 unpacked `StrokePoint` strokes (~50,000 points). Tests legacy detection, decode cost, and `zTXt` upgrade on import. |
 
 ## Nonsensical & Malformed Fixtures
 

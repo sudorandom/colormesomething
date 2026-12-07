@@ -1,12 +1,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
+import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
 const OUT_DIR = path.join(ROOT, 'testdata');
+const TMP_DIR = path.join(ROOT, '.cache', 'testdata-gen');
+const SKIP_RENDER = process.argv.includes('--skip-render');
 
 fs.mkdirSync(OUT_DIR, { recursive: true });
 
@@ -259,6 +262,310 @@ const PALETTE = [
 
 const BASE_TIMESTAMP = 1765123200000n;
 
+function findChromeBinary() {
+  const candidates = [
+    process.env.CHROME_BIN,
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    '/Applications/Chromium.app/Contents/MacOS/Chromium',
+    '/usr/bin/google-chrome',
+    '/usr/bin/chromium',
+    '/usr/bin/chromium-browser',
+  ].filter(Boolean);
+  for (const bin of candidates) {
+    if (fs.existsSync(bin)) return bin;
+  }
+  return null;
+}
+
+class CDPClient {
+  constructor(wsUrl) {
+    this.ws = new WebSocket(wsUrl);
+    this.nextId = 1;
+    this.pending = new Map();
+    this.ready = new Promise((resolve, reject) => {
+      this.ws.addEventListener('open', resolve);
+      this.ws.addEventListener('error', reject);
+    });
+    this.ws.addEventListener('message', (ev) => {
+      const msg = JSON.parse(String(ev.data));
+      if (msg.id && this.pending.has(msg.id)) {
+        const { resolve, reject } = this.pending.get(msg.id);
+        this.pending.delete(msg.id);
+        if (msg.error) reject(new Error(msg.error.message || JSON.stringify(msg.error)));
+        else resolve(msg.result);
+      }
+    });
+  }
+  async send(method, params = {}) {
+    await this.ready;
+    const id = this.nextId++;
+    return new Promise((resolve, reject) => {
+      this.pending.set(id, { resolve, reject });
+      this.ws.send(JSON.stringify({ id, method, params }));
+    });
+  }
+  close() {
+    try {
+      this.ws.close();
+    } catch {
+      // ignore
+    }
+  }
+}
+
+async function launchChrome(chromeBin) {
+  fs.mkdirSync(TMP_DIR, { recursive: true });
+  const userDataDir = path.join(TMP_DIR, `.chrome-${Date.now()}`);
+  fs.mkdirSync(userDataDir, { recursive: true });
+  const proc = spawn(
+    chromeBin,
+    [
+      '--headless=new',
+      '--disable-gpu',
+      '--no-sandbox',
+      '--remote-debugging-port=0',
+      `--user-data-dir=${userDataDir}`,
+      '--hide-scrollbars',
+      'about:blank',
+    ],
+    { stdio: ['ignore', 'pipe', 'pipe'] },
+  );
+  const wsUrl = await new Promise((resolve, reject) => {
+    let stderr = '';
+    const timer = setTimeout(() => reject(new Error(`Chrome startup timeout: ${stderr}`)), 15000);
+    proc.stderr.on('data', (chunk) => {
+      stderr += chunk.toString();
+      const match = stderr.match(/DevTools listening on (ws:\/\/[^\s]+)/);
+      if (match) {
+        clearTimeout(timer);
+        resolve(match[1]);
+      }
+    });
+    proc.on('exit', (code) => {
+      clearTimeout(timer);
+      reject(new Error(`Chrome exited early (${code}): ${stderr}`));
+    });
+  });
+  const debugPort = wsUrl.match(/127\.0\.0\.1:(\d+)/)[1];
+  const targets = await (await fetch(`http://127.0.0.1:${debugPort}/json/list`)).json();
+  const pageTarget = targets.find((t) => t.type === 'page') || targets[0];
+  return { proc, pageWsUrl: pageTarget.webSocketDebuggerUrl, userDataDir };
+}
+
+function replacePngPixelsPreservingArtworkChunk(renderedPngBytes, originalPngBytes, keyword) {
+  // Extract the original squirrel-coloring-v1 zTXt or tEXt chunk verbatim so legacy tEXt format is preserved
+  const view = new DataView(
+    originalPngBytes.buffer,
+    originalPngBytes.byteOffset,
+    originalPngBytes.byteLength,
+  );
+  let offset = 8;
+  let preservedType = null;
+  let preservedData = null;
+
+  while (offset + 12 <= originalPngBytes.length) {
+    const len = view.getUint32(offset, false);
+    const end = offset + 12 + len;
+    const type = String.fromCharCode(
+      originalPngBytes[offset + 4],
+      originalPngBytes[offset + 5],
+      originalPngBytes[offset + 6],
+      originalPngBytes[offset + 7],
+    );
+    if (type === 'zTXt' || type === 'tEXt') {
+      const dataStart = offset + 8;
+      const dataEnd = dataStart + len;
+      const nullIdx = originalPngBytes.indexOf(0, dataStart);
+      if (nullIdx >= dataStart && nullIdx < dataEnd) {
+        const kw = Buffer.from(originalPngBytes.subarray(dataStart, nullIdx)).toString('latin1');
+        if (kw === keyword) {
+          preservedType = type;
+          preservedData = originalPngBytes.subarray(dataStart, dataEnd);
+          break;
+        }
+      }
+    }
+    if (type === 'IEND') break;
+    offset = end;
+  }
+
+  if (!preservedType || !preservedData) {
+    throw new Error('Original PNG missing artwork chunk');
+  }
+  return insertRawChunkBeforeIend(renderedPngBytes, preservedType, preservedData);
+}
+
+async function renderStressPngsWithChrome(filenames, keyword) {
+  const chromeBin = findChromeBinary();
+  if (!chromeBin) {
+    console.warn('Chrome binary not found; keeping placeholder PNG rasters.');
+    return;
+  }
+
+  const server = await createServer({
+    root: ROOT,
+    server: { host: '127.0.0.1', port: 0, strictPort: false },
+    logLevel: 'silent',
+    plugins: [
+      {
+        name: 'testdata-renderer-middleware',
+        configureServer(srv) {
+          srv.middlewares.use(async (req, res, next) => {
+            if (req.url === '/__testdata_runner.html') {
+              res.statusCode = 200;
+              res.setHeader('Content-Type', 'text/html; charset=utf-8');
+              res.end(`<!doctype html>
+<html><head><meta charset="utf-8" /></head>
+<body>
+<script type="module">
+import { extractArtworkFromPng } from '/src/lib/pngArtwork.ts';
+import { prepareLineArt } from '/src/lib/lineArt.ts';
+import { ArtworkEngine } from '/src/lib/artworkEngine.ts';
+import { isBlankSheetId } from '/src/types/sheets.ts';
+
+window.__renderFixture = async (filename, maxDim = 600) => {
+  const resp = await fetch('/__testdata_read/' + encodeURIComponent(filename));
+  if (!resp.ok) throw new Error('Failed to fetch ' + filename);
+  const bytes = new Uint8Array(await resp.arrayBuffer());
+  const artwork = await extractArtworkFromPng(bytes);
+  if (!artwork) throw new Error('No embedded artwork in ' + filename);
+
+  const isBlank = !artwork.customSheetSvg && isBlankSheetId(artwork.sheetId);
+  const lineArt = await prepareLineArt('testdata:' + filename, {
+    inlineSvg: artwork.customSheetSvg || undefined,
+    blank: isBlank,
+  });
+
+  const engine = new ArtworkEngine(lineArt);
+  engine.renderUpTo(artwork.operations, artwork.cursor, true);
+
+  const fullCanvas = document.createElement('canvas');
+  fullCanvas.width = lineArt.width;
+  fullCanvas.height = lineArt.height;
+  const fullCtx = fullCanvas.getContext('2d');
+  engine.compositeForExport(fullCtx, { traceMode: artwork.traceMode });
+
+  const scale = Math.min(1, maxDim / Math.max(lineArt.width, lineArt.height));
+  const outW = Math.max(1, Math.round(lineArt.width * scale));
+  const outH = Math.max(1, Math.round(lineArt.height * scale));
+  const outCanvas = document.createElement('canvas');
+  outCanvas.width = outW;
+  outCanvas.height = outH;
+  const outCtx = outCanvas.getContext('2d');
+  outCtx.imageSmoothingEnabled = true;
+  outCtx.imageSmoothingQuality = 'high';
+  outCtx.drawImage(fullCanvas, 0, 0, outW, outH);
+
+  const blob = await new Promise((resolve) => outCanvas.toBlob(resolve, 'image/png'));
+  const ab = await blob.arrayBuffer();
+  const postRes = await fetch('/__testdata_write/' + encodeURIComponent(filename), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/octet-stream' },
+    body: ab,
+  });
+  if (!postRes.ok) throw new Error('Failed to write ' + filename);
+
+  fullCanvas.width = 0;
+  fullCanvas.height = 0;
+  outCanvas.width = 0;
+  outCanvas.height = 0;
+  engine.dispose();
+  return { width: outW, height: outH, ops: artwork.cursor };
+};
+window.__runnerReady = true;
+</script>
+</body></html>`);
+              return;
+            }
+            if (req.url?.startsWith('/__testdata_read/')) {
+              const name = decodeURIComponent(req.url.slice('/__testdata_read/'.length));
+              const fullPath = path.join(OUT_DIR, path.basename(name));
+              res.statusCode = 200;
+              res.setHeader('Content-Type', 'application/octet-stream');
+              res.end(fs.readFileSync(fullPath));
+              return;
+            }
+            if (req.url?.startsWith('/__testdata_write/') && req.method === 'POST') {
+              const name = decodeURIComponent(req.url.slice('/__testdata_write/'.length));
+              const fullPath = path.join(OUT_DIR, path.basename(name));
+              const chunks = [];
+              for await (const chunk of req) chunks.push(chunk);
+              const renderedPng = new Uint8Array(Buffer.concat(chunks));
+              const originalPng = new Uint8Array(fs.readFileSync(fullPath));
+              const merged = replacePngPixelsPreservingArtworkChunk(
+                renderedPng,
+                originalPng,
+                keyword,
+              );
+              fs.writeFileSync(fullPath, merged);
+              res.statusCode = 200;
+              res.end('ok');
+              return;
+            }
+            next();
+          });
+        },
+      },
+    ],
+  });
+
+  await server.listen();
+  const address = server.httpServer.address();
+  const baseUrl = `http://127.0.0.1:${address.port}`;
+  const { proc, pageWsUrl, userDataDir } = await launchChrome(chromeBin);
+  const cdp = new CDPClient(pageWsUrl);
+
+  try {
+    await cdp.send('Page.enable');
+    await cdp.send('Runtime.enable');
+    await cdp.send('Page.navigate', { url: `${baseUrl}/__testdata_runner.html` });
+
+    // Wait for module script to initialize
+    for (let attempt = 0; attempt < 100; attempt++) {
+      const check = await cdp.send('Runtime.evaluate', {
+        expression: 'Boolean(window.__runnerReady)',
+        returnByValue: true,
+      });
+      if (check?.result?.value === true) break;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+
+    console.log('\nRasterizing actual canvas previews into stress-*.png via headless Chrome...');
+    for (const filename of filenames) {
+      const t0 = performance.now();
+      const evalRes = await cdp.send('Runtime.evaluate', {
+        expression: `window.__renderFixture(${JSON.stringify(filename)}, 600)`,
+        awaitPromise: true,
+        returnByValue: true,
+      });
+      if (evalRes.exceptionDetails) {
+        throw new Error(
+          `Chrome render failed for ${filename}: ${evalRes.exceptionDetails.exception?.description || evalRes.exceptionDetails.text}`,
+        );
+      }
+      const info = evalRes.result?.value;
+      const ms = Math.round(performance.now() - t0);
+      console.log(`  rendered ${filename} (${info?.width}x${info?.height}, ${info?.ops} ops) in ${ms}ms`);
+    }
+  } finally {
+    cdp.close();
+    proc.kill('SIGTERM');
+    await new Promise((resolve) => {
+      const t = setTimeout(resolve, 1500);
+      proc.once('exit', () => {
+        clearTimeout(t);
+        resolve();
+      });
+    });
+    await server.close();
+    try {
+      fs.rmSync(userDataDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
+    } catch {
+      // Ignore transient Chrome profile cleanup locks
+    }
+  }
+}
+
 async function main() {
   const vite = await createServer({
     root: ROOT,
@@ -270,6 +577,7 @@ async function main() {
   try {
     const pb = await vite.ssrLoadModule('/src/gen/coloring/v1/artwork_pb.ts');
     const pngMod = await vite.ssrLoadModule('/src/lib/pngArtwork.ts');
+    const lineArtMod = await vite.ssrLoadModule('/src/lib/lineArt.ts');
     const protoMod = await import('@bufbuild/protobuf');
 
     const { create, toBinary, toJsonString } = protoMod;
@@ -296,10 +604,11 @@ async function main() {
     const strokeRendererMod = await vite.ssrLoadModule('/src/lib/strokeRenderer.ts');
     const { renderStrokeToScratch } = strokeRendererMod;
 
-    const logoSvg = fs.readFileSync(
+    const rawLogoSvg = fs.readFileSync(
       path.join(ROOT, 'public/sheets/color-me-something-logo.svg'),
       'utf8',
     );
+    const logoSvg = lineArtMod.convertColoredSvgToLineArt(rawLogoSvg).svg;
     const octagonSvg = fs.readFileSync(
       path.join(ROOT, 'public/sheets/shapes-octagon.svg'),
       'utf8',
@@ -1364,6 +1673,13 @@ async function main() {
       );
     }
 
+    if (!SKIP_RENDER) {
+      const stressFiles = manifest
+        .map((m) => m.filename)
+        .filter((name) => name.startsWith('stress-'));
+      await renderStressPngsWithChrome(stressFiles, PNG_ARTWORK_KEYWORD);
+    }
+
     console.log('\nGenerated & verified testdata files in testdata/:');
     let totalBytes = 0;
 
@@ -1402,7 +1718,7 @@ async function main() {
         throw new Error(`${item.filename} failed PNG signature check`);
       }
       const breakdown = inspectPngSizeBreakdown(fileBytes);
-      if (!breakdown || breakdown.width !== 320 || breakdown.height !== 320) {
+      if (!breakdown || !breakdown.width || !breakdown.height) {
         throw new Error(`${item.filename} failed IHDR inspection`);
       }
       const isLegacy = hasLegacyArtworkChunk(fileBytes);
@@ -1451,6 +1767,7 @@ async function main() {
         status = `ok (${decodeMs}ms decode${renderSuffix}, ${fillCount} fills, ${strokeCount} strokes, ${totalPoints.toLocaleString()} pts)`;
       }
 
+      item.bytes = fileBytes.byteLength;
       totalBytes += item.bytes;
       const kb = (item.bytes / 1024).toFixed(1).padStart(7);
       console.log(`  ${kb} KB | ${item.filename.padEnd(50)} | ${status}`);
