@@ -29,7 +29,7 @@
     <!-- Near broad pectoral fin -->
     <path d="M328 352 C312 406 286 446 258 438 C238 430 250 380 282 344 C294 332 330 338 328 352 Z"/>
     <!-- 4 Gill slits -->
-    <path d="M372 296 Q366 314 372 330 M386 296 Q380 314 386 330 M400 296 Q394 314 400 330 M414 298 Q408 314 414 328" fill="none" stroke-width="5.5"/>
+    <path d="M372 296q-6 18 0 34M386 296q-6 18 0 34M400 296q-6 18 0 34M414 298q-6 16 0 30" fill="none" stroke-width="5.5"/>
     <!-- Friendly eye -->
     <circle cx="472" cy="298" r="12" fill="#18181B"/>
     <circle cx="476" cy="294" r="4" fill="#FFFFFF" stroke="none"/>

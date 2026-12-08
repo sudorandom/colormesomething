@@ -8,6 +8,6 @@
     <path d="M435 210 L455 190 L510 245 L490 265 Z"/>
     <path d="M475 200 L505 225" fill="none"/>
     <path d="M505 185 L520 170 M525 210 L545 200 M535 240 L555 240" fill="none"/>
-    <path d="M162 400 Q270 430 376 400" fill="none"/>
+    <path d="M162 400q108 30 214 0" fill="none"/>
   </g>
 </svg>

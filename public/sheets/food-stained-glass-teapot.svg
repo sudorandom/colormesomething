@@ -19,8 +19,8 @@
       <path d="M 556 364 C 656 356 672 486 588 538 C 568 550 546 556 526 554 L 528 518 C 584 516 616 472 608 424 C 602 396 576 392 552 398 Z" stroke-width="6.5"/>
       <polygon points="304,598 496,598 514,626 286,626" stroke-width="6"/>
       <ellipse cx="400" cy="466" rx="174" ry="148" stroke-width="7"/>
-      <path d="M 232 420 Q 400 444 568 420" fill="none" stroke-width="4.5"/>
-      <path d="M 238 522 Q 400 546 562 522" fill="none" stroke-width="4.5"/>
+      <path d="M232 420q168 24 336 0" fill="none" stroke-width="4.5"/>
+      <path d="M238 522q162 24 324 0" fill="none" stroke-width="4.5"/>
       <circle cx="436.0" cy="476.0" r="17" stroke-width="4"/>
       <circle cx="425.5" cy="501.5" r="17" stroke-width="4"/>
       <circle cx="400.0" cy="512.0" r="17" stroke-width="4"/>
@@ -32,7 +32,7 @@
       <circle cx="400" cy="476" r="20" stroke-width="4.5"/>
       <polygon points="296,448 322,476 296,504 270,476" stroke-width="4.2"/>
       <polygon points="504,448 530,476 504,504 478,476" stroke-width="4.2"/>
-      <path d="M 306 336 Q 400 248 494 336 Z" stroke-width="6.5"/>
+      <path d="M306 336q94-88 188 0Z" stroke-width="6.5"/>
       <rect x="292" y="328" width="216" height="22" rx="11" stroke-width="5.5"/>
       <circle cx="400" cy="264" r="24" stroke-width="6"/>
     </g>

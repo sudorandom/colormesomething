@@ -16,8 +16,8 @@
     <!-- Near small rounded ear -->
     <path d="M352 214 C338 190 364 172 380 192 C386 202 380 218 366 220 Z"/>
     <!-- Calm chill relaxed eye -->
-    <path d="M400 248 Q420 256 440 246" fill="none"/>
-    <path d="M402 232 Q420 226 438 232" fill="none"/>
+    <path d="M400 248q20 8 40-2" fill="none"/>
+    <path d="M402 232q18-6 36 0" fill="none"/>
     <!-- Snout & calm smile -->
     <circle cx="498" cy="264" r="5" fill="#18181B"/>
     <path d="M454 304 C476 312 498 308 512 296" fill="none"/>

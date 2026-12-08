@@ -22,7 +22,7 @@
     <circle cx="267" cy="290" r="4.5" fill="#FFFFFF" stroke="none"/>
     <circle cx="338" cy="296" r="14" fill="#18181B"/>
     <circle cx="343" cy="290" r="4.5" fill="#FFFFFF" stroke="none"/>
-    <path d="M272 340 Q300 366 328 340" fill="none"/>
+    <path d="M272 340q28 26 56 0" fill="none"/>
     <ellipse cx="234" cy="326" rx="14" ry="8"/>
     <ellipse cx="366" cy="326" rx="14" ry="8"/>
   </g>

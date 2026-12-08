@@ -20,7 +20,7 @@
     <circle cx="346" cy="201" r="4.5" fill="#FFFFFF" stroke="none"/>
     <!-- Cute beak -->
     <path d="M276 234 C288 222 312 222 324 234 C314 252 306 260 300 262 C294 260 286 252 276 234 Z"/>
-    <path d="M284 240 Q300 248 316 240" fill="none"/>
+    <path d="M284 240q16 8 32 0" fill="none"/>
     <!-- Big festive bow tie -->
     <path d="M284 298 L224 268 C210 278 210 326 224 336 L284 310 Z"/>
     <path d="M316 298 L376 268 C390 278 390 326 376 336 L316 310 Z"/>

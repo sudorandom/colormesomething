@@ -384,13 +384,33 @@ function simplifyClosedLoop(pts: readonly Point2D[], epsilon: number): Point2D[]
   return merged.length >= 3 ? merged : pts.slice();
 }
 
-function fmtCoord(v: number): string {
+function roundTenth(v: number): number {
   const r = Math.round(v * 10) / 10;
-  return Number.isInteger(r) ? String(r) : r.toFixed(1);
+  return Object.is(r, -0) ? 0 : r;
 }
 
+function fmtCoord(v: number): string {
+  const r = roundTenth(v);
+  if (r === 0) return '0';
+  if (Number.isInteger(r)) return String(r);
+  const s = r.toFixed(1);
+  if (s.startsWith('0.')) return s.slice(1);
+  if (s.startsWith('-0.')) return '-' + s.slice(2);
+  return s;
+}
+
+function joinCoord(next: string): string {
+  return next.charCodeAt(0) === 45 ? next : ` ${next}`;
+}
+
+const MAX_BEZIER_FILLET_PX = 2.5;
+
 /**
- * Emits a C1-smooth closed quadratic Bezier SVG subpath (`M ... Q ... Z`) from a closed loop.
+ * Emits a compact C1-smooth closed SVG subpath (`M ... q/l ... Z`) from a closed loop using
+ * implicit relative commands and an exact quantized running cursor (zero cumulative drift).
+ * Short edges (`<= 2 * MAX_BEZIER_FILLET_PX`) join seamlessly at their midpoints as pure C1
+ * quadratic Beziers; longer straight edges keep crisp corners (`<= 2.5px` fillet) connected by
+ * straight `l` segments so rectangular frames and geometric edges never bow into huge arches.
  */
 function loopToSmoothSvgPath(
   pts: readonly Point2D[],
@@ -404,20 +424,86 @@ function loopToSmoothSvgPath(
   const clampX = (x: number) => offsetX + (x < 0 ? 0 : x > maxW ? maxW : x);
   const clampY = (y: number) => offsetY + (y < 0 ? 0 : y > maxH ? maxH : y);
 
-  const last = pts[n - 1];
-  const first = pts[0];
-  const startMx = clampX((last.x + first.x) * 0.5);
-  const startMy = clampY((last.y + first.y) * 0.5);
+  const cornerInX = new Float64Array(n);
+  const cornerInY = new Float64Array(n);
+  const cornerOutX = new Float64Array(n);
+  const cornerOutY = new Float64Array(n);
+  const vertexX = new Float64Array(n);
+  const vertexY = new Float64Array(n);
 
-  const parts: string[] = [`M${fmtCoord(startMx)} ${fmtCoord(startMy)}`];
   for (let i = 0; i < n; i++) {
+    const prev = pts[(i - 1 + n) % n];
     const curr = pts[i];
     const next = pts[(i + 1) % n];
-    const mx = clampX((curr.x + next.x) * 0.5);
-    const my = clampY((curr.y + next.y) * 0.5);
-    parts.push(
-      `Q${fmtCoord(clampX(curr.x))} ${fmtCoord(clampY(curr.y))} ${fmtCoord(mx)} ${fmtCoord(my)}`,
-    );
+
+    const px = clampX(prev.x);
+    const py = clampY(prev.y);
+    const x = clampX(curr.x);
+    const y = clampY(curr.y);
+    const nx = clampX(next.x);
+    const ny = clampY(next.y);
+
+    vertexX[i] = roundTenth(x);
+    vertexY[i] = roundTenth(y);
+
+    const lenIn = Math.hypot(px - x, py - y);
+    const fIn = lenIn > 1e-6 ? Math.min(0.5, MAX_BEZIER_FILLET_PX / lenIn) : 0.5;
+    cornerInX[i] = roundTenth(x + (px - x) * fIn);
+    cornerInY[i] = roundTenth(y + (py - y) * fIn);
+
+    const lenOut = Math.hypot(nx - x, ny - y);
+    const fOut = lenOut > 1e-6 ? Math.min(0.5, MAX_BEZIER_FILLET_PX / lenOut) : 0.5;
+    cornerOutX[i] = roundTenth(x + (nx - x) * fOut);
+    cornerOutY[i] = roundTenth(y + (ny - y) * fOut);
+  }
+
+  let cx = cornerInX[0];
+  let cy = cornerInY[0];
+  const parts: string[] = [`M${fmtCoord(cx)}${joinCoord(fmtCoord(cy))}`];
+  let activeCmd: '' | 'q' | 'l' = '';
+
+  for (let i = 0; i < n; i++) {
+    const inX = cornerInX[i];
+    const inY = cornerInY[i];
+    if (inX !== cx || inY !== cy) {
+      const ldx = roundTenth(inX - cx);
+      const ldy = roundTenth(inY - cy);
+      const sLdx = fmtCoord(ldx);
+      const sLdy = fmtCoord(ldy);
+      parts.push(
+        activeCmd === 'l'
+          ? `${joinCoord(sLdx)}${joinCoord(sLdy)}`
+          : `l${sLdx}${joinCoord(sLdy)}`,
+      );
+      activeCmd = 'l';
+      cx = roundTenth(cx + ldx);
+      cy = roundTenth(cy + ldy);
+    }
+
+    const qx = vertexX[i];
+    const qy = vertexY[i];
+    const outX = cornerOutX[i];
+    const outY = cornerOutY[i];
+
+    const dx1 = roundTenth(qx - cx);
+    const dy1 = roundTenth(qy - cy);
+    const dx = roundTenth(outX - cx);
+    const dy = roundTenth(outY - cy);
+
+    if (dx !== 0 || dy !== 0) {
+      const sDx1 = fmtCoord(dx1);
+      const sDy1 = fmtCoord(dy1);
+      const sDx = fmtCoord(dx);
+      const sDy = fmtCoord(dy);
+      parts.push(
+        activeCmd === 'q'
+          ? `${joinCoord(sDx1)}${joinCoord(sDy1)}${joinCoord(sDx)}${joinCoord(sDy)}`
+          : `q${sDx1}${joinCoord(sDy1)}${joinCoord(sDx)}${joinCoord(sDy)}`,
+      );
+      activeCmd = 'q';
+      cx = roundTenth(cx + dx);
+      cy = roundTenth(cy + dy);
+    }
   }
   parts.push('Z');
   return parts.join('');
@@ -471,7 +557,7 @@ export function vectorizeInkFieldToPathD(
     if (d) subpaths.push(d);
   }
 
-  return subpaths.join(' ');
+  return subpaths.join('');
 }
 
 /**

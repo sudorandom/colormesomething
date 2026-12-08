@@ -50,8 +50,8 @@
       <rect x="474" y="321" width="36" height="14" rx="7" transform="rotate(20 492 328)" stroke-width="3.8"/>
       <rect x="344" y="243" width="36" height="14" rx="7" transform="rotate(-18 362 250)" stroke-width="3.8"/>
       <rect x="424" y="245" width="36" height="14" rx="7" transform="rotate(18 442 252)" stroke-width="3.8"/>
-      <path d="M 402 150 Q 418 106 462 98" fill="none" stroke-width="5.5"/>
-      <path d="M 426 116 Q 466 106 476 138 Q 444 148 426 116 Z" stroke-width="4.2"/>
+      <path d="M402 150q16-44 60-52" fill="none" stroke-width="5.5"/>
+      <path d="M426 116q40-10 50 22-32 10-50-22Z" stroke-width="4.2"/>
       <circle cx="400" cy="182" r="42" stroke-width="6"/>
       <ellipse cx="386" cy="170" rx="10" ry="14" transform="rotate(-24 386 170)" stroke-width="3.6"/>
     </g>

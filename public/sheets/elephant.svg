@@ -25,8 +25,8 @@
     <!-- Friendly eye & smile -->
     <circle cx="416" cy="222" r="12" fill="#18181B"/>
     <circle cx="420" cy="217" r="4" fill="#FFFFFF" stroke="none"/>
-    <path d="M402 278 Q418 286 432 274" fill="none"/>
+    <path d="M402 278q16 8 30-4" fill="none"/>
     <!-- Cute trunk wrinkle lines -->
-    <path d="M454 276 Q464 268 470 274 M476 296 Q486 286 492 292" fill="none"/>
+    <path d="M454 276q10-8 16-2M476 296q10-10 16-4" fill="none"/>
   </g>
 </svg>

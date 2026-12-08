@@ -40,6 +40,8 @@ export interface ColoringSheet {
   /** Optional crop preset for remote trading card images (standard art window vs full art) */
   cropPreset?: CardCropPreset;
   suggestedColors?: string[];
+  /** Optional ISO date string (e.g. '2026-12-08') so newly added pages surface first */
+  addedAt?: string;
   sourceName: string;
   author: string;
   license: string;

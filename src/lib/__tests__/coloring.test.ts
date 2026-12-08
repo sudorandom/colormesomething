@@ -2495,7 +2495,7 @@ describe('Marching Squares Bezier line-art vectorization', () => {
 
     const svg = vectorizeBinaryMaskToSvg(mask, w, h);
     expect(svg).toContain('fill-rule="evenodd"');
-    expect(svg).toContain('Q');
+    expect(svg).toMatch(/[Qq]/);
     expect(svg).not.toContain('<image');
     // Exactly 2 closed contours: one unbroken diagonal stroke + one rounded square
     const subpathCount = (svg.match(/Z/g) || []).length;
@@ -2535,7 +2535,7 @@ describe('Marching Squares Bezier line-art vectorization', () => {
     }
     const bwSvg = vectorizeBwRgbaToSvg(rgba, w, h);
     expect(bwSvg).toContain('fill-rule="evenodd"');
-    expect(bwSvg).toContain('Q');
+    expect(bwSvg).toMatch(/[Qq]/);
     expect((bwSvg.match(/Z/g) || []).length).toBe(2);
 
     // Pure white RGBA buffer produces a clean empty SVG without throwing
@@ -2564,7 +2564,7 @@ describe('Marching Squares Bezier line-art vectorization', () => {
     });
   });
 
-  it('pins curated featured picks at the top of All and interleaves remaining categories organically', () => {
+  it('pins curated featured picks at the top of All and leads individual category tabs with new artwork', () => {
     expect(COLORING_SHEETS.length).toBe(CATEGORY_ORDERED_SHEETS.length);
     expect(new Set(COLORING_SHEETS.map((s) => s.id)).size).toBe(COLORING_SHEETS.length);
     expect(COLORING_SHEETS[0].id).toBe('color-me-something-logo');
@@ -2576,26 +2576,24 @@ describe('Marching Squares Bezier line-art vectorization', () => {
       expect(showcaseIds.has(id), `featured sheet ${id} should be pinned in the top showcase`).toBe(true);
     }
 
-    // Logo leads nature; new artwork leads remaining individual category tabs (with ipad-apple preserved first in food)
-    expect(CATEGORY_ORDERED_SHEETS.find((s) => s.category === 'space')?.id).toBe('space-rocket-moon');
+    // Logo leads nature; newly added artwork leads every individual category tab (after logo in nature)
     expect(CATEGORY_ORDERED_SHEETS.find((s) => s.category === 'nature')?.id).toBe(
       'color-me-something-logo',
     );
-    expect(CATEGORY_ORDERED_SHEETS.filter((s) => s.category === 'nature')[1]?.id).toBe(
-      'nature-triceratops-volcano',
-    );
-    expect(CATEGORY_ORDERED_SHEETS.find((s) => s.category === 'mythical')?.id).toBe(
-      'mythical-rainbow-castle',
-    );
-    expect(CATEGORY_ORDERED_SHEETS.find((s) => s.category === 'everyday')?.id).toBe(
-      'everyday-garden-robot',
-    );
-    expect(CATEGORY_ORDERED_SHEETS.find((s) => s.category === 'holidays')?.id).toBe(
-      'holidays-gingerbread-house',
-    );
-    expect(CATEGORY_ORDERED_SHEETS.filter((s) => s.category === 'food')[1]?.id).toBe(
-      'food-giant-sundae',
-    );
+    for (const cat of [
+      'nature',
+      'people',
+      'everyday',
+      'mythical',
+      'holidays',
+      'space',
+      'food',
+      'shapes',
+    ] as const) {
+      const inCat = CATEGORY_ORDERED_SHEETS.filter((s) => s.category === cat);
+      const firstNonLogo = inCat.find((s) => s.id !== 'color-me-something-logo');
+      expect(firstNonLogo?.addedAt, `newest artwork should lead ${cat}`).toBeTruthy();
+    }
 
     // Never place two sheets from the same category back-to-back in the top rows
     const top24 = COLORING_SHEETS.slice(0, 24);

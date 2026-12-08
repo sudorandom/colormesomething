@@ -8,53 +8,53 @@
     <circle cx="400" cy="400" r="244" stroke-width="4.5"/>
     <circle cx="400" cy="400" r="188" stroke-width="4.5"/>
     <circle cx="400" cy="400" r="134" stroke-width="5"/>
-    <path d="M 686.0 400.0 Q 723.2 442.6 676.3 474.0" fill="none" stroke-width="4"/>
+    <path d="M686 400q37.2 42.6-9.7 74" fill="none" stroke-width="4"/>
     <line x1="726.0" y1="400.0" x2="748.0" y2="400.0" stroke-width="3.5"/>
-    <path d="M 676.3 474.0 Q 701.2 524.8 647.7 543.0" fill="none" stroke-width="4"/>
+    <path d="M676.3 474q24.9 50.8-28.6 69" fill="none" stroke-width="4"/>
     <line x1="714.9" y1="484.4" x2="736.1" y2="490.1" stroke-width="3.5"/>
-    <path d="M 647.7 543.0 Q 658.6 598.5 602.2 602.2" fill="none" stroke-width="4"/>
+    <path d="M647.7 543q10.9 55.5-45.5 59.2" fill="none" stroke-width="4"/>
     <line x1="682.3" y1="563.0" x2="701.4" y2="574.0" stroke-width="3.5"/>
-    <path d="M 602.2 602.2 Q 598.5 658.6 543.0 647.7" fill="none" stroke-width="4"/>
+    <path d="M602.2 602.2q-3.7 56.4-59.2 45.5" fill="none" stroke-width="4"/>
     <line x1="630.5" y1="630.5" x2="646.1" y2="646.1" stroke-width="3.5"/>
-    <path d="M 543.0 647.7 Q 524.8 701.2 474.0 676.3" fill="none" stroke-width="4"/>
+    <path d="M543 647.7q-18.2 53.5-69 28.6" fill="none" stroke-width="4"/>
     <line x1="563.0" y1="682.3" x2="574.0" y2="701.4" stroke-width="3.5"/>
-    <path d="M 474.0 676.3 Q 442.6 723.2 400.0 686.0" fill="none" stroke-width="4"/>
+    <path d="M474 676.3q-31.4 46.9-74 9.7" fill="none" stroke-width="4"/>
     <line x1="484.4" y1="714.9" x2="490.1" y2="736.1" stroke-width="3.5"/>
-    <path d="M 400.0 686.0 Q 357.4 723.2 326.0 676.3" fill="none" stroke-width="4"/>
+    <path d="M400 686q-42.6 37.2-74-9.7" fill="none" stroke-width="4"/>
     <line x1="400.0" y1="726.0" x2="400.0" y2="748.0" stroke-width="3.5"/>
-    <path d="M 326.0 676.3 Q 275.2 701.2 257.0 647.7" fill="none" stroke-width="4"/>
+    <path d="M326 676.3q-50.8 24.9-69-28.6" fill="none" stroke-width="4"/>
     <line x1="315.6" y1="714.9" x2="309.9" y2="736.1" stroke-width="3.5"/>
-    <path d="M 257.0 647.7 Q 201.5 658.6 197.8 602.2" fill="none" stroke-width="4"/>
+    <path d="M257 647.7q-55.5 10.9-59.2-45.5" fill="none" stroke-width="4"/>
     <line x1="237.0" y1="682.3" x2="226.0" y2="701.4" stroke-width="3.5"/>
-    <path d="M 197.8 602.2 Q 141.4 598.5 152.3 543.0" fill="none" stroke-width="4"/>
+    <path d="M197.8 602.2q-56.4-3.7-45.5-59.2" fill="none" stroke-width="4"/>
     <line x1="169.5" y1="630.5" x2="153.9" y2="646.1" stroke-width="3.5"/>
-    <path d="M 152.3 543.0 Q 98.8 524.8 123.7 474.0" fill="none" stroke-width="4"/>
+    <path d="M152.3 543q-53.5-18.2-28.6-69" fill="none" stroke-width="4"/>
     <line x1="117.7" y1="563.0" x2="98.6" y2="574.0" stroke-width="3.5"/>
-    <path d="M 123.7 474.0 Q 76.8 442.6 114.0 400.0" fill="none" stroke-width="4"/>
+    <path d="M123.7 474q-46.9-31.4-9.7-74" fill="none" stroke-width="4"/>
     <line x1="85.1" y1="484.4" x2="63.9" y2="490.1" stroke-width="3.5"/>
-    <path d="M 114.0 400.0 Q 76.8 357.4 123.7 326.0" fill="none" stroke-width="4"/>
+    <path d="M114 400q-37.2-42.6 9.7-74" fill="none" stroke-width="4"/>
     <line x1="74.0" y1="400.0" x2="52.0" y2="400.0" stroke-width="3.5"/>
-    <path d="M 123.7 326.0 Q 98.8 275.2 152.3 257.0" fill="none" stroke-width="4"/>
+    <path d="M123.7 326q-24.9-50.8 28.6-69" fill="none" stroke-width="4"/>
     <line x1="85.1" y1="315.6" x2="63.9" y2="309.9" stroke-width="3.5"/>
-    <path d="M 152.3 257.0 Q 141.4 201.5 197.8 197.8" fill="none" stroke-width="4"/>
+    <path d="M152.3 257q-10.9-55.5 45.5-59.2" fill="none" stroke-width="4"/>
     <line x1="117.7" y1="237.0" x2="98.6" y2="226.0" stroke-width="3.5"/>
-    <path d="M 197.8 197.8 Q 201.5 141.4 257.0 152.3" fill="none" stroke-width="4"/>
+    <path d="M197.8 197.8q3.7-56.4 59.2-45.5" fill="none" stroke-width="4"/>
     <line x1="169.5" y1="169.5" x2="153.9" y2="153.9" stroke-width="3.5"/>
-    <path d="M 257.0 152.3 Q 275.2 98.8 326.0 123.7" fill="none" stroke-width="4"/>
+    <path d="M257 152.3q18.2-53.5 69-28.6" fill="none" stroke-width="4"/>
     <line x1="237.0" y1="117.7" x2="226.0" y2="98.6" stroke-width="3.5"/>
-    <path d="M 326.0 123.7 Q 357.4 76.8 400.0 114.0" fill="none" stroke-width="4"/>
+    <path d="M326 123.7q31.4-46.9 74-9.7" fill="none" stroke-width="4"/>
     <line x1="315.6" y1="85.1" x2="309.9" y2="63.9" stroke-width="3.5"/>
-    <path d="M 400.0 114.0 Q 442.6 76.8 474.0 123.7" fill="none" stroke-width="4"/>
+    <path d="M400 114q42.6-37.2 74 9.7" fill="none" stroke-width="4"/>
     <line x1="400.0" y1="74.0" x2="400.0" y2="52.0" stroke-width="3.5"/>
-    <path d="M 474.0 123.7 Q 524.8 98.8 543.0 152.3" fill="none" stroke-width="4"/>
+    <path d="M474 123.7q50.8-24.9 69 28.6" fill="none" stroke-width="4"/>
     <line x1="484.4" y1="85.1" x2="490.1" y2="63.9" stroke-width="3.5"/>
-    <path d="M 543.0 152.3 Q 598.5 141.4 602.2 197.8" fill="none" stroke-width="4"/>
+    <path d="M543 152.3q55.5-10.9 59.2 45.5" fill="none" stroke-width="4"/>
     <line x1="563.0" y1="117.7" x2="574.0" y2="98.6" stroke-width="3.5"/>
-    <path d="M 602.2 197.8 Q 658.6 201.5 647.7 257.0" fill="none" stroke-width="4"/>
+    <path d="M602.2 197.8q56.4 3.7 45.5 59.2" fill="none" stroke-width="4"/>
     <line x1="630.5" y1="169.5" x2="646.1" y2="153.9" stroke-width="3.5"/>
-    <path d="M 647.7 257.0 Q 701.2 275.2 676.3 326.0" fill="none" stroke-width="4"/>
+    <path d="M647.7 257q53.5 18.2 28.6 69" fill="none" stroke-width="4"/>
     <line x1="682.3" y1="237.0" x2="701.4" y2="226.0" stroke-width="3.5"/>
-    <path d="M 676.3 326.0 Q 723.2 357.4 686.0 400.0" fill="none" stroke-width="4"/>
+    <path d="M676.3 326q46.9 31.4 9.7 74" fill="none" stroke-width="4"/>
     <line x1="714.9" y1="315.6" x2="736.1" y2="309.9" stroke-width="3.5"/>
     <line x1="588.0" y1="400.0" x2="686.0" y2="400.0" stroke-width="4"/>
     <circle cx="656.0" cy="468.6" r="14" stroke-width="3.8"/>
@@ -83,29 +83,29 @@
     <circle cx="587.4" cy="212.6" r="14" stroke-width="3.8"/>
     <line x1="562.8" y1="306.0" x2="647.7" y2="257.0" stroke-width="4"/>
     <polygon points="669.0,323.9 661.8,333.0 663.5,344.4 654.4,337.2 643.0,338.9 650.2,329.9 648.5,318.4 657.5,325.6" stroke-width="3.5"/>
-    <path d="M 531.1 372.1 Q 589.2 352.8 640.0 400.0 Q 589.2 447.2 531.1 427.9 Z" stroke-width="4.2"/>
+    <path d="M531.1 372.1q58.1-19.3 108.9 27.9-50.8 47.2-108.9 27.9Z" stroke-width="4.2"/>
     <circle cx="578.0" cy="400.0" r="10" stroke-width="3.5"/>
-    <path d="M 527.4 441.4 Q 587.4 453.7 607.8 520.0 Q 540.3 535.5 499.6 489.7 Z" stroke-width="4.2"/>
+    <path d="M527.4 441.4q60 12.3 80.4 78.6-67.5 15.5-108.2-30.3Z" stroke-width="4.2"/>
     <circle cx="554.2" cy="489.0" r="10" stroke-width="3.5"/>
-    <path d="M 489.7 499.6 Q 535.5 540.3 520.0 607.8 Q 453.7 587.4 441.4 527.4 Z" stroke-width="4.2"/>
+    <path d="M489.7 499.6q45.8 40.7 30.3 108.2-66.3-20.4-78.6-80.4Z" stroke-width="4.2"/>
     <circle cx="489.0" cy="554.2" r="10" stroke-width="3.5"/>
-    <path d="M 427.9 531.1 Q 447.2 589.2 400.0 640.0 Q 352.8 589.2 372.1 531.1 Z" stroke-width="4.2"/>
+    <path d="M427.9 531.1q19.3 58.1-27.9 108.9-47.2-50.8-27.9-108.9Z" stroke-width="4.2"/>
     <circle cx="400.0" cy="578.0" r="10" stroke-width="3.5"/>
-    <path d="M 358.6 527.4 Q 346.3 587.4 280.0 607.8 Q 264.5 540.3 310.3 499.6 Z" stroke-width="4.2"/>
+    <path d="M358.6 527.4q-12.3 60-78.6 80.4-15.5-67.5 30.3-108.2Z" stroke-width="4.2"/>
     <circle cx="311.0" cy="554.2" r="10" stroke-width="3.5"/>
-    <path d="M 300.4 489.7 Q 259.7 535.5 192.2 520.0 Q 212.6 453.7 272.6 441.4 Z" stroke-width="4.2"/>
+    <path d="M300.4 489.7q-40.7 45.8-108.2 30.3 20.4-66.3 80.4-78.6Z" stroke-width="4.2"/>
     <circle cx="245.8" cy="489.0" r="10" stroke-width="3.5"/>
-    <path d="M 268.9 427.9 Q 210.8 447.2 160.0 400.0 Q 210.8 352.8 268.9 372.1 Z" stroke-width="4.2"/>
+    <path d="M268.9 427.9q-58.1 19.3-108.9-27.9 50.8-47.2 108.9-27.9Z" stroke-width="4.2"/>
     <circle cx="222.0" cy="400.0" r="10" stroke-width="3.5"/>
-    <path d="M 272.6 358.6 Q 212.6 346.3 192.2 280.0 Q 259.7 264.5 300.4 310.3 Z" stroke-width="4.2"/>
+    <path d="M272.6 358.6q-60-12.3-80.4-78.6 67.5-15.5 108.2 30.3Z" stroke-width="4.2"/>
     <circle cx="245.8" cy="311.0" r="10" stroke-width="3.5"/>
-    <path d="M 310.3 300.4 Q 264.5 259.7 280.0 192.2 Q 346.3 212.6 358.6 272.6 Z" stroke-width="4.2"/>
+    <path d="M310.3 300.4q-45.8-40.7-30.3-108.2 66.3 20.4 78.6 80.4Z" stroke-width="4.2"/>
     <circle cx="311.0" cy="245.8" r="10" stroke-width="3.5"/>
-    <path d="M 372.1 268.9 Q 352.8 210.8 400.0 160.0 Q 447.2 210.8 427.9 268.9 Z" stroke-width="4.2"/>
+    <path d="M372.1 268.9q-19.3-58.1 27.9-108.9 47.2 50.8 27.9 108.9Z" stroke-width="4.2"/>
     <circle cx="400.0" cy="222.0" r="10" stroke-width="3.5"/>
-    <path d="M 441.4 272.6 Q 453.7 212.6 520.0 192.2 Q 535.5 259.7 489.7 300.4 Z" stroke-width="4.2"/>
+    <path d="M441.4 272.6q12.3-60 78.6-80.4 15.5 67.5-30.3 108.2Z" stroke-width="4.2"/>
     <circle cx="489.0" cy="245.8" r="10" stroke-width="3.5"/>
-    <path d="M 499.6 310.3 Q 540.3 264.5 607.8 280.0 Q 587.4 346.3 527.4 358.6 Z" stroke-width="4.2"/>
+    <path d="M499.6 310.3q40.7-45.8 108.2-30.3-20.4 66.3-80.4 78.6Z" stroke-width="4.2"/>
     <circle cx="554.2" cy="311.0" r="10" stroke-width="3.5"/>
     <circle cx="400" cy="400" r="134" stroke-width="5.5"/>
     <polygon points="477.6,391.8 528.0,400.0 477.6,408.2" stroke-width="3.5"/>

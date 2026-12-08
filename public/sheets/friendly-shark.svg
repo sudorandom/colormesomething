@@ -20,7 +20,7 @@
     <!-- Near pectoral fin -->
     <path d="M326 346 C312 398 286 438 260 432 C240 424 252 374 282 338 C294 326 328 332 326 346 Z"/>
     <!-- 3 Gill slits -->
-    <path d="M352 286 Q344 306 352 324 M368 286 Q360 306 368 324 M384 288 Q376 306 384 322" fill="none" stroke-width="6"/>
+    <path d="M352 286q-8 20 0 38M368 286q-8 20 0 38M384 288q-8 18 0 34" fill="none" stroke-width="6"/>
     <!-- Friendly eye & nostril -->
     <circle cx="446" cy="284" r="13" fill="#18181B"/>
     <circle cx="450" cy="279" r="4.5" fill="#FFFFFF" stroke="none"/>

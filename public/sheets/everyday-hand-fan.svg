@@ -3,7 +3,7 @@
   <g fill="#FFFFFF" stroke="#18181B" stroke-width="7" stroke-linecap="round" stroke-linejoin="round">
     <path d="M300 450 L70 230 Q300 20 530 230 Z"/>
     <path d="M300 450 L150 170 M300 450 L245 133 M300 450 L355 133 M300 450 L450 170" fill="none"/>
-    <path d="M105 263 Q300 80 495 263" fill="none"/>
+    <path d="M105 263q195-183 390 0" fill="none"/>
     <circle cx="300" cy="450" r="18"/>
   </g>
 </svg>

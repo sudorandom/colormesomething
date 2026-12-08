@@ -94,7 +94,7 @@
       <line x1="580" y1="690" x2="568" y2="740" stroke-width="4"/>
       <line x1="665" y1="690" x2="653" y2="740" stroke-width="4"/>
       <rect x="388" y="148" width="16" height="334" stroke-width="5"/>
-      <path d="M 404 152 Q 465 138 515 162 Q 465 186 404 182 Z" stroke-width="4.5"/>
+      <path d="M404 152q61-14 111 10-50 24-111 20Z" stroke-width="4.5"/>
       <line x1="452" y1="152" x2="452" y2="178" stroke-width="4"/>
       <path d="M 408 190 Q 560 310 594 468 L 408 468 Z" stroke-width="6"/>
       <path d="M 408 272 L 496 272" stroke-width="4.5"/>

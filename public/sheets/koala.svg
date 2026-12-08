@@ -27,9 +27,9 @@
     <!-- Classic big oval koala nose (unfilled white for coloring) -->
     <ellipse cx="284" cy="242" rx="22" ry="30" transform="rotate(-4 284 242)"/>
     <!-- Cute happy sleepy eyes -->
-    <path d="M214 226 Q230 212 246 226" fill="none"/>
-    <path d="M316 220 Q332 206 348 220" fill="none"/>
+    <path d="M214 226q16-14 32 0" fill="none"/>
+    <path d="M316 220q16-14 32 0" fill="none"/>
     <!-- Sweet smile -->
-    <path d="M266 282 Q284 296 304 280" fill="none"/>
+    <path d="M266 282q18 14 38-2" fill="none"/>
   </g>
 </svg>

@@ -66,7 +66,7 @@
       <circle cx="206" cy="540" r="10" stroke-width="3.6"/>
       <circle cx="224" cy="588" r="10" stroke-width="3.6"/>
       <circle cx="266" cy="622" r="10" stroke-width="3.6"/>
-      <path d="M 388 312 Q 354 232 308 214" fill="none" stroke-width="5"/>
+      <path d="M388 312q-34-80-80-98" fill="none" stroke-width="5"/>
       <circle cx="304" cy="212" r="10" stroke-width="4.2"/>
       <path d="M 400 374 C 464 224 628 196 676 278 C 700 336 650 448 540 458 L 400 434 Z" stroke-width="6.5"/>
       <path d="M 424 366 C 478 254 604 234 640 296 C 656 342 614 422 530 432 L 424 414 Z" stroke-width="4.5"/>
@@ -86,7 +86,7 @@
       <circle cx="594" cy="540" r="10" stroke-width="3.6"/>
       <circle cx="576" cy="588" r="10" stroke-width="3.6"/>
       <circle cx="534" cy="622" r="10" stroke-width="3.6"/>
-      <path d="M 412 312 Q 446 232 492 214" fill="none" stroke-width="5"/>
+      <path d="M412 312q34-80 80-98" fill="none" stroke-width="5"/>
       <circle cx="496" cy="212" r="10" stroke-width="4.2"/>
       <ellipse cx="400" cy="468" rx="22" ry="128" stroke-width="6"/>
       <line x1="378" y1="410" x2="422" y2="410" stroke-width="4"/>

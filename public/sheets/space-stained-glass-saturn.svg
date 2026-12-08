@@ -110,12 +110,12 @@
       <circle cx="0" cy="0" r="118" stroke-width="6.5"/>
       <clipPath id="saturnClip"><circle cx="0" cy="0" r="115"/></clipPath>
       <g clip-path="url(#saturnClip)" fill="none">
-        <path d="M -130 -76 Q 0 -54 130 -76" stroke-width="4.5"/>
-        <path d="M -130 -44 Q 0 -22 130 -44" stroke-width="4.5"/>
-        <path d="M -130 -14 Q 0 8 130 -14" stroke-width="4.5"/>
-        <path d="M -130 18 Q 0 40 130 18" stroke-width="4.5"/>
-        <path d="M -130 50 Q 0 72 130 50" stroke-width="4.5"/>
-        <path d="M -130 82 Q 0 104 130 82" stroke-width="4.5"/>
+        <path d="M-130-76q130 22 260 0" stroke-width="4.5"/>
+        <path d="M-130-44q130 22 260 0" stroke-width="4.5"/>
+        <path d="M-130-14q130 22 260 0" stroke-width="4.5"/>
+        <path d="M-130 18q130 22 260 0" stroke-width="4.5"/>
+        <path d="M-130 50q130 22 260 0" stroke-width="4.5"/>
+        <path d="M-130 82q130 22 260 0" stroke-width="4.5"/>
         <line x1="-52" y1="-120" x2="-52" y2="-44" stroke-width="4"/>
         <line x1="48" y1="-120" x2="48" y2="-44" stroke-width="4"/>
         <line x1="0" y1="-44" x2="0" y2="18" stroke-width="4"/>

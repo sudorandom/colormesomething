@@ -36,14 +36,14 @@
       <circle cx="484" cy="358" r="88" stroke-width="6.5"/>
       <circle cx="400" cy="252" r="92" stroke-width="6.5"/>
       <path d="M 314 226 A 92 92 0 0 1 486 226 C 476 266 450 264 440 242 C 428 278 398 282 388 248 C 374 274 344 272 338 242 C 326 254 318 244 314 226 Z" stroke-width="5"/>
-      <path d="M 402 128 Q 422 92 464 96" fill="none" stroke-width="5"/>
+      <path d="M402 128q20-36 62-32" fill="none" stroke-width="5"/>
       <circle cx="400" cy="154" r="34" stroke-width="5.5"/>
       <path d="M 218 394 L 582 394 C 570 508 498 564 400 564 C 302 564 230 508 218 394 Z" stroke-width="7"/>
-      <path d="M 284 394 Q 305 492 326 558" fill="none" stroke-width="4.5"/>
-      <path d="M 344 394 Q 355 492 366 558" fill="none" stroke-width="4.5"/>
-      <path d="M 400 394 Q 400 492 400 558" fill="none" stroke-width="4.5"/>
-      <path d="M 456 394 Q 445 492 434 558" fill="none" stroke-width="4.5"/>
-      <path d="M 516 394 Q 495 492 474 558" fill="none" stroke-width="4.5"/>
+      <path d="M284 394q21 98 42 164" fill="none" stroke-width="4.5"/>
+      <path d="M344 394q11 98 22 164" fill="none" stroke-width="4.5"/>
+      <path d="M400 394q0 98 0 164" fill="none" stroke-width="4.5"/>
+      <path d="M456 394q-11 98-22 164" fill="none" stroke-width="4.5"/>
+      <path d="M516 394q-21 98-42 164" fill="none" stroke-width="4.5"/>
       <rect x="374" y="564" width="52" height="84" stroke-width="6"/>
       <ellipse cx="400" cy="662" rx="124" ry="30" stroke-width="6.5"/>
     </g>

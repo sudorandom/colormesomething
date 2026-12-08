@@ -24,6 +24,6 @@
     <path d="M438 366 C454 374 472 370 482 358" fill="none"/>
     <!-- Cute little leaf perched on quills -->
     <path d="M226 180 C236 136 280 122 300 146 C288 174 256 190 226 180 Z"/>
-    <path d="M230 178 Q262 160 286 150" fill="none"/>
+    <path d="M230 178q32-18 56-28" fill="none"/>
   </g>
 </svg>

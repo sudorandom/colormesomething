@@ -29,7 +29,7 @@
     <circle cx="438" cy="269" r="4.5" fill="#FFFFFF" stroke="none"/>
     <circle cx="484" cy="278" r="13" fill="#18181B"/>
     <circle cx="488" cy="273" r="4.5" fill="#FFFFFF" stroke="none"/>
-    <path d="M432 316 Q458 338 484 316" fill="none"/>
+    <path d="M432 316q26 22 52 0" fill="none"/>
     <ellipse cx="414" cy="304" rx="12" ry="7"/>
   </g>
 </svg>

@@ -16,7 +16,7 @@
     <!-- Thorax -->
     <ellipse cx="300" cy="252" rx="34" ry="44"/>
     <!-- Tiny cute antennae -->
-    <path d="M282 152 Q268 122 252 120 M318 152 Q332 122 348 120" fill="none" stroke-width="6"/>
+    <path d="M282 152q-14-30-30-32M318 152q14-30 30-32" fill="none" stroke-width="6"/>
     <!-- Cute smiling dragonfly head with big compound eyes -->
     <ellipse cx="300" cy="184" rx="44" ry="38"/>
     <ellipse cx="260" cy="176" rx="26" ry="30" transform="rotate(-14 260 176)"/>
@@ -25,6 +25,6 @@
     <circle cx="268" cy="172" r="3.5" fill="#FFFFFF" stroke="none"/>
     <circle cx="336" cy="176" r="11" fill="#18181B"/>
     <circle cx="340" cy="172" r="3.5" fill="#FFFFFF" stroke="none"/>
-    <path d="M284 202 Q300 214 316 202" fill="none"/>
+    <path d="M284 202q16 12 32 0" fill="none"/>
   </g>
 </svg>

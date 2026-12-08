@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" width="600" height="600">
   <g fill="#FFFFFF" stroke="#18181B" stroke-width="7.5" stroke-linecap="round" stroke-linejoin="round">
     <!-- Back dorsal ridges -->
-    <path d="M298 176 Q275 162 288 198 M274 218 Q250 206 264 242 M248 264 Q224 256 238 292 M214 308 Q190 302 204 336 M174 342 Q154 336 164 366"/>
+    <path d="M298 176q-23-14-10 22M274 218q-24-12-10 24M248 264q-24-8-10 28M214 308q-24-6-10 28M174 342q-20-6-10 24"/>
     <!-- Far hind leg -->
     <path d="M292 390 C328 398 340 434 334 468 L354 470 C368 472 372 496 354 498 L296 498 C286 498 286 476 292 462 L286 410 Z"/>
     <path d="M342 478 C348 484 348 492 342 498 M326 480 C332 486 332 493 326 498" fill="none"/>
@@ -28,7 +28,7 @@
     <path d="M424 210 L432 224 L442 211 M454 210 L462 223 L470 207"/>
     <!-- Nostril & eyebrow -->
     <ellipse cx="484" cy="146" rx="6" ry="4" transform="rotate(-15 484 146)" fill="#18181B"/>
-    <path d="M362 126 Q384 116 404 128" fill="none"/>
+    <path d="M362 126q22-10 42 2" fill="none"/>
     <!-- Eye -->
     <circle cx="384" cy="154" r="15" fill="#18181B"/>
     <circle cx="389" cy="148" r="5" fill="#FFFFFF" stroke="none"/>

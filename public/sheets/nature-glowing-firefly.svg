@@ -27,6 +27,6 @@
     <circle cx="422" cy="247" r="4" fill="#FFFFFF" stroke="none"/>
     <circle cx="462" cy="256" r="12" fill="#18181B"/>
     <circle cx="466" cy="251" r="4" fill="#FFFFFF" stroke="none"/>
-    <path d="M418 292 Q442 310 464 292" fill="none"/>
+    <path d="M418 292q24 18 46 0" fill="none"/>
   </g>
 </svg>

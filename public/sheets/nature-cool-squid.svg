@@ -21,7 +21,7 @@
     <circle cx="328" cy="212" r="11"/>
     <circle cx="294" cy="242" r="9"/>
     <!-- Mantle collar line -->
-    <path d="M228 286 Q300 308 372 286" fill="none"/>
+    <path d="M228 286q72 22 144 0" fill="none"/>
     <!-- Big expressive squid eyes & happy smile -->
     <circle cx="262" cy="322" r="22"/>
     <circle cx="266" cy="322" r="11" fill="#18181B"/>
@@ -29,6 +29,6 @@
     <circle cx="338" cy="322" r="22"/>
     <circle cx="342" cy="322" r="11" fill="#18181B"/>
     <circle cx="346" cy="317" r="4" fill="#FFFFFF" stroke="none"/>
-    <path d="M286 350 Q300 362 314 350" fill="none"/>
+    <path d="M286 350q14 12 28 0" fill="none"/>
   </g>
 </svg>
