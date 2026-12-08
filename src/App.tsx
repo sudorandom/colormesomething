@@ -3614,16 +3614,14 @@ export function App() {
   ]);
 
   const toggleSoundEnabled = useCallback(() => {
-    setSoundEnabled((prev) => {
-      const next = !prev;
-      instrumentSound.setEnabled(next);
-      if (next) {
-        instrumentSound.playToolSelectSound(activeDockTool);
-      }
-      showToast(next ? 'Instrument sounds: ON' : 'Instrument sounds: OFF');
-      return next;
-    });
-  }, [activeDockTool, showToast]);
+    const next = !soundEnabled;
+    setSoundEnabled(next);
+    instrumentSound.setEnabled(next);
+    if (next) {
+      instrumentSound.playToolSelectSound(activeDockTool);
+    }
+    showToast(next ? 'Instrument sounds: ON' : 'Instrument sounds: OFF');
+  }, [soundEnabled, activeDockTool, showToast]);
 
   const currentSheet = resolveSheetById(artwork.sheetId);
   const activeSavedItem = useMemo(

@@ -26,8 +26,8 @@ export interface StrokeAcousticTargets {
 }
 
 const MASTER_GAIN_LEVEL = 0.56;
-/** Global linear gain reduction applied to all freehand brush stroke & touchdown sounds (~-7 dB). */
-export const BRUSH_VOLUME_SCALE = 0.45;
+/** Global linear gain reduction applied to all freehand brush stroke & touchdown sounds (~-5 dB). */
+export const BRUSH_VOLUME_SCALE = 0.55;
 
 function clamp(v: number, min: number, max: number): number {
   return v < min ? min : v > max ? max : v;
@@ -225,8 +225,6 @@ class InstrumentSoundEngine {
   private noiseBuffer: AudioBuffer | null = null;
   private grainModBuffer: AudioBuffer | null = null;
   private activeVoice: ActiveStrokeVoice | null = null;
-  private pendingBufferTimer: ReturnType<typeof setTimeout> | null = null;
-  private pendingStrokeTimer: ReturnType<typeof setTimeout> | null = null;
   private enabled: boolean = readSoundPreference();
   private lastSelectSoundAt = 0;
   private lastHistorySoundAt = 0;
@@ -240,9 +238,12 @@ class InstrumentSoundEngine {
     writeSoundPreference(next);
     if (!next) {
       this.endStroke();
+    } else {
+      this.ensureContext();
     }
     if (this.masterGain && this.ctx) {
       const now = this.ctx.currentTime;
+      this.masterGain.gain.cancelScheduledValues(now);
       this.masterGain.gain.setTargetAtTime(next ? MASTER_GAIN_LEVEL : 0, now, 0.02);
     }
   }
@@ -256,7 +257,7 @@ class InstrumentSoundEngine {
       (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!AudioCtx) return null;
 
-    if (!this.ctx) {
+    if (!this.ctx || this.ctx.state === 'closed') {
       try {
         const ctx = new AudioCtx();
         const warmth = ctx.createBiquadFilter();
@@ -282,25 +283,16 @@ class InstrumentSoundEngine {
         this.ctx = ctx;
         this.warmthFilter = warmth;
         this.masterGain = master;
-        // Build procedural noise buffers asynchronously after frame 0 so the first stroke never stalls pointerdown
-        if (this.pendingBufferTimer === null) {
-          this.pendingBufferTimer = setTimeout(() => {
-            this.pendingBufferTimer = null;
-            if (!this.ctx || !this.enabled) return;
-            if (!this.noiseBuffer) {
-              this.noiseBuffer = this.buildPaperNoiseBuffer(this.ctx);
-            }
-            if (!this.grainModBuffer) {
-              this.grainModBuffer = this.buildOrganicGrainModBuffer(this.ctx);
-            }
-          }, 0);
-        }
+        // Build compact procedural buffers synchronously (<1ms) so the very first gesture
+        // unlocks Web Audio and plays immediately on Safari, Chrome, and Firefox.
+        this.noiseBuffer = this.buildPaperNoiseBuffer(ctx);
+        this.grainModBuffer = this.buildOrganicGrainModBuffer(ctx);
       } catch {
         return null;
       }
     }
 
-    if (this.ctx.state === 'suspended') {
+    if (this.ctx.state !== 'running') {
       void this.ctx.resume().catch(() => {
         // Autoplay policies may still block until next gesture
       });
@@ -310,11 +302,35 @@ class InstrumentSoundEngine {
   }
 
   /**
-   * Builds a 2-second seamless pink-tilted paper-grain noise buffer with irregular fiber texture.
-   * Normalized cleanly so bandpass voices remain present and organic without stalling mobile pointerdown.
+   * Executes a one-shot audio cue immediately when the AudioContext is running,
+   * or right after `resume()` resolves so the first click on web is never silently dropped.
+   */
+  private withRunningContext(play: (ctx: AudioContext) => void): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.warmthFilter) return;
+    if (ctx.state === 'running') {
+      play(ctx);
+      return;
+    }
+    void ctx
+      .resume()
+      .then(() => {
+        if (!this.enabled || this.ctx !== ctx || !this.warmthFilter || ctx.state !== 'running') {
+          return;
+        }
+        play(ctx);
+      })
+      .catch(() => {
+        // Ignore browser autoplay rejection
+      });
+  }
+
+  /**
+   * Builds a 1.2-second seamless pink-tilted paper-grain noise buffer with irregular fiber texture.
+   * Fast enough (<1ms) to construct synchronously on the first user gesture without stalling pointerdown.
    */
   private buildPaperNoiseBuffer(ctx: AudioContext): AudioBuffer {
-    const durationSec = 2.0;
+    const durationSec = 1.2;
     const length = Math.floor(ctx.sampleRate * durationSec);
     const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
     const data = buffer.getChannelData(0);
@@ -379,7 +395,7 @@ class InstrumentSoundEngine {
    * paper-tooth amplitude organically instead of a mechanical periodic sine LFO.
    */
   private buildOrganicGrainModBuffer(ctx: AudioContext): AudioBuffer {
-    const durationSec = 1.5;
+    const durationSec = 1.0;
     const length = Math.floor(ctx.sampleRate * durationSec);
     const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
     const data = buffer.getChannelData(0);
@@ -502,21 +518,6 @@ class InstrumentSoundEngine {
     const ctx = this.ensureContext();
     if (!ctx || !this.warmthFilter) return;
 
-    if (!this.noiseBuffer || !this.grainModBuffer) {
-      this.pendingStrokeTimer = setTimeout(() => {
-        this.pendingStrokeTimer = null;
-        if (!this.ctx || !this.enabled) return;
-        if (!this.noiseBuffer) {
-          this.noiseBuffer = this.buildPaperNoiseBuffer(this.ctx);
-        }
-        if (!this.grainModBuffer) {
-          this.grainModBuffer = this.buildOrganicGrainModBuffer(this.ctx);
-        }
-        this.startStrokeVoice(this.ctx, tool, brushSize, pressure);
-      }, 0);
-      return;
-    }
-
     this.startStrokeVoice(ctx, tool, brushSize, pressure);
   }
 
@@ -622,6 +623,9 @@ class InstrumentSoundEngine {
     const voice = this.activeVoice;
     const ctx = this.ctx;
     if (!voice || !ctx || !this.enabled) return;
+    if (ctx.state !== 'running') {
+      void ctx.resume().catch(() => {});
+    }
 
     const now = ctx.currentTime;
     const rawSpeed = Math.max(0, speedPxPerSec);
@@ -685,10 +689,6 @@ class InstrumentSoundEngine {
    * Smoothly fades out and disposes the active stroke voice on pointerup / cancel.
    */
   endStroke(): void {
-    if (this.pendingStrokeTimer !== null) {
-      clearTimeout(this.pendingStrokeTimer);
-      this.pendingStrokeTimer = null;
-    }
     const voice = this.activeVoice;
     if (!voice) return;
     this.activeVoice = null;
@@ -729,57 +729,58 @@ class InstrumentSoundEngine {
    * Plays a gentle, organically varied paint-drop + soft watercolor paper-soak sound for Fill Bucket.
    */
   playFillSound(opacity = 1): void {
-    const ctx = this.ensureContext();
-    if (!ctx || !this.warmthFilter || !this.noiseBuffer) return;
+    this.withRunningContext((ctx) => {
+      if (!this.warmthFilter || !this.noiseBuffer) return;
 
-    const now = ctx.currentTime;
-    const pitchJitter = randRange(0.88, 1.13);
-    const durJitter = randRange(0.86, 1.16);
-    const opScale = (0.72 + 0.28 * clamp(opacity, 0.1, 1)) * randRange(0.9, 1.1);
+      const now = ctx.currentTime;
+      const pitchJitter = randRange(0.88, 1.13);
+      const durJitter = randRange(0.86, 1.16);
+      const opScale = (0.72 + 0.28 * clamp(opacity, 0.1, 1)) * randRange(0.9, 1.1);
 
-    // 1. Soft liquid paint drop ("ploop") rising smoothly in pitch
-    const osc = ctx.createOscillator();
-    osc.type = 'sine';
-    const startFreq = 265 * pitchJitter;
-    const endFreq = randRange(500, 580) * pitchJitter;
-    osc.frequency.setValueAtTime(startFreq, now);
-    osc.frequency.exponentialRampToValueAtTime(endFreq, now + 0.082 * durJitter);
+      // 1. Soft liquid paint drop ("ploop") rising smoothly in pitch
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      const startFreq = 265 * pitchJitter;
+      const endFreq = randRange(500, 580) * pitchJitter;
+      osc.frequency.setValueAtTime(startFreq, now);
+      osc.frequency.exponentialRampToValueAtTime(endFreq, now + 0.082 * durJitter);
 
-    const dropGain = ctx.createGain();
-    dropGain.gain.setValueAtTime(0.0001, now);
-    dropGain.gain.linearRampToValueAtTime(0.24 * opScale, now + 0.01);
-    dropGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.135 * durJitter);
+      const dropGain = ctx.createGain();
+      dropGain.gain.setValueAtTime(0.0001, now);
+      dropGain.gain.linearRampToValueAtTime(0.24 * opScale, now + 0.01);
+      dropGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.135 * durJitter);
 
-    osc.connect(dropGain);
-    dropGain.connect(this.warmthFilter);
-    osc.start(now);
-    osc.stop(now + 0.15 * durJitter);
+      osc.connect(dropGain);
+      dropGain.connect(this.warmthFilter);
+      osc.start(now);
+      osc.stop(now + 0.15 * durJitter);
 
-    // 2. Soft watery wash puff (paint spreading across paper fibers)
-    const wash = ctx.createBufferSource();
-    wash.buffer = this.noiseBuffer;
-    wash.playbackRate.setValueAtTime(randRange(0.86, 1.18), now);
+      // 2. Soft watery wash puff (paint spreading across paper fibers)
+      const wash = ctx.createBufferSource();
+      wash.buffer = this.noiseBuffer;
+      wash.playbackRate.setValueAtTime(randRange(0.86, 1.18), now);
 
-    const washFilter = ctx.createBiquadFilter();
-    washFilter.type = 'bandpass';
-    washFilter.frequency.setValueAtTime(randRange(1020, 1380) * pitchJitter, now);
-    washFilter.frequency.exponentialRampToValueAtTime(
-      randRange(620, 820) * pitchJitter,
-      now + 0.13 * durJitter,
-    );
-    washFilter.Q.setValueAtTime(randRange(1.15, 1.65), now);
+      const washFilter = ctx.createBiquadFilter();
+      washFilter.type = 'bandpass';
+      washFilter.frequency.setValueAtTime(randRange(1020, 1380) * pitchJitter, now);
+      washFilter.frequency.exponentialRampToValueAtTime(
+        randRange(620, 820) * pitchJitter,
+        now + 0.13 * durJitter,
+      );
+      washFilter.Q.setValueAtTime(randRange(1.15, 1.65), now);
 
-    const washGain = ctx.createGain();
-    washGain.gain.setValueAtTime(0.0001, now);
-    washGain.gain.linearRampToValueAtTime(0.18 * opScale, now + 0.015);
-    washGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.145 * durJitter);
+      const washGain = ctx.createGain();
+      washGain.gain.setValueAtTime(0.0001, now);
+      washGain.gain.linearRampToValueAtTime(0.18 * opScale, now + 0.015);
+      washGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.145 * durJitter);
 
-    wash.connect(washFilter);
-    washFilter.connect(washGain);
-    washGain.connect(this.warmthFilter);
+      wash.connect(washFilter);
+      washFilter.connect(washGain);
+      washGain.connect(this.warmthFilter);
 
-    const offset = Math.random() * Math.max(0.1, this.noiseBuffer.duration - 0.25);
-    wash.start(now, offset, 0.17 * durJitter);
+      const offset = Math.random() * Math.max(0.1, this.noiseBuffer.duration - 0.25);
+      wash.start(now, offset, 0.17 * durJitter);
+    });
   }
 
   /**
@@ -790,59 +791,60 @@ class InstrumentSoundEngine {
     if (nowMs - this.lastSelectSoundAt < 70) return;
     this.lastSelectSoundAt = nowMs;
 
-    const ctx = this.ensureContext();
-    if (!ctx || !this.warmthFilter || !this.noiseBuffer) return;
+    this.withRunningContext((ctx) => {
+      if (!this.warmthFilter || !this.noiseBuffer) return;
 
-    const now = ctx.currentTime;
-    const jitter = randRange(0.9, 1.11);
+      const now = ctx.currentTime;
+      const jitter = randRange(0.9, 1.11);
 
-    if (instrument === 'fill') {
-      const osc = ctx.createOscillator();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(410 * jitter, now);
-      osc.frequency.exponentialRampToValueAtTime(590 * jitter, now + 0.045);
+      if (instrument === 'fill') {
+        const osc = ctx.createOscillator();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(410 * jitter, now);
+        osc.frequency.exponentialRampToValueAtTime(590 * jitter, now + 0.045);
+        const gain = ctx.createGain();
+        gain.gain.setValueAtTime(0.0001, now);
+        gain.gain.linearRampToValueAtTime(0.11, now + 0.006);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.068);
+        osc.connect(gain);
+        gain.connect(this.warmthFilter);
+        osc.start(now);
+        osc.stop(now + 0.08);
+        return;
+      }
+
+      const src = ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      src.playbackRate.setValueAtTime(randRange(0.9, 1.12), now);
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
       const gain = ctx.createGain();
+
+      const cfg: Record<
+        Exclude<SoundInstrumentId, 'fill'>,
+        { freq: number; q: number; dur: number; peak: number }
+      > = {
+        pencil: { freq: 2400, q: 2.9, dur: 0.024, peak: 0.12 },
+        pen: { freq: 1800, q: 2.3, dur: 0.02, peak: 0.06 },
+        marker: { freq: 1450, q: 2.3, dur: 0.03, peak: 0.13 },
+        crayon: { freq: 680, q: 1.9, dur: 0.032, peak: 0.08 },
+        eraser: { freq: 420, q: 1.7, dur: 0.034, peak: 0.13 },
+      };
+
+      const { freq, q, dur, peak } = cfg[instrument];
+      filter.frequency.setValueAtTime(freq * jitter, now);
+      filter.Q.setValueAtTime(q * randRange(0.9, 1.12), now);
+
       gain.gain.setValueAtTime(0.0001, now);
-      gain.gain.linearRampToValueAtTime(0.11, now + 0.006);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.068);
-      osc.connect(gain);
+      gain.gain.linearRampToValueAtTime(peak * randRange(0.9, 1.1), now + 0.004);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+
+      src.connect(filter);
+      filter.connect(gain);
       gain.connect(this.warmthFilter);
-      osc.start(now);
-      osc.stop(now + 0.08);
-      return;
-    }
-
-    const src = ctx.createBufferSource();
-    src.buffer = this.noiseBuffer;
-    src.playbackRate.setValueAtTime(randRange(0.9, 1.12), now);
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'bandpass';
-    const gain = ctx.createGain();
-
-    const cfg: Record<
-      Exclude<SoundInstrumentId, 'fill'>,
-      { freq: number; q: number; dur: number; peak: number }
-    > = {
-      pencil: { freq: 2400, q: 2.9, dur: 0.024, peak: 0.12 },
-      pen: { freq: 1800, q: 2.3, dur: 0.02, peak: 0.06 },
-      marker: { freq: 1450, q: 2.3, dur: 0.03, peak: 0.13 },
-      crayon: { freq: 680, q: 1.9, dur: 0.032, peak: 0.08 },
-      eraser: { freq: 420, q: 1.7, dur: 0.034, peak: 0.13 },
-    };
-
-    const { freq, q, dur, peak } = cfg[instrument];
-    filter.frequency.setValueAtTime(freq * jitter, now);
-    filter.Q.setValueAtTime(q * randRange(0.9, 1.12), now);
-
-    gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(peak * randRange(0.9, 1.1), now + 0.004);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
-
-    src.connect(filter);
-    filter.connect(gain);
-    gain.connect(this.warmthFilter);
-    const offset = Math.random() * Math.max(0.1, this.noiseBuffer.duration - 0.1);
-    src.start(now, offset, dur + 0.015);
+      const offset = Math.random() * Math.max(0.1, this.noiseBuffer.duration - 0.1);
+      src.start(now, offset, dur + 0.015);
+    });
   }
 
   private playHistoryStepSound(direction: 'undo' | 'redo'): void {
@@ -850,60 +852,61 @@ class InstrumentSoundEngine {
     if (nowMs - this.lastHistorySoundAt < 40) return;
     this.lastHistorySoundAt = nowMs;
 
-    const ctx = this.ensureContext();
-    if (!ctx || !this.warmthFilter) return;
+    this.withRunningContext((ctx) => {
+      if (!this.warmthFilter) return;
 
-    const now = ctx.currentTime;
-    const jitter = randRange(0.95, 1.05);
-    const isUndo = direction === 'undo';
+      const now = ctx.currentTime;
+      const jitter = randRange(0.95, 1.05);
+      const isUndo = direction === 'undo';
 
-    // 1. Soft tonal step (gentle downward glide for undo, complementary upward lift for redo)
-    const osc = ctx.createOscillator();
-    osc.type = 'triangle';
-    const startFreq = (isUndo ? 420 : 310) * jitter;
-    const endFreq = (isUndo ? 280 : 460) * jitter;
-    osc.frequency.setValueAtTime(startFreq, now);
-    osc.frequency.exponentialRampToValueAtTime(endFreq, now + 0.072);
+      // 1. Soft tonal step (gentle downward glide for undo, complementary upward lift for redo)
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      const startFreq = (isUndo ? 420 : 310) * jitter;
+      const endFreq = (isUndo ? 280 : 460) * jitter;
+      osc.frequency.setValueAtTime(startFreq, now);
+      osc.frequency.exponentialRampToValueAtTime(endFreq, now + 0.072);
 
-    const toneFilter = ctx.createBiquadFilter();
-    toneFilter.type = 'lowpass';
-    toneFilter.frequency.setValueAtTime(1600, now);
+      const toneFilter = ctx.createBiquadFilter();
+      toneFilter.type = 'lowpass';
+      toneFilter.frequency.setValueAtTime(1600, now);
 
-    const toneGain = ctx.createGain();
-    toneGain.gain.setValueAtTime(0.0001, now);
-    toneGain.gain.linearRampToValueAtTime(0.095 * randRange(0.92, 1.08), now + 0.008);
-    toneGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.095);
+      const toneGain = ctx.createGain();
+      toneGain.gain.setValueAtTime(0.0001, now);
+      toneGain.gain.linearRampToValueAtTime(0.13 * randRange(0.92, 1.08), now + 0.008);
+      toneGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.095);
 
-    osc.connect(toneFilter);
-    toneFilter.connect(toneGain);
-    toneGain.connect(this.warmthFilter);
-    osc.start(now);
-    osc.stop(now + 0.11);
+      osc.connect(toneFilter);
+      toneFilter.connect(toneGain);
+      toneGain.connect(this.warmthFilter);
+      osc.start(now);
+      osc.stop(now + 0.11);
 
-    // 2. Subtle paper-flick brush transient (when procedural noise buffer is ready)
-    if (this.noiseBuffer) {
-      const flick = ctx.createBufferSource();
-      flick.buffer = this.noiseBuffer;
-      flick.playbackRate.setValueAtTime(randRange(0.92, 1.1), now);
+      // 2. Subtle paper-flick brush transient
+      if (this.noiseBuffer) {
+        const flick = ctx.createBufferSource();
+        flick.buffer = this.noiseBuffer;
+        flick.playbackRate.setValueAtTime(randRange(0.92, 1.1), now);
 
-      const flickFilter = ctx.createBiquadFilter();
-      flickFilter.type = 'bandpass';
-      flickFilter.frequency.setValueAtTime((isUndo ? 1450 : 880) * jitter, now);
-      flickFilter.frequency.exponentialRampToValueAtTime((isUndo ? 820 : 1550) * jitter, now + 0.045);
-      flickFilter.Q.setValueAtTime(1.8, now);
+        const flickFilter = ctx.createBiquadFilter();
+        flickFilter.type = 'bandpass';
+        flickFilter.frequency.setValueAtTime((isUndo ? 1450 : 880) * jitter, now);
+        flickFilter.frequency.exponentialRampToValueAtTime((isUndo ? 820 : 1550) * jitter, now + 0.045);
+        flickFilter.Q.setValueAtTime(1.8, now);
 
-      const flickGain = ctx.createGain();
-      flickGain.gain.setValueAtTime(0.0001, now);
-      flickGain.gain.linearRampToValueAtTime(0.062 * randRange(0.9, 1.1), now + 0.006);
-      flickGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.052);
+        const flickGain = ctx.createGain();
+        flickGain.gain.setValueAtTime(0.0001, now);
+        flickGain.gain.linearRampToValueAtTime(0.08 * randRange(0.9, 1.1), now + 0.006);
+        flickGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.052);
 
-      flick.connect(flickFilter);
-      flickFilter.connect(flickGain);
-      flickGain.connect(this.warmthFilter);
+        flick.connect(flickFilter);
+        flickFilter.connect(flickGain);
+        flickGain.connect(this.warmthFilter);
 
-      const offset = Math.random() * Math.max(0.1, this.noiseBuffer.duration - 0.15);
-      flick.start(now, offset, 0.065);
-    }
+        const offset = Math.random() * Math.max(0.1, this.noiseBuffer.duration - 0.15);
+        flick.start(now, offset, 0.065);
+      }
+    });
   }
 
   /** Plays a soft downward tonal + paper-flick cue when undoing a step. */
