@@ -55,6 +55,7 @@ import {
 import { SheetInfoPopover } from './SheetInfoPopover';
 import {
   computeThumbnailKey,
+  countArtworkOps,
   type SavedArtworkListItem,
 } from '../lib/storage';
 import {
@@ -69,13 +70,316 @@ import {
 } from '../types/sheets';
 
 export type GalleryTab = 'sheets' | 'saved';
+export type SavedBookLayout = 'grid' | 'collage';
 
 export interface GalleryViewState {
   tab: GalleryTab;
   category: SheetCategory;
   searchQuery: string;
   scrollTop: number;
+  savedLayout?: SavedBookLayout;
 }
+
+export type CollageFastenerKind = 'magnet' | 'double-magnet' | 'tape';
+
+export interface CollagePagePose {
+  rotateDeg: number;
+  offsetX: number;
+  offsetY: number;
+  zIndex: number;
+  widthPx: number;
+  fastener: CollageFastenerKind;
+  fastenerColor: string;
+  secondaryFastenerColor: string;
+  fastenerOffsetPct: number;
+  tapeAngleDeg: number;
+}
+
+export const COLLAGE_MIN_WIDTH_PX = 146;
+export const COLLAGE_MAX_WIDTH_PX = 276;
+
+export interface PlacedCollagePage {
+  x: number;
+  y: number;
+  width: number;
+  estimatedHeight: number;
+  pose: CollagePagePose;
+}
+
+export interface FridgeCollageLayout {
+  items: PlacedCollagePage[];
+  totalHeight: number;
+}
+
+/**
+ * Places coloring pages across a 2D refrigerator door using a continuous left-hugging
+ * skyline packer so pages pack tightly without splitting into left/right islands or
+ * leaving vertical columns of empty space, while avoiding uniform horizontal rows.
+ */
+export function computeFridgeCollageLayout(
+  entries: ReadonlyArray<{ id: string; pose: CollagePagePose; aspectRatio?: number }>,
+  containerWidth: number,
+): FridgeCollageLayout {
+  const safeW = Math.max(280, Math.round(Number.isFinite(containerWidth) ? containerWidth : 960));
+  if (entries.length === 0) return { items: [], totalHeight: 0 };
+
+  const isCompact = safeW < 640;
+  const scale = isCompact ? Math.max(0.56, Math.min(0.84, safeW / 660)) : 1;
+  const edgePad = isCompact ? 8 : 12;
+  const usableW = Math.max(160, safeW - edgePad * 2);
+
+  // Fine skyline buckets initialized with a gentle wave so top-edge pages sit organically askew
+  const BUCKETS = 96;
+  const skyline = new Float32Array(BUCKETS);
+  for (let b = 0; b < BUCKETS; b++) {
+    const t = b / (BUCKETS - 1);
+    skyline[b] = 16 + Math.sin(t * Math.PI * 3.1 + 0.6) * 8 + Math.cos(t * Math.PI * 5.7) * 4;
+  }
+
+  const xToBucket = (px: number) =>
+    Math.max(0, Math.min(BUCKETS - 1, Math.round(((px - edgePad) / usableW) * (BUCKETS - 1))));
+
+  const placed: PlacedCollagePage[] = [];
+  const gapX = isCompact ? 5 : 8;
+  const gapY = isCompact ? 6 : 8;
+  const maxTuck = isCompact ? 4 : 6;
+
+  for (let i = 0; i < entries.length; i++) {
+    const { id, pose, aspectRatio } = entries[i];
+    const ratio =
+      aspectRatio && Number.isFinite(aspectRatio)
+        ? Math.max(0.66, Math.min(1.52, aspectRatio))
+        : 0.96;
+
+    const width = Math.round(Math.min(usableW * 0.78, Math.max(96, pose.widthPx * scale)));
+    const estimatedHeight = Math.round(width / ratio);
+
+    let h = (2166136261 ^ Math.imul(i + 1, 2654435761)) >>> 0;
+    for (let k = 0; k < id.length; k++) {
+      h ^= id.charCodeAt(k);
+      h = Math.imul(h, 16777619) >>> 0;
+    }
+
+    const maxLeft = Math.max(edgePad, safeW - edgePad - width);
+    const spanX = maxLeft - edgePad;
+
+    // Continuous left-hugging candidates (never jumping across open space to the far right wall,
+    // which would split the fridge into left/right islands with an empty vertical channel).
+    const candidates: number[] = [edgePad];
+    if (spanX > 6) {
+      const recentStart = Math.max(0, placed.length - 16);
+      for (let pIdx = recentStart; pIdx < placed.length; pIdx++) {
+        const p = placed[pIdx];
+        const hugRight = p.x + p.width + gapX;
+        if (hugRight >= edgePad && hugRight <= maxLeft) {
+          candidates.push(hugRight);
+        }
+        // Slightly jittered alignment under an existing item breaks rigid vertical columns
+        const jitter = (((h ^ Math.imul(pIdx + 3, 1597334677)) >>> 0) % 21) - 10;
+        const underX = Math.max(edgePad, Math.min(maxLeft, p.x + jitter));
+        candidates.push(underX);
+      }
+      // Fine sweep catches low interior valleys opened after a small page
+      const sweepCount = 16;
+      for (let c = 1; c < sweepCount; c++) {
+        const cx = edgePad + (c / sweepCount) * spanX;
+        candidates.push(cx);
+      }
+    }
+
+    let bestX = edgePad;
+    let bestPeakY = Infinity;
+    let bestScore = Infinity;
+
+    for (let c = 0; c < candidates.length; c++) {
+      const cx = candidates[c];
+      const coreInset = width * 0.02;
+      const bStart = xToBucket(cx + coreInset);
+      const bEnd = Math.max(bStart, xToBucket(cx + width - coreInset));
+
+      let peakY = 0;
+      let sumY = 0;
+      for (let b = bStart; b <= bEnd; b++) {
+        const sy = skyline[b];
+        if (sy > peakY) peakY = sy;
+        sumY += sy;
+      }
+      const avgY = sumY / (bEnd - bStart + 1);
+      const voidPenalty = (peakY - avgY) * 0.75;
+
+      // Measure empty horizontal canyon to the left of this candidate at the same elevation;
+      // penalize strongly so pages hug their left neighbor instead of opening a middle trench.
+      const wallThreshold = peakY + 24;
+      const bLeftEdge = xToBucket(cx);
+      let leftWallBucket = 0;
+      for (let b = bLeftEdge - 1; b >= 0; b--) {
+        if (skyline[b] > wallThreshold) {
+          leftWallBucket = b;
+          break;
+        }
+      }
+      const leftGapPx = ((bLeftEdge - leftWallBucket) / (BUCKETS - 1)) * usableW;
+      const leftCanyonPenalty = leftGapPx > 22 ? leftGapPx * 0.7 : 0;
+
+      const hStep = Math.imul(h ^ Math.imul(c + 7, 1597334677), 1274126177) >>> 0;
+      const noisePx = (((hStep >>> 10) % 1000) / 1000) * (isCompact ? 8 : 12);
+      const score = peakY + voidPenalty + leftCanyonPenalty + noisePx;
+      if (score < bestScore) {
+        bestScore = score;
+        bestX = cx;
+        bestPeakY = peakY;
+      }
+    }
+
+    const tuckRoll = ((h >>> 12) % 1000) / 1000;
+    const tuck = bestPeakY > 55 ? Math.round(tuckRoll * maxTuck) : 0;
+    const y = Math.max(12, Math.round(bestPeakY - tuck));
+    const x = Math.round(bestX);
+
+    const inset = width * 0.03;
+    const bUpdateStart = xToBucket(x + inset);
+    const bUpdateEnd = Math.max(bUpdateStart, xToBucket(x + width - inset));
+    const nextFloor = y + estimatedHeight + gapY;
+    for (let b = bUpdateStart; b <= bUpdateEnd; b++) {
+      if (nextFloor > skyline[b]) skyline[b] = nextFloor;
+    }
+
+    placed.push({ x, y, width, estimatedHeight, pose });
+  }
+
+  let minLeft = Infinity;
+  let maxRight = -Infinity;
+  let maxBottom = 0;
+  for (const p of placed) {
+    if (p.x < minLeft) minLeft = p.x;
+    if (p.x + p.width > maxRight) maxRight = p.x + p.width;
+    if (p.y + p.estimatedHeight > maxBottom) maxBottom = p.y + p.estimatedHeight;
+  }
+  const groupW = maxRight - minLeft;
+  if (groupW < usableW) {
+    const shiftX = Math.round((safeW - groupW) * 0.5 - minLeft);
+    for (const p of placed) {
+      p.x += shiftX;
+    }
+  }
+
+  return {
+    items: placed,
+    totalHeight: Math.max(240, Math.round(maxBottom + 44)),
+  };
+}
+
+const FRIDGE_MAGNET_COLORS = [
+  '#E63946',
+  '#2563EB',
+  '#F59E0B',
+  '#10B981',
+  '#F97316',
+  '#8B5CF6',
+  '#EC4899',
+  '#06B6D4',
+] as const;
+
+const SKELETON_COLLAGE_OPS = [6, 48, 15, 92, 4, 34, 70, 10, 24, 58, 8, 84, 18, 40, 12, 62];
+
+/**
+ * Computes a deterministic, organic refrigerator-door pose for a coloring page in My Book's
+ * Collage view. Pages with more fills and strokes grow larger, with deterministic tilt,
+ * subtle placement jitter, and fridge magnets or masking tape holding them up.
+ */
+export function computeCollagePagePose(
+  id: string,
+  index: number,
+  opCount = 12,
+  range?: { minLogOps: number; maxLogOps: number },
+): CollagePagePose {
+  let h = (2166136261 ^ index) >>> 0;
+  for (let i = 0; i < id.length; i++) {
+    h ^= id.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  const u1 = ((h >>> 0) % 1000) / 1000;
+  const h2 = Math.imul(h ^ (h >>> 13), 1274126177) >>> 0;
+  const u2 = ((h2 >>> 0) % 1000) / 1000;
+  const h3 = Math.imul(h2 ^ (h2 >>> 15), 2246822519) >>> 0;
+  const u3 = ((h3 >>> 0) % 1000) / 1000;
+  const h4 = Math.imul(h3 ^ (h3 >>> 11), 3266489917) >>> 0;
+  const u4 = ((h4 >>> 0) % 1000) / 1000;
+
+  const baseSign = index % 2 === 0 ? -1 : 1;
+  const flipSign = (h3 & 7) === 0 ? -baseSign : baseSign;
+  const magnitude = 2.4 + u1 * 7.8;
+  const rotateDeg = Math.round(flipSign * magnitude * 10) / 10;
+  const offsetX = Math.round((u2 * 2 - 1) * 10);
+  const offsetY = Math.round((u3 * 2 - 1) * 12);
+  const zIndex = 1 + ((h3 >>> 4) % 5);
+
+  const safeOps = Number.isFinite(opCount) && opCount > 0 ? opCount : 0;
+  const logOps = Math.log1p(safeOps);
+  const absWeight = Math.min(1, logOps / Math.log1p(100));
+  const span = range ? range.maxLogOps - range.minLogOps : 0;
+  const relWeight =
+    span > 0.35
+      ? Math.max(0, Math.min(1, (logOps - range!.minLogOps) / span))
+      : absWeight;
+  const effortWeight = span > 0.35 ? absWeight * 0.52 + relWeight * 0.48 : absWeight;
+  const paperVariance = (u4 * 2 - 1) * 0.04;
+  const clampedWeight = Math.max(0, Math.min(1, effortWeight + paperVariance));
+  const widthPx = Math.round(
+    COLLAGE_MIN_WIDTH_PX + clampedWeight * (COLLAGE_MAX_WIDTH_PX - COLLAGE_MIN_WIDTH_PX),
+  );
+
+  const colorIdx = (h4 >>> 3) % FRIDGE_MAGNET_COLORS.length;
+  const secondColorIdx = (colorIdx + 1 + ((h4 >>> 9) % (FRIDGE_MAGNET_COLORS.length - 1))) %
+    FRIDGE_MAGNET_COLORS.length;
+  const fastenerRoll = (h4 >>> 14) % 100;
+  const fastener: CollageFastenerKind =
+    widthPx >= 230 && fastenerRoll < 60
+      ? 'double-magnet'
+      : fastenerRoll < 72
+        ? 'magnet'
+        : 'tape';
+  const fastenerOffsetPct = Math.round(((h2 >>> 10) % 21) - 10);
+  const tapeAngleDeg = Math.round((((h2 >>> 16) % 15) - 7) * 10) / 10;
+
+  return {
+    rotateDeg,
+    offsetX,
+    offsetY,
+    zIndex,
+    widthPx,
+    fastener,
+    fastenerColor: FRIDGE_MAGNET_COLORS[colorIdx],
+    secondaryFastenerColor: FRIDGE_MAGNET_COLORS[secondColorIdx],
+    fastenerOffsetPct,
+    tapeAngleDeg,
+  };
+}
+
+const CollageIcon: React.FC<{ size?: number }> = ({ size = 14 }) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <rect x="4" y="5" width="11" height="13" rx="1.8" transform="rotate(-9 9.5 11.5)" />
+    <rect
+      x="10"
+      y="6.5"
+      width="10.5"
+      height="12.5"
+      rx="1.8"
+      fill="var(--saved-layout-icon-bg, var(--surface))"
+      transform="rotate(9 15.25 12.75)"
+    />
+  </svg>
+);
 
 const PokeballIcon: React.FC<{ size?: number }> = ({ size = 14 }) => (
   <svg
@@ -306,19 +610,208 @@ const SheetThumbImg: React.FC<{
  * On cache miss (legacy saves or freshly imported logs), lazily replays once when scrolled
  * within 1-2 rows of the visible modal viewport and caches it back to IndexedDB.
  */
+export interface TrimRect {
+  sx: number;
+  sy: number;
+  sw: number;
+  sh: number;
+}
+
+const TRIM_WHITE_THRESHOLD = 245;
+const TRIM_MARGIN_RATIO = 0.045;
+const TRIM_MIN_ASPECT = 0.62;
+const TRIM_MAX_ASPECT = 1.55;
+
+/**
+ * Finds the tight bounding box around non-white artwork pixels in an RGBA buffer,
+ * adding a slim uniform paper margin (~4.5%) and clamping extreme aspect ratios so
+ * fridge collage pages show bold artwork without excessive white borders.
+ * Returns `null` if the image is blank or already tightly framed.
+ */
+export function computeTrimmedArtworkRect(
+  rgba: Uint8ClampedArray,
+  width: number,
+  height: number,
+): TrimRect | null {
+  if (width <= 8 || height <= 8) return null;
+
+  let minX = width;
+  let minY = height;
+  let maxX = -1;
+  let maxY = -1;
+
+  for (let y = 0; y < height; y++) {
+    const rowOff = y * width * 4;
+    for (let x = 0; x < width; x++) {
+      const off = rowOff + x * 4;
+      const a = rgba[off + 3];
+      if (a <= 10) continue;
+      if (
+        rgba[off] < TRIM_WHITE_THRESHOLD ||
+        rgba[off + 1] < TRIM_WHITE_THRESHOLD ||
+        rgba[off + 2] < TRIM_WHITE_THRESHOLD
+      ) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+
+  if (maxX < minX || maxY < minY) return null;
+
+  const contentW = maxX - minX + 1;
+  const contentH = maxY - minY + 1;
+  const pad = Math.max(3, Math.round(Math.max(contentW, contentH) * TRIM_MARGIN_RATIO));
+
+  let x0 = Math.max(0, minX - pad);
+  let y0 = Math.max(0, minY - pad);
+  let x1 = Math.min(width, maxX + 1 + pad);
+  let y1 = Math.min(height, maxY + 1 + pad);
+
+  let sw = x1 - x0;
+  let sh = y1 - y0;
+
+  // Gently clamp extreme aspect ratios so very thin scribbles still read as paper sheets
+  const aspect = sw / Math.max(1, sh);
+  if (aspect < TRIM_MIN_ASPECT) {
+    const targetW = Math.min(width, Math.round(sh * TRIM_MIN_ASPECT));
+    const cx = (x0 + x1) * 0.5;
+    x0 = Math.max(0, Math.min(width - targetW, Math.round(cx - targetW * 0.5)));
+    sw = targetW;
+  } else if (aspect > TRIM_MAX_ASPECT) {
+    const targetH = Math.min(height, Math.round(sw / TRIM_MAX_ASPECT));
+    const cy = (y0 + y1) * 0.5;
+    y0 = Math.max(0, Math.min(height - targetH, Math.round(cy - targetH * 0.5)));
+    sh = targetH;
+  }
+
+  if (sw >= width * 0.94 && sh >= height * 0.94) return null;
+  return { sx: x0, sy: y0, sw, sh };
+}
+
+const trimmedThumbCache = new Map<string, string>();
+const MAX_TRIMMED_THUMB_CACHE = 160;
+
+function trimImageDataUrl(src: string): Promise<string> {
+  const cached = trimmedThumbCache.get(src);
+  if (cached) return Promise.resolve(cached);
+
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.decoding = 'async';
+    img.onload = () => {
+      try {
+        const w = img.naturalWidth;
+        const h = img.naturalHeight;
+        if (!w || !h) {
+          resolve(src);
+          return;
+        }
+        const scanCanvas = document.createElement('canvas');
+        scanCanvas.width = w;
+        scanCanvas.height = h;
+        const scanCtx = scanCanvas.getContext('2d', { willReadFrequently: true });
+        if (!scanCtx) {
+          resolve(src);
+          return;
+        }
+        scanCtx.fillStyle = '#FFFFFF';
+        scanCtx.fillRect(0, 0, w, h);
+        scanCtx.drawImage(img, 0, 0);
+        const pixels = scanCtx.getImageData(0, 0, w, h).data;
+        const rect = computeTrimmedArtworkRect(pixels, w, h);
+        let result = src;
+        if (rect) {
+          const outCanvas = document.createElement('canvas');
+          outCanvas.width = rect.sw;
+          outCanvas.height = rect.sh;
+          const outCtx = outCanvas.getContext('2d');
+          if (outCtx) {
+            outCtx.fillStyle = '#FFFFFF';
+            outCtx.fillRect(0, 0, rect.sw, rect.sh);
+            outCtx.drawImage(
+              scanCanvas,
+              rect.sx,
+              rect.sy,
+              rect.sw,
+              rect.sh,
+              0,
+              0,
+              rect.sw,
+              rect.sh,
+            );
+            result = outCanvas.toDataURL('image/jpeg', 0.88);
+          }
+          outCanvas.width = 0;
+          outCanvas.height = 0;
+        }
+        scanCanvas.width = 0;
+        scanCanvas.height = 0;
+        if (trimmedThumbCache.size >= MAX_TRIMMED_THUMB_CACHE) {
+          const oldest = trimmedThumbCache.keys().next().value;
+          if (oldest !== undefined) trimmedThumbCache.delete(oldest);
+        }
+        trimmedThumbCache.set(src, result);
+        resolve(result);
+      } catch {
+        resolve(src);
+      }
+    };
+    img.onerror = () => resolve(src);
+    img.src = src;
+  });
+}
+
 const SavedArtworkThumb: React.FC<{
   artwork: SavedArtwork;
   thumbnailDataUrl?: string;
   sheetLookup: Map<string, ColoringSheet>;
   observeVisibility: (el: Element, cb: VisibilitySubscriber) => () => void;
   onCacheThumbnail: (id: string, thumbnailKey: string, dataUrl: string) => void;
-}> = ({ artwork, thumbnailDataUrl, sheetLookup, observeVisibility, onCacheThumbnail }) => {
+  trimWhitespace?: boolean;
+  fitNaturalHeight?: boolean;
+  onAspectRatio?: (id: string, ratio: number) => void;
+}> = ({
+  artwork,
+  thumbnailDataUrl,
+  sheetLookup,
+  observeVisibility,
+  onCacheThumbnail,
+  trimWhitespace = false,
+  fitNaturalHeight = false,
+  onAspectRatio,
+}) => {
   const holderRef = useRef<HTMLDivElement>(null);
   const [generatedUrl, setGeneratedUrl] = useState<string | null>(null);
+  const [trimmedUrl, setTrimmedUrl] = useState<string | null>(() =>
+    trimWhitespace && thumbnailDataUrl ? (trimmedThumbCache.get(thumbnailDataUrl) ?? null) : null,
+  );
   const [failed, setFailed] = useState(false);
   const [visible, setVisible] = useState(() => typeof IntersectionObserver === 'undefined');
 
   const resolvedUrl = thumbnailDataUrl ?? generatedUrl;
+  const displayUrl = trimWhitespace ? (trimmedUrl ?? resolvedUrl) : resolvedUrl;
+
+  useEffect(() => {
+    if (!trimWhitespace || !resolvedUrl) {
+      setTrimmedUrl(null);
+      return;
+    }
+    const cached = trimmedThumbCache.get(resolvedUrl);
+    if (cached) {
+      setTrimmedUrl(cached);
+      return;
+    }
+    let cancelled = false;
+    void trimImageDataUrl(resolvedUrl).then((url) => {
+      if (!cancelled) setTrimmedUrl(url);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [trimWhitespace, resolvedUrl]);
 
   useEffect(() => {
     if (resolvedUrl || visible) return;
@@ -375,14 +868,26 @@ const SavedArtworkThumb: React.FC<{
       ref={holderRef}
       style={{
         width: '100%',
-        height: '100%',
+        height: fitNaturalHeight ? 'auto' : '100%',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
       }}
     >
-      {resolvedUrl && (
-        <img src={resolvedUrl} alt={artwork.sheetTitle} decoding="async" draggable={false} />
+      {displayUrl && (
+        <img
+          src={displayUrl}
+          alt={artwork.sheetTitle}
+          decoding="async"
+          draggable={false}
+          onLoad={(e) => {
+            if (!onAspectRatio) return;
+            const img = e.currentTarget;
+            if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+              onAspectRatio(artwork.id, img.naturalWidth / img.naturalHeight);
+            }
+          }}
+        />
       )}
     </div>
   );
@@ -424,8 +929,19 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
   onClose,
 }) => {
   const { tab, category, searchQuery } = viewState;
+  const savedLayout: SavedBookLayout = viewState.savedLayout === 'collage' ? 'collage' : 'grid';
   const setTab = useCallback(
     (nextTab: GalleryTab) => onChangeViewState({ tab: nextTab }),
+    [onChangeViewState],
+  );
+  const setSavedLayout = useCallback(
+    (nextLayout: SavedBookLayout) => {
+      if (nextLayout === 'collage') {
+        setSavedInfoMenu(null);
+        setSavedExportMenu(null);
+      }
+      onChangeViewState({ savedLayout: nextLayout });
+    },
     [onChangeViewState],
   );
   const setCategory = useCallback(
@@ -1164,6 +1680,79 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
     !packBusy &&
     (creatorMode === 'local' ? selectedFiles.length > 0 : packUrl.trim().length > 0);
 
+  const resolvedSavedCount = savedArtworksLoaded
+    ? savedArtworks.length
+    : savedArtworks.length > 0
+      ? savedArtworks.length
+      : savedCountHint;
+
+  const [collageContainerEl, setCollageContainerEl] = useState<HTMLDivElement | null>(null);
+  const [collageWidth, setCollageWidth] = useState<number>(() =>
+    typeof window !== 'undefined' ? Math.min(1120, Math.max(300, window.innerWidth - 36)) : 960,
+  );
+  const [collageAspectRatios, setCollageAspectRatios] = useState<Record<string, number>>({});
+
+  useEffect(() => {
+    if (!collageContainerEl) return;
+    const updateWidth = () => {
+      const w = Math.round(collageContainerEl.clientWidth);
+      if (w > 0) setCollageWidth((prev) => (Math.abs(prev - w) >= 4 ? w : prev));
+    };
+    updateWidth();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(updateWidth);
+    ro.observe(collageContainerEl);
+    return () => ro.disconnect();
+  }, [collageContainerEl]);
+
+  const handleCollageAspectRatio = useCallback((id: string, ratio: number) => {
+    setCollageAspectRatios((prev) => {
+      const existing = prev[id];
+      if (existing !== undefined && Math.abs(existing - ratio) < 0.05) return prev;
+      return { ...prev, [id]: ratio };
+    });
+  }, []);
+
+  const savedCollageLayout = useMemo(() => {
+    if (savedArtworks.length === 0) return { items: [], totalHeight: 0 };
+    const opCounts = savedArtworks.map((item) => {
+      const { strokes, fills } = countArtworkOps(item.artwork);
+      return strokes + fills;
+    });
+    let minLogOps = Infinity;
+    let maxLogOps = -Infinity;
+    for (const c of opCounts) {
+      const lg = Math.log1p(c);
+      if (lg < minLogOps) minLogOps = lg;
+      if (lg > maxLogOps) maxLogOps = lg;
+    }
+    const range = { minLogOps, maxLogOps };
+    const entries = savedArtworks.map((item, idx) => {
+      const id = item.artwork.id;
+      const knownRatio =
+        collageAspectRatios[id] ??
+        (item.imageWidth && item.imageHeight ? item.imageWidth / item.imageHeight : undefined);
+      return {
+        id,
+        pose: computeCollagePagePose(id, idx, opCounts[idx], range),
+        aspectRatio: knownRatio,
+      };
+    });
+    return computeFridgeCollageLayout(entries, collageWidth);
+  }, [savedArtworks, collageWidth, collageAspectRatios]);
+
+  const skeletonCollageLayout = useMemo(() => {
+    const entries = SKELETON_COLLAGE_OPS.map((ops, idx) => ({
+      id: `skeleton-${idx}`,
+      pose: computeCollagePagePose(`skeleton-${idx}`, idx, ops, {
+        minLogOps: Math.log1p(4),
+        maxLogOps: Math.log1p(92),
+      }),
+      aspectRatio: idx % 3 === 0 ? 0.85 : idx % 3 === 1 ? 1.12 : 0.95,
+    }));
+    return computeFridgeCollageLayout(entries, collageWidth);
+  }, [collageWidth]);
+
   return (
     <div className="gallery-view" role="region" aria-label="Coloring pages and saved book">
       <header className="gallery-header">
@@ -1189,15 +1778,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
               onClick={() => (tab === 'saved' ? onClose() : setTab('saved'))}
             >
               <FolderHeart size={15} />
-              <span>
-                {savedArtworksLoaded
-                  ? `My Book (${savedArtworks.length})`
-                  : savedArtworks.length > 0
-                    ? `My Book (${savedArtworks.length})`
-                    : savedCountHint && savedCountHint > 0
-                      ? `My Book (${savedCountHint})`
-                      : 'My Book'}
-              </span>
+              <span>My Book</span>
             </button>
           </div>
 
@@ -1586,10 +2167,47 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
         <>
           <div className="gallery-filter-bar">
             <div className="gallery-inner gallery-saved-bar">
-              <span style={{ fontSize: '0.86rem', fontWeight: 600, color: 'var(--ink-muted)' }}>
-                Saved on this device. Back up or import your drawings anytime.
-              </span>
-              <div style={{ display: 'flex', gap: 8 }}>
+              <div className="gallery-saved-meta">
+                {typeof resolvedSavedCount === 'number' && (
+                  <span className="gallery-saved-count">
+                    {resolvedSavedCount} {resolvedSavedCount === 1 ? 'drawing' : 'drawings'}
+                  </span>
+                )}
+                <span className="gallery-saved-note">
+                  Saved on this device. Back up or import your drawings anytime.
+                </span>
+              </div>
+              <div className="gallery-saved-actions">
+                <div
+                  className="saved-layout-toggle"
+                  role="radiogroup"
+                  aria-label="My Book view"
+                >
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={savedLayout === 'grid'}
+                    className={`saved-layout-btn ${savedLayout === 'grid' ? 'active' : ''}`}
+                    title="Grid view"
+                    aria-label="Grid view"
+                    onClick={() => setSavedLayout('grid')}
+                  >
+                    <LayoutGrid size={14} />
+                    <span>Grid</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={savedLayout === 'collage'}
+                    className={`saved-layout-btn ${savedLayout === 'collage' ? 'active' : ''}`}
+                    title="Collage view"
+                    aria-label="Collage view"
+                    onClick={() => setSavedLayout('collage')}
+                  >
+                    <CollageIcon size={14} />
+                    <span>Collage</span>
+                  </button>
+                </div>
                 <input
                   ref={archiveFileRef}
                   type="file"
@@ -1624,7 +2242,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
 
           <div
             ref={setSavedBodyEl}
-            className="gallery-body"
+            className={`gallery-body ${savedLayout === 'collage' ? 'gallery-body-collage' : ''}`}
             tabIndex={-1}
             onScroll={() => {
               if (savedInfoMenu && !savedInfoMenu.pinned) {
@@ -1635,23 +2253,66 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
           >
             <div className="gallery-inner">
               {!savedArtworksLoaded && savedArtworks.length === 0 ? (
-                <div className="sheets-grid" aria-busy="true" aria-label="Loading saved drawings">
-                  {Array.from({ length: 24 }).map((_, idx) => (
-                    <div key={idx} className="sheet-card sheet-card-saved" aria-hidden="true">
-                      <div className="sheet-card-thumb">
+                savedLayout === 'collage' ? (
+                  <div
+                    ref={setCollageContainerEl}
+                    className="saved-collage"
+                    style={{ height: skeletonCollageLayout.totalHeight }}
+                    aria-busy="true"
+                    aria-label="Loading saved drawings"
+                  >
+                    {skeletonCollageLayout.items.map((placed, idx) => {
+                      const { pose } = placed;
+                      return (
                         <div
-                          className="thumb-placeholder"
-                          style={{ width: '100%', height: '100%' }}
-                        />
+                          key={idx}
+                          className="collage-page collage-page-skeleton"
+                          aria-hidden="true"
+                          style={
+                            {
+                              '--collage-left': `${placed.x}px`,
+                              '--collage-top': `${placed.y}px`,
+                              '--collage-width': `${placed.width}px`,
+                              '--collage-height': `${placed.estimatedHeight}px`,
+                              '--collage-rot': `${pose.rotateDeg}deg`,
+                              '--collage-z': pose.zIndex,
+                            } as React.CSSProperties
+                          }
+                        >
+                          <span
+                            className="fridge-magnet"
+                            style={{
+                              left: `calc(50% + ${pose.fastenerOffsetPct}%)`,
+                              backgroundColor: pose.fastenerColor,
+                            }}
+                          />
+                          <div
+                            className="thumb-placeholder"
+                            style={{ width: '100%', height: '100%' }}
+                          />
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="sheets-grid" aria-busy="true" aria-label="Loading saved drawings">
+                    {Array.from({ length: 24 }).map((_, idx) => (
+                      <div key={idx} className="sheet-card sheet-card-saved" aria-hidden="true">
+                        <div className="sheet-card-thumb">
+                          <div
+                            className="thumb-placeholder"
+                            style={{ width: '100%', height: '100%' }}
+                          />
+                        </div>
+                        <div className="sheet-card-info">
+                          <span className="sheet-card-name" style={{ opacity: 0 }}>
+                            Loading
+                          </span>
+                        </div>
                       </div>
-                      <div className="sheet-card-info">
-                        <span className="sheet-card-name" style={{ opacity: 0 }}>
-                          Loading
-                        </span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
+                    ))}
+                  </div>
+                )
               ) : savedArtworks.length === 0 ? (
                 <div className="empty-state">
                   <h3>Your coloring book is empty</h3>
@@ -1677,6 +2338,84 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                     </button>
                   </div>
                 </div>
+              ) : savedLayout === 'collage' ? (
+                <div
+                  ref={setCollageContainerEl}
+                  className="saved-collage"
+                  style={{ height: savedCollageLayout.totalHeight }}
+                  role="list"
+                  aria-label="Saved coloring pages on refrigerator"
+                >
+                  {savedArtworks.map((item, idx) => {
+                    const { artwork, thumbnailDataUrl } = item;
+                    const isCurrent = artwork.id === activeArtworkId;
+                    const placed = savedCollageLayout.items[idx];
+                    if (!placed) return null;
+                    const { pose } = placed;
+                    return (
+                      <button
+                        key={artwork.id}
+                        type="button"
+                        role="listitem"
+                        aria-label={`Open ${artwork.sheetTitle}`}
+                        className={`collage-page ${isCurrent ? 'collage-page-current' : ''}`}
+                        style={
+                          {
+                            '--collage-left': `${placed.x}px`,
+                            '--collage-top': `${placed.y}px`,
+                            '--collage-width': `${placed.width}px`,
+                            '--collage-rot': `${pose.rotateDeg}deg`,
+                            '--collage-z': pose.zIndex,
+                          } as React.CSSProperties
+                        }
+                        onClick={() => onSelectSaved(artwork)}
+                      >
+                        {pose.fastener === 'tape' ? (
+                          <span
+                            className="fridge-tape"
+                            aria-hidden="true"
+                            style={{
+                              left: `calc(50% + ${pose.fastenerOffsetPct}%)`,
+                              transform: `translateX(-50%) rotate(${pose.tapeAngleDeg}deg)`,
+                            }}
+                          />
+                        ) : pose.fastener === 'double-magnet' ? (
+                          <>
+                            <span
+                              className="fridge-magnet fridge-magnet-left"
+                              aria-hidden="true"
+                              style={{ backgroundColor: pose.fastenerColor }}
+                            />
+                            <span
+                              className="fridge-magnet fridge-magnet-right"
+                              aria-hidden="true"
+                              style={{ backgroundColor: pose.secondaryFastenerColor }}
+                            />
+                          </>
+                        ) : (
+                          <span
+                            className="fridge-magnet"
+                            aria-hidden="true"
+                            style={{
+                              left: `calc(50% + ${pose.fastenerOffsetPct}%)`,
+                              backgroundColor: pose.fastenerColor,
+                            }}
+                          />
+                        )}
+                        <SavedArtworkThumb
+                          artwork={artwork}
+                          thumbnailDataUrl={thumbnailDataUrl}
+                          sheetLookup={customSheetLookup}
+                          observeVisibility={observeSavedVisibility}
+                          onCacheThumbnail={onCacheThumbnail}
+                          trimWhitespace
+                          fitNaturalHeight
+                          onAspectRatio={handleCollageAspectRatio}
+                        />
+                      </button>
+                    );
+                  })}
+                </div>
               ) : (
                 <div className="sheets-grid">
                   {savedArtworks.map((item) => {
@@ -1698,6 +2437,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                               sheetLookup={customSheetLookup}
                               observeVisibility={observeSavedVisibility}
                               onCacheThumbnail={onCacheThumbnail}
+                              trimWhitespace
                             />
                           </div>
                           <div className="sheet-card-info">

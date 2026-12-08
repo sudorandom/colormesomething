@@ -106,7 +106,19 @@ import {
   resolveRestoredToolAndColor,
   writeStoredStudioToolState,
 } from '../studioPrefs';
-import { computeStrokeAcousticTargets, strokeToolToSoundInstrument } from '../soundEffects';
+import {
+  BRUSH_VOLUME_SCALE,
+  computeStrokeAcousticTargets,
+  instrumentSound,
+  strokeToolToSoundInstrument,
+} from '../soundEffects';
+import {
+  COLLAGE_MAX_WIDTH_PX,
+  COLLAGE_MIN_WIDTH_PX,
+  computeCollagePagePose,
+  computeFridgeCollageLayout,
+  computeTrimmedArtworkRect,
+} from '../../components/GalleryModal';
 import {
   anchorFromDragCenter,
   computeClampedDockRect,
@@ -1734,8 +1746,114 @@ describe('PNG embedded stroke data', () => {
     expect(fastPencil.primaryFreq).toBeGreaterThan(slowPencil.primaryFreq * 1.35);
     expect(fastPencil.playbackRate).toBeGreaterThan(slowPencil.playbackRate * 1.3);
     expect(fastPencil.primaryGain).toBeGreaterThan(slowPencil.primaryGain * 2);
-    // Controlled ceiling so instrument sounds stay present without harshness
-    expect(fastPencil.primaryGain).toBeLessThanOrEqual(0.5);
+    // Controlled reduced ceiling so all brush sounds stay gentle without harshness
+    expect(BRUSH_VOLUME_SCALE).toBeLessThan(0.6);
+    expect(fastPencil.primaryGain).toBeLessThanOrEqual(0.25);
+    const fastEraser = computeStrokeAcousticTargets(StrokeTool.ERASER, 1200, 1, 0.04);
+    expect(fastEraser.primaryGain).toBeLessThanOrEqual(0.25);
+
+    // Undo / Redo cues are safe to invoke even in headless environments without Web Audio
+    expect(() => instrumentSound.playUndoSound()).not.toThrow();
+    expect(() => instrumentSound.playRedoSound()).not.toThrow();
+  });
+
+  it('computes deterministic, effort-scaled refrigerator poses for My Book collage pages', () => {
+    const range = { minLogOps: Math.log1p(2), maxLogOps: Math.log1p(120) };
+    const small1 = computeCollagePagePose('art-cat-001', 0, 2, range);
+    const small2 = computeCollagePagePose('art-cat-001', 0, 2, range);
+    const large = computeCollagePagePose('art-rocket-002', 1, 120, range);
+
+    expect(small1).toEqual(small2);
+    expect(Math.abs(small1.rotateDeg)).toBeGreaterThanOrEqual(2.4);
+    expect(Math.abs(small1.rotateDeg)).toBeLessThanOrEqual(10.2);
+    expect(Math.abs(large.rotateDeg)).toBeGreaterThanOrEqual(2.4);
+    expect(Math.abs(large.rotateDeg)).toBeLessThanOrEqual(10.2);
+    expect(Math.abs(small1.offsetX)).toBeLessThanOrEqual(10);
+    expect(Math.abs(small1.offsetY)).toBeLessThanOrEqual(12);
+    expect(small1.zIndex).toBeGreaterThanOrEqual(1);
+    expect(small1.zIndex).toBeLessThanOrEqual(5);
+
+    // Drawings with far more fills/strokes appear noticeably larger on the fridge
+    expect(small1.widthPx).toBeGreaterThanOrEqual(COLLAGE_MIN_WIDTH_PX);
+    expect(large.widthPx).toBeLessThanOrEqual(COLLAGE_MAX_WIDTH_PX);
+    expect(large.widthPx).toBeGreaterThan(small1.widthPx + 60);
+    expect(['magnet', 'double-magnet', 'tape']).toContain(small1.fastener);
+    expect(['magnet', 'double-magnet', 'tape']).toContain(large.fastener);
+
+    // 2D skyline refrigerator layout breaks uniform rows, packs densely, and keeps all pages inside bounds
+    const sampleOps = [2, 80, 10, 45, 5, 110, 18, 60, 25, 95, 8, 40];
+    const sampleEntries = sampleOps.map((ops, idx) => ({
+      id: `fridge-${idx}`,
+      pose: computeCollagePagePose(`fridge-${idx}`, idx, ops, range),
+      aspectRatio: idx % 3 === 0 ? 0.78 : idx % 3 === 1 ? 1.12 : 0.96,
+    }));
+    const layout = computeFridgeCollageLayout(sampleEntries, 960);
+    expect(layout.items).toHaveLength(sampleEntries.length);
+    expect(layout.totalHeight).toBeGreaterThan(300);
+    const distinctYs = new Set(layout.items.map((p) => Math.round(p.y / 8)));
+    expect(distinctYs.size).toBeGreaterThanOrEqual(5);
+    let totalCardArea = 0;
+    for (const placed of layout.items) {
+      expect(placed.x).toBeGreaterThanOrEqual(0);
+      expect(placed.x + placed.width).toBeLessThanOrEqual(960);
+      expect(placed.y).toBeGreaterThanOrEqual(12);
+      totalCardArea += placed.width * placed.estimatedHeight;
+    }
+    const coverageRatio = totalCardArea / (960 * (layout.totalHeight - 44));
+    expect(coverageRatio).toBeGreaterThanOrEqual(0.65);
+
+    // Pages stay dense without heavily covering neighboring drawings or opening a vertical canyon
+    for (let i = 0; i < layout.items.length; i++) {
+      const a = layout.items[i];
+      for (let j = i + 1; j < layout.items.length; j++) {
+        const b = layout.items[j];
+        const ox = Math.max(0, Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x));
+        const oy = Math.max(
+          0,
+          Math.min(a.y + a.estimatedHeight, b.y + b.estimatedHeight) - Math.max(a.y, b.y),
+        );
+        const minArea = Math.min(a.width * a.estimatedHeight, b.width * b.estimatedHeight);
+        expect((ox * oy) / minArea).toBeLessThan(0.08);
+      }
+    }
+
+    // No interior vertical strip should remain completely empty top-to-bottom across the collage
+    const minX = Math.min(...layout.items.map((p) => p.x));
+    const maxX = Math.max(...layout.items.map((p) => p.x + p.width));
+    let maxEmptyStripPx = 0;
+    let curEmptyStripPx = 0;
+    for (let x = minX; x < maxX; x += 4) {
+      const covered = layout.items.some((p) => x >= p.x && x <= p.x + p.width);
+      if (covered) {
+        curEmptyStripPx = 0;
+      } else {
+        curEmptyStripPx += 4;
+        if (curEmptyStripPx > maxEmptyStripPx) maxEmptyStripPx = curEmptyStripPx;
+      }
+    }
+    expect(maxEmptyStripPx).toBeLessThanOrEqual(24);
+
+    // Excess white margins around collage thumbnails trim cleanly while preserving a slim paper border
+    const w = 100;
+    const h = 100;
+    const blank = new Uint8ClampedArray(w * h * 4).fill(255);
+    expect(computeTrimmedArtworkRect(blank, w, h)).toBeNull();
+
+    const padded = new Uint8ClampedArray(w * h * 4).fill(255);
+    for (let y = 25; y < 75; y++) {
+      for (let x = 25; x < 75; x++) {
+        const off = (y * w + x) * 4;
+        padded[off] = 30;
+        padded[off + 1] = 120;
+        padded[off + 2] = 220;
+      }
+    }
+    const trim = computeTrimmedArtworkRect(padded, w, h);
+    expect(trim).not.toBeNull();
+    expect(trim!.sx).toBeGreaterThanOrEqual(20);
+    expect(trim!.sy).toBeGreaterThanOrEqual(20);
+    expect(trim!.sw).toBeLessThanOrEqual(60);
+    expect(trim!.sh).toBeLessThanOrEqual(60);
   });
 
   it('builds readable collision-free PNG filenames and merges canonical PNGs with dirty journal entries', async () => {

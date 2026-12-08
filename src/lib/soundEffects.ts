@@ -26,6 +26,8 @@ export interface StrokeAcousticTargets {
 }
 
 const MASTER_GAIN_LEVEL = 0.56;
+/** Global linear gain reduction applied to all freehand brush stroke & touchdown sounds (~-7 dB). */
+export const BRUSH_VOLUME_SCALE = 0.45;
 
 function clamp(v: number, min: number, max: number): number {
   return v < min ? min : v > max ? max : v;
@@ -101,7 +103,7 @@ export function computeStrokeAcousticTargets(
   const sizePitchScale = 1.14 - sizeNorm * 0.26;
 
   // Wide velocity envelope so slow strokes stay delicate and fast strokes swell naturally
-  const env = motionGate * (0.16 + 0.84 * speedNorm) * (0.64 + 0.48 * p);
+  const env = motionGate * (0.16 + 0.84 * speedNorm) * (0.64 + 0.48 * p) * BRUSH_VOLUME_SCALE;
 
   switch (tool) {
     case StrokeTool.PENCIL:
@@ -227,6 +229,7 @@ class InstrumentSoundEngine {
   private pendingStrokeTimer: ReturnType<typeof setTimeout> | null = null;
   private enabled: boolean = readSoundPreference();
   private lastSelectSoundAt = 0;
+  private lastHistorySoundAt = 0;
 
   isEnabled(): boolean {
     return this.enabled;
@@ -480,7 +483,7 @@ class InstrumentSoundEngine {
     filter.Q.setValueAtTime(q, now);
 
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(peak, now + 0.004);
+    gain.gain.linearRampToValueAtTime(peak * BRUSH_VOLUME_SCALE, now + 0.004);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
 
     src.connect(filter);
@@ -840,6 +843,77 @@ class InstrumentSoundEngine {
     gain.connect(this.warmthFilter);
     const offset = Math.random() * Math.max(0.1, this.noiseBuffer.duration - 0.1);
     src.start(now, offset, dur + 0.015);
+  }
+
+  private playHistoryStepSound(direction: 'undo' | 'redo'): void {
+    const nowMs = performance.now();
+    if (nowMs - this.lastHistorySoundAt < 40) return;
+    this.lastHistorySoundAt = nowMs;
+
+    const ctx = this.ensureContext();
+    if (!ctx || !this.warmthFilter) return;
+
+    const now = ctx.currentTime;
+    const jitter = randRange(0.95, 1.05);
+    const isUndo = direction === 'undo';
+
+    // 1. Soft tonal step (gentle downward glide for undo, complementary upward lift for redo)
+    const osc = ctx.createOscillator();
+    osc.type = 'triangle';
+    const startFreq = (isUndo ? 420 : 310) * jitter;
+    const endFreq = (isUndo ? 280 : 460) * jitter;
+    osc.frequency.setValueAtTime(startFreq, now);
+    osc.frequency.exponentialRampToValueAtTime(endFreq, now + 0.072);
+
+    const toneFilter = ctx.createBiquadFilter();
+    toneFilter.type = 'lowpass';
+    toneFilter.frequency.setValueAtTime(1600, now);
+
+    const toneGain = ctx.createGain();
+    toneGain.gain.setValueAtTime(0.0001, now);
+    toneGain.gain.linearRampToValueAtTime(0.095 * randRange(0.92, 1.08), now + 0.008);
+    toneGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.095);
+
+    osc.connect(toneFilter);
+    toneFilter.connect(toneGain);
+    toneGain.connect(this.warmthFilter);
+    osc.start(now);
+    osc.stop(now + 0.11);
+
+    // 2. Subtle paper-flick brush transient (when procedural noise buffer is ready)
+    if (this.noiseBuffer) {
+      const flick = ctx.createBufferSource();
+      flick.buffer = this.noiseBuffer;
+      flick.playbackRate.setValueAtTime(randRange(0.92, 1.1), now);
+
+      const flickFilter = ctx.createBiquadFilter();
+      flickFilter.type = 'bandpass';
+      flickFilter.frequency.setValueAtTime((isUndo ? 1450 : 880) * jitter, now);
+      flickFilter.frequency.exponentialRampToValueAtTime((isUndo ? 820 : 1550) * jitter, now + 0.045);
+      flickFilter.Q.setValueAtTime(1.8, now);
+
+      const flickGain = ctx.createGain();
+      flickGain.gain.setValueAtTime(0.0001, now);
+      flickGain.gain.linearRampToValueAtTime(0.062 * randRange(0.9, 1.1), now + 0.006);
+      flickGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.052);
+
+      flick.connect(flickFilter);
+      flickFilter.connect(flickGain);
+      flickGain.connect(this.warmthFilter);
+
+      const offset = Math.random() * Math.max(0.1, this.noiseBuffer.duration - 0.15);
+      flick.start(now, offset, 0.065);
+    }
+  }
+
+  /** Plays a soft downward tonal + paper-flick cue when undoing a step. */
+  playUndoSound(): void {
+    this.playHistoryStepSound('undo');
+  }
+
+  /** Plays a soft upward tonal + paper-flick cue when redoing a step. */
+  playRedoSound(): void {
+    this.playHistoryStepSound('redo');
   }
 }
 

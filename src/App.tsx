@@ -19,6 +19,7 @@ import {
   RotateCcw,
   Share,
   Sparkles,
+  Trash2,
   Undo2,
   Volume2,
   VolumeX,
@@ -490,17 +491,19 @@ export function App() {
       if (raw) {
         const parsed = JSON.parse(raw) as Partial<GalleryViewState>;
         const tab = parsed.tab === 'saved' ? 'saved' : 'sheets';
+        const savedLayout = parsed.savedLayout === 'collage' ? 'collage' : 'grid';
         return {
           tab,
           category: typeof parsed.category === 'string' && parsed.category ? parsed.category : 'all',
           searchQuery: typeof parsed.searchQuery === 'string' ? parsed.searchQuery : '',
           scrollTop: typeof parsed.scrollTop === 'number' && parsed.scrollTop >= 0 ? parsed.scrollTop : 0,
+          savedLayout,
         };
       }
     } catch {
       // Ignore storage read errors
     }
-    return { tab: 'sheets', category: 'all', searchQuery: '', scrollTop: 0 };
+    return { tab: 'sheets', category: 'all', searchQuery: '', scrollTop: 0, savedLayout: 'grid' };
   });
 
   const updateGalleryView = useCallback((patch: Partial<GalleryViewState>) => {
@@ -1668,6 +1671,8 @@ export function App() {
   const canRedo = artwork.cursor < artwork.operations.length && !isReplaying;
 
   const handleUndo = useCallback(() => {
+    if (artworkRef.current.cursor <= 0) return;
+    instrumentSound.playUndoSound();
     setArtwork((prev) => {
       if (prev.cursor <= 0) return prev;
       const next = stampArtworkWrite(
@@ -1677,12 +1682,15 @@ export function App() {
           updatedAtMs: BigInt(Date.now()),
         }),
       );
+      artworkRef.current = next;
       persistArtwork(next);
       return next;
     });
   }, [persistArtwork]);
 
   const handleRedo = useCallback(() => {
+    if (artworkRef.current.cursor >= artworkRef.current.operations.length) return;
+    instrumentSound.playRedoSound();
     setArtwork((prev) => {
       if (prev.cursor >= prev.operations.length) return prev;
       const next = stampArtworkWrite(
@@ -1692,6 +1700,7 @@ export function App() {
           updatedAtMs: BigInt(Date.now()),
         }),
       );
+      artworkRef.current = next;
       persistArtwork(next);
       return next;
     });
@@ -2511,40 +2520,24 @@ export function App() {
   const handleDeleteSaved = useCallback(
     async (id: string) => {
       const target = savedArtworks.find((item) => item.artwork.id === id);
-      const label = target?.artwork.sheetTitle || 'this drawing';
+      const label =
+        target?.artwork.sheetTitle || (id === artwork.id ? artwork.sheetTitle : '') || 'this drawing';
       if (!window.confirm(`Delete "${label}" from your coloring book? This cannot be undone.`)) {
         return;
+      }
+      if (id === artwork.id) {
+        cancelPendingSaves();
       }
       await deleteArtwork(id);
       deleteStoredStudioToolState(id);
       const remaining = await refreshSavedList();
       if (id === artwork.id) {
         if (remaining.length > 0) {
-          const fallback = stampArtworkRead(remaining[0].artwork);
-          void touchArtworkRead(fallback).catch(() => {
-            // Ignore private browsing quota errors gracefully
-          });
-          const fallbackIsBlank = !fallback.customSheetSvg && isBlankSheetId(fallback.sheetId);
-          setArtwork(fallback);
-          writeLastOpened({ kind: 'saved', artworkId: fallback.id });
+          const fallback = remaining[0].artwork;
+          applyRestoredSavedArtwork(fallback);
           if (!galleryOpenRef.current) {
             pushAppRoute({ view: 'drawing', artworkId: fallback.id }, 'replace');
           }
-          setTraceMode(fallbackIsBlank ? false : fallback.traceMode);
-          const fallbackStored = pickFreshestToolState(
-            fallback.toolState,
-            fallback.updatedAtMs,
-            readStoredStudioToolState(
-              getStudioPrefsKey({
-                id: fallback.id,
-                sheetId: fallback.sheetId,
-                hasEdits: fallback.operations.length > 0,
-              }),
-            ),
-          );
-          setGuideOpacity(fallbackStored?.guideOpacity ?? DEFAULT_GUIDE_OPACITY);
-          setGuideVisible(fallbackStored?.guideVisible ?? DEFAULT_GUIDE_VISIBLE);
-          setGuideStrokeDelta(fallbackStored?.guideStrokeDelta ?? DEFAULT_GUIDE_STROKE_DELTA);
         } else {
           setArtwork(
             createNewArtwork({
@@ -2566,7 +2559,16 @@ export function App() {
       }
       showToast('Removed saved page');
     },
-    [savedArtworks, artwork.id, traceMode, refreshSavedList, showToast],
+    [
+      savedArtworks,
+      artwork.id,
+      artwork.sheetTitle,
+      traceMode,
+      cancelPendingSaves,
+      refreshSavedList,
+      applyRestoredSavedArtwork,
+      showToast,
+    ],
   );
 
   const handleClearPage = useCallback(() => {
@@ -3946,15 +3948,7 @@ export function App() {
               aria-expanded={galleryOpen && galleryView.tab === 'saved'}
             >
               <FolderHeart size={15} />
-              <span>
-                {savedArtworksLoaded
-                  ? `My Book (${savedArtworks.length})`
-                  : savedArtworks.length > 0
-                    ? `My Book (${savedArtworks.length})`
-                    : savedCountHint && savedCountHint > 0
-                      ? `My Book (${savedCountHint})`
-                      : 'My Book'}
-              </span>
+              <span>My Book</span>
             </button>
           </div>
 
@@ -4589,6 +4583,24 @@ export function App() {
           >
             <RotateCcw size={17} />
             <span>Clear Page</span>
+          </button>
+
+          <button
+            type="button"
+            className="menu-item danger"
+            role="menuitem"
+            disabled={
+              isReplaying ||
+              (artwork.operations.length === 0 &&
+                !savedArtworks.some((item) => item.artwork.id === artwork.id))
+            }
+            onClick={() => {
+              setMenuOpen(false);
+              void handleDeleteSaved(artwork.id);
+            }}
+          >
+            <Trash2 size={17} />
+            <span>Delete Page</span>
           </button>
         </div>
       )}

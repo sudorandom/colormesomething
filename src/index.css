@@ -3175,8 +3175,81 @@ input.hex-input {
   flex-direction: row;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 10px 14px;
   flex-wrap: wrap;
+}
+
+.gallery-saved-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.gallery-saved-count {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: var(--radius-pill);
+  background: rgba(118, 118, 128, 0.14);
+  color: var(--ink);
+  font-size: 0.78rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.gallery-saved-note {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--ink-muted);
+}
+
+.gallery-saved-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.saved-layout-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  height: 36px;
+  background: rgba(118, 118, 128, 0.12);
+  border-radius: var(--radius-pill);
+  flex-shrink: 0;
+}
+
+.saved-layout-btn {
+  --saved-layout-icon-bg: var(--surface-bar);
+  height: 30px;
+  padding: 0 11px;
+  border-radius: var(--radius-pill);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--ink-muted);
+  transition: background 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.saved-layout-btn:hover:not(.active) {
+  background: var(--control-fill-hover);
+  color: var(--ink);
+}
+
+.saved-layout-btn.active {
+  --saved-layout-icon-bg: var(--ink);
+  background: var(--ink);
+  color: var(--ink-on-solid);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.16);
 }
 
 .gallery-search-wrap {
@@ -3588,6 +3661,200 @@ input.hex-input {
   gap: 12px;
 }
 
+.gallery-body-collage {
+  background:
+    radial-gradient(120% 85% at 18% 8%, rgba(255, 255, 255, 0.72) 0%, rgba(255, 255, 255, 0) 58%),
+    linear-gradient(160deg, #eff2f6 0%, #e4e9f0 52%, #eceff4 100%);
+}
+
+:root[data-theme='dark'] .gallery-body-collage {
+  background:
+    radial-gradient(110% 80% at 20% 8%, rgba(255, 255, 255, 0.055) 0%, rgba(255, 255, 255, 0) 56%),
+    linear-gradient(160deg, #272c35 0%, #1d2129 55%, #232832 100%);
+}
+
+.saved-collage {
+  position: relative;
+  width: 100%;
+  min-height: 260px;
+}
+
+.collage-page {
+  position: absolute;
+  left: var(--collage-left, 0px);
+  top: var(--collage-top, 0px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--collage-width, 196px);
+  max-width: 100%;
+  min-height: 80px;
+  padding: 0;
+  background: linear-gradient(180deg, #ffffff 0%, #fcfbf7 100%);
+  border-radius: 2px;
+  border: 1px solid rgba(15, 23, 42, 0.09);
+  box-shadow:
+    0 1px 2px rgba(15, 23, 42, 0.1),
+    0 6px 14px rgba(15, 23, 42, 0.11),
+    0 14px 24px -10px rgba(15, 23, 42, 0.18);
+  transform: rotate(var(--collage-rot, 0deg));
+  z-index: var(--collage-z, 1);
+  transition:
+    transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.22s ease,
+    border-color 0.18s ease;
+  touch-action: pan-y;
+  cursor: pointer;
+}
+
+/* Soft bottom paper-curl shadow like a coloring sheet pinned from the top on a fridge door */
+.collage-page::after {
+  content: '';
+  position: absolute;
+  left: 8%;
+  right: 8%;
+  bottom: 4px;
+  height: 14px;
+  z-index: -1;
+  border-radius: 50%;
+  box-shadow: 0 12px 16px rgba(15, 23, 42, 0.2);
+  pointer-events: none;
+}
+
+.fridge-magnet {
+  position: absolute;
+  top: -8px;
+  left: 50%;
+  width: 21px;
+  height: 21px;
+  border-radius: 50%;
+  transform: translateX(-50%);
+  pointer-events: none;
+  z-index: 3;
+  box-shadow:
+    inset -2px -3px 5px rgba(0, 0, 0, 0.28),
+    inset 2px 2px 4px rgba(255, 255, 255, 0.42),
+    0 3px 5px rgba(15, 23, 42, 0.34),
+    0 1px 1px rgba(15, 23, 42, 0.25);
+}
+
+.fridge-magnet::before {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 4px;
+  width: 7px;
+  height: 5px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.65);
+  transform: rotate(-24deg);
+}
+
+.fridge-magnet-left {
+  left: 20%;
+}
+
+.fridge-magnet-right {
+  left: 80%;
+}
+
+.fridge-tape {
+  position: absolute;
+  top: -7px;
+  left: 50%;
+  width: 52px;
+  height: 15px;
+  border-radius: 1.5px;
+  background: linear-gradient(
+    90deg,
+    rgba(244, 234, 200, 0.72) 0%,
+    rgba(250, 243, 218, 0.86) 50%,
+    rgba(242, 231, 195, 0.72) 100%
+  );
+  border-top: 0.5px solid rgba(255, 255, 255, 0.55);
+  border-bottom: 0.5px solid rgba(168, 150, 108, 0.28);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.14);
+  pointer-events: none;
+  z-index: 3;
+}
+
+.collage-page-skeleton {
+  height: var(--collage-height, 200px);
+  padding: 8px;
+  pointer-events: none;
+  cursor: default;
+}
+
+.collage-page img,
+.collage-page canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-width: 100%;
+  border-radius: 1.5px;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-user-drag: none;
+  -webkit-touch-callout: none;
+}
+
+.collage-page-current {
+  border-color: var(--notes-gold);
+  box-shadow:
+    0 0 0 2px rgba(212, 144, 0, 0.35),
+    0 4px 10px rgba(15, 23, 42, 0.14),
+    0 14px 26px -8px rgba(15, 23, 42, 0.22);
+}
+
+:root[data-theme='dark'] .collage-page {
+  border-color: rgba(255, 255, 255, 0.18);
+  box-shadow:
+    0 2px 5px rgba(0, 0, 0, 0.42),
+    0 10px 24px rgba(0, 0, 0, 0.48),
+    0 18px 32px -10px rgba(0, 0, 0, 0.56);
+}
+
+:root[data-theme='dark'] .collage-page::after {
+  box-shadow: 0 14px 20px rgba(0, 0, 0, 0.5);
+}
+
+:root[data-theme='dark'] .collage-page-current {
+  border-color: var(--notes-gold);
+  box-shadow:
+    0 0 0 2px rgba(245, 179, 24, 0.48),
+    0 6px 14px rgba(0, 0, 0, 0.48),
+    0 18px 34px -8px rgba(0, 0, 0, 0.6);
+}
+
+@media (hover: hover) {
+  .collage-page:not(.collage-page-skeleton):hover {
+    transform: translate3d(0, -6px, 0)
+      rotate(calc(var(--collage-rot, 0deg) * 0.28))
+      scale(1.06);
+    z-index: 25;
+    box-shadow:
+      0 6px 16px rgba(15, 23, 42, 0.18),
+      0 22px 40px -6px rgba(15, 23, 42, 0.24);
+  }
+
+  :root[data-theme='dark'] .collage-page:not(.collage-page-skeleton):hover {
+    box-shadow:
+      0 8px 20px rgba(0, 0, 0, 0.58),
+      0 26px 46px -6px rgba(0, 0, 0, 0.72);
+  }
+}
+
+.collage-page:not(.collage-page-skeleton):active {
+  transform: rotate(var(--collage-rot, 0deg)) scale(0.98);
+}
+
+.collage-page:focus-visible {
+  outline: 2.5px solid var(--notes-gold);
+  outline-offset: 3px;
+  z-index: 25;
+}
+
 .sheet-card-wrap {
   position: relative;
   display: flex;
@@ -3696,7 +3963,7 @@ input.hex-input {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 12px;
+  padding: 4px;
   border-bottom: 0.5px solid var(--border);
 }
 
@@ -3729,6 +3996,7 @@ input.hex-input {
   max-width: 100%;
   max-height: 100%;
   object-fit: contain;
+  border-radius: 10px;
   pointer-events: none;
   user-select: none;
   -webkit-user-select: none;
@@ -4519,6 +4787,29 @@ input.hex-input {
   .sheets-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 10px;
+  }
+
+  .collage-page-skeleton {
+    padding: 6px;
+  }
+
+  .fridge-magnet {
+    top: -6px;
+    width: 16px;
+    height: 16px;
+  }
+
+  .fridge-magnet::before {
+    top: 2px;
+    left: 3px;
+    width: 5px;
+    height: 4px;
+  }
+
+  .fridge-tape {
+    top: -5px;
+    width: 40px;
+    height: 12px;
   }
 
   .sheet-card-corner-actions {
