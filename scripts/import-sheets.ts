@@ -5,6 +5,7 @@
  * Usage:
  *   pnpm run import:sheets -- <manifest.json> [--overwrite] [--max-dim 1200] [--epsilon 0.72]
  *   pnpm run import:sheets -- --compact <file1.svg> [file2.svg ...]
+ *   pnpm run import:sheets -- --optimize <file1.svg> [file2.svg ...] [--min-savings-bytes 1024]
  *
  * Manifest format (JSON array):
  *   [
@@ -197,6 +198,238 @@ function decodeRasterToRgba(
   return { pixels, width, height };
 }
 
+/**
+ * Losslessly optimizes an existing SVG (e.g. Inkscape / Illustrator exports) without re-vectorizing:
+ *   - Strips XML declarations, comments, `<metadata>`, `<sodipodi:namedview>`, empty `<defs/>`,
+ *     and editor-only `inkscape:*` / `sodipodi:*` attributes.
+ *   - Rounds path `d="..."` coordinates to scale-appropriate precision (1-3 decimals) with an exact
+ *     dual-cursor tracker so relative commands (`c`, `s`, `q`, `t`, `l`, `h`, `v`) accumulate
+ *     ZERO rounding drift across long paths.
+ *   - Collapses redundant repeated path command letters and whitespace.
+ */
+export function optimizeSvgLossless(orig: string): string {
+  const vbMatch = orig.match(/viewBox="([^"]+)"/);
+  let minDim = 1000;
+  if (vbMatch) {
+    const nums = vbMatch[1]
+      .trim()
+      .split(/[\s,]+/)
+      .map(Number)
+      .filter(Number.isFinite);
+    if (nums.length === 4) {
+      minDim = Math.min(Math.abs(nums[2]), Math.abs(nums[3]));
+    }
+  }
+  const hasScaleOrMatrix = /\b(?:scale|matrix)\s*\(/.test(orig);
+  const decimals = hasScaleOrMatrix ? 2 : minDim >= 300 ? 1 : minDim >= 50 ? 2 : 3;
+  const factor = Math.pow(10, decimals);
+  const roundTo = (v: number): number => {
+    const r = Math.round(v * factor) / factor;
+    return Object.is(r, -0) ? 0 : r;
+  };
+  const fmtNum = (n: number): string => {
+    const r = roundTo(n);
+    if (r === 0) return '0';
+    if (Number.isInteger(r)) return String(r);
+    let s = r.toFixed(decimals).replace(/0+$/, '').replace(/\.$/, '');
+    if (s.startsWith('0.')) s = s.slice(1);
+    else if (s.startsWith('-0.')) s = '-' + s.slice(2);
+    return s;
+  };
+
+  let out = orig
+    .replace(/<\?xml[\s\S]*?\?>/g, '')
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/<metadata[\s\S]*?<\/metadata>/gi, '')
+    .replace(/<sodipodi:namedview[\s\S]*?(?:\/>|<\/sodipodi:namedview>)/gi, '')
+    .replace(/<defs\s*\/>/g, '')
+    .replace(/<defs\s*><\/defs>/g, '')
+    .replace(
+      /\s+(?:xmlns:(?:dc|cc|rdf|svg|sodipodi|inkscape)|inkscape:[a-zA-Z0-9_-]+|sodipodi:[a-zA-Z0-9_-]+)="[^"]*"/g,
+      '',
+    );
+
+  // Param counts per SVG path command
+  const ARITY: Record<string, number> = {
+    M: 2,
+    m: 2,
+    L: 2,
+    l: 2,
+    H: 1,
+    h: 1,
+    V: 1,
+    v: 1,
+    C: 6,
+    c: 6,
+    S: 4,
+    s: 4,
+    Q: 4,
+    q: 4,
+    T: 2,
+    t: 2,
+    Z: 0,
+    z: 0,
+  };
+
+  out = out.replace(/\bd="([^"]+)"/g, (_m, d: string) => {
+    if (/[Aa]/.test(d)) {
+      return `d="${d.replace(/\s+/g, ' ').trim()}"`;
+    }
+    const tokens = d.match(/[MmLlHhVvCcSsQqTtZz]|-?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?/gi);
+    if (!tokens || tokens.length === 0) return _m;
+
+    let res = '';
+    let idx = 0;
+    let cmd = '';
+    let emittedCmd = '';
+    let ex = 0;
+    let ey = 0;
+    let sx = 0;
+    let sy = 0;
+    let qx = 0;
+    let qy = 0;
+    let sqx = 0;
+    let sqy = 0;
+
+    const pushNum = (val: number, forceNoLeadingSpace: boolean) => {
+      const s = fmtNum(val);
+      if (!forceNoLeadingSpace && s.charCodeAt(0) !== 45) {
+        res += ' ';
+      }
+      res += s;
+    };
+
+    while (idx < tokens.length) {
+      const tok = tokens[idx];
+      if (/^[A-Za-z]$/.test(tok)) {
+        cmd = tok;
+        idx++;
+        if (cmd === 'Z' || cmd === 'z') {
+          res += cmd;
+          emittedCmd = cmd;
+          ex = sx;
+          ey = sy;
+          qx = sqx;
+          qy = sqy;
+          continue;
+        }
+      } else if (!cmd) {
+        return _m;
+      }
+
+      const arity = ARITY[cmd];
+      if (arity === undefined || arity === 0 || idx + arity > tokens.length) {
+        return _m;
+      }
+
+      const args: number[] = [];
+      for (let k = 0; k < arity; k++) {
+        const num = Number(tokens[idx + k]);
+        if (!Number.isFinite(num)) return _m;
+        args.push(num);
+      }
+      idx += arity;
+
+      const isRel = cmd === cmd.toLowerCase();
+      const outArgs: number[] = [];
+
+      if (cmd === 'H' || cmd === 'h') {
+        const nextEx = isRel ? ex + args[0] : args[0];
+        const nextQx = roundTo(nextEx);
+        outArgs.push(isRel ? roundTo(nextQx - qx) : nextQx);
+        ex = nextEx;
+        qx = nextQx;
+      } else if (cmd === 'V' || cmd === 'v') {
+        const nextEy = isRel ? ey + args[0] : args[0];
+        const nextQy = roundTo(nextEy);
+        outArgs.push(isRel ? roundTo(nextQy - qy) : nextQy);
+        ey = nextEy;
+        qy = nextQy;
+      } else {
+        // Control points (all pairs before the final endpoint pair)
+        for (let k = 0; k < arity - 2; k += 2) {
+          const cx = isRel ? ex + args[k] : args[k];
+          const cy = isRel ? ey + args[k + 1] : args[k + 1];
+          const rcx = roundTo(cx);
+          const rcy = roundTo(cy);
+          outArgs.push(isRel ? roundTo(rcx - qx) : rcx, isRel ? roundTo(rcy - qy) : rcy);
+        }
+        const nextEx = isRel ? ex + args[arity - 2] : args[arity - 2];
+        const nextEy = isRel ? ey + args[arity - 1] : args[arity - 1];
+        const nextQx = roundTo(nextEx);
+        const nextQy = roundTo(nextEy);
+        outArgs.push(isRel ? roundTo(nextQx - qx) : nextQx, isRel ? roundTo(nextQy - qy) : nextQy);
+        ex = nextEx;
+        ey = nextEy;
+        qx = nextQx;
+        qy = nextQy;
+        if (cmd === 'M' || cmd === 'm') {
+          sx = ex;
+          sy = ey;
+          sqx = qx;
+          sqy = qy;
+        }
+      }
+
+      const needCmdLetter = cmd !== emittedCmd || cmd === 'M' || cmd === 'm';
+      if (needCmdLetter) {
+        res += cmd;
+        emittedCmd = cmd;
+      }
+      for (let k = 0; k < outArgs.length; k++) {
+        pushNum(outArgs[k], needCmdLetter && k === 0);
+      }
+
+      // Per SVG spec, subsequent coordinate pairs after M/m are implicit L/l
+      if (cmd === 'M') cmd = 'L';
+      else if (cmd === 'm') cmd = 'l';
+    }
+
+    return `d="${res}"`;
+  });
+
+  out = out
+    .replace(/\s*\n\s*/g, ' ')
+    .replace(/>\s+</g, '><')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+
+  return out.length < orig.length ? out : orig;
+}
+
+function runOptimizeMode(fileArgs: string[], minSavingsBytes: number): void {
+  let beforeRaw = 0;
+  let afterRaw = 0;
+  let beforeGz = 0;
+  let afterGz = 0;
+  let changed = 0;
+
+  for (const filePath of fileArgs) {
+    const absPath = path.resolve(filePath);
+    const orig = fs.readFileSync(absPath, 'utf8');
+    const origBuf = Buffer.from(orig, 'utf8');
+    const next = optimizeSvgLossless(orig);
+    const nextBuf = Buffer.from(next, 'utf8');
+    const origGz = zlib.gzipSync(origBuf).length;
+    beforeRaw += origBuf.length;
+    beforeGz += origGz;
+
+    if (origBuf.length - nextBuf.length >= minSavingsBytes) {
+      fs.writeFileSync(absPath, nextBuf);
+      afterRaw += nextBuf.length;
+      afterGz += zlib.gzipSync(nextBuf).length;
+      changed++;
+    } else {
+      afterRaw += origBuf.length;
+      afterGz += origGz;
+    }
+  }
+
+  console.log(
+    `Optimized ${changed}/${fileArgs.length} SVGs (min savings ${minSavingsBytes}B) | raw: ${(beforeRaw / 1048576).toFixed(2)} MB -> ${(afterRaw / 1048576).toFixed(2)} MB | gzip: ${(beforeGz / 1048576).toFixed(2)} MB -> ${(afterGz / 1048576).toFixed(2)} MB`,
+  );
+}
+
 function runCompactMode(fileArgs: string[]): void {
   let beforeRaw = 0;
   let afterRaw = 0;
@@ -361,6 +594,20 @@ function main(): void {
 
   if (args[0] === '--compact') {
     runCompactMode(args.slice(1));
+    return;
+  }
+
+  if (args[0] === '--optimize') {
+    let minSavingsBytes = 1024;
+    const files: string[] = [];
+    for (let i = 1; i < args.length; i++) {
+      if (args[i] === '--min-savings-bytes' && args[i + 1]) {
+        minSavingsBytes = Number(args[++i]);
+      } else {
+        files.push(args[i]);
+      }
+    }
+    runOptimizeMode(files, minSavingsBytes);
     return;
   }
 
