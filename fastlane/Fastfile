@@ -158,7 +158,16 @@ platform :ios do
   desc "Build, upload to TestFlight, and sync App Store text metadata"
   lane :release do
     beta
-    metadata(skip_screenshots: true)
+    begin
+      metadata(skip_screenshots: true)
+    rescue => e
+      msg = e.message.to_s
+      if msg.match?(/STATE_ERROR|cannot be edited|in review|waiting for review|409/i)
+        UI.important("Skipping App Store metadata sync because the version is locked in review (#{msg}). TestFlight build uploaded cleanly.")
+      else
+        raise
+      end
+    end
   end
 end
 

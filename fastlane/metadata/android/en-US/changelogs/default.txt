@@ -1,1 +1,1 @@
-Color Me Something update with My Book refrigerator collage view, undo/redo sounds, gentler brush acoustics, and canvas page delete.
+Instant undo/redo snapshots, faster paint bucket fills, smoother heavy-artwork loading, multi-file drag-and-drop into My Book, and softer brush audio.
