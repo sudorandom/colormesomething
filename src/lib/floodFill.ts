@@ -1,4 +1,33 @@
+import type { DrawingOperation } from '../gen/coloring/v1/artwork_pb';
 import { hexToRgb } from './color';
+
+/** Minimum normalized fill opacity whose alpha (0.4 * 255 = 102) stays safely above computeDynamicFloodFill's empty-interior threshold (85). */
+export const MIN_SOURCE_OVER_FILL_OPACITY = 0.4;
+const OPAQUE_FILL_OPACITY = 0.995;
+
+/** Clamps an operation's opacity into `[0.05, 1]`, defaulting non-finite values to `1`. */
+export function clampOpOpacity(opacity: number): number {
+  return Number.isFinite(opacity) ? Math.max(0.05, Math.min(1, opacity)) : 1;
+}
+
+/** Returns true if pixel coordinates `(px, py)` lie strictly inside `[0, width) x [0, height)`. */
+export function isWithinCanvasBounds(
+  px: number,
+  py: number,
+  width: number,
+  height: number,
+): boolean {
+  return (
+    Number.isFinite(px) &&
+    Number.isFinite(py) &&
+    px >= 0 &&
+    px < width &&
+    py >= 0 &&
+    py < height
+  );
+}
+
+const boundaryCellLabelsCache = new WeakMap<Uint8Array, Int32Array>();
 
 export interface FloodFillResult {
   /** RGBA pixel buffer for the filled region (bounding box cropped) */
@@ -377,4 +406,219 @@ export function computeDynamicFloodFill(
     pixelCount,
     compositeMode: isEmptyInterior ? 'destination-over' : 'source-over',
   };
+}
+
+/**
+ * Labels every 4-connected fillable region (`boundaryMask[idx] === 0`) with a positive integer
+ * component ID (`1..N`), leaving outline boundary pixels as `0`. Results are cached per
+ * `boundaryMask` instance via WeakMap.
+ */
+export function getBoundaryCellLabels(
+  boundaryMask: Uint8Array,
+  width: number,
+  height: number,
+): Int32Array {
+  const total = width * height;
+  const cached = boundaryCellLabelsCache.get(boundaryMask);
+  if (cached && cached.length === total) {
+    return cached;
+  }
+
+  const labels = new Int32Array(total);
+  const stack: number[] = [];
+  let nextLabel = 1;
+
+  for (let start = 0; start < total; start++) {
+    if (boundaryMask[start] !== 0 || labels[start] !== 0) {
+      continue;
+    }
+
+    const label = nextLabel++;
+    stack.push(start);
+
+    while (stack.length > 0) {
+      const idx = stack.pop()!;
+      if (labels[idx] !== 0) continue;
+
+      const y = (idx / width) | 0;
+      let x = idx - y * width;
+      const rowOffset = y * width;
+
+      while (x > 0 && boundaryMask[rowOffset + x - 1] === 0 && labels[rowOffset + x - 1] === 0) {
+        x--;
+      }
+
+      let spanAbove = false;
+      let spanBelow = false;
+
+      while (x < width && boundaryMask[rowOffset + x] === 0 && labels[rowOffset + x] === 0) {
+        const cur = rowOffset + x;
+        labels[cur] = label;
+
+        if (y > 0) {
+          const up = cur - width;
+          const openUp = boundaryMask[up] === 0 && labels[up] === 0;
+          if (!spanAbove && openUp) {
+            stack.push(up);
+            spanAbove = true;
+          } else if (spanAbove && !openUp) {
+            spanAbove = false;
+          }
+        }
+
+        if (y < height - 1) {
+          const down = cur + width;
+          const openDown = boundaryMask[down] === 0 && labels[down] === 0;
+          if (!spanBelow && openDown) {
+            stack.push(down);
+            spanBelow = true;
+          } else if (spanBelow && !openDown) {
+            spanBelow = false;
+          }
+        }
+
+        x++;
+      }
+    }
+  }
+
+  boundaryCellLabelsCache.set(boundaryMask, labels);
+  return labels;
+}
+
+/**
+ * Returns true if any operation in `operations[0..endIdx-1]` prevents pure boundary-mask fills
+ * (any stroke, any dynamic-boundary fill, or any low-alpha fill below the empty-interior threshold).
+ */
+export function hasNonPureMaskOps(
+  operations: readonly DrawingOperation[],
+  endIdx: number,
+): boolean {
+  const clampedEnd = Math.max(0, Math.min(endIdx, operations.length));
+  for (let i = 0; i < clampedEnd; i++) {
+    const op = operations[i];
+    if (op.action.case === 'stroke') {
+      return true;
+    }
+    if (op.action.case === 'fill') {
+      const fill = op.action.value;
+      if (fill.dynamicBoundary) {
+        return true;
+      }
+      if (clampOpOpacity(fill.opacity) < MIN_SOURCE_OVER_FILL_OPACITY) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * Computes a lossless render-time skip mask for `operations[startIdx..target-1]`.
+ *
+ * Within the stroke-free Color-mode prefix, whenever a later opaque Color-mode fill
+ * (`opacity >= 0.995`) lands on the exact same `boundaryMask` connected component as earlier
+ * fills (with no intervening checkpoint barrier and no low-alpha `< 0.4` fill on that cell),
+ * the earlier fills are provably 100% overwritten by `source-over` compositing and marked `1`.
+ *
+ * Saved `operations` are never mutated, keeping Undo and Replay 100% exact.
+ * Returns `null` when no operations can be skipped.
+ */
+export function computeRedundantFillSkipMask(
+  operations: readonly DrawingOperation[],
+  startIdx: number,
+  target: number,
+  boundaryMask: Uint8Array,
+  width: number,
+  height: number,
+  checkpointSteps?: ReadonlySet<number>,
+): Uint8Array | null {
+  const clampedStart = Math.max(0, Math.min(startIdx, operations.length));
+  const clampedTarget = Math.max(clampedStart, Math.min(target, operations.length));
+  if (clampedTarget - clampedStart < 2 || width <= 0 || height <= 0) {
+    return null;
+  }
+
+  if (clampedStart > 0 && hasNonPureMaskOps(operations, clampedStart)) {
+    return null;
+  }
+
+  // Fast pre-scan: avoid labeling boundary cells unless there are at least 2 Color-mode fills
+  // (including at least 1 opaque fill) before the first stroke or dynamic-boundary fill.
+  let colorFillCount = 0;
+  let hasOpaqueFill = false;
+  for (let i = clampedStart; i < clampedTarget; i++) {
+    const op = operations[i];
+    if (op.action.case === 'stroke') break;
+    if (op.action.case === 'fill') {
+      const fill = op.action.value;
+      if (fill.dynamicBoundary) break;
+      colorFillCount++;
+      if (clampOpOpacity(fill.opacity) >= OPAQUE_FILL_OPACITY) {
+        hasOpaqueFill = true;
+      }
+    }
+  }
+  if (colorFillCount < 2 || !hasOpaqueFill) {
+    return null;
+  }
+
+  const labels = getBoundaryCellLabels(boundaryMask, width, height);
+  const pendingByCell = new Map<number, number[]>();
+  const taintedCells = new Set<number>();
+  let skipMask: Uint8Array | null = null;
+
+  for (let i = clampedStart; i < clampedTarget; i++) {
+    const op = operations[i];
+    if (op.action.case === 'stroke') {
+      break;
+    }
+    if (op.action.case === 'fill') {
+      const fill = op.action.value;
+      if (fill.dynamicBoundary) {
+        break;
+      }
+      const px = fill.x * width;
+      const py = fill.y * height;
+      if (isWithinCanvasBounds(px, py, width, height)) {
+        const sx = Math.floor(px);
+        const sy = Math.floor(py);
+        const cellId = labels[sy * width + sx];
+        if (cellId > 0) {
+          const alpha = clampOpOpacity(fill.opacity);
+          if (alpha < MIN_SOURCE_OVER_FILL_OPACITY) {
+            taintedCells.add(cellId);
+            pendingByCell.delete(cellId);
+          } else if (!taintedCells.has(cellId)) {
+            if (alpha >= OPAQUE_FILL_OPACITY) {
+              const prev = pendingByCell.get(cellId);
+              if (prev && prev.length > 0) {
+                if (!skipMask) {
+                  skipMask = new Uint8Array(clampedTarget);
+                }
+                for (let k = 0; k < prev.length; k++) {
+                  skipMask[prev[k]] = 1;
+                }
+              }
+              pendingByCell.set(cellId, [i]);
+            } else {
+              const prev = pendingByCell.get(cellId);
+              if (prev) {
+                prev.push(i);
+              } else {
+                pendingByCell.set(cellId, [i]);
+              }
+            }
+          }
+        }
+      }
+    }
+
+    // Never skip a fill across a step where a checkpoint or tail snapshot will be captured
+    if (checkpointSteps && checkpointSteps.has(i + 1)) {
+      pendingByCell.clear();
+    }
+  }
+
+  return skipMask;
 }

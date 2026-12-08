@@ -69,6 +69,7 @@ export interface ColoringCanvasHandle {
   ) => Promise<Blob | null>;
   captureThumbnailDataUrl: (expectedArtworkId: string, maxDim?: number) => string | null;
   isDrawingActive: () => boolean;
+  isRenderActive: () => boolean;
   startReplay: () => void;
   stopReplay: () => void;
   resetView: () => void;
@@ -385,6 +386,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       return () => {
         cancelPendingRender();
         lastArtworkIdRef.current = '';
+        activeRenderSignatureRef.current = '';
         engine.dispose();
         if (engineRef.current === engine) {
           engineRef.current = null;
@@ -422,6 +424,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
     // Replay operations whenever artwork ops or cursor changes (no-op when live stroke already committed)
     const lastArtworkIdRef = useRef<string>('');
     const lastOpsRef = useRef(artwork.operations);
+    const activeRenderSignatureRef = useRef<string>('');
 
     const runCanvasRender = useCallback(
       (
@@ -490,6 +493,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
 
     const handleUserCancelRender = useCallback(() => {
       const kind = renderJobKindRef.current;
+      activeRenderSignatureRef.current = '';
       if (renderShowTimerRef.current !== null) {
         window.clearTimeout(renderShowTimerRef.current);
         renderShowTimerRef.current = null;
@@ -535,12 +539,29 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       if (!engine || !lineArt || loading || replayProgress.active) return;
 
       const switchedArtwork = lastArtworkIdRef.current !== artwork.id;
-      const artworkChanged = switchedArtwork || engine.renderedCount === 0;
+      const artworkChanged = switchedArtwork;
+      const clampedCursor = Math.max(0, Math.min(artwork.cursor, artwork.operations.length));
       const opsTruncatedOrReplaced =
         artworkChanged ||
         artwork.operations.length < lastOpsRef.current.length ||
-        (artwork.cursor > 0 &&
-          artwork.operations[artwork.cursor - 1]?.id !== lastOpsRef.current[artwork.cursor - 1]?.id);
+        (clampedCursor > 0 &&
+          artwork.operations[clampedCursor - 1]?.id !== lastOpsRef.current[clampedCursor - 1]?.id);
+
+      const firstOpId = clampedCursor > 0 ? (artwork.operations[0]?.id ?? '') : '';
+      const lastOpId = clampedCursor > 0 ? (artwork.operations[clampedCursor - 1]?.id ?? '') : '';
+      const renderSignature = `${engineVersion}:${artwork.id}:${clampedCursor}:${firstOpId}:${lastOpId}`;
+
+      // Skip redundant render restarts when only non-canvas metadata (e.g. toolState) changed
+      if (
+        !switchedArtwork &&
+        !opsTruncatedOrReplaced &&
+        activeRenderSignatureRef.current === renderSignature &&
+        (Boolean(renderJobRef.current) ||
+          (!renderActiveRef.current && engine.renderedCount === clampedCursor))
+      ) {
+        lastOpsRef.current = artwork.operations;
+        return;
+      }
 
       if (switchedArtwork) {
         activeStrokeRef.current = null;
@@ -550,13 +571,14 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       }
 
       if (opsTruncatedOrReplaced) {
-        engine.invalidateCheckpointsFrom(Math.max(0, artwork.cursor));
+        engine.invalidateCheckpointsFrom(Math.max(0, clampedCursor));
       }
 
       lastArtworkIdRef.current = artwork.id;
       lastOpsRef.current = artwork.operations;
+      activeRenderSignatureRef.current = renderSignature;
 
-      void runCanvasRender(engine, artwork.operations, artwork.cursor, {
+      void runCanvasRender(engine, artwork.operations, clampedCursor, {
         forceFull: artworkChanged,
         label: switchedArtwork ? 'Rendering artwork...' : 'Updating canvas...',
       });
@@ -1046,6 +1068,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           });
         },
         isDrawingActive: () => Boolean(activeStrokeRef.current),
+        isRenderActive: () => Boolean(renderActiveRef.current || loading),
         startReplay,
         stopReplay,
         resetView: () => {

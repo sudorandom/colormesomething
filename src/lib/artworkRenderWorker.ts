@@ -1,5 +1,14 @@
-import { StrokeTool } from '../gen/coloring/v1/artwork_pb';
 import {
+  blitCopy,
+  clampOpOpacity,
+  compositeFloodFillRegion,
+  compositeScratchStroke,
+  computeArtworkFillRegion,
+  isWithinCanvasBounds,
+} from './artworkOpPrimitives';
+import {
+  shouldCaptureCoarseCheckpoint,
+  shouldCaptureTailSnapshot,
   unpackWorkerStrokePoints,
   type RenderWorkerRequest,
   type RenderWorkerResponse,
@@ -7,12 +16,12 @@ import {
   type WorkerFilmstripSnapshot,
   type WorkerOp,
 } from './artworkRenderWorkerProtocol';
-import { computeDynamicFloodFill, computeFloodFillRegion } from './floodFill';
+import { MIN_SOURCE_OVER_FILL_OPACITY } from './floodFill';
 import { renderStrokeToScratch } from './strokeRenderer';
 
 const SLICE_BUDGET_MS = 22;
 const PROGRESS_INTERVAL_MS = 55;
-const PREVIEW_INTERVAL_MS = 320;
+const PREVIEW_INTERVAL_MS = 900;
 
 interface WorkerScopeLike {
   postMessage(message: RenderWorkerResponse, transfer?: Transferable[]): void;
@@ -86,68 +95,36 @@ function applyWorkerOperation(
   sCtx: OffscreenCanvasRenderingContext2D,
   width: number,
   height: number,
-  renderedCount: number,
+  hasNonPureMaskPaint: boolean,
   boundaryMask: Uint8Array | undefined,
-): void {
+): boolean {
   if (op.kind === 'fill') {
     const px = op.x * width;
     const py = op.y * height;
-    if (
-      !Number.isFinite(px) ||
-      !Number.isFinite(py) ||
-      px < 0 ||
-      px >= width ||
-      py < 0 ||
-      py >= height
-    ) {
-      return;
+    if (!isWithinCanvasBounds(px, py, width, height)) {
+      return hasNonPureMaskPaint;
     }
 
-    const maskForColorMode = op.dynamicBoundary ? undefined : boundaryMask;
-    const region =
-      !op.dynamicBoundary && renderedCount === 0 && maskForColorMode
-        ? computeFloodFillRegion(maskForColorMode, width, height, px, py, op.color)
-        : computeDynamicFloodFill(
-            pCtx.getImageData(0, 0, width, height).data,
-            width,
-            height,
-            px,
-            py,
-            op.color,
-            48,
-            maskForColorMode,
-          );
-    if (!region) return;
-
-    sCtx.clearRect(0, 0, width, height);
-    const imgData = new ImageData(
-      new Uint8ClampedArray(region.data),
-      region.boxWidth,
-      region.boxHeight,
+    const region = computeArtworkFillRegion(
+      pCtx,
+      width,
+      height,
+      px,
+      py,
+      op.color,
+      op.dynamicBoundary,
+      hasNonPureMaskPaint,
+      boundaryMask,
     );
-    sCtx.putImageData(imgData, region.minX, region.minY);
+    if (!region) return hasNonPureMaskPaint;
 
-    pCtx.save();
-    pCtx.globalCompositeOperation = region.compositeMode ?? 'source-over';
-    pCtx.globalAlpha = Number.isFinite(op.opacity) ? Math.max(0.05, Math.min(1, op.opacity)) : 1;
-    pCtx.drawImage(
-      sCanvas,
-      region.minX,
-      region.minY,
-      region.boxWidth,
-      region.boxHeight,
-      region.minX,
-      region.minY,
-      region.boxWidth,
-      region.boxHeight,
-    );
-    pCtx.restore();
-    sCtx.clearRect(0, 0, width, height);
-    return;
+    const alpha = clampOpOpacity(op.opacity);
+    compositeFloodFillRegion(pCtx, sCanvas, sCtx, region, alpha, width, height);
+    return hasNonPureMaskPaint || op.dynamicBoundary || alpha < MIN_SOURCE_OVER_FILL_OPACITY;
   }
 
   if (op.kind === 'stroke') {
-    if (op.pointCount === 0) return;
+    if (op.pointCount === 0) return true;
     const points = unpackWorkerStrokePoints(pointsBuffer, op.pointOffset, op.pointCount);
     sCtx.clearRect(0, 0, width, height);
     renderStrokeToScratch(
@@ -162,15 +139,11 @@ function applyWorkerOperation(
       width,
       height,
     );
-
-    pCtx.save();
-    pCtx.globalCompositeOperation =
-      op.tool === StrokeTool.ERASER ? 'destination-out' : 'source-over';
-    pCtx.globalAlpha = Number.isFinite(op.opacity) ? Math.max(0.05, Math.min(1, op.opacity)) : 1;
-    pCtx.drawImage(sCanvas, 0, 0);
-    pCtx.restore();
-    sCtx.clearRect(0, 0, width, height);
+    compositeScratchStroke(pCtx, sCanvas, sCtx, op.tool, op.opacity, width, height);
+    return true;
   }
+
+  return hasNonPureMaskPaint;
 }
 
 function startRenderJob(msg: Extract<RenderWorkerRequest, { type: 'render' }>): void {
@@ -209,11 +182,7 @@ function startRenderJob(msg: Extract<RenderWorkerRequest, { type: 'render' }>): 
 
   pCtx.clearRect(0, 0, msg.width, msg.height);
   if (msg.initialBitmap) {
-    pCtx.save();
-    pCtx.globalCompositeOperation = 'copy';
-    pCtx.globalAlpha = 1;
-    pCtx.drawImage(msg.initialBitmap, 0, 0);
-    pCtx.restore();
+    blitCopy(pCtx, msg.initialBitmap);
     msg.initialBitmap.close();
   }
   sCtx.clearRect(0, 0, msg.width, msg.height);
@@ -224,14 +193,21 @@ function startRenderJob(msg: Extract<RenderWorkerRequest, { type: 'render' }>): 
   const startIdx = msg.startIdx;
   const checkpointInterval = Math.max(1, msg.checkpointInterval);
   const maxCheckpoints = Math.max(0, msg.maxCheckpoints);
-  const tailWindow = maxCheckpoints * checkpointInterval;
+  const tailSnapshotCount = Math.max(0, msg.tailSnapshotCount ?? 0);
+  const allowPreviews = msg.allowPreviews ?? true;
+  let hasNonPureMaskPaint = msg.initialHasNonPureMaskPaint ?? startIdx > 0;
 
   const checkpoints = new Map<number, ImageBitmap>();
+  const tailSnapshots = new Map<number, ImageBitmap>();
   activeCleanup = () => {
     for (const bmp of checkpoints.values()) {
       bmp.close();
     }
     checkpoints.clear();
+    for (const bmp of tailSnapshots.values()) {
+      bmp.close();
+    }
+    tailSnapshots.clear();
   };
 
   let opIdx = 0;
@@ -252,8 +228,7 @@ function startRenderJob(msg: Extract<RenderWorkerRequest, { type: 'render' }>): 
     const sliceStart = performance.now();
     try {
       while (opIdx < totalOps) {
-        const renderedCount = startIdx + opIdx;
-        applyWorkerOperation(
+        hasNonPureMaskPaint = applyWorkerOperation(
           ops[opIdx],
           msg.pointsBuffer,
           pCtx,
@@ -261,17 +236,14 @@ function startRenderJob(msg: Extract<RenderWorkerRequest, { type: 'render' }>): 
           sCtx,
           msg.width,
           msg.height,
-          renderedCount,
+          hasNonPureMaskPaint,
           boundaryMask,
         );
         opIdx++;
 
         const step = startIdx + opIdx;
         if (
-          maxCheckpoints > 0 &&
-          step > 0 &&
-          step % checkpointInterval === 0 &&
-          target - step <= tailWindow &&
+          shouldCaptureCoarseCheckpoint(step, target, checkpointInterval, maxCheckpoints) &&
           !checkpoints.has(step)
         ) {
           if (checkpoints.size >= maxCheckpoints) {
@@ -282,6 +254,12 @@ function startRenderJob(msg: Extract<RenderWorkerRequest, { type: 'render' }>): 
             }
           }
           checkpoints.set(step, captureSnapshotBitmap());
+        } else if (
+          shouldCaptureTailSnapshot(step, target, tailSnapshotCount) &&
+          !checkpoints.has(step) &&
+          !tailSnapshots.has(step)
+        ) {
+          tailSnapshots.set(step, captureSnapshotBitmap());
         }
 
         if (performance.now() - sliceStart >= SLICE_BUDGET_MS) {
@@ -295,7 +273,7 @@ function startRenderJob(msg: Extract<RenderWorkerRequest, { type: 'render' }>): 
       if (opIdx < totalOps) {
         if (now - lastProgressAt >= PROGRESS_INTERVAL_MS) {
           lastProgressAt = now;
-          if (!previewInFlight && now - lastPreviewAt >= PREVIEW_INTERVAL_MS) {
+          if (allowPreviews && !previewInFlight && now - lastPreviewAt >= PREVIEW_INTERVAL_MS) {
             lastPreviewAt = now;
             previewInFlight = true;
             const previewBitmap = captureSnapshotBitmap();
@@ -330,6 +308,11 @@ function startRenderJob(msg: Extract<RenderWorkerRequest, { type: 'render' }>): 
         transferables.push(bmp);
       }
       checkpoints.clear();
+      for (const [step, bmp] of tailSnapshots.entries()) {
+        checkpointList.push({ step, bitmap: bmp });
+        transferables.push(bmp);
+      }
+      tailSnapshots.clear();
       activeCleanup = null;
 
       workerScope.postMessage(
@@ -417,6 +400,7 @@ function startFilmstripJob(msg: Extract<RenderWorkerRequest, { type: 'filmstrip'
   const ops = msg.ops;
   const totalOps = ops.length;
   let opIdx = 0;
+  let hasNonPureMaskPaint = false;
   let lastProgressAt = performance.now();
 
   const runSlice = () => {
@@ -426,7 +410,7 @@ function startFilmstripJob(msg: Extract<RenderWorkerRequest, { type: 'filmstrip'
     const sliceStart = performance.now();
     try {
       while (opIdx < totalOps && sampleIdx < sampleSteps.length) {
-        applyWorkerOperation(
+        hasNonPureMaskPaint = applyWorkerOperation(
           ops[opIdx],
           msg.pointsBuffer,
           pCtx,
@@ -434,7 +418,7 @@ function startFilmstripJob(msg: Extract<RenderWorkerRequest, { type: 'filmstrip'
           sCtx,
           msg.width,
           msg.height,
-          opIdx,
+          hasNonPureMaskPaint,
           boundaryMask,
         );
         opIdx++;

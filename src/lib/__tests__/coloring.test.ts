@@ -8,7 +8,12 @@ import {
   StrokePointSchema,
   StrokeTool,
 } from '../../gen/coloring/v1/artwork_pb';
-import { ArtworkEngine, computeFilmstripSampleSteps } from '../artworkEngine';
+import {
+  ArtworkEngine,
+  computeFilmstripSampleSteps,
+  MAX_RECENT_SNAPSHOTS,
+  renderArtworkPreviewCanvasAsync,
+} from '../artworkEngine';
 import {
   packWorkerOperations,
   shouldUseAsyncRender,
@@ -44,7 +49,12 @@ import {
   snapCardinalAngle,
   stageToCanvasPoint,
 } from '../canvasTransform';
-import { computeDynamicFloodFill, computeFloodFillRegion } from '../floodFill';
+import {
+  computeDynamicFloodFill,
+  computeFloodFillRegion,
+  computeRedundantFillSkipMask,
+  getBoundaryCellLabels,
+} from '../floodFill';
 import {
   applyTraceGuideStrokeDelta,
   computeTraceGuideSdf,
@@ -201,6 +211,7 @@ import {
 } from '../customPacks';
 import {
   extractFileFromClipboardData,
+  extractFilesFromTransferData,
   extractImageUrlFromTransfer,
   fileFromImageDataUrl,
   fileFromNativeDropPayload,
@@ -2376,6 +2387,23 @@ describe('Clipboard image paste extraction', () => {
     });
     expect(fromItems).toBe(samplePng);
 
+    // 1b. Multi-file drag extraction returns all dropped files in order
+    const secondPng = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d])], 'second.png', {
+      type: 'image/png',
+    });
+    const multiFromItems = extractFilesFromTransferData({
+      items: [
+        { kind: 'file', type: 'image/png', getAsFile: () => samplePng },
+        { kind: 'string', type: 'text/plain', getAsFile: () => null },
+        { kind: 'file', type: 'image/png', getAsFile: () => secondPng },
+      ],
+    });
+    expect(multiFromItems).toEqual([samplePng, secondPng]);
+    expect(extractFilesFromTransferData({ files: [samplePng, secondPng] })).toEqual([
+      samplePng,
+      secondPng,
+    ]);
+
     // 2. Inline SVG markup pasted as plain text
     const svgText = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><circle cx="5" cy="5" r="4"/></svg>';
     const fromSvgText = extractFileFromClipboardData({
@@ -3381,6 +3409,7 @@ describe('Compact stroke compression, delta packing, and legacy PNG compatibilit
       lineTo() {},
       arc() {},
       fill() {},
+      fillRect() {},
       stroke() {},
       drawImage() {},
       putImageData() {},
@@ -3817,5 +3846,304 @@ describe('Compact stroke compression, delta packing, and legacy PNG compatibilit
     const cancelledResult = await cancelJob.promise;
     expect(cancelledResult).toBe(false);
     expect(engine.renderedCount).toBe(0);
+  });
+
+  it('skips provably redundant opaque Color-mode fills while respecting barriers, strokes, and low-alpha fills', () => {
+    const w = 16;
+    const h = 16;
+    // Vertical outline wall at x = 8 splitting left cell (x: 0..7) and right cell (x: 9..15)
+    const boundaryMask = new Uint8Array(w * h);
+    for (let y = 0; y < h; y++) {
+      boundaryMask[y * w + 8] = 1;
+    }
+
+    const labels = getBoundaryCellLabels(boundaryMask, w, h);
+    expect(labels[4 * w + 2]).toBeGreaterThan(0);
+    expect(labels[4 * w + 12]).toBeGreaterThan(0);
+    expect(labels[4 * w + 2]).not.toBe(labels[4 * w + 12]);
+    expect(labels[4 * w + 8]).toBe(0);
+
+    const fillLeft = (color: string, opacity = 1, dynamicBoundary = false) =>
+      createFillOp({ x: 0.2, y: 0.5, color, opacity, dynamicBoundary });
+    const fillRight = (color: string, opacity = 1) =>
+      createFillOp({ x: 0.8, y: 0.5, color, opacity, dynamicBoundary: false });
+    const stroke = createStrokeOp({
+      tool: StrokeTool.MARKER,
+      color: '#111111',
+      opacity: 1,
+      size: 0.04,
+      seed: 1,
+      points: [
+        { x: 0.1, y: 0.2, pressure: 0.5, tilt: 0, dtMs: 0 },
+        { x: 0.4, y: 0.8, pressure: 0.5, tilt: 0, dtMs: 16 },
+      ],
+    });
+
+    // 1. Multiple fills on left cell + 1 fill on right cell -> earlier left fills skipped
+    const ops1 = [
+      fillLeft('#FF0000', 1),
+      fillRight('#00FF00', 1),
+      fillLeft('#0000FF', 0.6),
+      fillLeft('#FFFF00', 1),
+    ];
+    const mask1 = computeRedundantFillSkipMask(ops1, 0, ops1.length, boundaryMask, w, h);
+    expect(mask1).not.toBeNull();
+    expect(Array.from(mask1!)).toEqual([1, 0, 1, 0]);
+
+    // 2. Checkpoint barrier at step 2 preserves op 0 (captured in checkpoint 2) while skipping op 2
+    const maskBarrier = computeRedundantFillSkipMask(
+      ops1,
+      0,
+      ops1.length,
+      boundaryMask,
+      w,
+      h,
+      new Set([2]),
+    );
+    expect(maskBarrier).not.toBeNull();
+    expect(Array.from(maskBarrier!)).toEqual([0, 0, 1, 0]);
+
+    // 3. Stroke stops skipping past the stroke, while still skipping redundant fills before it
+    const opsStroke = [
+      fillLeft('#FF0000', 1),
+      fillLeft('#0000FF', 1),
+      stroke,
+      fillLeft('#00FF00', 1),
+    ];
+    const maskStroke = computeRedundantFillSkipMask(
+      opsStroke,
+      0,
+      opsStroke.length,
+      boundaryMask,
+      w,
+      h,
+    );
+    expect(maskStroke).not.toBeNull();
+    expect(Array.from(maskStroke!)).toEqual([1, 0, 0, 0]);
+
+    // 4. Low-alpha (<0.4) fill on left cell taints only left cell (destination-over hazard),
+    // while right cell can still skip its overwritten fill
+    const opsLowAlpha = [
+      fillLeft('#FF0000', 0.2),
+      fillLeft('#0000FF', 1),
+      fillRight('#111111', 1),
+      fillRight('#222222', 1),
+    ];
+    const maskLowAlpha = computeRedundantFillSkipMask(
+      opsLowAlpha,
+      0,
+      opsLowAlpha.length,
+      boundaryMask,
+      w,
+      h,
+    );
+    expect(maskLowAlpha).not.toBeNull();
+    expect(Array.from(maskLowAlpha!)).toEqual([0, 0, 1, 0]);
+
+    // 5. shouldUseAsyncRender & packWorkerOperations respect skipMask
+    const eightRedundant = Array.from({ length: 8 }, (_, idx) =>
+      fillLeft(idx % 2 === 0 ? '#FF0000' : '#0000FF', 1),
+    );
+    const skipEight = computeRedundantFillSkipMask(
+      eightRedundant,
+      0,
+      eightRedundant.length,
+      boundaryMask,
+      w,
+      h,
+    );
+    expect(shouldUseAsyncRender(eightRedundant, 0, eightRedundant.length)).toBe(true);
+    expect(shouldUseAsyncRender(eightRedundant, 0, eightRedundant.length, skipEight)).toBe(false);
+    const packed = packWorkerOperations(eightRedundant, 0, eightRedundant.length, skipEight);
+    expect(packed.ops.slice(0, 7).every((op) => op.kind === 'noop')).toBe(true);
+    expect(packed.ops[7].kind).toBe('fill');
+  });
+
+  it('uses rolling GPU snapshots for O(1) Undo/Redo and skips getImageData readbacks for stroke-free Color fills', async () => {
+    const w = 16;
+    const h = 16;
+    const boundaryMask = new Uint8Array(w * h);
+    for (let y = 0; y < h; y++) {
+      boundaryMask[y * w + 8] = 1;
+    }
+
+    let paintClearCount = 0;
+    let paintReadbackCount = 0;
+    let scratchPutCount = 0;
+    let strokeDrawCalls = 0;
+
+    const makeCtx = (role: 'paint' | 'scratch' | 'snap') => ({
+      globalCompositeOperation: 'source-over',
+      globalAlpha: 1,
+      strokeStyle: '#000',
+      fillStyle: '#000',
+      lineWidth: 1,
+      lineCap: 'round',
+      lineJoin: 'round',
+      save() {},
+      restore() {},
+      clearRect() {
+        if (role === 'paint') paintClearCount++;
+      },
+      beginPath() {},
+      closePath() {},
+      moveTo() {},
+      lineTo() {},
+      arc() {
+        if (role === 'scratch') strokeDrawCalls++;
+      },
+      fill() {},
+      fillRect() {},
+      stroke() {
+        if (role === 'scratch') strokeDrawCalls++;
+      },
+      drawImage() {},
+      putImageData() {
+        if (role === 'scratch') scratchPutCount++;
+      },
+      getImageData() {
+        if (role === 'paint') paintReadbackCount++;
+        return { data: new Uint8ClampedArray(w * h * 4), width: w, height: h };
+      },
+    });
+
+    const makeCanvas = (role: 'paint' | 'scratch' | 'snap') => {
+      const ctx = makeCtx(role);
+      return {
+        width: w,
+        height: h,
+        getContext: () => ctx,
+      } as unknown as HTMLCanvasElement;
+    };
+
+    const origDocument = globalThis.document;
+    const origImageData = globalThis.ImageData;
+    (globalThis as unknown as { document: unknown }).document = {
+      createElement: () => makeCanvas('snap'),
+    };
+    if (typeof globalThis.ImageData === 'undefined') {
+      (globalThis as unknown as { ImageData: unknown }).ImageData = class {
+        data: Uint8ClampedArray;
+        width: number;
+        height: number;
+        constructor(data: Uint8ClampedArray, width: number, height: number) {
+          this.data = data;
+          this.width = width;
+          this.height = height;
+        }
+      };
+    }
+
+    try {
+      const lineArt = {
+        width: w,
+        height: h,
+        lineOverlayCanvas: makeCanvas('snap'),
+        traceGuideCanvas: makeCanvas('snap'),
+        boundaryMask,
+      };
+      const engine = new ArtworkEngine(lineArt, makeCanvas('paint'), makeCanvas('scratch'));
+
+      const fill1 = createFillOp({ x: 0.2, y: 0.5, color: '#EF4444', opacity: 1 });
+      const fill2 = createFillOp({ x: 0.8, y: 0.5, color: '#3B82F6', opacity: 1 });
+      const fill3 = createFillOp({ x: 0.2, y: 0.5, color: '#10B981', opacity: 1 });
+      const stroke4 = createStrokeOp({
+        tool: StrokeTool.MARKER,
+        color: '#111827',
+        opacity: 1,
+        size: 0.05,
+        seed: 2,
+        points: [
+          { x: 0.1, y: 0.1, pressure: 0.5, tilt: 0, dtMs: 0 },
+          { x: 0.9, y: 0.9, pressure: 0.5, tilt: 0, dtMs: 16 },
+        ],
+      });
+      const fill5 = createFillOp({ x: 0.8, y: 0.5, color: '#F59E0B', opacity: 1 });
+      const ops = [fill1, fill2, fill3, stroke4, fill5];
+
+      // Commit 3 Color-mode fills interactively: 0 getImageData GPU readbacks!
+      expect(engine.applyOperation(fill1, true)).toBe(true);
+      expect(engine.applyOperation(fill2, true)).toBe(true);
+      expect(engine.applyOperation(fill3, true)).toBe(true);
+      expect(paintReadbackCount).toBe(0);
+
+      // Commit stroke4, then fill5: fill5 MUST read back paintCanvas to respect stroke4
+      engine.commitLiveScratchStroke(StrokeTool.MARKER, 1);
+      expect(engine.applyOperation(fill5, true)).toBe(true);
+      expect(engine.renderedCount).toBe(5);
+      expect(paintReadbackCount).toBe(1);
+
+      // Reset operation replay counters and verify O(1) snapshot Undo (5 -> 4 -> 3 -> 2) and Redo (2 -> 3 -> 4 -> 5)
+      scratchPutCount = 0;
+      strokeDrawCalls = 0;
+      paintReadbackCount = 0;
+
+      for (const target of [4, 3, 2, 3, 4, 5]) {
+        const handle = engine.renderUpToAsync(ops, target, { forceFull: false });
+        expect(handle.isAsync).toBe(false);
+        await handle.promise;
+        expect(engine.renderedCount).toBe(target);
+      }
+      // Every single Undo & Redo step restored directly from rolling GPU snapshots with ZERO replayed ops!
+      expect(scratchPutCount).toBe(0);
+      expect(strokeDrawCalls).toBe(0);
+      expect(paintReadbackCount).toBe(0);
+
+      // Undo deeper than MAX_RECENT_SNAPSHOTS (from step 5 to step 0) and Redo back to step 1 still works cleanly
+      expect(MAX_RECENT_SNAPSHOTS).toBeGreaterThanOrEqual(4);
+      const undoToZero = engine.renderUpToAsync(ops, 0, { forceFull: false });
+      expect(undoToZero.isAsync).toBe(false);
+      await undoToZero.promise;
+      expect(engine.renderedCount).toBe(0);
+
+      // Full replay of redundant fills skips overwritten ones (fill1 overwritten by fill3)
+      scratchPutCount = 0;
+      paintClearCount = 0;
+      engine.renderUpTo([fill1, fill2, fill3], 3, true);
+      expect(scratchPutCount).toBe(2); // fill1 skipped, only fill2 + fill3 rendered
+      expect(paintReadbackCount).toBe(0);
+      expect(paintClearCount).toBe(1);
+
+      // renderArtworkPreviewCanvasAsync renders heavy artworks asynchronously and honors AbortSignal
+      const heavyOps = Array.from({ length: 30 }, (_, idx) =>
+        createStrokeOp({
+          tool: StrokeTool.MARKER,
+          color: '#2563EB',
+          opacity: 0.8,
+          size: 0.02,
+          seed: idx + 1,
+          points: [
+            { x: 0.1, y: 0.2, pressure: 0.5, tilt: 0, dtMs: 0 },
+            { x: 0.8, y: 0.7, pressure: 0.5, tilt: 0, dtMs: 16 },
+          ],
+        }),
+      );
+      const previewCanvas = await renderArtworkPreviewCanvasAsync(
+        lineArt,
+        heavyOps,
+        heavyOps.length,
+        16,
+        false,
+      );
+      expect(previewCanvas).not.toBeNull();
+      expect(previewCanvas?.width).toBe(16);
+
+      const abortedController = new AbortController();
+      abortedController.abort();
+      const abortedCanvas = await renderArtworkPreviewCanvasAsync(
+        lineArt,
+        heavyOps,
+        heavyOps.length,
+        16,
+        false,
+        { signal: abortedController.signal },
+      );
+      expect(abortedCanvas).toBeNull();
+    } finally {
+      (globalThis as unknown as { document: unknown }).document = origDocument;
+      if (typeof origImageData === 'undefined') {
+        delete (globalThis as unknown as { ImageData?: unknown }).ImageData;
+      }
+    }
   });
 });

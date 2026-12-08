@@ -52,6 +52,9 @@ export type RenderWorkerRequest =
       target: number;
       checkpointInterval: number;
       maxCheckpoints: number;
+      tailSnapshotCount?: number;
+      allowPreviews?: boolean;
+      initialHasNonPureMaskPaint?: boolean;
       ops: WorkerOp[];
       pointsBuffer: Float32Array;
       initialBitmap?: ImageBitmap;
@@ -107,6 +110,31 @@ export type RenderWorkerResponse =
     };
 
 /**
+ * Shared snapshot capture policy used by both ArtworkEngine (for skip-mask barriers and sync
+ * renders) and the render worker so checkpoint boundaries never drift out of sync.
+ */
+export function shouldCaptureCoarseCheckpoint(
+  step: number,
+  target: number,
+  checkpointInterval: number,
+  maxCheckpoints: number,
+): boolean {
+  if (maxCheckpoints <= 0 || step <= 0 || step % checkpointInterval !== 0) {
+    return false;
+  }
+  const tailWindow = maxCheckpoints * checkpointInterval;
+  return target - step <= tailWindow;
+}
+
+export function shouldCaptureTailSnapshot(
+  step: number,
+  target: number,
+  tailSnapshotCount: number,
+): boolean {
+  return tailSnapshotCount > 0 && step > 0 && step < target && target - step <= tailSnapshotCount;
+}
+
+/**
  * Estimates whether replaying `operations[startIdx..target-1]` is heavy enough to benefit
  * from off-main-thread Web Worker rendering (vs. instant <10ms synchronous replay).
  */
@@ -114,18 +142,23 @@ export function shouldUseAsyncRender(
   operations: readonly DrawingOperation[],
   startIdx: number,
   target: number,
+  skipMask?: Uint8Array | null,
 ): boolean {
   const clampedStart = Math.max(0, Math.min(startIdx, operations.length));
   const clampedTarget = Math.max(clampedStart, Math.min(target, operations.length));
   const count = clampedTarget - clampedStart;
   if (count <= 0) return false;
-  if (count > 24) return true;
 
+  let effectiveCount = 0;
   let fillCount = 0;
   let totalPoints = 0;
   let heavyBrushPoints = 0;
 
   for (let i = clampedStart; i < clampedTarget; i++) {
+    if (skipMask && skipMask[i] === 1) continue;
+    effectiveCount++;
+    if (effectiveCount > 24) return true;
+
     const op = operations[i];
     if (op.action.case === 'fill') {
       fillCount++;
@@ -153,6 +186,7 @@ export function packWorkerOperations(
   operations: readonly DrawingOperation[],
   startIdx: number,
   target: number,
+  skipMask?: Uint8Array | null,
 ): PackedWorkerOperations {
   const clampedStart = Math.max(0, Math.min(startIdx, operations.length));
   const clampedTarget = Math.max(clampedStart, Math.min(target, operations.length));
@@ -160,6 +194,7 @@ export function packWorkerOperations(
   let totalPoints = 0;
   let hasBoundaryFill = false;
   for (let i = clampedStart; i < clampedTarget; i++) {
+    if (skipMask && skipMask[i] === 1) continue;
     const op = operations[i];
     if (op.action.case === 'stroke') {
       totalPoints += op.action.value.points.length;
@@ -173,8 +208,12 @@ export function packWorkerOperations(
   let pointCursor = 0;
 
   for (let i = clampedStart; i < clampedTarget; i++) {
-    const op = operations[i];
     const outIdx = i - clampedStart;
+    if (skipMask && skipMask[i] === 1) {
+      ops[outIdx] = { kind: 'noop' };
+      continue;
+    }
+    const op = operations[i];
     if (op.action.case === 'fill') {
       const fill = op.action.value;
       ops[outIdx] = {

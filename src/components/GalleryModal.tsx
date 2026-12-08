@@ -28,7 +28,7 @@ import {
   X,
 } from 'lucide-react';
 import type { SavedArtwork } from '../gen/coloring/v1/artwork_pb';
-import { renderArtworkPreviewCanvas } from '../lib/artworkEngine';
+import { renderArtworkPreviewCanvasAsync } from '../lib/artworkEngine';
 import { getElementAnchor, type PopoverAnchor } from '../lib/nativeBridge';
 import {
   buildSheetsFromFiles,
@@ -823,6 +823,7 @@ const SavedArtworkThumb: React.FC<{
   useEffect(() => {
     if (resolvedUrl || !visible) return;
     let cancelled = false;
+    const abortController = new AbortController();
     const sheet = getSheetById(artwork.sheetId) ?? sheetLookup.get(artwork.sheetId);
     const isBlank = !artwork.customSheetSvg && isBlankSheetId(artwork.sheetId);
     const cacheKey = artwork.customSheetSvg
@@ -836,14 +837,24 @@ const SavedArtworkThumb: React.FC<{
       cropPreset: sheet?.cropPreset,
     })
       .then((lineArt) => {
-        if (cancelled) return;
-        const thumbCanvas = renderArtworkPreviewCanvas(
+        if (cancelled) return null;
+        return renderArtworkPreviewCanvasAsync(
           lineArt,
           artwork.operations,
           artwork.cursor,
           320,
           artwork.traceMode,
+          { maskKey: cacheKey, signal: abortController.signal },
         );
+      })
+      .then((thumbCanvas) => {
+        if (cancelled || !thumbCanvas) {
+          if (thumbCanvas) {
+            thumbCanvas.width = 0;
+            thumbCanvas.height = 0;
+          }
+          return;
+        }
         const dataUrl = thumbCanvas.toDataURL('image/jpeg', 0.85);
         thumbCanvas.width = 0;
         thumbCanvas.height = 0;
@@ -856,6 +867,7 @@ const SavedArtworkThumb: React.FC<{
 
     return () => {
       cancelled = true;
+      abortController.abort();
     };
   }, [artwork, resolvedUrl, visible, onCacheThumbnail]);
 

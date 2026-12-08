@@ -78,10 +78,14 @@ import {
   writeStoredPencilOnlyPreference,
   type NativePencilAction,
 } from './lib/pencilInteraction';
-import { renderArtworkPreviewCanvas } from './lib/artworkEngine';
+import {
+  renderArtworkPreviewCanvas,
+  renderArtworkPreviewCanvasAsync,
+} from './lib/artworkEngine';
 import { normalizeHex, rgbToHex } from './lib/color';
 import {
   extractFileFromClipboardData,
+  extractFilesFromTransferData,
   extractImageUrlFromTransfer,
   fileFromNativeDropPayload,
   isLikelyImportableDrag,
@@ -808,13 +812,17 @@ export function App() {
         cropPreset: sheet?.cropPreset,
       });
       const enriched = withEmbeddedBaseSvg(item, prepared.sourceSvg);
-      const canvas = renderArtworkPreviewCanvas(
+      const canvas = await renderArtworkPreviewCanvasAsync(
         prepared,
         enriched.operations,
         enriched.cursor,
         1600,
         enriched.traceMode,
+        { maskKey: cacheKey },
       );
+      if (!canvas) {
+        throw new Error('Artwork preview render aborted');
+      }
       try {
         const rawBlob = await new Promise<Blob | null>((resolve) =>
           canvas.toBlob((b) => resolve(b), 'image/png'),
@@ -843,6 +851,9 @@ export function App() {
 
       // Let startup & initial canvas reveal settle before migrating legacy/journal records to PNGs
       await new Promise((resolve) => window.setTimeout(resolve, 900));
+      while (isStillActive() && canvasRef.current?.isRenderActive()) {
+        await new Promise((resolve) => window.setTimeout(resolve, 400));
+      }
       if (!isStillActive()) return;
 
       let anyMigrated = false;
@@ -1312,7 +1323,10 @@ export function App() {
       }
       const target = pendingPngRef.current;
       if (!target) return;
-      if (!options?.force && canvasRef.current?.isDrawingActive()) {
+      if (
+        !options?.force &&
+        (canvasRef.current?.isDrawingActive() || canvasRef.current?.isRenderActive())
+      ) {
         pngFlushTimerRef.current = window.setTimeout(() => {
           pngFlushTimerRef.current = null;
           void flushPendingPng();
@@ -3275,7 +3289,8 @@ export function App() {
             handleSelectSaved(savedItems[0]);
             showToast(`Opened "${savedItems[0].sheetTitle}" from ZIP`);
           } else {
-            showToast(`Imported ${savedItems.length} drawings from ZIP`);
+            openGallery('saved');
+            showToast(`Saved ${savedItems.length} drawings to My Book`);
           }
           return;
         }
@@ -3306,34 +3321,127 @@ export function App() {
           handleSelectSaved(savedItems[0]);
           showToast(`Opened "${savedItems[0].sheetTitle}"`);
         } else {
-          showToast(`Imported ${savedItems.length} saved page${savedItems.length === 1 ? '' : 's'}`);
+          openGallery('saved');
+          showToast(`Saved ${savedItems.length} pages to My Book`);
         }
       } catch {
         showToast('Could not read that file');
       }
     },
-    [refreshSavedList, handleSelectSaved, attachBaseSvgForPersistence, showToast],
+    [refreshSavedList, handleSelectSaved, openGallery, attachBaseSvgForPersistence, showToast],
   );
 
   const [isDraggingFile, setIsDraggingFile] = useState(false);
   const dragDepthRef = useRef(0);
   const menuImportRef = useRef<HTMLInputElement>(null);
-  const lastImportedFileRef = useRef<{ size: number; name: string; at: number } | null>(null);
+  const lastImportedDropRef = useRef<{ signature: string; at: number } | null>(null);
+
+  const importBatchFileToMyBook = useCallback(
+    async (file: File, source: 'drop' | 'paste', index: number): Promise<SavedArtwork[]> => {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      if (isZipBytes(bytes)) {
+        const entries = await extractZipArchive(bytes);
+        const saved: SavedArtwork[] = [];
+        for (const entry of entries) {
+          if (isPngBytes(entry.data)) {
+            try {
+              const embedded = await extractArtworkFromPng(entry.data);
+              if (embedded) {
+                const enriched = await attachBaseSvgForPersistence(stampArtworkRead(embedded));
+                const patched = await embedArtworkInPng(entry.data, enriched);
+                await saveArtworkPngFile(enriched, patched);
+                if (enriched.toolState) deleteStoredStudioToolState(enriched.id);
+                saved.push(enriched);
+              }
+            } catch {
+              // Skip unreadable PNG entries
+            }
+          } else if (/\.(json|gz|pb|bin)$/i.test(entry.name)) {
+            try {
+              const decoded = await decodeBackupBytes(entry.data);
+              for (const item of decoded) {
+                const enriched = await attachBaseSvgForPersistence(stampArtworkRead(item));
+                await saveArtwork(enriched, { skipWriteStamp: true });
+                if (enriched.toolState) deleteStoredStudioToolState(enriched.id);
+                saved.push(enriched);
+              }
+            } catch {
+              // Skip non-backup entries
+            }
+          }
+        }
+        return saved;
+      }
+
+      if (isPngBytes(bytes)) {
+        const embedded = await extractArtworkFromPng(bytes);
+        if (embedded) {
+          const stamped = await attachBaseSvgForPersistence(stampArtworkRead(embedded));
+          const patched = await embedArtworkInPng(bytes, stamped);
+          await saveArtworkPngFile(stamped, patched);
+          if (stamped.toolState) deleteStoredStudioToolState(stamped.id);
+          return [stamped];
+        }
+      }
+
+      const lower = file.name.toLowerCase();
+      if (
+        lower.endsWith('.json') ||
+        lower.endsWith('.gz') ||
+        lower.endsWith('.pb') ||
+        lower.endsWith('.bin')
+      ) {
+        const decoded = await decodeBackupBytes(bytes);
+        const saved: SavedArtwork[] = [];
+        for (const item of decoded) {
+          const enriched = await attachBaseSvgForPersistence(stampArtworkRead(item));
+          await saveArtwork(enriched, { skipWriteStamp: true });
+          if (enriched.toolState) deleteStoredStudioToolState(enriched.id);
+          saved.push(enriched);
+        }
+        return saved;
+      }
+
+      if (
+        file.type.startsWith('image/') ||
+        /\.(png|jpe?g|webp|svg|gif|heic|heif)$/i.test(lower)
+      ) {
+        const svg = await convertUploadedFileToSvg(file);
+        const cleanName = resolveImportedSheetTitle(file.name, source);
+        const customPalette = getDefaultPaletteForSheet('custom');
+        const fresh = stampArtworkWrite(
+          createNewArtwork({
+            sheetId: `custom-${Date.now()}-${index}`,
+            sheetTitle: cleanName,
+            customSheetSvg: svg,
+            traceMode,
+            paletteColors: customPalette,
+          }),
+        );
+        try {
+          const { artwork: enriched, pngBytes } = await renderArtworkToEmbeddedPngBytes(fresh);
+          await saveArtworkPngFile(enriched, pngBytes);
+          return [enriched];
+        } catch {
+          await saveArtwork(fresh, { skipWriteStamp: true });
+          return [fresh];
+        }
+      }
+
+      return [];
+    },
+    [attachBaseSvgForPersistence, renderArtworkToEmbeddedPngBytes, traceMode],
+  );
 
   const handleFileDrop = useCallback(
     async (file: File, source: 'drop' | 'paste' = 'drop') => {
       const now = performance.now();
-      const prev = lastImportedFileRef.current;
-      if (
-        source === 'drop' &&
-        prev &&
-        prev.size === file.size &&
-        prev.name === file.name &&
-        now - prev.at < 450
-      ) {
+      const signature = `1:${file.name}:${file.size}`;
+      const prev = lastImportedDropRef.current;
+      if (source === 'drop' && prev && prev.signature === signature && now - prev.at < 450) {
         return;
       }
-      lastImportedFileRef.current = { size: file.size, name: file.name, at: now };
+      lastImportedDropRef.current = { signature, at: now };
 
       try {
         const bytes = new Uint8Array(await file.arrayBuffer());
@@ -3413,6 +3521,73 @@ export function App() {
     ],
   );
 
+  const handleFilesDrop = useCallback(
+    async (files: readonly File[], source: 'drop' | 'paste' = 'drop') => {
+      if (files.length === 0) return;
+      if (files.length === 1) {
+        await handleFileDrop(files[0], source);
+        return;
+      }
+
+      const now = performance.now();
+      const signature = `${files.length}:${files.map((f) => `${f.name}:${f.size}`).join('|')}`;
+      const prev = lastImportedDropRef.current;
+      if (source === 'drop' && prev && prev.signature === signature && now - prev.at < 450) {
+        return;
+      }
+      lastImportedDropRef.current = { signature, at: now };
+
+      setCreditsOpen(false);
+      setAboutOpen(false);
+      closeAllPopovers();
+      showToast(`Saving ${files.length} files to My Book...`);
+
+      const savedAll: SavedArtwork[] = [];
+      let skippedCount = 0;
+      for (let i = 0; i < files.length; i++) {
+        try {
+          const items = await importBatchFileToMyBook(files[i], source, i);
+          if (items.length > 0) {
+            savedAll.push(...items);
+          } else {
+            skippedCount++;
+          }
+        } catch {
+          skippedCount++;
+        }
+      }
+
+      if (savedAll.length === 0) {
+        showToast('Could not import those dropped files');
+        return;
+      }
+
+      await refreshSavedList();
+      if (savedAll.length === 1 && skippedCount === 0) {
+        handleSelectSaved(savedAll[0]);
+        showToast(`Opened "${savedAll[0].sheetTitle || 'Untitled Drawing'}"`);
+        return;
+      }
+
+      openGallery('saved');
+      const pageLabel = savedAll.length === 1 ? 'page' : 'pages';
+      showToast(
+        skippedCount > 0
+          ? `Saved ${savedAll.length} ${pageLabel} to My Book (${skippedCount} skipped)`
+          : `Saved ${savedAll.length} ${pageLabel} to My Book`,
+      );
+    },
+    [
+      handleFileDrop,
+      importBatchFileToMyBook,
+      refreshSavedList,
+      handleSelectSaved,
+      openGallery,
+      closeAllPopovers,
+      showToast,
+    ],
+  );
+
   const handleRemoteImageUrlDrop = useCallback(
     async (imageUrl: string) => {
       try {
@@ -3479,8 +3654,12 @@ export function App() {
       win.__colorMeNativeDropReady = true;
       if (Array.isArray(win.__colorMePendingNativeDrops) && win.__colorMePendingNativeDrops.length > 0) {
         const queued = win.__colorMePendingNativeDrops.splice(0);
-        for (const item of queued) {
-          deliverNativePayload(item);
+        const queuedFiles = queued
+          .map((item) => fileFromNativeDropPayload(item))
+          .filter((f): f is File => f !== null);
+        if (queuedFiles.length > 0) {
+          clearDragState();
+          void handleFilesDrop(queuedFiles, 'drop');
         }
       }
       try {
@@ -3503,7 +3682,7 @@ export function App() {
       window.removeEventListener('colormesomething:nativedrag', onNativeDrag);
       window.removeEventListener('colormesomething:nativedrop', onNativeDrop);
     };
-  }, [startupReady, handleFileDrop, showToast]);
+  }, [startupReady, handleFileDrop, handleFilesDrop, showToast]);
 
   // Global clipboard paste (Cmd+V / Ctrl+V / Edit > Paste) works just like drag-and-drop
   useEffect(() => {
@@ -3907,9 +4086,9 @@ export function App() {
         e.preventDefault();
         dragDepthRef.current = 0;
         setIsDraggingFile(false);
-        const file = extractFileFromClipboardData(e.dataTransfer);
-        if (file) {
-          void handleFileDrop(file, 'drop');
+        const files = extractFilesFromTransferData(e.dataTransfer);
+        if (files.length > 0) {
+          void handleFilesDrop(files, 'drop');
           return;
         }
         const imageUrl = extractImageUrlFromTransfer(e.dataTransfer);
@@ -4659,8 +4838,8 @@ export function App() {
       {isDraggingFile && (
         <div className="file-drop-overlay" aria-hidden="true">
           <div className="file-drop-card">
-            <strong>Drop a PNG, ZIP backup, or image to open</strong>
-            <span>Editable drawings open right where you left off</span>
+            <strong>Drop PNGs, ZIP backups, or images to open</strong>
+            <span>Drop multiple files to save them all to My Book</span>
           </div>
         </div>
       )}
@@ -4668,13 +4847,14 @@ export function App() {
       <input
         ref={menuImportRef}
         type="file"
+        multiple
         accept=".png,.jpg,.jpeg,.webp,.svg,.zip,.json,.gz,.json.gz,.pb,.bin,image/*,application/zip,application/json,application/gzip"
         style={{ display: 'none' }}
         onChange={(e) => {
-          const f = e.target.files?.[0];
+          const picked = Array.from(e.target.files ?? []);
           e.target.value = '';
-          if (f) {
-            void handleFileDrop(f);
+          if (picked.length > 0) {
+            void handleFilesDrop(picked, 'drop');
           }
         }}
       />

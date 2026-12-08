@@ -178,6 +178,42 @@ export function fileFromNativeDropPayload(payload: NativeDropPayload | null | un
 }
 
 /**
+ * Extracts all importable `File` entries from a drag-and-drop or clipboard `DataTransfer`.
+ * Falls back to inline SVG / `data:image/...` extraction when no binary files are attached.
+ */
+export function extractFilesFromTransferData(
+  data: ClipboardDataLike | null | undefined,
+): File[] {
+  if (!data) return [];
+
+  const collected: File[] = [];
+  if (data.items && data.items.length > 0) {
+    for (let i = 0; i < data.items.length; i++) {
+      const item = data.items[i];
+      if (item.kind !== 'file') continue;
+      const file = item.getAsFile();
+      if (file) collected.push(file);
+    }
+    if (collected.length > 0) {
+      return collected;
+    }
+  }
+
+  if (data.files && data.files.length > 0) {
+    for (let i = 0; i < data.files.length; i++) {
+      const file = data.files[i];
+      if (file) collected.push(file);
+    }
+    if (collected.length > 0) {
+      return collected;
+    }
+  }
+
+  const single = extractFileFromClipboardData(data);
+  return single ? [single] : [];
+}
+
+/**
  * Extracts an importable image, SVG, or backup `File` from a browser `ClipboardEvent.clipboardData`.
  */
 export function extractFileFromClipboardData(

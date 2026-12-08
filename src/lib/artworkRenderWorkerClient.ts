@@ -21,6 +21,10 @@ export interface WorkerRenderParams {
   target: number;
   checkpointInterval: number;
   maxCheckpoints: number;
+  tailSnapshotCount?: number;
+  allowPreviews?: boolean;
+  initialHasNonPureMaskPaint?: boolean;
+  skipMask?: Uint8Array | null;
   initialCanvas?: HTMLCanvasElement;
   maskKey?: string;
   boundaryMask?: Uint8Array;
@@ -66,7 +70,7 @@ interface PendingJob {
   onProgress?: (update: RenderProgressUpdate) => void;
 }
 
-class ArtworkRenderWorkerClient {
+export class ArtworkRenderWorkerClient {
   private worker: Worker | null = null;
   private workerFailed = false;
   private nextJobId = 1;
@@ -203,7 +207,12 @@ class ArtworkRenderWorkerClient {
             }
           }
 
-          const packed = packWorkerOperations(params.operations, params.startIdx, params.target);
+          const packed = packWorkerOperations(
+            params.operations,
+            params.startIdx,
+            params.target,
+            params.skipMask,
+          );
           const transferables: Transferable[] = [packed.pointsBuffer.buffer];
           if (initialBitmap) transferables.push(initialBitmap);
 
@@ -225,6 +234,9 @@ class ArtworkRenderWorkerClient {
             target: params.target,
             checkpointInterval: params.checkpointInterval,
             maxCheckpoints: params.maxCheckpoints,
+            tailSnapshotCount: params.tailSnapshotCount,
+            allowPreviews: params.allowPreviews,
+            initialHasNonPureMaskPaint: params.initialHasNonPureMaskPaint,
             ops: packed.ops,
             pointsBuffer: packed.pointsBuffer,
             initialBitmap,
