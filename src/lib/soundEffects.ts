@@ -25,9 +25,9 @@ export interface StrokeAcousticTargets {
   playbackRate: number;
 }
 
-const MASTER_GAIN_LEVEL = 0.56;
-/** Global linear gain reduction applied to all freehand brush stroke & touchdown sounds (~-5 dB). */
-export const BRUSH_VOLUME_SCALE = 0.55;
+const MASTER_GAIN_LEVEL = 0.22;
+/** Global linear gain reduction applied to all freehand brush stroke & touchdown sounds. */
+export const BRUSH_VOLUME_SCALE = 0.42;
 
 function clamp(v: number, min: number, max: number): number {
   return v < min ? min : v > max ? max : v;
@@ -873,7 +873,7 @@ class InstrumentSoundEngine {
 
       const toneGain = ctx.createGain();
       toneGain.gain.setValueAtTime(0.0001, now);
-      toneGain.gain.linearRampToValueAtTime(0.13 * randRange(0.92, 1.08), now + 0.008);
+      toneGain.gain.linearRampToValueAtTime(0.11 * randRange(0.92, 1.08), now + 0.008);
       toneGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.095);
 
       osc.connect(toneFilter);
@@ -896,7 +896,7 @@ class InstrumentSoundEngine {
 
         const flickGain = ctx.createGain();
         flickGain.gain.setValueAtTime(0.0001, now);
-        flickGain.gain.linearRampToValueAtTime(0.08 * randRange(0.9, 1.1), now + 0.006);
+        flickGain.gain.linearRampToValueAtTime(0.065 * randRange(0.9, 1.1), now + 0.006);
         flickGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.052);
 
         flick.connect(flickFilter);
