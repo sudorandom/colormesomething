@@ -80,6 +80,8 @@ jobs:
           APP_STORE_CONNECT_API_KEY_B64: ${{ secrets.APP_STORE_CONNECT_API_KEY_B64 }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
+          export APP_BUILD_NUMBER=$((100 + GITHUB_RUN_NUMBER * 10 + GITHUB_RUN_ATTEMPT))
+          echo "Shared store build number: $APP_BUILD_NUMBER"
           if [ "${{ inputs.ios_release }}" = "true" ]; then
             bundle exec fastlane ios release
           else
@@ -142,6 +144,8 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
+          export APP_BUILD_NUMBER=$((100 + GITHUB_RUN_NUMBER * 10 + GITHUB_RUN_ATTEMPT))
+          echo "Shared store build number: $APP_BUILD_NUMBER"
           if [ "${{ inputs.android_internal }}" = "true" ]; then
             bundle exec fastlane android internal
           else

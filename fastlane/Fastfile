@@ -64,6 +64,9 @@ platform :ios do
     load_asc_api_key
     team_id = ENV["APPLE_TEAM_ID"]
     UI.user_error!("Missing APPLE_TEAM_ID") if team_id.nil? || team_id.empty?
+    build_number = ENV["APP_BUILD_NUMBER"]&.strip
+    build_number = nil if build_number && !build_number.match?(/\A\d+\z/)
+    UI.message("Using shared APP_BUILD_NUMBER=#{build_number}") if build_number
 
     key_path = File.join(ROOT_DIR, ".cache", "asc_key.p8")
     export_plist = File.join(ROOT_DIR, ".cache", "ExportOptions.plist")
@@ -101,7 +104,7 @@ platform :ios do
     PLIST
 
     # Step 1: Compile release arm64 archive without requiring a Development profile or registered device
-    sh(
+    archive_cmd = [
       "xcodebuild", "archive",
       "-project", File.join(ROOT_DIR, "ios", "App", "App.xcodeproj"),
       "-scheme", "App",
@@ -111,7 +114,9 @@ platform :ios do
       "-clonedSourcePackagesDirPath", spm_cache_path,
       "-archivePath", archive_path,
       "CODE_SIGNING_ALLOWED=NO"
-    )
+    ]
+    archive_cmd << "CURRENT_PROJECT_VERSION=#{build_number}" if build_number
+    sh(*archive_cmd)
 
     # Step 2: Cloud-sign and upload directly to App Store Connect / TestFlight via API key
     sh(
@@ -160,6 +165,8 @@ end
 platform :android do
   desc "Build signed AAB and upload to Google Play Internal Testing with metadata and screenshots"
   lane :internal do
+    build_number = ENV["APP_BUILD_NUMBER"]&.strip
+    UI.message("Using shared APP_BUILD_NUMBER=#{build_number}") if build_number && build_number.match?(/\A\d+\z/)
     stage_android_images
 
     gradle(

@@ -13,7 +13,8 @@ android {
     defaultConfig {
         applicationId "com.colormesomething.app"
         minSdkVersion rootProject.ext.minSdkVersion
-        versionCode 15
+        def envBuildNumber = System.getenv("APP_BUILD_NUMBER")?.trim()
+        versionCode (envBuildNumber && envBuildNumber.isInteger() ? envBuildNumber.toInteger() : 15)
         versionName "1.0.1"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
