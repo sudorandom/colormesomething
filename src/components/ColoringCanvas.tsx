@@ -101,6 +101,7 @@ interface ColoringCanvasProps {
   onRestoreCursor?: (cursor: number) => void;
   onOpenPages?: () => void;
   onDismissPopovers?: () => void;
+  onCanvasDisplayMetrics?: (metrics: { width: number; scale: number }) => void;
 }
 
 interface ActiveStrokeState {
@@ -160,6 +161,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       onRestoreCursor,
       onOpenPages,
       onDismissPopovers,
+      onCanvasDisplayMetrics,
     },
     ref,
   ) => {
@@ -233,6 +235,19 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
     const viewRef = useRef(view);
     viewRef.current = view;
     const fitScaleRef = useRef(1);
+
+    const lineArtWidth = lineArt?.width ?? 0;
+    useEffect(() => {
+      if (
+        !onCanvasDisplayMetrics ||
+        lineArtWidth <= 0 ||
+        !Number.isFinite(view.scale) ||
+        view.scale <= 0
+      ) {
+        return;
+      }
+      onCanvasDisplayMetrics({ width: lineArtWidth, scale: view.scale });
+    }, [lineArtWidth, view.scale, onCanvasDisplayMetrics]);
 
     const [spacePressed, setSpacePressed] = useState(false);
     const shiftPressedRef = useRef(false);
@@ -1578,11 +1593,13 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         brushCursorPosRef.current = { x, y };
         brushCursorVisibleRef.current = true;
         el.style.transform = `translate3d(${x}px, ${y}px, 0)`;
-        const hoverTwist =
-          native.pointerType === 'pen' && Number.isFinite(native.twist) && native.twist > 0
-            ? native.twist
-            : 0;
-        el.style.setProperty('--nib-twist', `${hoverTwist.toFixed(1)}deg`);
+        const hasBarrelTwist =
+          native.pointerType === 'pen' && Number.isFinite(native.twist) && native.twist > 0;
+        const viewRotDeg = (viewRef.current.rotation * 180) / Math.PI;
+        // When Apple Pencil Pro reports barrel roll, screen angle is INK_NIB_ANGLE + rawTwist;
+        // otherwise it follows the rotated canvas at INK_NIB_ANGLE + viewRotDeg.
+        const nibTwistDelta = hasBarrelTwist ? native.twist - viewRotDeg : 0;
+        el.style.setProperty('--nib-twist', `${nibTwistDelta.toFixed(1)}deg`);
         el.style.opacity = '1';
       },
       [showBrushCursor, hideBrushCursor],
@@ -2305,10 +2322,12 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
     const brushScreenDiameterPx = brushCanvasDiameterPx * view.scale;
     const isInkNibCursor = freehandTool === StrokeTool.PEN;
     const isEraserCursor = freehandTool === StrokeTool.ERASER;
-    const cursorWidthPx = Math.max(4, brushScreenDiameterPx);
-    const cursorHeightPx = isInkNibCursor
-      ? Math.max(3, brushScreenDiameterPx * INK_NIB_ASPECT)
-      : cursorWidthPx;
+    const cursorWidthPx = Math.max(2, brushScreenDiameterPx);
+    const inkCanvasRx = Math.max(0.9, brushCanvasDiameterPx / 2);
+    const inkCanvasRy = Math.max(0.55, inkCanvasRx * INK_NIB_ASPECT);
+    const inkCursorRx = Math.max(1.2, inkCanvasRx * view.scale);
+    const inkCursorRy = Math.max(0.7, inkCanvasRy * view.scale);
+    const inkBaseDeg = ((INK_NIB_ANGLE + view.rotation) * 180) / Math.PI;
     const cursorFillColor = (() => {
       if (isEraserCursor) return 'rgba(255, 255, 255, 0.35)';
       const rgb = hexToRgb(color);
@@ -2674,17 +2693,48 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
                   />
                 </svg>
               </div>
+            ) : isInkNibCursor ? (
+              <>
+                <svg
+                  className="brush-cursor-nib-svg"
+                  width={Math.ceil(inkCursorRx * 2 + 8)}
+                  height={Math.ceil(inkCursorRy * 2 + 8)}
+                  viewBox={`${-(inkCursorRx + 4)} ${-(inkCursorRy + 4)} ${inkCursorRx * 2 + 8} ${inkCursorRy * 2 + 8}`}
+                  style={{
+                    transform: `translate(-50%, -50%) rotate(calc(${inkBaseDeg.toFixed(1)}deg + var(--nib-twist, 0deg)))`,
+                  }}
+                  aria-hidden="true"
+                >
+                  <ellipse
+                    cx={0}
+                    cy={0}
+                    rx={inkCursorRx + 0.6}
+                    ry={inkCursorRy + 0.6}
+                    fill={cursorFillColor}
+                    stroke="rgba(255, 255, 255, 0.92)"
+                    strokeWidth={2.4}
+                  />
+                  <ellipse
+                    cx={0}
+                    cy={0}
+                    rx={inkCursorRx + 0.6}
+                    ry={inkCursorRy + 0.6}
+                    fill="none"
+                    stroke="rgba(28, 28, 30, 0.88)"
+                    strokeWidth={1.2}
+                  />
+                </svg>
+                {brushScreenDiameterPx >= 18 && <div className="brush-cursor-dot" />}
+              </>
             ) : (
               <>
                 <div
                   className={`brush-cursor-ring ${isEraserCursor ? 'eraser' : ''}`}
                   style={{
                     width: `${cursorWidthPx.toFixed(1)}px`,
-                    height: `${cursorHeightPx.toFixed(1)}px`,
+                    height: `${cursorWidthPx.toFixed(1)}px`,
                     backgroundColor: cursorFillColor,
-                    transform: isInkNibCursor
-                      ? `translate(-50%, -50%) rotate(calc(${((INK_NIB_ANGLE * 180) / Math.PI).toFixed(1)}deg + var(--nib-twist, 0deg)))`
-                      : 'translate(-50%, -50%)',
+                    transform: 'translate(-50%, -50%)',
                   }}
                 />
                 {brushScreenDiameterPx >= 18 && <div className="brush-cursor-dot" />}

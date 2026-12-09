@@ -10,7 +10,11 @@ import {
 } from 'lucide-react';
 import { formatAppVersionDisplay } from '../lib/appVersion';
 import { reportAppError } from '../lib/errorReporter';
-import { clearAllWebAppData, isWebBrowserRuntime } from '../lib/webDataReset';
+import {
+  clearAllWebAppData,
+  getStaticSitePageUrl,
+  isWebBrowserRuntime,
+} from '../lib/webDataReset';
 
 interface AboutViewProps {
   savedCount?: number;
@@ -136,7 +140,9 @@ export const AboutView: React.FC<AboutViewProps> = ({
                 )}
               </div>
               <p className="about-hero-subtitle">
-                A simple, free, offline coloring and drawing app built for kids and families.
+                {isWeb
+                  ? 'A simple, free coloring and drawing app built for kids and families.'
+                  : 'A simple, free, offline coloring and drawing app built for kids and families.'}
               </p>
             </div>
           </section>
@@ -152,9 +158,9 @@ export const AboutView: React.FC<AboutViewProps> = ({
               every two minutes.
             </p>
             <p>
-              I wanted something quiet and dependable instead. Open the app, pick a picture or a
-              blank page, and start drawing right away. No login, no Wi-Fi required, and nothing
-              phoning home.
+              {isWeb
+                ? 'I wanted something quiet and dependable instead. Open a picture or a blank page and start drawing right away. No logins, no ads, and no upsells.'
+                : 'I wanted something quiet and dependable instead. Open the app, pick a picture or a blank page, and start drawing right away. No login, no Wi-Fi required, and nothing phoning home.'}
             </p>
           </section>
 
@@ -188,12 +194,12 @@ export const AboutView: React.FC<AboutViewProps> = ({
           <section className="about-card">
             <h3 className="about-section-title">
               <ShieldCheck size={16} aria-hidden="true" />
-              <span>Private &amp; Non-Connected</span>
+              <span>{isWeb ? 'Private & Local' : 'Private & Offline'}</span>
             </h3>
             <p>
-              Every drawing stays on your own device. There are no accounts, no ads, no trackers in
-              the native apps, and no cloud uploads. You can hand an iPad to a child in airplane
-              mode and everything just works.
+              {isWeb
+                ? 'Every drawing stays in your own browser. There are no accounts, no ads, and no cloud uploads. The website needs an internet connection to load pages, while the native iOS and Android apps work completely offline in airplane mode.'
+                : 'Every drawing stays on your own device. There are no accounts, no ads, no trackers, and no cloud uploads. You can hand an iPad or phone to a child in airplane mode and everything works offline.'}
             </p>
           </section>
 
@@ -230,7 +236,7 @@ export const AboutView: React.FC<AboutViewProps> = ({
                 <span>Sheet Credits &amp; Licenses</span>
               </button>
               <a
-                href="/privacy"
+                href={getStaticSitePageUrl('/privacy/')}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="about-link-pill"
@@ -239,7 +245,7 @@ export const AboutView: React.FC<AboutViewProps> = ({
                 <ExternalLink size={13} aria-hidden="true" />
               </a>
               <a
-                href="/support"
+                href={getStaticSitePageUrl('/support/')}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="about-link-pill"

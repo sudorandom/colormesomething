@@ -678,6 +678,34 @@ export function getStrokePreviewDiameterPx(
   return getEffectiveRadius(baseDiameterPx, pressure, tilt, tool, INK_DEFAULT_SPEED) * 2;
 }
 
+/**
+ * Renders a single authentic textured dab preview (cold-press wax Crayon or dry graphite Pencil)
+ * onto a 2D canvas context centered at (cx, cy) using the exact same textures as live strokes.
+ */
+export function renderToolDabPreview(
+  ctx: Render2DContext,
+  tool: StrokeTool,
+  cx: number,
+  cy: number,
+  radius: number,
+  rgb: { r: number; g: number; b: number },
+  seed = 1337,
+): void {
+  if (!Number.isFinite(radius) || radius <= 0) return;
+  const rng = createSeededRng(seed);
+  if (tool === StrokeTool.CRAYON) {
+    const styles = makeCrayonStyles(ctx, rgb.r, rgb.g, rgb.b);
+    drawCrayonDab(ctx, cx, cy, radius, 0.72, 0, styles, rng);
+    drawCrayonDab(ctx, cx + radius * 0.06, cy - radius * 0.04, radius * 0.94, 0.65, 0, styles, rng);
+    return;
+  }
+  if (tool === StrokeTool.PENCIL) {
+    const styles = makePencilStyles(rgb.r, rgb.g, rgb.b);
+    drawPencilDab(ctx, cx, cy, radius, 0.72, 0, styles, rng);
+    drawPencilDab(ctx, cx, cy, radius * 0.92, 0.65, 0, styles, rng);
+  }
+}
+
 // Angled calligraphic fountain-pen nib geometry (~-36 deg slant, ~3:1 thick/thin contrast)
 export const INK_NIB_ANGLE = -0.63;
 const INK_NIB_COS = Math.cos(INK_NIB_ANGLE);

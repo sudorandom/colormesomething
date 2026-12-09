@@ -133,6 +133,30 @@ function sitemapPlugin(includePokemon: boolean, isStoreBuild: boolean): Plugin {
   };
 }
 
+function staticSubpagesPlugin(): Plugin {
+  const rewrite = (req: { url?: string }, _res: unknown, next: () => void) => {
+    if (req.url) {
+      const [pathname, search = ''] = req.url.split('?');
+      if (pathname === '/privacy' || pathname === '/privacy/') {
+        req.url = `/privacy/index.html${search ? `?${search}` : ''}`;
+      } else if (pathname === '/support' || pathname === '/support/') {
+        req.url = `/support/index.html${search ? `?${search}` : ''}`;
+      }
+    }
+    next();
+  };
+
+  return {
+    name: 'color-me-something-static-subpages',
+    configureServer(server) {
+      server.middlewares.use(rewrite);
+    },
+    configurePreviewServer(server) {
+      server.middlewares.use(rewrite);
+    },
+  };
+}
+
 export default defineConfig(({ mode }) => {
   const isStoreBuild =
     mode === 'mobile' ||
@@ -144,6 +168,7 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [
       react(),
+      staticSubpagesPlugin(),
       externalCatalogsPlugin(includePokemon),
       stripAnalyticsPlugin(isStoreBuild),
       sitemapPlugin(includePokemon, isStoreBuild),

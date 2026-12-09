@@ -27,6 +27,18 @@ export function isWebBrowserRuntime(): boolean {
   }
 }
 
+const PUBLIC_SITE_ORIGIN = 'https://colormesomething.com';
+
+/**
+ * Resolves static subpage URLs (`/privacy/`, `/support/`) so they work in web browsers
+ * (trailing-slash path hits the static page directly with 200 OK) and in Capacitor native
+ * WebViews (absolute https:// URL so iOS Safari / Android Chrome opens instead of dropping
+ * `target="_blank"` on local `capacitor://` URLs).
+ */
+export function getStaticSitePageUrl(path: '/privacy/' | '/support/'): string {
+  return isWebBrowserRuntime() ? path : `${PUBLIC_SITE_ORIGIN}${path}`;
+}
+
 async function deleteIndexedDb(
   idb: IDBFactory,
   name: string,

@@ -439,6 +439,10 @@ export function App() {
   const [dockCollapsed, setDockCollapsed] = useState(false);
   const [dockAnchor, setDockAnchor] = useState<DockAnchor>(() => readStoredDockAnchor());
   const [dockRect, setDockRect] = useState<ClampedDockRect | null>(null);
+  const [canvasDisplayMetrics, setCanvasDisplayMetrics] = useState<{
+    width: number;
+    scale: number;
+  }>({ width: 1200, scale: 0.6 });
   const [menuOpen, setMenuOpen] = useState(false);
   const [exportMenuAnchor, setExportMenuAnchor] = useState<PopoverAnchor | null>(null);
   const [infoPanelOpen, setInfoPanelOpen] = useState(false);
@@ -1632,12 +1636,34 @@ export function App() {
     instrumentSound.playToolSelectSound(tool);
   }, []);
 
-  // Tapping the already-selected tool opens Apple Notes' thickness & opacity popover
+  // Tapping the already-selected tool toggles Apple Notes' thickness & opacity popover
   const handleTapActiveTool = useCallback(() => {
     setColorPickerOpen(false);
     setSheetModeOpen(false);
     setMenuOpen(false);
     setToolOptionsOpen((prev) => !prev);
+  }, []);
+
+  // Holding (or right-clicking) any brush selects it and opens its options popover
+  const handleOpenToolOptions = useCallback((tool: DockToolId) => {
+    userInteractedRef.current = true;
+    const current = activeDockToolRef.current;
+    if (current !== tool) {
+      previousDockToolRef.current = current;
+      if (current !== 'eraser') {
+        previousNonEraserToolRef.current = current;
+      }
+      instrumentSound.playToolSelectSound(tool);
+    }
+    if (tool !== 'eraser') {
+      previousNonEraserToolRef.current = tool;
+    }
+    setEyedropperActive(false);
+    setColorPickerOpen(false);
+    setSheetModeOpen(false);
+    setMenuOpen(false);
+    setActiveDockTool(tool);
+    setToolOptionsOpen(true);
   }, []);
 
   const handleChangeCurrentToolSize = useCallback(
@@ -4277,6 +4303,7 @@ export function App() {
           onRestoreCursor={handleRestoreCursor}
           onOpenPages={() => openGallery('sheets')}
           onDismissPopovers={closeAllPopovers}
+          onCanvasDisplayMetrics={setCanvasDisplayMetrics}
         />
       ) : (
         <div className="canvas-stage" aria-busy="true" />
@@ -4503,6 +4530,7 @@ export function App() {
           onDockRectChange={setDockRect}
           onSelectTool={handleSelectDockTool}
           onTapActiveTool={handleTapActiveTool}
+          onOpenToolOptions={handleOpenToolOptions}
           onSelectSwatch={(hex, idx) => {
             setEditingSwatchIndex(null);
             selectColor(hex, false, idx);
@@ -4543,8 +4571,10 @@ export function App() {
           color={color}
           brushSize={activeBrushSize}
           opacity={activeOpacity}
+          canvasWidth={canvasDisplayMetrics.width}
+          canvasScale={canvasDisplayMetrics.scale}
           pencilOnly={pencilOnly}
-          style={makeDockedPopoverStyle(310, activeDockTool === 'fill' ? 168 : 268)}
+          style={makeDockedPopoverStyle(310, activeDockTool === 'fill' ? 168 : 292)}
           onChangeSize={handleChangeCurrentToolSize}
           onChangeOpacity={handleChangeCurrentToolOpacity}
           onClose={() => setToolOptionsOpen(false)}

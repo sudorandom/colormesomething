@@ -7,6 +7,17 @@ import {
   shouldTakeControlPointer,
 } from '../lib/pencilInteraction';
 
+export interface SliderMark {
+  value: number;
+  label: string;
+  /** Optional custom visual rendered at this mark (e.g. tool-shaped brush size preview) */
+  render?: (active: boolean) => React.ReactNode;
+  /** Distance threshold used to highlight this mark as active */
+  tolerance?: number;
+  /** Slightly stronger tick notch on the track (e.g. center zero point) */
+  emphasis?: boolean;
+}
+
 interface PointerRangeSliderProps {
   min: number;
   max: number;
@@ -18,6 +29,10 @@ interface PointerRangeSliderProps {
   variant?: 'default' | 'opacity' | 'color';
   fillGradient?: string;
   thumbColor?: string;
+  marks?: readonly SliderMark[];
+  marksVariant?: 'text' | 'visual';
+  marksHeightPx?: number;
+  accentColor?: string;
   onChange: (value: number) => void;
 }
 
@@ -41,6 +56,10 @@ export const PointerRangeSlider: React.FC<PointerRangeSliderProps> = ({
   variant = 'default',
   fillGradient,
   thumbColor,
+  marks,
+  marksVariant = 'text',
+  marksHeightPx,
+  accentColor,
   onChange,
 }) => {
   const trackRef = useRef<HTMLDivElement>(null);
@@ -67,8 +86,9 @@ export const PointerRangeSlider: React.FC<PointerRangeSliderProps> = ({
   );
 
   const ratio = max > min ? clamp((value - min) / (max - min), 0, 1) : 0;
+  const hasMarks = Boolean(marks && marks.length > 0);
 
-  return (
+  const sliderEl = (
     <div
       ref={trackRef}
       role="slider"
@@ -194,6 +214,22 @@ export const PointerRangeSlider: React.FC<PointerRangeSliderProps> = ({
       ) : (
         <div className="pointer-slider-track" />
       )}
+
+      {hasMarks &&
+        marks!.map((mark) => {
+          const markRatio = max > min ? clamp((mark.value - min) / (max - min), 0, 1) : 0;
+          const tol = mark.tolerance ?? step * 0.75;
+          const active = !disabled && Math.abs(value - mark.value) <= tol;
+          return (
+            <span
+              key={`tick-${mark.value}`}
+              className={`pointer-slider-tick ${mark.emphasis ? 'is-emphasis' : ''} ${active ? 'is-active' : ''}`}
+              style={{ left: `calc(12px + (100% - 24px) * ${markRatio})` }}
+              aria-hidden="true"
+            />
+          );
+        })}
+
       <div
         className="pointer-slider-thumb"
         style={{
@@ -202,6 +238,78 @@ export const PointerRangeSlider: React.FC<PointerRangeSliderProps> = ({
         }}
         aria-hidden="true"
       />
+    </div>
+  );
+
+  if (!hasMarks) {
+    return sliderEl;
+  }
+
+  return (
+    <div className={`pointer-slider-group ${disabled ? 'disabled' : ''}`}>
+      {sliderEl}
+      <div
+        className={`pointer-slider-marks ${marksVariant === 'visual' ? 'is-visual' : 'is-text'}`}
+        style={marksHeightPx ? { height: marksHeightPx } : undefined}
+        aria-label={`${ariaLabel} reference points`}
+      >
+        {marks!.map((mark) => {
+          const markRatio = max > min ? clamp((mark.value - min) / (max - min), 0, 1) : 0;
+          const tol = mark.tolerance ?? step * 0.75;
+          const active = !disabled && Math.abs(value - mark.value) <= tol;
+          const isVisual = marksVariant === 'visual' || Boolean(mark.render);
+          const edgeClass =
+            !isVisual && markRatio <= 0.06
+              ? 'align-start'
+              : !isVisual && markRatio >= 0.94
+                ? 'align-end'
+                : 'align-center';
+          const posStyle: React.CSSProperties =
+            edgeClass === 'align-start'
+              ? { left: 0 }
+              : edgeClass === 'align-end'
+                ? { right: 0 }
+                : { left: `calc(12px + (100% - 24px) * ${markRatio})` };
+
+          return (
+            <button
+              key={`mark-${mark.value}`}
+              type="button"
+              className={`pointer-slider-mark ${edgeClass} ${isVisual ? 'is-visual' : ''} ${active ? 'active' : ''}`}
+              style={{
+                ...posStyle,
+                ...(active && accentColor && !isVisual ? { color: accentColor } : undefined),
+              }}
+              disabled={disabled}
+              tabIndex={disabled ? -1 : 0}
+              aria-label={`Set ${ariaLabel.toLowerCase()} to ${mark.label}`}
+              title={mark.label}
+              onPointerDown={(e) => {
+                if (disabled) return;
+                if (
+                  shouldIgnoreControlTouch({
+                    pencilOnly,
+                    pointerType: e.pointerType,
+                    width: e.width,
+                    height: e.height,
+                    penActive: penInteraction.isPenActive(),
+                    lastPenUpAt: penInteraction.getLastPenUpAt(),
+                    now: performance.now(),
+                  })
+                ) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                }
+              }}
+              onClick={() => {
+                if (!disabled) onChange(mark.value);
+              }}
+            >
+              {mark.render ? mark.render(active) : mark.label}
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 };

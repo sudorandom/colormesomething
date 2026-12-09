@@ -53,6 +53,7 @@ interface PencilKitDockProps {
   onDockRectChange?: (rect: ClampedDockRect) => void;
   onSelectTool: (tool: DockToolId) => void;
   onTapActiveTool: (tool: DockToolId) => void;
+  onOpenToolOptions: (tool: DockToolId) => void;
   onSelectSwatch: (hex: string, index: number) => void;
   onEditSwatch: (hex: string, index: number) => void;
   onOpenColorMixer: () => void;
@@ -525,6 +526,7 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
   onDockRectChange,
   onSelectTool,
   onTapActiveTool,
+  onOpenToolOptions,
   onSelectSwatch,
   onEditSwatch,
   onOpenColorMixer,
@@ -594,6 +596,66 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
   } | null>(null);
   const suppressClickRef = useRef(false);
   const longPressStartRef = useRef<{ x: number; y: number } | null>(null);
+
+  const clearLongPress = useCallback((pointerId?: number) => {
+    if (pointerId !== undefined && longPressPointerIdRef.current !== pointerId) return;
+    longPressPointerIdRef.current = null;
+    longPressStartRef.current = null;
+    if (longPressTimerRef.current !== null) {
+      window.clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => () => clearLongPress(), [clearLongPress]);
+
+  const startLongPress = useCallback(
+    (e: React.PointerEvent<HTMLElement>, onTrigger: () => void) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      if (
+        shouldIgnoreControlTouch({
+          pencilOnly,
+          pointerType: e.pointerType,
+          width: e.width,
+          height: e.height,
+          penActive: penInteraction.isPenActive(),
+          lastPenUpAt: penInteraction.getLastPenUpAt(),
+          now: performance.now(),
+        })
+      ) {
+        return;
+      }
+      longPressTriggeredRef.current = false;
+      longPressPointerIdRef.current = e.pointerId;
+      longPressStartRef.current = { x: e.clientX, y: e.clientY };
+      if (longPressTimerRef.current !== null) {
+        window.clearTimeout(longPressTimerRef.current);
+      }
+      longPressTimerRef.current = window.setTimeout(() => {
+        longPressTriggeredRef.current = true;
+        longPressPointerIdRef.current = null;
+        longPressStartRef.current = null;
+        longPressTimerRef.current = null;
+        onTrigger();
+      }, 380);
+    },
+    [pencilOnly],
+  );
+
+  const moveLongPress = useCallback(
+    (e: React.PointerEvent<HTMLElement>) => {
+      if (longPressPointerIdRef.current !== e.pointerId || !longPressStartRef.current) return;
+      if (
+        Math.hypot(
+          e.clientX - longPressStartRef.current.x,
+          e.clientY - longPressStartRef.current.y,
+        ) > 10
+      ) {
+        clearLongPress(e.pointerId);
+      }
+    },
+    [clearLongPress],
+  );
 
   const effectiveEdge = liveDragPos?.edge ?? dockAnchor.edge;
   const effectiveOrientation = liveDragPos?.orientation ?? dockAnchor.orientation;
@@ -1121,11 +1183,30 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
                 aria-pressed={isSelected}
                 aria-label={
                   isSelected
-                    ? `${tool.label} selected. Tap again for size and opacity`
-                    : `Select ${tool.label}`
+                    ? `${tool.label} selected. Tap again or hold for size and opacity`
+                    : `Select ${tool.label} (hold for options)`
                 }
-                title={isSelected ? `${tool.label} (tap again for options)` : tool.label}
+                title={
+                  isSelected
+                    ? `${tool.label} (tap again or hold for options)`
+                    : `${tool.label} (hold for options)`
+                }
+                onPointerDown={(e) => startLongPress(e, () => onOpenToolOptions(tool.id))}
+                onPointerMove={moveLongPress}
+                onPointerUp={(e) => clearLongPress(e.pointerId)}
+                onPointerLeave={(e) => clearLongPress(e.pointerId)}
+                onPointerCancel={(e) => clearLongPress(e.pointerId)}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  clearLongPress();
+                  onOpenToolOptions(tool.id);
+                }}
                 onClick={() => {
+                  if (longPressTriggeredRef.current) {
+                    longPressTriggeredRef.current = false;
+                    return;
+                  }
+                  clearLongPress();
                   if (isSelected) {
                     onTapActiveTool(tool.id);
                   } else {
@@ -1180,78 +1261,14 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
                       ? 'inset 0 0 0 1px rgba(0, 0, 0, 0.16)'
                       : 'inset 0 0 0 1px var(--border-strong)',
                   }}
-                  onPointerDown={(e) => {
-                    if (
-                      shouldIgnoreControlTouch({
-                        pencilOnly,
-                        pointerType: e.pointerType,
-                        width: e.width,
-                        height: e.height,
-                        penActive: penInteraction.isPenActive(),
-                        lastPenUpAt: penInteraction.getLastPenUpAt(),
-                        now: performance.now(),
-                      })
-                    ) {
-                      return;
-                    }
-                    longPressTriggeredRef.current = false;
-                    longPressPointerIdRef.current = e.pointerId;
-                    longPressStartRef.current = { x: e.clientX, y: e.clientY };
-                    if (longPressTimerRef.current !== null) {
-                      window.clearTimeout(longPressTimerRef.current);
-                    }
-                    longPressTimerRef.current = window.setTimeout(() => {
-                      longPressTriggeredRef.current = true;
-                      longPressPointerIdRef.current = null;
-                      longPressStartRef.current = null;
-                      onEditSwatch(hex, index);
-                    }, 420);
-                  }}
-                  onPointerMove={(e) => {
-                    if (longPressPointerIdRef.current !== e.pointerId || !longPressStartRef.current) return;
-                    if (
-                      Math.hypot(
-                        e.clientX - longPressStartRef.current.x,
-                        e.clientY - longPressStartRef.current.y,
-                      ) > 10
-                    ) {
-                      longPressPointerIdRef.current = null;
-                      longPressStartRef.current = null;
-                      if (longPressTimerRef.current !== null) {
-                        window.clearTimeout(longPressTimerRef.current);
-                        longPressTimerRef.current = null;
-                      }
-                    }
-                  }}
-                  onPointerUp={(e) => {
-                    if (longPressPointerIdRef.current !== e.pointerId) return;
-                    longPressPointerIdRef.current = null;
-                    longPressStartRef.current = null;
-                    if (longPressTimerRef.current !== null) {
-                      window.clearTimeout(longPressTimerRef.current);
-                      longPressTimerRef.current = null;
-                    }
-                  }}
-                  onPointerLeave={(e) => {
-                    if (longPressPointerIdRef.current !== e.pointerId) return;
-                    longPressPointerIdRef.current = null;
-                    longPressStartRef.current = null;
-                    if (longPressTimerRef.current !== null) {
-                      window.clearTimeout(longPressTimerRef.current);
-                      longPressTimerRef.current = null;
-                    }
-                  }}
-                  onPointerCancel={(e) => {
-                    if (longPressPointerIdRef.current !== e.pointerId) return;
-                    longPressPointerIdRef.current = null;
-                    longPressStartRef.current = null;
-                    if (longPressTimerRef.current !== null) {
-                      window.clearTimeout(longPressTimerRef.current);
-                      longPressTimerRef.current = null;
-                    }
-                  }}
+                  onPointerDown={(e) => startLongPress(e, () => onEditSwatch(hex, index))}
+                  onPointerMove={moveLongPress}
+                  onPointerUp={(e) => clearLongPress(e.pointerId)}
+                  onPointerLeave={(e) => clearLongPress(e.pointerId)}
+                  onPointerCancel={(e) => clearLongPress(e.pointerId)}
                   onContextMenu={(e) => {
                     e.preventDefault();
+                    clearLongPress();
                     onEditSwatch(hex, index);
                   }}
                   onClick={() => {
@@ -1259,11 +1276,8 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
                       longPressTriggeredRef.current = false;
                       return;
                     }
+                    clearLongPress();
                     if (selected) {
-                      if (longPressTimerRef.current !== null) {
-                        window.clearTimeout(longPressTimerRef.current);
-                        longPressTimerRef.current = null;
-                      }
                       onEditSwatch(hex, index);
                       return;
                     }

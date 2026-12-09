@@ -35,6 +35,7 @@ import {
 } from '../color';
 import { formatAppRouteUrl, parseAppRoute } from '../appRoutes';
 import { formatAppVersionDisplay } from '../appVersion';
+import { groupSheetCredits } from '../sheetCredits';
 import {
   ACTIVE_SHEET_MIN_OPS,
   resetReportedActiveSheetsForTests,
@@ -4198,5 +4199,98 @@ describe('Compact stroke compression, delta packing, and legacy PNG compatibilit
       commitUrl: null,
       buildNumber: null,
     });
+  });
+
+  it('groups coloring sheet credits by collection with an originals catch-all and CC-BY-SA contributors', () => {
+    const groups = groupSheetCredits([
+      {
+        id: 'orig-1',
+        title: 'Happy Squirrel',
+        category: 'nature',
+        difficulty: 'easy',
+        svgUrl: '/sheets/orig-1.svg',
+        sourceName: 'colormesomething.com Original',
+        author: 'colormesomething.com',
+        license: 'CC0-1.0',
+        licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/',
+        sourceUrl: '',
+        adapted: false,
+      },
+      {
+        id: 'orig-fan',
+        title: 'Powerpuff',
+        category: 'people',
+        difficulty: 'medium',
+        svgUrl: '/sheets/orig-fan.svg',
+        sourceName: 'Hand-Drawn Original',
+        author: 'colormesomething.com',
+        license: 'Fan Art',
+        licenseUrl: '',
+        sourceUrl: '',
+        adapted: false,
+      },
+      {
+        id: 'pastelki-1',
+        title: 'Cat',
+        category: 'pastelki',
+        difficulty: 'easy',
+        svgUrl: '/sheets/pastelki-1.svg',
+        sourceName: 'Pastelki Assets (tobob/pastelki-assets)',
+        author: 'Pastelki / tobob',
+        license: 'MIT',
+        licenseUrl: 'https://github.com/tobob/pastelki-assets/blob/main/LICENSE',
+        sourceUrl: 'https://github.com/tobob/pastelki-assets',
+        adapted: false,
+      },
+      {
+        id: 'oa-1',
+        title: 'Dragon',
+        category: 'mythical',
+        difficulty: 'detailed',
+        svgUrl: '/sheets/oa-1.svg',
+        sourceName: 'Vector Coloring Pages (pavelkukov/coloring-pages)',
+        author: 'Lena London',
+        license: 'CC-BY-SA-4.0',
+        licenseUrl: 'https://creativecommons.org/licenses/by-sa/4.0/',
+        sourceUrl: 'https://github.com/pavelkukov/coloring-pages',
+        adapted: true,
+      },
+      {
+        id: 'oa-2',
+        title: 'Owl',
+        category: 'open-archive',
+        difficulty: 'medium',
+        svgUrl: '/sheets/oa-2.svg',
+        sourceName: 'Open Coloring Archive (pavelkukov/coloring-pages)',
+        author: 'Public domain',
+        license: 'Public Domain',
+        licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/',
+        sourceUrl: 'https://github.com/pavelkukov/coloring-pages',
+        adapted: true,
+      },
+      {
+        id: 'tcg-1',
+        title: 'Pikachu',
+        category: 'pokemon',
+        difficulty: 'detailed',
+        svgUrl: '/sheets/tcg-1.svg',
+        sourceName: 'Pokémon TCG Card (base1-58)',
+        author: 'Pokémon TCG',
+        license: 'Fan / Non-Commercial',
+        licenseUrl: 'https://github.com/PokemonTCG/pokemon-tcg-data',
+        sourceUrl: 'https://images.pokemontcg.io/base1/58_hires.png',
+        adapted: true,
+      },
+    ]);
+
+    expect(groups.map((g) => [g.id, g.count])).toEqual([
+      ['originals', 2],
+      ['pastelki', 1],
+      ['open-archive', 2],
+      ['pokemon-tcg', 1],
+    ]);
+    expect(groups[0].note).toContain('1 hand-drawn fan-art sheet');
+    expect(groups[2].authors).toEqual(['Lena London']);
+    expect(groups[2].expandableSheets?.map((s) => s.title)).toEqual(['Dragon', 'Owl']);
   });
 });

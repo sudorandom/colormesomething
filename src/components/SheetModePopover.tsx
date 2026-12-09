@@ -1,6 +1,6 @@
 import React from 'react';
 import { Check, Eye, EyeOff, X } from 'lucide-react';
-import { PointerRangeSlider } from './PointerRangeSlider';
+import { PointerRangeSlider, type SliderMark } from './PointerRangeSlider';
 
 interface SheetModePopoverProps {
   traceMode: boolean;
@@ -16,12 +16,17 @@ interface SheetModePopoverProps {
   onClose: () => void;
 }
 
-const GUIDE_OPACITY_PRESETS = [0.15, 0.28, 0.5, 0.75];
-const GUIDE_STROKE_PRESETS = [
-  { label: 'Thin', value: -3 },
-  { label: 'Normal', value: 0 },
-  { label: 'Thick', value: 3 },
-  { label: 'Bold', value: 6 },
+const GUIDE_OPACITY_MARKS: readonly SliderMark[] = [
+  { value: 0.25, label: '25%', tolerance: 0.03 },
+  { value: 0.5, label: '50%', tolerance: 0.03 },
+  { value: 0.75, label: '75%', tolerance: 0.03 },
+];
+
+const GUIDE_STROKE_MARKS: readonly SliderMark[] = [
+  { value: -3, label: 'Thin', tolerance: 0.35 },
+  { value: 0, label: 'Normal', tolerance: 0.35, emphasis: true },
+  { value: 3, label: 'Thick', tolerance: 0.35 },
+  { value: 6, label: 'Bold', tolerance: 0.35 },
 ];
 
 function formatStrokeDelta(delta: number): string {
@@ -301,77 +306,45 @@ export const SheetModePopover: React.FC<SheetModePopoverProps> = ({
           </button>
 
           <div className={`tool-opacity-section ${!guideVisible ? 'is-muted' : ''}`}>
-            <div className="ios-slider-row">
+            <div className="ios-slider-header">
               <span className="ios-slider-caption">Strength</span>
-              <PointerRangeSlider
-                min={0.08}
-                max={0.8}
-                step={0.04}
-                value={guideOpacity}
-                disabled={!guideVisible || !traceMode}
-                pencilOnly={pencilOnly}
-                ariaLabel="Tracing guide opacity"
-                variant="opacity"
-                fillGradient="linear-gradient(to right, rgba(37, 99, 235, 0.1), #2563eb)"
-                onChange={onChangeGuideOpacity}
-              />
               <span className="ios-slider-readout">{guideVisible ? `${pct}%` : 'Off'}</span>
             </div>
-
-            <div className="opacity-presets-row" role="group" aria-label="Guide opacity presets">
-              {GUIDE_OPACITY_PRESETS.map((preset) => {
-                const active = guideVisible && Math.abs(guideOpacity - preset) < 0.04;
-                return (
-                  <button
-                    key={preset}
-                    type="button"
-                    className={`opacity-chip trace-chip ${active ? 'active' : ''}`}
-                    disabled={!guideVisible || !traceMode}
-                    tabIndex={traceMode ? 0 : -1}
-                    onClick={() => onChangeGuideOpacity(preset)}
-                  >
-                    {Math.round(preset * 100)}%
-                  </button>
-                );
-              })}
-            </div>
+            <PointerRangeSlider
+              min={0.08}
+              max={0.8}
+              step={0.01}
+              value={guideOpacity}
+              disabled={!guideVisible || !traceMode}
+              pencilOnly={pencilOnly}
+              ariaLabel="Tracing guide opacity"
+              variant="opacity"
+              fillGradient="linear-gradient(to right, rgba(37, 99, 235, 0.1), #2563eb)"
+              marks={GUIDE_OPACITY_MARKS}
+              accentColor="var(--trace-blue-text)"
+              onChange={onChangeGuideOpacity}
+            />
           </div>
 
           <div className={`tool-opacity-section ${!guideVisible ? 'is-muted' : ''}`}>
-            <div className="ios-slider-row">
+            <div className="ios-slider-header">
               <span className="ios-slider-caption">Lines</span>
-              <PointerRangeSlider
-                min={-5}
-                max={6}
-                step={0.5}
-                value={guideStrokeDelta}
-                disabled={!guideVisible || !traceMode}
-                pencilOnly={pencilOnly}
-                ariaLabel="Tracing guide line thickness"
-                onChange={onChangeGuideStrokeDelta}
-              />
               <span className="ios-slider-readout">
                 {guideVisible ? formatStrokeDelta(guideStrokeDelta) : 'Off'}
               </span>
             </div>
-
-            <div className="opacity-presets-row" role="group" aria-label="Guide line thickness presets">
-              {GUIDE_STROKE_PRESETS.map((preset) => {
-                const active = guideVisible && Math.abs(guideStrokeDelta - preset.value) < 0.26;
-                return (
-                  <button
-                    key={preset.label}
-                    type="button"
-                    className={`opacity-chip trace-chip ${active ? 'active' : ''}`}
-                    disabled={!guideVisible || !traceMode}
-                    tabIndex={traceMode ? 0 : -1}
-                    onClick={() => onChangeGuideStrokeDelta(preset.value)}
-                  >
-                    {preset.label}
-                  </button>
-                );
-              })}
-            </div>
+            <PointerRangeSlider
+              min={-5}
+              max={6}
+              step={0.5}
+              value={guideStrokeDelta}
+              disabled={!guideVisible || !traceMode}
+              pencilOnly={pencilOnly}
+              ariaLabel="Tracing guide line thickness"
+              marks={GUIDE_STROKE_MARKS}
+              accentColor="var(--trace-blue-text)"
+              onChange={onChangeGuideStrokeDelta}
+            />
           </div>
 
           <p className="sheet-guide-footnote">Saved images omit the blue guide</p>
