@@ -71,6 +71,8 @@ message StrokeOperation {
   repeated StrokePoint points = 6;
   // Compact quantized delta-encoded points (preferred for storage; hydrated into `points` on decode).
   PackedStrokePoints packed_points = 7;
+  // When true (Color mode Stay Inside Lines), clips the stroke to the line-art region at points[0].
+  bool clip_to_region = 8;
 }
 
 message FillOperation {
@@ -147,6 +149,8 @@ message ToolState {
   bool guide_hidden = 15;
   // Signed canonical pixel offset in [-5, 6] to shrink (<0) or grow (>0) trace guide lines.
   float guide_stroke_delta = 16;
+  // When true (Color mode), freehand strokes clip to the line-art region where the stroke starts.
+  bool stay_in_lines = 17;
 }
 
 // Persisted coloring artwork. Stores only the ordered sequence of strokes and fills,

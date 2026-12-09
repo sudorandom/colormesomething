@@ -12,6 +12,153 @@ export { clampOpOpacity, isWithinCanvasBounds };
 export type RenderCanvas2D = HTMLCanvasElement | OffscreenCanvas;
 export type RenderContext2D = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
+/** Translucent Marker strokes below this opacity composite with `multiply` so overlapping layers blend optically and preserve ink lines. */
+export const MARKER_MULTIPLY_MAX_OPACITY = 0.95;
+
+/**
+ * Returns the Canvas 2D composite operation for a committed or live stroke.
+ * - Eraser uses `destination-out`.
+ * - Translucent Marker (`opacity < 0.95`) uses `multiply` like an alcohol marker/highlighter.
+ * - Opaque Marker (`>= 0.95`) and other brushes use `source-over`.
+ */
+export function getStrokeCompositeOperation(
+  tool: StrokeTool,
+  opacity: number,
+): GlobalCompositeOperation {
+  if (tool === StrokeTool.ERASER) return 'destination-out';
+  if (tool === StrokeTool.MARKER && clampOpOpacity(opacity) < MARKER_MULTIPLY_MAX_OPACITY) {
+    return 'multiply';
+  }
+  return 'source-over';
+}
+
+/**
+ * Computes the boundary-mask region enclosing canvas pixel `(px, py)` for Stay Inside Lines clipping.
+ * If the stroke starts directly on a black outline pixel, spirals outward up to 4px to snap to the
+ * nearest fillable region so quick strokes near edges still lock cleanly.
+ */
+export function computeRegionClipMask(
+  boundaryMask: Uint8Array,
+  width: number,
+  height: number,
+  px: number,
+  py: number,
+): FloodFillResult | null {
+  if (!isWithinCanvasBounds(px, py, width, height)) {
+    return null;
+  }
+
+  const direct = computeFloodFillRegion(boundaryMask, width, height, px, py, '#000000');
+  if (direct) return direct;
+
+  const baseX = Math.floor(px);
+  const baseY = Math.floor(py);
+  const maxRadius = 4;
+
+  for (let r = 1; r <= maxRadius; r++) {
+    let bestX = -1;
+    let bestY = -1;
+    let bestDistSq = Infinity;
+
+    for (let dy = -r; dy <= r; dy++) {
+      for (let dx = -r; dx <= r; dx++) {
+        if (Math.abs(dx) !== r && Math.abs(dy) !== r) continue;
+        const cx = baseX + dx;
+        const cy = baseY + dy;
+        if (cx < 0 || cx >= width || cy < 0 || cy >= height) continue;
+        if (boundaryMask[cy * width + cx] !== 0) continue;
+        const distSq = dx * dx + dy * dy;
+        if (distSq < bestDistSq) {
+          bestDistSq = distSq;
+          bestX = cx;
+          bestY = cy;
+        }
+      }
+    }
+
+    if (bestX >= 0) {
+      const snapped = computeFloodFillRegion(boundaryMask, width, height, bestX, bestY, '#000000');
+      if (snapped) return snapped;
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Uploads a `FloodFillResult` into a tight `(boxWidth x boxHeight)` mask canvas compatible with
+ * both the main thread (`HTMLCanvasElement`) and render worker (`OffscreenCanvas`).
+ */
+export function createRegionMaskCanvas(region: FloodFillResult): RenderCanvas2D | null {
+  let canvas: RenderCanvas2D;
+  if (typeof document !== 'undefined') {
+    const el = document.createElement('canvas');
+    el.width = region.boxWidth;
+    el.height = region.boxHeight;
+    canvas = el;
+  } else if (typeof OffscreenCanvas !== 'undefined') {
+    canvas = new OffscreenCanvas(region.boxWidth, region.boxHeight);
+  } else {
+    return null;
+  }
+
+  const ctx = canvas.getContext('2d') as RenderContext2D | null;
+  if (!ctx) {
+    releaseMaskCanvas(canvas);
+    return null;
+  }
+
+  const imgData = new ImageData(
+    new Uint8ClampedArray(region.data),
+    region.boxWidth,
+    region.boxHeight,
+  );
+  ctx.putImageData(imgData, 0, 0);
+  return canvas;
+}
+
+/** Releases backing storage for a temporary region mask canvas. */
+export function releaseMaskCanvas(canvas: RenderCanvas2D | null | undefined): void {
+  if (!canvas) return;
+  canvas.width = 0;
+  canvas.height = 0;
+}
+
+/**
+ * Clips all existing pixels on `ctx` to `region` using 4 outer `clearRect` calls plus a single
+ * 1:1 `destination-in` blit of `maskCanvas` over `[minX, minY, boxWidth, boxHeight]`.
+ */
+export function maskCanvasToRegion(
+  ctx: RenderContext2D,
+  maskCanvas: RenderCanvas2D,
+  region: FloodFillResult,
+  width: number,
+  height: number,
+): void {
+  const { minX, minY, boxWidth, boxHeight } = region;
+  const maxX = minX + boxWidth;
+  const maxY = minY + boxHeight;
+
+  if (minY > 0) {
+    ctx.clearRect(0, 0, width, minY);
+  }
+  if (maxY < height) {
+    ctx.clearRect(0, maxY, width, height - maxY);
+  }
+  if (minX > 0) {
+    ctx.clearRect(0, minY, minX, boxHeight);
+  }
+  if (maxX < width) {
+    ctx.clearRect(maxX, minY, width - maxX, boxHeight);
+  }
+
+  ctx.save();
+  ctx.globalCompositeOperation = 'destination-in';
+  ctx.globalAlpha = 1;
+  ctx.drawImage(maskCanvas, minX, minY);
+  ctx.restore();
+}
+
 /** Copies `source` pixel-for-pixel onto `ctx` using `globalCompositeOperation = 'copy'`. */
 export function blitCopy(ctx: RenderContext2D, source: CanvasImageSource): void {
   ctx.save();
@@ -99,8 +246,7 @@ export function compositeScratchStroke(
   height: number,
 ): void {
   paintCtx.save();
-  paintCtx.globalCompositeOperation =
-    tool === StrokeTool.ERASER ? 'destination-out' : 'source-over';
+  paintCtx.globalCompositeOperation = getStrokeCompositeOperation(tool, opacity);
   paintCtx.globalAlpha = clampOpOpacity(opacity);
   paintCtx.drawImage(scratchCanvas, 0, 0);
   paintCtx.restore();

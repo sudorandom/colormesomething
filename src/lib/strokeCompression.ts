@@ -454,6 +454,7 @@ export function compactArtworkForStorage(artwork: SavedArtwork): SavedArtwork {
           seed: stroke.seed,
           points: [],
           packedPoints: packStrokePoints(stroke.points, stroke.tool),
+          clipToRegion: stroke.clipToRegion,
         }),
       },
     });
@@ -509,6 +510,7 @@ export function hydrateArtworkFromStorage(artwork: SavedArtwork): SavedArtwork {
           size: stroke.size,
           seed: stroke.seed,
           points: unpackStrokePoints(stroke.packedPoints),
+          clipToRegion: stroke.clipToRegion,
         }),
       },
     });

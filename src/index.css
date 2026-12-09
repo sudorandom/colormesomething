@@ -772,6 +772,7 @@ button:disabled {
 
 .paper-frame {
   position: relative;
+  isolation: isolate;
   background: transparent;
   border-radius: 8px;
   box-shadow: var(--shadow-paper);
@@ -2228,6 +2229,15 @@ button:disabled {
 
 .sheet-guide-toggle-row.active .sheet-guide-toggle-icon {
   color: var(--trace-blue-text);
+}
+
+.sheet-guide-toggle-row.color-assist-row.active {
+  background: var(--control-fill-hover);
+  color: var(--ink);
+}
+
+.sheet-guide-toggle-row.color-assist-row.active .sheet-guide-toggle-icon {
+  color: var(--notes-gold);
 }
 
 .sheet-guide-toggle-label {

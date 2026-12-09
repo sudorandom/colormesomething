@@ -21,6 +21,7 @@ export type WorkerOp =
       seed: number;
       pointOffset: number;
       pointCount: number;
+      clipToRegion?: boolean;
     }
   | {
       kind: 'noop';
@@ -198,6 +199,9 @@ export function packWorkerOperations(
     const op = operations[i];
     if (op.action.case === 'stroke') {
       totalPoints += op.action.value.points.length;
+      if (op.action.value.clipToRegion) {
+        hasBoundaryFill = true;
+      }
     } else if (op.action.case === 'fill' && !op.action.value.dynamicBoundary) {
       hasBoundaryFill = true;
     }
@@ -248,6 +252,7 @@ export function packWorkerOperations(
         seed: stroke.seed,
         pointOffset: offset,
         pointCount: pts.length,
+        ...(stroke.clipToRegion ? { clipToRegion: true } : {}),
       };
     } else {
       ops[outIdx] = { kind: 'noop' };

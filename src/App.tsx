@@ -154,6 +154,7 @@ import {
   DEFAULT_GUIDE_OPACITY,
   DEFAULT_GUIDE_STROKE_DELTA,
   DEFAULT_GUIDE_VISIBLE,
+  DEFAULT_STAY_IN_LINES,
   DEFAULT_TOOL_OPACITIES,
   DEFAULT_TOOL_SIZES,
   deleteStoredStudioToolState,
@@ -412,6 +413,9 @@ export function App() {
   const [guideStrokeDelta, setGuideStrokeDelta] = useState<number>(
     () => initialStartup.storedToolState?.guideStrokeDelta ?? DEFAULT_GUIDE_STROKE_DELTA,
   );
+  const [stayInLines, setStayInLines] = useState<boolean>(
+    () => initialStartup.storedToolState?.stayInLines ?? DEFAULT_STAY_IN_LINES,
+  );
   const [recentColors, setRecentColors] = useState<string[]>([]);
 
   // Remember coloring vs tracing defaults when toggling Color | Trace
@@ -551,6 +555,7 @@ export function App() {
     guideOpacity,
     guideVisible,
     guideStrokeDelta,
+    stayInLines,
   });
   currentToolStateRef.current = {
     dockTool: activeDockTool,
@@ -560,6 +565,7 @@ export function App() {
     guideOpacity,
     guideVisible,
     guideStrokeDelta,
+    stayInLines,
   };
   const previousDockToolRef = useRef<DockToolId>('pencil');
   const previousNonEraserToolRef = useRef<DockToolId>(
@@ -594,6 +600,7 @@ export function App() {
       guideOpacity,
       guideVisible,
       guideStrokeDelta,
+      stayInLines,
     };
     const prefsKey = getStudioPrefsKey({
       id: artwork.id,
@@ -639,6 +646,7 @@ export function App() {
     guideOpacity,
     guideVisible,
     guideStrokeDelta,
+    stayInLines,
   ]);
 
   useEffect(() => {
@@ -972,6 +980,7 @@ export function App() {
       setGuideOpacity(stored?.guideOpacity ?? DEFAULT_GUIDE_OPACITY);
       setGuideVisible(stored?.guideVisible ?? DEFAULT_GUIDE_VISIBLE);
       setGuideStrokeDelta(stored?.guideStrokeDelta ?? DEFAULT_GUIDE_STROKE_DELTA);
+      setStayInLines(stored?.stayInLines ?? DEFAULT_STAY_IN_LINES);
       setActiveDockTool(restored.dockTool);
       setColor(restored.color);
       setSelectedSwatchIndex(restored.selectedSwatchIndex);
@@ -1019,6 +1028,7 @@ export function App() {
       setGuideOpacity(stored?.guideOpacity ?? DEFAULT_GUIDE_OPACITY);
       setGuideVisible(stored?.guideVisible ?? DEFAULT_GUIDE_VISIBLE);
       setGuideStrokeDelta(stored?.guideStrokeDelta ?? DEFAULT_GUIDE_STROKE_DELTA);
+      setStayInLines(stored?.stayInLines ?? DEFAULT_STAY_IN_LINES);
       setActiveDockTool(restored.dockTool);
       setColor(restored.color);
       setSelectedSwatchIndex(restored.selectedSwatchIndex);
@@ -1573,6 +1583,7 @@ export function App() {
         guideOpacity: currentToolStateRef.current.guideOpacity,
         guideVisible: wantsTrace && !traceMode ? true : currentToolStateRef.current.guideVisible,
         guideStrokeDelta: currentToolStateRef.current.guideStrokeDelta,
+        stayInLines: currentToolStateRef.current.stayInLines,
         savedAtMs: nextUpdatedAtMs,
       };
       currentToolStateRef.current = nextToolState;
@@ -2524,6 +2535,7 @@ export function App() {
         setGuideOpacity(storedForDrawing.guideOpacity ?? DEFAULT_GUIDE_OPACITY);
         setGuideVisible(storedForDrawing.guideVisible ?? DEFAULT_GUIDE_VISIBLE);
         setGuideStrokeDelta(storedForDrawing.guideStrokeDelta ?? DEFAULT_GUIDE_STROKE_DELTA);
+        setStayInLines(storedForDrawing.stayInLines ?? DEFAULT_STAY_IN_LINES);
         setActiveDockTool(restored.dockTool);
         setColor(restored.color);
         setSelectedSwatchIndex(restored.selectedSwatchIndex);
@@ -2540,6 +2552,7 @@ export function App() {
         setGuideOpacity(DEFAULT_GUIDE_OPACITY);
         setGuideVisible(DEFAULT_GUIDE_VISIBLE);
         setGuideStrokeDelta(DEFAULT_GUIDE_STROKE_DELTA);
+        setStayInLines(DEFAULT_STAY_IN_LINES);
         if (!traceMode) {
           setTraceMode(true);
           setActiveDockTool('pencil');
@@ -2550,6 +2563,7 @@ export function App() {
         setGuideOpacity(DEFAULT_GUIDE_OPACITY);
         setGuideVisible(DEFAULT_GUIDE_VISIBLE);
         setGuideStrokeDelta(DEFAULT_GUIDE_STROKE_DELTA);
+        setStayInLines(DEFAULT_STAY_IN_LINES);
         if (traceMode) {
           setTraceMode(false);
           setActiveDockTool('fill');
@@ -4306,6 +4320,7 @@ export function App() {
           guideOpacity={guideOpacity}
           guideVisible={guideVisible}
           guideStrokeDelta={guideStrokeDelta}
+          stayInLines={stayInLines}
           eyedropperActive={eyedropperActive}
           pencilOnly={pencilOnly}
           controlsOpen={
@@ -4623,12 +4638,14 @@ export function App() {
       {sheetModeOpen && !isBlankPage && (
         <SheetModePopover
           traceMode={traceMode}
+          stayInLines={stayInLines}
           guideVisible={guideVisible}
           guideOpacity={guideOpacity}
           guideStrokeDelta={guideStrokeDelta}
           pencilOnly={pencilOnly}
           style={makeSheetModePopoverStyle()}
           onSelectMode={(wantsTrace) => switchTraceMode(wantsTrace, { keepPopoverOpen: true })}
+          onToggleStayInLines={() => setStayInLines((prev) => !prev)}
           onToggleGuideVisible={() => setGuideVisible((prev) => !prev)}
           onChangeGuideOpacity={setGuideOpacity}
           onChangeGuideStrokeDelta={setGuideStrokeDelta}

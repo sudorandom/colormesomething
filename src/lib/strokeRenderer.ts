@@ -1347,3 +1347,40 @@ export function shouldSnapStrokeToLine(
   if (pathPx <= 0) return false;
   return chordPx / pathPx >= minStraightness;
 }
+
+/**
+ * Velocity-adaptive exponential moving average (StreamLine-style) stabilization for Ink Pen
+ * and Pencil strokes. Dampens hand tremor on slow curves while ramping quickly toward raw
+ * input on fast sweeps so 120Hz responsiveness stays sharp.
+ */
+export function stabilizeStrokePoint(
+  prev: Pick<StrokePointLike, 'x' | 'y'>,
+  rawX: number,
+  rawY: number,
+  tool: StrokeTool,
+  width: number,
+  height: number,
+  dtMs: number,
+): { x: number; y: number } {
+  if (tool !== StrokeTool.PEN && tool !== StrokeTool.PENCIL) {
+    return { x: rawX, y: rawY };
+  }
+  if (!Number.isFinite(rawX) || !Number.isFinite(rawY) || width <= 0 || height <= 0) {
+    return { x: rawX, y: rawY };
+  }
+
+  const distPx = Math.hypot((rawX - prev.x) * width, (rawY - prev.y) * height);
+  const safeDtSec = Math.max(0.004, (Number.isFinite(dtMs) && dtMs > 0 ? dtMs : 8) / 1000);
+  const speedPxPerSec = distPx / safeDtSec;
+  const speedT = Math.max(0, Math.min(1, (speedPxPerSec - 80) / 700));
+
+  const alpha =
+    tool === StrokeTool.PEN
+      ? 0.46 + 0.42 * speedT
+      : 0.62 + 0.30 * speedT;
+
+  return {
+    x: prev.x + (rawX - prev.x) * alpha,
+    y: prev.y + (rawY - prev.y) * alpha,
+  };
+}

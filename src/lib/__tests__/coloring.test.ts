@@ -15,6 +15,11 @@ import {
   renderArtworkPreviewCanvasAsync,
 } from '../artworkEngine';
 import {
+  computeRegionClipMask,
+  getStrokeCompositeOperation,
+  MARKER_MULTIPLY_MAX_OPACITY,
+} from '../artworkOpPrimitives';
+import {
   packWorkerOperations,
   shouldUseAsyncRender,
   unpackWorkerStrokePoints,
@@ -189,6 +194,7 @@ import {
   sampleCrayonPaperTooth,
   samplePaperTooth,
   shouldSnapStrokeToLine,
+  stabilizeStrokePoint,
 } from '../strokeRenderer';
 import {
   BLANK_SHEET,
@@ -4350,5 +4356,110 @@ describe('Compact stroke compression, delta packing, and legacy PNG compatibilit
       { x: 0.212, y: 0.2 },
     ];
     expect(shouldSnapStrokeToLine(tinyPts, 1000, 1000)).toBe(false);
+  });
+
+  it('uses multiply blend for translucent Marker, clips Stay Inside Lines strokes, and stabilizes Ink Pen and Pencil', () => {
+    // 1. Marker multiply threshold: translucent layers blend optically; opaque marker stays source-over
+    expect(getStrokeCompositeOperation(StrokeTool.MARKER, 0.75)).toBe('multiply');
+    expect(getStrokeCompositeOperation(StrokeTool.MARKER, MARKER_MULTIPLY_MAX_OPACITY - 0.01)).toBe(
+      'multiply',
+    );
+    expect(getStrokeCompositeOperation(StrokeTool.MARKER, 1)).toBe('source-over');
+    expect(getStrokeCompositeOperation(StrokeTool.ERASER, 0.5)).toBe('destination-out');
+    expect(getStrokeCompositeOperation(StrokeTool.PEN, 0.6)).toBe('source-over');
+    expect(getStrokeCompositeOperation(StrokeTool.PENCIL, 0.6)).toBe('source-over');
+    expect(getStrokeCompositeOperation(StrokeTool.CRAYON, 0.6)).toBe('source-over');
+
+    // 2. Stay Inside Lines region lookup: finds interior cell and snaps from a 1px outline pixel
+    const w = 24;
+    const h = 24;
+    const mask = new Uint8Array(w * h);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        if (x === 10 || y === 10) {
+          mask[y * w + x] = 1;
+        }
+      }
+    }
+    const insideRegion = computeRegionClipMask(mask, w, h, 4, 4);
+    expect(insideRegion).not.toBeNull();
+    expect(insideRegion!.minX).toBe(0);
+    expect(insideRegion!.minY).toBe(0);
+    // 10x10 open quadrant + 1px anti-halo bleed into line at x=10, y=10
+    expect(insideRegion!.boxWidth).toBe(11);
+    expect(insideRegion!.boxHeight).toBe(11);
+
+    // Starting directly on the 1px black line snaps to an adjacent open quadrant
+    const lineStartRegion = computeRegionClipMask(mask, w, h, 10, 4);
+    expect(lineStartRegion).not.toBeNull();
+
+    // Solid black mask returns null (no open pixel within 4px spiral)
+    const solidMask = new Uint8Array(w * h).fill(1);
+    expect(computeRegionClipMask(solidMask, w, h, 12, 12)).toBeNull();
+
+    // 3. Protobuf + delta compression + worker packing preserve clipToRegion and stayInLines
+    const clippedStroke = createStrokeOp({
+      tool: StrokeTool.MARKER,
+      color: '#F5B731',
+      opacity: 0.75,
+      size: 0.03,
+      seed: 42,
+      clipToRegion: true,
+      points: [
+        { x: 0.2, y: 0.2, pressure: 0.7, tilt: 0 },
+        { x: 0.7, y: 0.2, pressure: 0.7, tilt: 0 },
+      ],
+    });
+    const baseArtwork = createNewArtwork({ sheetId: 'butterfly', sheetTitle: 'Butterfly' });
+    const toolState = buildProtoToolState({
+      dockTool: 'marker',
+      color: '#F5B731',
+      toolSizes: { ...DEFAULT_TOOL_SIZES },
+      toolOpacities: { ...DEFAULT_TOOL_OPACITIES },
+      stayInLines: true,
+    });
+    const saved = create(SavedArtworkSchema, {
+      ...baseArtwork,
+      operations: [clippedStroke],
+      cursor: 1,
+      toolState,
+    });
+    const decoded = decodeArtwork(encodeArtwork(saved));
+    expect(decoded.operations[0].action.case).toBe('stroke');
+    if (decoded.operations[0].action.case === 'stroke') {
+      expect(decoded.operations[0].action.value.clipToRegion).toBe(true);
+    }
+    expect(parseProtoToolState(decoded.toolState)?.stayInLines).toBe(true);
+    expect(
+      isProtoToolStateEqual(decoded.toolState, {
+        dockTool: 'marker',
+        color: '#F5B731',
+        toolSizes: { ...DEFAULT_TOOL_SIZES },
+        toolOpacities: { ...DEFAULT_TOOL_OPACITIES },
+        stayInLines: false,
+      }),
+    ).toBe(false);
+
+    const packed = packWorkerOperations(decoded.operations, 0, 1);
+    expect(packed.hasBoundaryFill).toBe(true);
+    expect(packed.ops[0].kind).toBe('stroke');
+    if (packed.ops[0].kind === 'stroke') {
+      expect(packed.ops[0].clipToRegion).toBe(true);
+    }
+
+    // 4. Velocity-adaptive stabilization dampens slow Pen/Pencil moves, ramps on fast sweeps, ignores Marker
+    const prevPt = { x: 0.5, y: 0.5 };
+    const slowPen = stabilizeStrokePoint(prevPt, 0.502, 0.5, StrokeTool.PEN, 1000, 1000, 40);
+    const fastPen = stabilizeStrokePoint(prevPt, 0.512, 0.5, StrokeTool.PEN, 1000, 1000, 10);
+    const slowRatio = (slowPen.x - prevPt.x) / 0.002;
+    const fastRatio = (fastPen.x - prevPt.x) / 0.012;
+    expect(slowRatio).toBeCloseTo(0.46, 2);
+    expect(fastRatio).toBeCloseTo(0.88, 2);
+
+    const slowPencil = stabilizeStrokePoint(prevPt, 0.502, 0.5, StrokeTool.PENCIL, 1000, 1000, 40);
+    expect((slowPencil.x - prevPt.x) / 0.002).toBeCloseTo(0.62, 2);
+
+    const markerRaw = stabilizeStrokePoint(prevPt, 0.502, 0.504, StrokeTool.MARKER, 1000, 1000, 40);
+    expect(markerRaw).toEqual({ x: 0.502, y: 0.504 });
   });
 });

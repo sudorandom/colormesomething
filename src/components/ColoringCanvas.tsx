@@ -11,6 +11,15 @@ import {
   type AsyncRenderHandle,
   type ReplayFilmstripFrame,
 } from '../lib/artworkEngine';
+import {
+  computeRegionClipMask,
+  createRegionMaskCanvas,
+  getStrokeCompositeOperation,
+  maskCanvasToRegion,
+  releaseMaskCanvas,
+  type RenderCanvas2D,
+} from '../lib/artworkOpPrimitives';
+import type { FloodFillResult } from '../lib/floodFill';
 import { ReplayTimeline } from './ReplayTimeline';
 import { clamp, hexToRgb } from '../lib/color';
 import {
@@ -57,6 +66,7 @@ import {
   INK_NIB_ASPECT,
   renderLiveSegmentToScratch,
   shouldSnapStrokeToLine,
+  stabilizeStrokePoint,
   type StrokePointLike,
 } from '../lib/strokeRenderer';
 import { isBlankSheetId, type CardCropPreset } from '../types/sheets';
@@ -91,6 +101,7 @@ interface ColoringCanvasProps {
   guideOpacity: number; // 0 .. 0.85 for Trace mode
   guideVisible: boolean;
   guideStrokeDelta?: number; // canonical px delta to shrink (<0) or grow (>0) trace guide lines
+  stayInLines?: boolean; // Color mode: clip freehand strokes to starting boundary region
   eyedropperActive: boolean;
   pencilOnly: boolean;
   controlsOpen?: boolean;
@@ -125,6 +136,9 @@ interface ActiveStrokeState {
   straightAnchorIndex: number | null;
   quickShapeSnapped: boolean;
   needsFullRedraw: boolean;
+  clipRegion: FloodFillResult | null;
+  clipMaskCanvas: RenderCanvas2D | null;
+  lastRawPoint: StrokePointLike | null;
 }
 
 interface GesturePoint {
@@ -156,6 +170,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       guideOpacity,
       guideVisible,
       guideStrokeDelta = 0,
+      stayInLines = false,
       eyedropperActive,
       pencilOnly,
       controlsOpen = false,
@@ -611,6 +626,9 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       }
 
       if (switchedArtwork) {
+        if (activeStrokeRef.current?.clipMaskCanvas) {
+          releaseMaskCanvas(activeStrokeRef.current.clipMaskCanvas);
+        }
         activeStrokeRef.current = null;
         pendingFillTapRef.current = null;
         engine.scratchCtx.clearRect(0, 0, lineArt.width, lineArt.height);
@@ -700,13 +718,23 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           active.lastDrawnIndex = pts.length - 1;
         }
 
+        if (active.clipRegion && active.clipMaskCanvas) {
+          maskCanvasToRegion(
+            engine.scratchCtx,
+            active.clipMaskCanvas,
+            active.clipRegion,
+            width,
+            height,
+          );
+        }
+
         if (isEraser) {
           engine.applyLiveTranslucentEraser(active.opacity);
         }
         return;
       }
 
-      if (isEraser && active.opacity >= 0.99) {
+      if (isEraser && active.opacity >= 0.99 && !active.clipRegion) {
         // Direct GPU destination-out on paintCanvas: 120fps, never covers the Trace guide!
         engine.paintCtx.save();
         engine.paintCtx.globalCompositeOperation = 'destination-out';
@@ -758,8 +786,18 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         drew = true;
       }
 
+      if (drew && active.clipRegion && active.clipMaskCanvas) {
+        maskCanvasToRegion(
+          engine.scratchCtx,
+          active.clipMaskCanvas,
+          active.clipRegion,
+          width,
+          height,
+        );
+      }
+
       if (isEraser && drew) {
-        // Non-compounding translucent eraser applied to paintCanvas; scratchCanvas stays hidden
+        // Non-compounding translucent or clipped eraser applied to paintCanvas; scratchCanvas stays hidden
         engine.applyLiveTranslucentEraser(active.opacity);
       }
     }, []);
@@ -1015,6 +1053,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         if (strokeRafRef.current !== null) {
           cancelAnimationFrame(strokeRafRef.current);
         }
+        releaseMaskCanvas(activeStrokeRef.current?.clipMaskCanvas);
       };
     }, []);
 
@@ -1361,6 +1400,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       }
       if (activeStrokeRef.current && engine) {
         const wasEraser = activeStrokeRef.current.tool === StrokeTool.ERASER;
+        releaseMaskCanvas(activeStrokeRef.current.clipMaskCanvas);
         activeStrokeRef.current = null;
         if (wasEraser) {
           engine.cancelLiveEraser();
@@ -1989,11 +2029,35 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       const scratchEl = scratchCanvasRef.current;
       const predictEl = predictCanvasRef.current;
       const isEraser = freehandTool === StrokeTool.ERASER;
+      const liveBlendMode =
+        getStrokeCompositeOperation(freehandTool, opacity) === 'multiply' ? 'multiply' : 'normal';
+      let clipRegion: FloodFillResult | null = null;
+      let clipMaskCanvas: RenderCanvas2D | null = null;
+      if (stayInLines && !isTraceMode && !isBlankPage && lineArt.boundaryMask) {
+        clipRegion = computeRegionClipMask(
+          lineArt.boundaryMask,
+          lineArt.width,
+          lineArt.height,
+          coords.px,
+          coords.py,
+        );
+        if (clipRegion) {
+          clipMaskCanvas = createRegionMaskCanvas(clipRegion);
+          if (!clipMaskCanvas) {
+            clipRegion = null;
+          }
+        }
+      }
+
       clearPredictedStroke();
+      if (scratchEl) {
+        scratchEl.style.mixBlendMode = liveBlendMode;
+      }
       if (predictEl) {
         if (!predictCtxRef.current || predictCtxRef.current.canvas !== predictEl) {
           predictCtxRef.current = predictEl.getContext('2d');
         }
+        predictEl.style.mixBlendMode = liveBlendMode;
         predictEl.style.opacity = isEraser
           ? '0'
           : String(Math.max(0.05, Math.min(1, opacity)));
@@ -2003,7 +2067,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         // Keep scratchCanvas visually invisible while erasing so it never covers the Trace guide
         if (scratchEl) scratchEl.style.opacity = '0';
         engineRef.current.beginLiveEraser();
-        if (opacity >= 0.99) {
+        if (opacity >= 0.99 && !clipRegion) {
           engineRef.current.paintCtx.save();
           engineRef.current.paintCtx.globalCompositeOperation = 'destination-out';
           engineRef.current.paintCtx.globalAlpha = 1;
@@ -2031,6 +2095,15 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
             lineArt.height,
             rng,
           );
+          if (clipRegion && clipMaskCanvas) {
+            maskCanvasToRegion(
+              engineRef.current.scratchCtx,
+              clipMaskCanvas,
+              clipRegion,
+              lineArt.width,
+              lineArt.height,
+            );
+          }
           engineRef.current.applyLiveTranslucentEraser(opacity);
         }
       } else {
@@ -2050,6 +2123,15 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           lineArt.height,
           rng,
         );
+        if (clipRegion && clipMaskCanvas) {
+          maskCanvasToRegion(
+            engineRef.current.scratchCtx,
+            clipMaskCanvas,
+            clipRegion,
+            lineArt.width,
+            lineArt.height,
+          );
+        }
       }
 
       activeStrokeRef.current = {
@@ -2070,6 +2152,9 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         straightAnchorIndex: native.shiftKey || shiftPressedRef.current ? 0 : null,
         quickShapeSnapped: false,
         needsFullRedraw: false,
+        clipRegion,
+        clipMaskCanvas,
+        lastRawPoint: firstPt,
       };
       clearQuickShapeTimer();
       quickShapeStillAnchorRef.current = { x: native.clientX, y: native.clientY };
@@ -2314,12 +2399,17 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         const coords = clientToCanvas(ev.clientX, ev.clientY);
         if (!coords) continue;
 
-        const nx = clamp(coords.nx, -0.02, 1.02);
-        const ny = clamp(coords.ny, -0.02, 1.02);
+        const rawNx = clamp(coords.nx, -0.02, 1.02);
+        const rawNy = clamp(coords.ny, -0.02, 1.02);
         const prev = active.points[active.points.length - 1];
+        const { pressure, tilt, twist, azimuth } = extractPressureAndTilt(ev);
+        active.lastRawPoint = { x: rawNx, y: rawNy, pressure, tilt, dtMs: 0, twist, azimuth };
 
-        const distPx = Math.hypot((nx - prev.x) * lineArt.width, (ny - prev.y) * lineArt.height);
-        if (distPx < 1.8) continue;
+        const rawDistPx = Math.hypot(
+          (rawNx - prev.x) * lineArt.width,
+          (rawNy - prev.y) * lineArt.height,
+        );
+        if (rawDistPx < 1.8) continue;
 
         const evTime =
           list.length === 1
@@ -2330,9 +2420,31 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         const dtMs = clamp(evTime - active.lastPointTime, 1, 250);
         active.lastPointTime = evTime;
 
-        const { pressure, tilt, twist, azimuth } = extractPressureAndTilt(ev);
-        active.points.push({ x: nx, y: ny, pressure, tilt, dtMs, twist, azimuth });
-        batchDistPx += distPx;
+        const stabilized = stabilizeStrokePoint(
+          prev,
+          rawNx,
+          rawNy,
+          active.tool,
+          lineArt.width,
+          lineArt.height,
+          dtMs,
+        );
+        const stepDistPx = Math.hypot(
+          (stabilized.x - prev.x) * lineArt.width,
+          (stabilized.y - prev.y) * lineArt.height,
+        );
+        if (stepDistPx < 0.75) continue;
+
+        active.points.push({
+          x: stabilized.x,
+          y: stabilized.y,
+          pressure,
+          tilt,
+          dtMs,
+          twist,
+          azimuth,
+        });
+        batchDistPx += stepDistPx;
         batchDtMs += dtMs;
         lastPressure = pressure;
         added = true;
@@ -2483,6 +2595,15 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           }
 
           if (drewPredicted) {
+            if (active.clipRegion && active.clipMaskCanvas) {
+              maskCanvasToRegion(
+                predictCtx,
+                active.clipMaskCanvas,
+                active.clipRegion,
+                lineArt.width,
+                lineArt.height,
+              );
+            }
             const pad = Math.ceil(
               getStrokePreviewDiameterPx(active.size, lineArt.width, active.tool, 1, 1) * 1.35 + 8,
             );
@@ -2608,6 +2729,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         }
         if (cancelled) {
           const wasEraser = active.tool === StrokeTool.ERASER;
+          releaseMaskCanvas(active.clipMaskCanvas);
           activeStrokeRef.current = null;
           if (wasEraser) {
             engine.cancelLiveEraser();
@@ -2617,8 +2739,31 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           return;
         }
 
+        // Catch up stabilized Pen/Pencil tip to the exact final raw lift coordinate
+        if (
+          !active.quickShapeSnapped &&
+          active.straightAnchorIndex === null &&
+          active.lastRawPoint &&
+          (active.tool === StrokeTool.PEN || active.tool === StrokeTool.PENCIL)
+        ) {
+          const lastDrawn = active.points[active.points.length - 1];
+          const tailDistPx = Math.hypot(
+            (active.lastRawPoint.x - lastDrawn.x) * engine.lineArt.width,
+            (active.lastRawPoint.y - lastDrawn.y) * engine.lineArt.height,
+          );
+          if (tailDistPx > 1.5) {
+            const endTime = native.timeStamp > 0 ? native.timeStamp : performance.now();
+            active.points.push({
+              ...active.lastRawPoint,
+              dtMs: clamp(endTime - active.lastPointTime, 1, 80),
+            });
+          }
+        }
+
         // Flush any remaining sub-frame points before committing
         flushPendingStrokePoints();
+        const didClipToRegion = Boolean(active.clipRegion);
+        releaseMaskCanvas(active.clipMaskCanvas);
         activeStrokeRef.current = null;
 
         if (active.tool === StrokeTool.ERASER) {
@@ -2635,6 +2780,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           size: active.size,
           seed: active.seed,
           points: simplifyStrokePoints(active.points, active.tool),
+          clipToRegion: didClipToRegion,
         });
         onCommitOperation(op);
       }

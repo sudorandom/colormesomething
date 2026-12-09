@@ -1,15 +1,17 @@
 import React from 'react';
-import { Check, Eye, EyeOff, X } from 'lucide-react';
+import { Check, Eye, EyeOff, Lock, Unlock, X } from 'lucide-react';
 import { PointerRangeSlider, type SliderMark } from './PointerRangeSlider';
 
 interface SheetModePopoverProps {
   traceMode: boolean;
+  stayInLines: boolean;
   guideVisible: boolean;
   guideOpacity: number;
   guideStrokeDelta: number;
   pencilOnly?: boolean;
   style?: React.CSSProperties;
   onSelectMode: (wantsTrace: boolean) => void;
+  onToggleStayInLines: () => void;
   onToggleGuideVisible: () => void;
   onChangeGuideOpacity: (opacity: number) => void;
   onChangeGuideStrokeDelta: (delta: number) => void;
@@ -205,12 +207,14 @@ const TraceSheetPreview: React.FC<{
 
 export const SheetModePopover: React.FC<SheetModePopoverProps> = ({
   traceMode,
+  stayInLines,
   guideVisible,
   guideOpacity,
   guideStrokeDelta,
   pencilOnly = false,
   style,
   onSelectMode,
+  onToggleStayInLines,
   onToggleGuideVisible,
   onChangeGuideOpacity,
   onChangeGuideStrokeDelta,
@@ -281,6 +285,32 @@ export const SheetModePopover: React.FC<SheetModePopoverProps> = ({
             <span className="sheet-mode-card-desc">Draw over guide</span>
           </div>
         </button>
+      </div>
+
+      {/* Smoothly revealed Color-mode assist controls when Color mode is active */}
+      <div
+        className={`sheet-mode-guide-collapse ${!traceMode ? 'open' : ''}`}
+        aria-hidden={traceMode}
+      >
+        <div className="sheet-mode-guide-inner">
+          <div className="sheet-mode-divider" />
+
+          <button
+            type="button"
+            className={`sheet-guide-toggle-row color-assist-row ${stayInLines ? 'active' : ''}`}
+            aria-pressed={stayInLines}
+            tabIndex={!traceMode ? 0 : -1}
+            onClick={onToggleStayInLines}
+          >
+            <span className="sheet-guide-toggle-icon" aria-hidden="true">
+              {stayInLines ? <Lock size={15} /> : <Unlock size={15} />}
+            </span>
+            <span className="sheet-guide-toggle-label">Stay Inside Lines</span>
+            <span className={`menu-switch ${stayInLines ? 'on' : ''}`} aria-hidden="true" />
+          </button>
+
+          <p className="sheet-guide-footnote">Clips brush strokes inside the starting shape</p>
+        </div>
       </div>
 
       {/* Smoothly revealed Tracing Guide controls when Trace mode is active */}

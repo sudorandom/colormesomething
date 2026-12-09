@@ -32,6 +32,7 @@ export const DEFAULT_TOOL_OPACITIES: Record<DockToolId, number> = {
 export const DEFAULT_GUIDE_OPACITY = 0.28;
 export const DEFAULT_GUIDE_VISIBLE = true;
 export const DEFAULT_GUIDE_STROKE_DELTA = 0;
+export const DEFAULT_STAY_IN_LINES = false;
 
 const VALID_DOCK_TOOLS: readonly DockToolId[] = [
   'fill',
@@ -63,6 +64,8 @@ export interface StoredStudioToolState {
   guideVisible?: boolean;
   /** Persisted Trace mode guide stroke thickness delta in [-5, 6]. */
   guideStrokeDelta?: number;
+  /** Persisted Color mode Stay Inside Lines toggle (clips freehand strokes to starting shape). */
+  stayInLines?: boolean;
 }
 
 interface StoredDrawingPrefsMap {
@@ -152,6 +155,7 @@ export function buildProtoToolState(state: StoredStudioToolState): ToolState {
     guideOpacity: validGuideOpacityOrDefault(state.guideOpacity),
     guideHidden: state.guideVisible === false,
     guideStrokeDelta: validGuideStrokeDeltaOrDefault(state.guideStrokeDelta),
+    stayInLines: Boolean(state.stayInLines),
   });
 }
 
@@ -185,6 +189,7 @@ export function parseProtoToolState(proto: ToolState | undefined): StoredStudioT
     guideOpacity: validGuideOpacityOrDefault(proto.guideOpacity),
     guideVisible: !proto.guideHidden,
     guideStrokeDelta: validGuideStrokeDeltaOrDefault(proto.guideStrokeDelta),
+    stayInLines: Boolean(proto.stayInLines),
   };
 }
 
@@ -229,6 +234,9 @@ export function isProtoToolStateEqual(
   ) {
     return false;
   }
+  if ((parsed.stayInLines ?? DEFAULT_STAY_IN_LINES) !== (next.stayInLines ?? DEFAULT_STAY_IN_LINES)) {
+    return false;
+  }
   return true;
 }
 
@@ -246,6 +254,7 @@ function parseEntry(raw: unknown): StoredStudioToolState | null {
     guideOpacity: unknown;
     guideVisible: unknown;
     guideStrokeDelta: unknown;
+    stayInLines: unknown;
   }>;
   if (!isDockToolId(parsed.dockTool)) return null;
   if (typeof parsed.color !== 'string' || !isValidHex(parsed.color)) return null;
@@ -306,6 +315,7 @@ function parseEntry(raw: unknown): StoredStudioToolState | null {
     ...(guideOpacity !== undefined ? { guideOpacity } : {}),
     ...(typeof parsed.guideVisible === 'boolean' ? { guideVisible: parsed.guideVisible } : {}),
     ...(guideStrokeDelta !== undefined ? { guideStrokeDelta } : {}),
+    ...(typeof parsed.stayInLines === 'boolean' ? { stayInLines: parsed.stayInLines } : {}),
   };
 }
 
@@ -386,6 +396,7 @@ export function writeStoredStudioToolState(
       ...(typeof state.guideStrokeDelta === 'number'
         ? { guideStrokeDelta: validGuideStrokeDeltaOrDefault(state.guideStrokeDelta) }
         : {}),
+      ...(typeof state.stayInLines === 'boolean' ? { stayInLines: state.stayInLines } : {}),
     };
     const nextOrder = map.order.filter((k) => k !== key);
     nextOrder.push(key);

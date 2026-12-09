@@ -5,7 +5,11 @@ import {
   compositeFloodFillRegion,
   compositeScratchStroke,
   computeArtworkFillRegion,
+  computeRegionClipMask,
+  createRegionMaskCanvas,
   isWithinCanvasBounds,
+  maskCanvasToRegion,
+  releaseMaskCanvas,
 } from './artworkOpPrimitives';
 import {
   artworkRenderWorker,
@@ -432,6 +436,26 @@ export class ArtworkEngine {
 
       this.scratchCtx.clearRect(0, 0, width, height);
       renderStrokeToScratch(this.scratchCtx, stroke, width, height);
+      if (stroke.clipToRegion && boundaryMask && stroke.points.length > 0) {
+        const start = stroke.points[0];
+        const region = computeRegionClipMask(
+          boundaryMask,
+          width,
+          height,
+          start.x * width,
+          start.y * height,
+        );
+        if (region) {
+          const maskCanvas = createRegionMaskCanvas(region);
+          if (maskCanvas) {
+            try {
+              maskCanvasToRegion(this.scratchCtx, maskCanvas, region, width, height);
+            } finally {
+              releaseMaskCanvas(maskCanvas);
+            }
+          }
+        }
+      }
       compositeScratchStroke(
         this.paintCtx,
         this.scratchCanvas,

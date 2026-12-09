@@ -349,6 +349,7 @@ export function createStrokeOp(params: {
   size: number;
   seed: number;
   points: { x: number; y: number; pressure: number; tilt: number; dtMs?: number; twist?: number }[];
+  clipToRegion?: boolean;
 }): DrawingOperation {
   return create(DrawingOperationSchema, {
     id: generateId(),
@@ -361,6 +362,7 @@ export function createStrokeOp(params: {
         opacity: params.opacity,
         size: params.size,
         seed: params.seed >>> 0,
+        clipToRegion: Boolean(params.clipToRegion),
         points: params.points.map((pt) =>
           create(StrokePointSchema, {
             x: pt.x,

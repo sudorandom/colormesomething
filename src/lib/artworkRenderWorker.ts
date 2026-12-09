@@ -4,7 +4,11 @@ import {
   compositeFloodFillRegion,
   compositeScratchStroke,
   computeArtworkFillRegion,
+  computeRegionClipMask,
+  createRegionMaskCanvas,
   isWithinCanvasBounds,
+  maskCanvasToRegion,
+  releaseMaskCanvas,
 } from './artworkOpPrimitives';
 import {
   shouldCaptureCoarseCheckpoint,
@@ -139,6 +143,26 @@ function applyWorkerOperation(
       width,
       height,
     );
+    if (op.clipToRegion && boundaryMask && points.length > 0) {
+      const start = points[0];
+      const region = computeRegionClipMask(
+        boundaryMask,
+        width,
+        height,
+        start.x * width,
+        start.y * height,
+      );
+      if (region) {
+        const maskCanvas = createRegionMaskCanvas(region);
+        if (maskCanvas) {
+          try {
+            maskCanvasToRegion(sCtx, maskCanvas, region, width, height);
+          } finally {
+            releaseMaskCanvas(maskCanvas);
+          }
+        }
+      }
+    }
     compositeScratchStroke(pCtx, sCanvas, sCtx, op.tool, op.opacity, width, height);
     return true;
   }
