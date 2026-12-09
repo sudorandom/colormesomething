@@ -141,6 +141,8 @@ interface ActiveStrokeState {
   clipRegion: FloodFillResult | null;
   clipMaskCanvas: RenderCanvas2D | null;
   lastRawPoint: StrokePointLike | null;
+  compositeOp: GlobalCompositeOperation;
+  usesLiveComposite: boolean;
 }
 
 interface GesturePoint {
@@ -728,8 +730,8 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           );
         }
 
-        if (isEraser) {
-          engine.applyLiveTranslucentEraser(active.opacity);
+        if (active.usesLiveComposite) {
+          engine.applyLiveCompositeStroke(active.compositeOp, active.opacity);
         }
         return;
       }
@@ -796,9 +798,9 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         );
       }
 
-      if (isEraser && drew) {
-        // Non-compounding translucent or clipped eraser applied to paintCanvas; scratchCanvas stays hidden
-        engine.applyLiveTranslucentEraser(active.opacity);
+      if (active.usesLiveComposite && drew) {
+        // Non-compounding live GPU composite (Eraser destination-out or Marker multiply); scratchCanvas stays hidden
+        engine.applyLiveCompositeStroke(active.compositeOp, active.opacity);
       }
     }, []);
 
@@ -1387,11 +1389,11 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         strokeRafRef.current = null;
       }
       if (activeStrokeRef.current && engine) {
-        const wasEraser = activeStrokeRef.current.tool === StrokeTool.ERASER;
+        const usedLiveComposite = activeStrokeRef.current.usesLiveComposite;
         releaseMaskCanvas(activeStrokeRef.current.clipMaskCanvas);
         activeStrokeRef.current = null;
-        if (wasEraser) {
-          engine.cancelLiveEraser();
+        if (usedLiveComposite) {
+          engine.cancelLiveCompositeStroke();
         } else {
           engine.scratchCtx.clearRect(0, 0, engine.lineArt.width, engine.lineArt.height);
         }
@@ -2022,8 +2024,8 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
 
       const scratchEl = scratchCanvasRef.current;
       const isEraser = freehandTool === StrokeTool.ERASER;
-      const liveBlendMode =
-        getStrokeCompositeOperation(freehandTool, opacity) === 'multiply' ? 'multiply' : 'normal';
+      const compositeOp = getStrokeCompositeOperation(freehandTool, opacity);
+      const usesLiveComposite = compositeOp === 'destination-out' || compositeOp === 'multiply';
       let clipRegion: FloodFillResult | null = null;
       let clipMaskCanvas: RenderCanvas2D | null = null;
       if (stayInLines && !isTraceMode && !isBlankPage && lineArt.boundaryMask) {
@@ -2042,15 +2044,12 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         }
       }
 
-      if (scratchEl) {
-        scratchEl.style.mixBlendMode = liveBlendMode;
-      }
-
-      if (isEraser) {
-        // Keep scratchCanvas visually invisible while erasing so it never covers the Trace guide
+      if (usesLiveComposite) {
+        // Composite Eraser (destination-out) and translucent Marker (multiply) directly on paintCanvas
+        // via a GPU snapshot so CSS mix-blend-mode/isolation never destabilizes WebKit canvas layers.
         if (scratchEl) scratchEl.style.opacity = '0';
-        engineRef.current.beginLiveEraser();
-        if (opacity >= 0.99 && !clipRegion) {
+        engineRef.current.beginLiveCompositeStroke();
+        if (isEraser && opacity >= 0.99 && !clipRegion) {
           engineRef.current.paintCtx.save();
           engineRef.current.paintCtx.globalCompositeOperation = 'destination-out';
           engineRef.current.paintCtx.globalAlpha = 1;
@@ -2087,7 +2086,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
               lineArt.height,
             );
           }
-          engineRef.current.applyLiveTranslucentEraser(opacity);
+          engineRef.current.applyLiveCompositeStroke(compositeOp, opacity);
         }
       } else {
         if (scratchEl) {
@@ -2140,6 +2139,8 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         clipRegion,
         clipMaskCanvas,
         lastRawPoint: firstPt,
+        compositeOp,
+        usesLiveComposite,
       };
       clearQuickShapeTimer();
       quickShapeStillAnchorRef.current = { x: native.clientX, y: native.clientY };
@@ -2628,11 +2629,11 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           strokeRafRef.current = null;
         }
         if (cancelled) {
-          const wasEraser = active.tool === StrokeTool.ERASER;
+          const usedLiveComposite = active.usesLiveComposite;
           releaseMaskCanvas(active.clipMaskCanvas);
           activeStrokeRef.current = null;
-          if (wasEraser) {
-            engine.cancelLiveEraser();
+          if (usedLiveComposite) {
+            engine.cancelLiveCompositeStroke();
           } else {
             engine.scratchCtx.clearRect(0, 0, engine.lineArt.width, engine.lineArt.height);
           }
@@ -2663,11 +2664,12 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         // Flush any remaining sub-frame points before committing
         flushPendingStrokePoints();
         const didClipToRegion = Boolean(active.clipRegion);
+        const usedLiveComposite = active.usesLiveComposite;
         releaseMaskCanvas(active.clipMaskCanvas);
         activeStrokeRef.current = null;
 
-        if (active.tool === StrokeTool.ERASER) {
-          engine.finishLiveEraser();
+        if (usedLiveComposite) {
+          engine.finishLiveCompositeStroke();
         } else {
           // Instant GPU commit: stamp scratchCanvas onto paintCanvas once (zero re-render lag!)
           engine.commitLiveScratchStroke(active.tool, active.opacity);
@@ -2826,43 +2828,39 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
               <div
                 className="paper-bg"
                 style={{
-                  zIndex: 1,
                   inset: paperBgInset,
                   borderRadius: Math.max(0, paperRadius - paperBgInset),
                 }}
                 aria-hidden="true"
               />
 
-              {/* Layer A: Line art / Trace guide (composited on top so guide lines remain visible over paint) */}
+              {/* Layer 2: Committed paint (fills & strokes) */}
+              <canvas
+                ref={paintCanvasRef}
+                className="coloring-canvas canvas-layer"
+                width={lineArt.width}
+                height={lineArt.height}
+                aria-label={isBlankPage ? 'Blank drawing canvas' : `Coloring canvas for ${artwork.sheetTitle}`}
+              />
+
+              {/* Layer 3: Active live stroke (GPU-composited at stroke opacity) */}
+              <canvas
+                ref={scratchCanvasRef}
+                className="coloring-canvas canvas-layer"
+                width={lineArt.width}
+                height={lineArt.height}
+                aria-hidden="true"
+              />
+
+              {/* Layer 4: Line art / Trace guide (in natural paint order on top of paint and scratch) */}
               <canvas
                 ref={lineCanvasRef}
                 className="coloring-canvas canvas-layer"
                 width={lineArt.width}
                 height={lineArt.height}
                 style={{
-                  zIndex: 4,
                   opacity: isTraceMode ? effectiveGuideOpacity : 1,
                 }}
-                aria-hidden="true"
-              />
-
-              {/* Layer B: Committed paint (fills & strokes) */}
-              <canvas
-                ref={paintCanvasRef}
-                className="coloring-canvas canvas-layer"
-                width={lineArt.width}
-                height={lineArt.height}
-                style={{ zIndex: 2 }}
-                aria-label={isBlankPage ? 'Blank drawing canvas' : `Coloring canvas for ${artwork.sheetTitle}`}
-              />
-
-              {/* Layer C: Active live stroke (GPU-composited at stroke opacity for locked 120fps Apple Pencil) */}
-              <canvas
-                ref={scratchCanvasRef}
-                className="coloring-canvas canvas-layer scratch-canvas-layer"
-                width={lineArt.width}
-                height={lineArt.height}
-                style={{ zIndex: 3 }}
                 aria-hidden="true"
               />
             </div>

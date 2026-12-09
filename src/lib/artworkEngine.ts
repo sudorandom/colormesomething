@@ -297,11 +297,11 @@ export class ArtworkEngine {
   }
 
   /**
-   * Captures a fast GPU-to-GPU snapshot of `paintCanvas` before a live Eraser stroke begins,
-   * allowing true `destination-out` live erasing (so the Trace guide underneath is never covered)
-   * while supporting non-compounding translucent erasing and instant cancel/restore.
+   * Captures a fast GPU-to-GPU snapshot of `paintCanvas` before a live composite stroke begins
+   * (Eraser `destination-out` or translucent Marker `multiply`), allowing true Canvas 2D GPU
+   * blending without CSS `mix-blend-mode`/`isolation` layer bugs while supporting instant cancel.
    */
-  beginLiveEraser(): void {
+  beginLiveCompositeStroke(): void {
     const { width, height } = this.lineArt;
     if (!this.eraserBaseCanvas) {
       this.eraserBaseCanvas = document.createElement('canvas');
@@ -316,25 +316,29 @@ export class ArtworkEngine {
   }
 
   /**
-   * Re-composites a translucent live eraser stroke cleanly from the GPU snapshot so overlapping
-   * eraser passes within a single stroke do not self-compound, without ever touching the guide layer.
+   * Re-composites an active `scratchCanvas` stroke cleanly from the pre-stroke GPU snapshot
+   * using `compositeOp` (e.g. `destination-out` or `multiply`) so overlapping passes within
+   * a single stroke never self-compound.
    */
-  applyLiveTranslucentEraser(opacity: number): void {
+  applyLiveCompositeStroke(
+    compositeOp: GlobalCompositeOperation,
+    opacity: number,
+  ): void {
     if (!this.eraserBaseCanvas) return;
     this.paintCtx.save();
     this.paintCtx.globalCompositeOperation = 'copy';
     this.paintCtx.globalAlpha = 1;
     this.paintCtx.drawImage(this.eraserBaseCanvas, 0, 0);
-    this.paintCtx.globalCompositeOperation = 'destination-out';
+    this.paintCtx.globalCompositeOperation = compositeOp;
     this.paintCtx.globalAlpha = clampOpOpacity(opacity);
     this.paintCtx.drawImage(this.scratchCanvas, 0, 0);
     this.paintCtx.restore();
   }
 
   /**
-   * Restores `paintCanvas` from the pre-eraser GPU snapshot when a live eraser stroke is cancelled.
+   * Restores `paintCanvas` from the pre-stroke GPU snapshot when a live composite stroke is cancelled.
    */
-  cancelLiveEraser(): void {
+  cancelLiveCompositeStroke(): void {
     const { width, height } = this.lineArt;
     if (this.eraserBaseCanvas) {
       blitCopy(this.paintCtx, this.eraserBaseCanvas);
@@ -343,9 +347,9 @@ export class ArtworkEngine {
   }
 
   /**
-   * Finalizes a live Eraser stroke already rendered into `paintCanvas`.
+   * Finalizes a live composite stroke already rendered into `paintCanvas`.
    */
-  finishLiveEraser(): void {
+  finishLiveCompositeStroke(): void {
     const { width, height } = this.lineArt;
     if (this.eraserBaseCanvas) {
       this.prepareInteractiveCommit(this.eraserBaseCanvas);
@@ -355,6 +359,22 @@ export class ArtworkEngine {
     this.scratchCtx.clearRect(0, 0, width, height);
     this.hasNonPureMaskPaint = true;
     this.finishInteractiveCommit();
+  }
+
+  beginLiveEraser(): void {
+    this.beginLiveCompositeStroke();
+  }
+
+  applyLiveTranslucentEraser(opacity: number): void {
+    this.applyLiveCompositeStroke('destination-out', opacity);
+  }
+
+  cancelLiveEraser(): void {
+    this.cancelLiveCompositeStroke();
+  }
+
+  finishLiveEraser(): void {
+    this.finishLiveCompositeStroke();
   }
 
   /**
