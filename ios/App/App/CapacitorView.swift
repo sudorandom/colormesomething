@@ -245,7 +245,15 @@ private enum NativePngStorage {
             return cacheURL.path
         }
 
-        guard let imgSource = CGImageSourceCreateWithURL(sourceURL as CFURL, nil) else {
+        let imgSource: CGImageSource?
+        if let direct = CGImageSourceCreateWithURL(sourceURL as CFURL, nil) {
+            imgSource = direct
+        } else if let data = try? Data(contentsOf: sourceURL) {
+            imgSource = CGImageSourceCreateWithData(data as CFData, nil)
+        } else {
+            imgSource = nil
+        }
+        guard let imgSource else {
             return nil
         }
         return writePreviewThumbnail(from: imgSource, to: cacheURL)
@@ -286,12 +294,12 @@ private enum NativePngStorage {
         }
     }
 
-    static func prunePreviewCache(keepingPaths: Set<String>) {
+    static func prunePreviewCache(keepingFilenames: Set<String>) {
         guard let cacheDir = try? previewCacheDirectory(),
               let files = try? FileManager.default.contentsOfDirectory(at: cacheDir, includingPropertiesForKeys: nil) else {
             return
         }
-        for file in files where !keepingPaths.contains(file.path) {
+        for file in files where !keepingFilenames.contains(file.lastPathComponent) {
             try? FileManager.default.removeItem(at: file)
         }
     }
@@ -464,7 +472,7 @@ private enum NativePngStorage {
 
             var entries: [[String: Any]] = []
             var pendingDownloads = 0
-            var activePreviewPaths = Set<String>()
+            var activePreviewFilenames = Set<String>()
 
             for url in urls {
                 let name = url.lastPathComponent
@@ -496,28 +504,31 @@ private enum NativePngStorage {
                 let byteSize = values?.fileSize ?? 0
                 let modifiedAtMs = Int64(((values?.contentModificationDate ?? Date()).timeIntervalSince1970 * 1000.0).rounded())
 
-                var previewPath = url.path
+                var previewPath: String? = isCustom ? nil : url.path
                 if isCustom {
                     let cached: String? = try? coordinatedRead(at: url, isCustom: true) { coordURL in
                         cachedPreviewPath(for: coordURL, filename: name, modifiedAtMs: modifiedAtMs)
                     }
                     if let cached {
                         previewPath = cached
-                        activePreviewPaths.insert(cached)
+                        activePreviewFilenames.insert((cached as NSString).lastPathComponent)
                     }
                 }
 
-                entries.append([
+                var entry: [String: Any] = [
                     "filename": name,
                     "byteSize": byteSize,
                     "modifiedAtMs": modifiedAtMs,
                     "embeddedText": validEmbedded,
-                    "filePath": previewPath,
-                ])
+                ]
+                if let previewPath {
+                    entry["filePath"] = previewPath
+                }
+                entries.append(entry)
             }
 
             if isCustom {
-                prunePreviewCache(keepingPaths: activePreviewPaths)
+                prunePreviewCache(keepingFilenames: activePreviewFilenames)
             }
             return (entries, pendingDownloads)
         }
@@ -1036,7 +1047,7 @@ private final class NativeStorageMessageHandler: NSObject, WKScriptMessageHandle
                     guard let data = Data(base64Encoded: base64, options: .ignoreUnknownCharacters) else {
                         throw NSError(domain: "ColorMeStorage", code: 1, userInfo: [NSLocalizedDescriptionKey: "Invalid base64 PNG data"])
                     }
-                    let result: (modifiedAtMs: Int64, previewPath: String) = try NativePngStorage.withActiveDirectory { dir, isCustom in
+                    let result: (modifiedAtMs: Int64, previewPath: String?) = try NativePngStorage.withActiveDirectory { dir, isCustom in
                         let destURL = dir.appendingPathComponent(filename)
                         let writtenModDate: Date = try NativePngStorage.coordinatedWrite(at: destURL, isCustom: isCustom) { coordURL in
                             try data.write(to: coordURL, options: .atomic)
@@ -1052,21 +1063,24 @@ private final class NativeStorageMessageHandler: NSObject, WKScriptMessageHandle
                             }
                         }
                         let modMs = Int64((writtenModDate.timeIntervalSince1970 * 1000.0).rounded())
-                        let previewPath: String
-                        if isCustom, let cached = NativePngStorage.cachedPreviewPath(forData: data, filename: filename, modifiedAtMs: modMs) {
-                            previewPath = cached
+                        let previewPath: String?
+                        if isCustom {
+                            previewPath = NativePngStorage.cachedPreviewPath(forData: data, filename: filename, modifiedAtMs: modMs)
                         } else {
                             previewPath = destURL.path
                         }
                         return (modMs, previewPath)
                     }
+                    var replyPayload: [String: Any] = [
+                        "filename": filename,
+                        "byteSize": data.count,
+                        "modifiedAtMs": result.modifiedAtMs,
+                    ]
+                    if let previewPath = result.previewPath {
+                        replyPayload["filePath"] = previewPath
+                    }
                     DispatchQueue.main.async {
-                        replyHandler([
-                            "filename": filename,
-                            "byteSize": data.count,
-                            "modifiedAtMs": result.modifiedAtMs,
-                            "filePath": result.previewPath,
-                        ], nil)
+                        replyHandler(replyPayload, nil)
                     }
                 } catch {
                     DispatchQueue.main.async {

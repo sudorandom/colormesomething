@@ -238,12 +238,12 @@ public class ColorMeStoragePlugin extends Plugin {
         }
     }
 
-    private void prunePreviewCache(Set<String> keepPaths) {
+    private void prunePreviewCache(Set<String> keepFilenames) {
         try {
             File[] files = getPreviewCacheDir().listFiles();
             if (files == null) return;
             for (File f : files) {
-                if (!keepPaths.contains(f.getAbsolutePath())) {
+                if (!keepFilenames.contains(f.getName())) {
                     //noinspection ResultOfMethodCallIgnored
                     f.delete();
                 }
@@ -844,7 +844,7 @@ public class ColorMeStoragePlugin extends Plugin {
                 JSArray entries = new JSArray();
                 DocumentFile customDir = requireCustomTreeOrNull();
                 if (customDir != null) {
-                    Set<String> keepPaths = new HashSet<>();
+                    Set<String> keepFilenames = new HashSet<>();
                     for (DocumentFile doc : customDir.listFiles()) {
                         if (!doc.isFile()) continue;
                         String name = doc.getName();
@@ -855,7 +855,7 @@ public class ColorMeStoragePlugin extends Plugin {
                         long modifiedAtMs = doc.lastModified();
                         String thumbPath = ensurePreviewThumbForDocument(doc, name, modifiedAtMs);
                         if (thumbPath != null) {
-                            keepPaths.add(thumbPath);
+                            keepFilenames.add(new File(thumbPath).getName());
                         }
 
                         JSObject obj = new JSObject();
@@ -868,7 +868,7 @@ public class ColorMeStoragePlugin extends Plugin {
                         }
                         entries.put(obj);
                     }
-                    prunePreviewCache(keepPaths);
+                    prunePreviewCache(keepFilenames);
                 } else {
                     File dir = getArtworksDir();
                     File[] files = dir.listFiles();

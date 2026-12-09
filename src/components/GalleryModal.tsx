@@ -806,13 +806,16 @@ const SavedArtworkThumb: React.FC<{
 }) => {
   const holderRef = useRef<HTMLDivElement>(null);
   const [generatedUrl, setGeneratedUrl] = useState<string | null>(null);
+  const [brokenProvidedUrl, setBrokenProvidedUrl] = useState<string | null>(null);
+  const activeProvidedUrl =
+    thumbnailDataUrl && thumbnailDataUrl !== brokenProvidedUrl ? thumbnailDataUrl : undefined;
   const [trimmedUrl, setTrimmedUrl] = useState<string | null>(() =>
-    trimWhitespace && thumbnailDataUrl ? (trimmedThumbCache.get(thumbnailDataUrl) ?? null) : null,
+    trimWhitespace && activeProvidedUrl ? (trimmedThumbCache.get(activeProvidedUrl) ?? null) : null,
   );
   const [failed, setFailed] = useState(false);
   const [visible, setVisible] = useState(() => typeof IntersectionObserver === 'undefined');
 
-  const resolvedUrl = thumbnailDataUrl ?? generatedUrl;
+  const resolvedUrl = activeProvidedUrl ?? generatedUrl;
   const displayUrl = trimWhitespace ? (trimmedUrl ?? resolvedUrl) : resolvedUrl;
 
   useEffect(() => {
@@ -918,6 +921,16 @@ const SavedArtworkThumb: React.FC<{
             const img = e.currentTarget;
             if (img.naturalWidth > 0 && img.naturalHeight > 0) {
               onAspectRatio(artwork.id, img.naturalWidth / img.naturalHeight);
+            }
+          }}
+          onError={() => {
+            if (activeProvidedUrl && displayUrl === activeProvidedUrl) {
+              setBrokenProvidedUrl(activeProvidedUrl);
+              setVisible(true);
+            } else if (trimmedUrl && displayUrl === trimmedUrl && activeProvidedUrl) {
+              setTrimmedUrl(null);
+              setBrokenProvidedUrl(activeProvidedUrl);
+              setVisible(true);
             }
           }}
         />
