@@ -14,16 +14,21 @@ function resolveEnvCommitSha(): string {
   return envSha ? envSha.trim().slice(0, 7) : '';
 }
 
-function resolvePackageVersion(): string {
+function readPackageJson(): { version?: string; buildNumber?: number | string } {
   try {
-    const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as {
+    return JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as {
       version?: string;
+      buildNumber?: number | string;
     };
-    if (typeof pkg.version === 'string' && pkg.version.trim().length > 0) {
-      return pkg.version.trim();
-    }
   } catch {
-    // Fallback to npm env var
+    return {};
+  }
+}
+
+function resolvePackageVersion(): string {
+  const pkgVersion = readPackageJson().version;
+  if (typeof pkgVersion === 'string' && pkgVersion.trim().length > 0) {
+    return pkgVersion.trim();
   }
   return process.env.npm_package_version || '';
 }
@@ -41,10 +46,15 @@ function resolveAppCommit(): string {
   return resolveEnvCommitSha();
 }
 
-function resolveAppBuildNumber(): string {
+function resolveAppBuildNumber(isStoreBuild: boolean): string {
+  if (!isStoreBuild) return '';
   const envBuild = process.env.APP_BUILD_NUMBER?.trim();
   if (envBuild && /^\d+$/.test(envBuild)) {
     return envBuild;
+  }
+  const pkgBuild = readPackageJson().buildNumber;
+  if (pkgBuild !== undefined && /^\d+$/.test(String(pkgBuild).trim())) {
+    return String(pkgBuild).trim();
   }
   return '';
 }
@@ -142,7 +152,7 @@ export default defineConfig(({ mode }) => {
       __APP_VERSION__: JSON.stringify(resolveAppVersion()),
       __APP_COMMIT__: JSON.stringify(resolveAppCommit()),
       __APP_PACKAGE_VERSION__: JSON.stringify(resolvePackageVersion()),
-      __APP_BUILD_NUMBER__: JSON.stringify(resolveAppBuildNumber()),
+      __APP_BUILD_NUMBER__: JSON.stringify(resolveAppBuildNumber(isStoreBuild)),
       __INCLUDE_POKEMON__: JSON.stringify(includePokemon),
       __ENABLE_WEB_ANALYTICS__: JSON.stringify(!isStoreBuild),
     },

@@ -1,8 +1,28 @@
 default_platform(:ios)
 
 require "fileutils"
+require "json"
 
 ROOT_DIR = File.expand_path("..", __dir__)
+
+def read_package_json
+  JSON.parse(File.read(File.join(ROOT_DIR, "package.json")))
+end
+
+def resolve_build_number
+  env_build = ENV["APP_BUILD_NUMBER"]&.strip
+  return env_build if env_build && env_build.match?(/\A\d+\z/)
+
+  pkg_build = read_package_json["buildNumber"].to_s.strip
+  UI.user_error!("Missing numeric buildNumber in package.json") unless pkg_build.match?(/\A\d+\z/)
+  pkg_build
+end
+
+def resolve_app_version
+  pkg_version = read_package_json["version"].to_s.strip
+  UI.user_error!("Missing version in package.json") if pkg_version.empty?
+  pkg_version
+end
 
 def load_asc_api_key
   key_id = ENV["APP_STORE_CONNECT_API_KEY_ID"]
@@ -64,9 +84,9 @@ platform :ios do
     load_asc_api_key
     team_id = ENV["APPLE_TEAM_ID"]
     UI.user_error!("Missing APPLE_TEAM_ID") if team_id.nil? || team_id.empty?
-    build_number = ENV["APP_BUILD_NUMBER"]&.strip
-    build_number = nil if build_number && !build_number.match?(/\A\d+\z/)
-    UI.message("Using shared APP_BUILD_NUMBER=#{build_number}") if build_number
+    build_number = resolve_build_number
+    app_version = resolve_app_version
+    UI.message("Using iOS version #{app_version} (build #{build_number})")
 
     key_path = File.join(ROOT_DIR, ".cache", "asc_key.p8")
     export_plist = File.join(ROOT_DIR, ".cache", "ExportOptions.plist")
@@ -115,7 +135,8 @@ platform :ios do
       "-archivePath", archive_path,
       "CODE_SIGNING_ALLOWED=NO"
     ]
-    archive_cmd << "CURRENT_PROJECT_VERSION=#{build_number}" if build_number
+    archive_cmd << "MARKETING_VERSION=#{app_version}"
+    archive_cmd << "CURRENT_PROJECT_VERSION=#{build_number}"
     sh(*archive_cmd)
 
     # Step 2: Cloud-sign and upload directly to App Store Connect / TestFlight via API key
@@ -174,8 +195,9 @@ end
 platform :android do
   desc "Build signed AAB and upload to Google Play Internal Testing with metadata and screenshots"
   lane :internal do
-    build_number = ENV["APP_BUILD_NUMBER"]&.strip
-    UI.message("Using shared APP_BUILD_NUMBER=#{build_number}") if build_number && build_number.match?(/\A\d+\z/)
+    build_number = resolve_build_number
+    app_version = resolve_app_version
+    UI.message("Using Android version #{app_version} (build #{build_number})")
     stage_android_images
 
     gradle(

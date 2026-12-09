@@ -19,6 +19,11 @@ on:
         description: Sync Google Play metadata and screenshots only
         type: boolean
         default: false
+      build_number:
+        description: Optional numeric build number override (defaults to package.json buildNumber)
+        type: string
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -30,11 +35,21 @@ jobs:
     runs-on: xcode-27
     steps:
       - uses: actions/checkout@v4
-      - name: Set shared store build number
+      - name: Resolve store build number
+        env:
+          INPUT_BUILD_NUMBER: ${{ inputs.build_number }}
         run: |
-          APP_BUILD_NUMBER=$((100 + GITHUB_RUN_NUMBER * 10 + GITHUB_RUN_ATTEMPT))
-          echo "APP_BUILD_NUMBER=$APP_BUILD_NUMBER" >> "$GITHUB_ENV"
-          echo "Shared store build number: $APP_BUILD_NUMBER"
+          if [ -n "$INPUT_BUILD_NUMBER" ]; then
+            if ! [[ "$INPUT_BUILD_NUMBER" =~ ^[0-9]+$ ]]; then
+              echo "Invalid build_number override: $INPUT_BUILD_NUMBER" >&2
+              exit 1
+            fi
+            echo "APP_BUILD_NUMBER=$INPUT_BUILD_NUMBER" >> "$GITHUB_ENV"
+            echo "Using override build number: $INPUT_BUILD_NUMBER"
+          else
+            PKG_BUILD=$(ruby -rjson -e 'puts JSON.parse(File.read("package.json"))["buildNumber"]')
+            echo "Using package.json buildNumber: $PKG_BUILD"
+          fi
       - uses: ruby/setup-ruby@v1
         with:
           ruby-version: '3.3'
@@ -97,11 +112,21 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Set shared store build number
+      - name: Resolve store build number
+        env:
+          INPUT_BUILD_NUMBER: ${{ inputs.build_number }}
         run: |
-          APP_BUILD_NUMBER=$((100 + GITHUB_RUN_NUMBER * 10 + GITHUB_RUN_ATTEMPT))
-          echo "APP_BUILD_NUMBER=$APP_BUILD_NUMBER" >> "$GITHUB_ENV"
-          echo "Shared store build number: $APP_BUILD_NUMBER"
+          if [ -n "$INPUT_BUILD_NUMBER" ]; then
+            if ! [[ "$INPUT_BUILD_NUMBER" =~ ^[0-9]+$ ]]; then
+              echo "Invalid build_number override: $INPUT_BUILD_NUMBER" >&2
+              exit 1
+            fi
+            echo "APP_BUILD_NUMBER=$INPUT_BUILD_NUMBER" >> "$GITHUB_ENV"
+            echo "Using override build number: $INPUT_BUILD_NUMBER"
+          else
+            PKG_BUILD=$(ruby -rjson -e 'puts JSON.parse(File.read("package.json"))["buildNumber"]')
+            echo "Using package.json buildNumber: $PKG_BUILD"
+          fi
       - uses: ruby/setup-ruby@v1
         with:
           ruby-version: '3.3'

@@ -1,4 +1,8 @@
+import groovy.json.JsonSlurper
+
 apply plugin: 'com.android.application'
+
+def packageJson = new JsonSlurper().parse(file('../../package.json'))
 
 def androidxAppCompatVersion = rootProject.ext.androidxAppCompatVersion
 def androidxCoordinatorLayoutVersion = rootProject.ext.androidxCoordinatorLayoutVersion
@@ -14,8 +18,8 @@ android {
         applicationId "com.colormesomething.app"
         minSdkVersion rootProject.ext.minSdkVersion
         def envBuildNumber = System.getenv("APP_BUILD_NUMBER")?.trim()
-        versionCode (envBuildNumber && envBuildNumber.isInteger() ? envBuildNumber.toInteger() : 15)
-        versionName "1.0.1"
+        versionCode (envBuildNumber && envBuildNumber.isInteger() ? envBuildNumber.toInteger() : (packageJson.buildNumber as Integer))
+        versionName (packageJson.version as String)
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
