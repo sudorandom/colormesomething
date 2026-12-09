@@ -77,6 +77,8 @@ export interface StrokePointLike {
   dtMs?: number;
   /** Apple Pencil Pro barrel roll in degrees [0, 360) (0 or omitted = default nib orientation) */
   twist?: number;
+  /** Optional stylus tilt azimuth angle (radians in canvas space) for physical Pencil side-shading */
+  azimuth?: number;
 }
 
 export const INK_DEFAULT_SPEED = 0.35; // normalized canvas-widths per second (1.0x baseline)
@@ -242,26 +244,32 @@ function collectPencilDabGrains(
   p: number,
   t: number,
   rng: () => number,
+  azimuthRad?: number,
 ) {
-  // Tight paper-tooth graphite texture kept strictly inside the stroke footprint (<= 0.88r)
-  const grains = Math.max(8, Math.min(28, Math.floor(radius * (2.4 + t * 0.9))));
+  // Pure paper-tooth graphite texture: cohesive inner core + textured dry-paper rim.
+  // Avoids any flat translucent stroke tube (no round-cap vertex beads, no butt-cap bend notches).
+  const grains = Math.max(10, Math.min(36, Math.floor(radius * (3.6 + t * 1.1))));
   const aspectY = 1 - t * 0.45;
-  const maxReach = 0.88;
+  const maxReach = 0.94;
+  const hasAzimuth = typeof azimuthRad === 'number' && Number.isFinite(azimuthRad);
+  const shadeCos = hasAzimuth ? Math.cos(azimuthRad) : PENCIL_SHADE_COS;
+  const shadeSin = hasAzimuth ? Math.sin(azimuthRad) : PENCIL_SHADE_SIN;
   for (let i = 0; i < grains; i++) {
     const angle = rng() * Math.PI * 2;
-    const distNorm = Math.pow(rng(), 0.72) * maxReach;
+    const distNorm = Math.pow(rng(), 0.62) * maxReach;
     const lx = Math.cos(angle) * distNorm * radius;
     const ly = Math.sin(angle) * distNorm * radius * aspectY;
-    const gx = x + lx * PENCIL_SHADE_COS - ly * PENCIL_SHADE_SIN;
-    const gy = y + lx * PENCIL_SHADE_SIN + ly * PENCIL_SHADE_COS;
+    const gx = x + lx * shadeCos - ly * shadeSin;
+    const gy = y + lx * shadeSin + ly * shadeCos;
 
     const tooth = samplePaperTooth(gx, gy);
-    const edgeFade = 1 - (distNorm / maxReach) * 0.25;
-    const deposit = tooth * (0.64 + p * 0.48) * edgeFade * (1 - t * 0.18);
-    if (deposit < 0.24) continue;
+    const inCore = distNorm < 0.55;
+    const edgeFade = inCore ? 1 : 1 - ((distNorm - 0.55) / (maxReach - 0.55)) * 0.32;
+    const deposit = tooth * (0.7 + p * 0.48) * edgeFade * (1 - t * 0.16);
+    if (deposit < (inCore ? 0.14 : 0.24)) continue;
 
-    const grainSize = 0.8 + rng() * 0.65;
-    const bucketIdx = deposit > 0.66 ? 3 : deposit > 0.45 ? 2 : deposit > 0.32 ? 1 : 0;
+    const grainSize = Math.max(0.85, Math.min(2.1, (0.85 + rng() * 0.7) * Math.min(1.4, 0.75 + radius * 0.05)));
+    const bucketIdx = deposit > 0.64 ? 3 : deposit > 0.42 ? 2 : deposit > 0.26 ? 1 : 0;
     const half = grainSize * 0.5;
     pencilGrainBuckets[bucketIdx].push(gx - half, gy - half, grainSize);
   }
@@ -281,6 +289,7 @@ function drawPencilDab(
   tilt: number,
   styles: [string, string, string, string],
   rng: () => number,
+  azimuthRad?: number,
 ) {
   if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(radius) || radius <= 0) {
     return;
@@ -288,17 +297,8 @@ function drawPencilDab(
   const p = Number.isFinite(pressure) ? Math.max(0.08, Math.min(1, pressure)) : 0.65;
   const t = Number.isFinite(tilt) ? Math.max(0, Math.min(1, tilt)) : 0;
 
-  // Cohesive graphite core covers the primary drawing area so there are no hollow gaps
-  const coreWeight = (0.34 + p * 0.36) * (1 - t * 0.55);
-  if (coreWeight > 0.08) {
-    const coreRadius = Math.max(0.75, radius * (0.76 - t * 0.18));
-    ctx.fillStyle = coreWeight > 0.48 ? styles[1] : styles[0];
-    ctx.beginPath();
-    ctx.arc(x, y, coreRadius, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  collectPencilDabGrains(x, y, radius, p, t, rng);
+  collectPencilDabGrains(x, y, radius, p, t, rng, azimuthRad);
+  collectPencilDabGrains(x, y, radius * 0.78, p, t, rng, azimuthRad);
   flushPencilGrainBuckets(ctx, styles);
 }
 
@@ -316,6 +316,7 @@ function drawPencilSegment(
   t1: number,
   styles: [string, string, string, string],
   rng: () => number,
+  azimuthRad?: number,
 ) {
   if (
     !Number.isFinite(x0) ||
@@ -366,36 +367,30 @@ function drawPencilSegment(
   const dist = Math.hypot(dx, dy);
   if (!Number.isFinite(dist)) return;
   const avgR = (sr0 + sr1) * 0.5;
-  const step = Math.max(1.1, avgR * 0.28);
+  const step = Math.max(0.85, avgR * 0.24);
   const steps = Math.max(1, Math.min(MAX_PENCIL_SEGMENT_STEPS, Math.ceil(dist / step)));
 
   if (dist < 0.35) {
-    drawPencilDab(ctx, sx0, sy0, Math.max(sr0, sr1), sp0, st0, styles, rng);
+    drawPencilDab(ctx, sx0, sy0, Math.max(sr0, sr1), sp0, st0, styles, rng, azimuthRad);
     return;
   }
 
-  const avgP = Number.isFinite(sp0 + sp1) ? Math.max(0.08, Math.min(1, (sp0 + sp1) * 0.5)) : 0.65;
-  const avgT = Number.isFinite(st0 + st1) ? Math.max(0, Math.min(1, (st0 + st1) * 0.5)) : 0;
-  const coreWeight = (0.34 + avgP * 0.36) * (1 - avgT * 0.55);
-  if (coreWeight > 0.08) {
-    const coreRadius = Math.max(0.75, avgR * (0.76 - avgT * 0.18));
-    ctx.strokeStyle = coreWeight > 0.48 ? styles[2] : styles[1];
-    ctx.lineWidth = coreRadius * 2;
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    ctx.beginPath();
-    ctx.moveTo(sx0, sy0);
-    ctx.lineTo(sx1, sy1);
-    ctx.stroke();
-  }
-
-  for (let i = 0; i <= steps; i++) {
-    const f = i / steps;
+  // Pure midpoint-jittered graphite grains along the segment: seamless bends + zero vertex beads
+  for (let i = 0; i < steps; i++) {
+    const f = (i + 0.2 + rng() * 0.6) / steps;
     const pRaw = sp0 + (sp1 - sp0) * f;
     const tRaw = st0 + (st1 - st0) * f;
     const p = Number.isFinite(pRaw) ? Math.max(0.08, Math.min(1, pRaw)) : 0.65;
     const t = Number.isFinite(tRaw) ? Math.max(0, Math.min(1, tRaw)) : 0;
-    collectPencilDabGrains(sx0 + dx * f, sy0 + dy * f, sr0 + (sr1 - sr0) * f, p, t, rng);
+    collectPencilDabGrains(
+      sx0 + dx * f,
+      sy0 + dy * f,
+      sr0 + (sr1 - sr0) * f,
+      p,
+      t,
+      rng,
+      azimuthRad,
+    );
     if ((i + 1) % PENCIL_FLUSH_INTERVAL === 0) {
       flushPencilGrainBuckets(ctx, styles);
     }
@@ -1275,6 +1270,7 @@ export function renderLiveSegmentToScratch(
       curr.tilt,
       makePencilStyles(rgb.r, rgb.g, rgb.b),
       rng,
+      curr.azimuth ?? prev.azimuth,
     );
   } else if (tool === StrokeTool.PEN) {
     drawInkSegment(
@@ -1322,4 +1318,32 @@ export function computeStraightLineEndpoint(
     return { x: anchor.x, y: targetY };
   }
   return { x: targetX, y: targetY };
+}
+
+/**
+ * Determines whether a completed or paused stroke is straight enough (and long enough)
+ * to snap into a clean QuickShape straight line when the user holds still at the end.
+ */
+export function shouldSnapStrokeToLine(
+  points: readonly Pick<StrokePointLike, 'x' | 'y'>[],
+  width: number,
+  height: number,
+  minChordPx = 24,
+  minStraightness = 0.78,
+): boolean {
+  if (points.length < 4 || width <= 0 || height <= 0) return false;
+  const first = points[0];
+  const last = points[points.length - 1];
+  const chordPx = Math.hypot((last.x - first.x) * width, (last.y - first.y) * height);
+  if (chordPx < minChordPx) return false;
+
+  let pathPx = 0;
+  for (let i = 1; i < points.length; i++) {
+    pathPx += Math.hypot(
+      (points[i].x - points[i - 1].x) * width,
+      (points[i].y - points[i - 1].y) * height,
+    );
+  }
+  if (pathPx <= 0) return false;
+  return chordPx / pathPx >= minStraightness;
 }

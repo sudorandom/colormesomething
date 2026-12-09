@@ -136,6 +136,7 @@ import {
   computeClampedDockRect,
   computeCrossOrientationPressure,
   computePopoverStyleForDock,
+  computePopoverStyleForPoint,
   detectDockEdgeForDrag,
   detectDockEdgeForPoint,
   DOCK_EDGE_FLIP_PRESSURE_PX,
@@ -187,6 +188,7 @@ import {
   resolveNibAngle,
   sampleCrayonPaperTooth,
   samplePaperTooth,
+  shouldSnapStrokeToLine,
 } from '../strokeRenderer';
 import {
   BLANK_SHEET,
@@ -226,8 +228,10 @@ import {
   vectorizeBwRgbaToSvg,
 } from '../vectorizeLineArt';
 import {
+  computePenTiltAndAzimuth,
   computeRangeValueFromClientX,
   isPalmLikeTouch,
+  mapPenPressure,
   PALM_CONTACT_PX,
   PEN_LOCKOUT_MS,
   RELAXED_PALM_CONTACT_PX,
@@ -4292,5 +4296,59 @@ describe('Compact stroke compression, delta packing, and legacy PNG compatibilit
     expect(groups[0].note).toContain('1 hand-drawn fan-art sheet');
     expect(groups[2].authors).toEqual(['Lena London']);
     expect(groups[2].expandableSheets?.map((s) => s.title)).toEqual(['Dragon', 'Owl']);
+  });
+
+  it('maps Apple Pencil pressure, tilt azimuth, Squeeze hover anchoring, and QuickShape straight-line snap', () => {
+    // 1. Ease-out pressure curve lifts comfortable light-to-medium force while keeping endpoints bounded
+    expect(mapPenPressure(0)).toBe(0.55);
+    expect(mapPenPressure(0.25)).toBeGreaterThan(0.32);
+    expect(mapPenPressure(0.4)).toBeGreaterThan(0.48);
+    expect(mapPenPressure(1)).toBe(1);
+    expect(mapPenPressure(0.05)).toBeLessThan(0.16);
+
+    // 2. Tilt magnitude and azimuth compensate for viewport rotation
+    const upright = computePenTiltAndAzimuth(2, 3, 0);
+    expect(upright.tilt).toBe(0);
+    expect(upright.azimuthRad).toBeNull();
+
+    const tiltedRight = computePenTiltAndAzimuth(40, 0, Math.PI / 2);
+    expect(tiltedRight.tilt).toBeGreaterThan(0.5);
+    expect(tiltedRight.azimuthRad).toBeCloseTo(-Math.PI / 2, 4);
+
+    // 3. Squeeze hover popover anchors above tip and flips below near top edge while clamping in viewport
+    const vp = { width: 1024, height: 768, safeTop: 0, safeBottom: 0, safeLeft: 0, safeRight: 0 };
+    const midPos = computePopoverStyleForPoint({ x: 500, y: 500 }, 310, 260, vp);
+    expect(midPos.left).toBe(345);
+    expect(midPos.top).toBe(220);
+
+    const topEdgePos = computePopoverStyleForPoint({ x: 40, y: 90 }, 310, 260, vp);
+    expect(topEdgePos.left).toBe(12);
+    expect(topEdgePos.top).toBe(114);
+
+    // 4. QuickShape snaps long straight-ish strokes but never collapses short strokes or closed loops
+    const straightPts = [
+      { x: 0.1, y: 0.2 },
+      { x: 0.2, y: 0.205 },
+      { x: 0.3, y: 0.198 },
+      { x: 0.4, y: 0.202 },
+    ];
+    expect(shouldSnapStrokeToLine(straightPts, 1000, 1000)).toBe(true);
+
+    const loopPts = [
+      { x: 0.2, y: 0.2 },
+      { x: 0.35, y: 0.2 },
+      { x: 0.35, y: 0.35 },
+      { x: 0.2, y: 0.35 },
+      { x: 0.21, y: 0.22 },
+    ];
+    expect(shouldSnapStrokeToLine(loopPts, 1000, 1000)).toBe(false);
+
+    const tinyPts = [
+      { x: 0.2, y: 0.2 },
+      { x: 0.204, y: 0.2 },
+      { x: 0.208, y: 0.2 },
+      { x: 0.212, y: 0.2 },
+    ];
+    expect(shouldSnapStrokeToLine(tinyPts, 1000, 1000)).toBe(false);
   });
 });

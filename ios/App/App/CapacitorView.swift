@@ -949,11 +949,15 @@ private final class NativePencilInteractionDelegate: NSObject, UIPencilInteracti
         }
     }
 
-    private func dispatchAction(gesture: String, action: String) {
+    private func dispatchAction(gesture: String, action: String, location: CGPoint? = nil) {
         DispatchQueue.main.async { [weak self] in
             guard let self, let webView = self.webView else { return }
             self.haptic.impactOccurred()
-            let js = "window.dispatchEvent(new CustomEvent('colormesomething:pencilaction',{detail:{gesture:'\(gesture)',action:'\(action)'}}));"
+            var coordsJs = ""
+            if let loc = location, loc.x.isFinite, loc.y.isFinite {
+                coordsJs = String(format: ",x:%.1f,y:%.1f", loc.x, loc.y)
+            }
+            let js = "window.dispatchEvent(new CustomEvent('colormesomething:pencilaction',{detail:{gesture:'\(gesture)',action:'\(action)'\(coordsJs)}}));"
             webView.evaluateJavaScript(js, completionHandler: nil)
         }
     }
@@ -970,7 +974,7 @@ private final class NativePencilInteractionDelegate: NSObject, UIPencilInteracti
         guard let action = actionName(for: UIPencilInteraction.preferredTapAction, fallback: "switchEraser") else {
             return
         }
-        dispatchAction(gesture: "tap", action: action)
+        dispatchAction(gesture: "tap", action: action, location: tap.hoverPose?.location)
     }
 
     @available(iOS 17.5, *)
@@ -982,7 +986,7 @@ private final class NativePencilInteractionDelegate: NSObject, UIPencilInteracti
         ) else {
             return
         }
-        dispatchAction(gesture: "squeeze", action: action)
+        dispatchAction(gesture: "squeeze", action: action, location: squeeze.hoverPose?.location)
     }
 }
 

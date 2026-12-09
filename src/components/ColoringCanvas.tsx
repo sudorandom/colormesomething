@@ -34,7 +34,9 @@ import {
 import { reportAppError } from '../lib/errorReporter';
 import { exportArtworkToSvg } from '../lib/svgExport';
 import {
+  computePenTiltAndAzimuth,
   isPalmLikeTouch,
+  mapPenPressure,
   PEN_LOCKOUT_MS,
   penInteraction,
   RELAXED_PALM_CONTACT_PX,
@@ -54,6 +56,7 @@ import {
   INK_NIB_ANGLE,
   INK_NIB_ASPECT,
   renderLiveSegmentToScratch,
+  shouldSnapStrokeToLine,
   type StrokePointLike,
 } from '../lib/strokeRenderer';
 import { isBlankSheetId, type CardCropPreset } from '../types/sheets';
@@ -120,6 +123,7 @@ interface ActiveStrokeState {
   points: StrokePointLike[];
   lastDrawnIndex: number;
   straightAnchorIndex: number | null;
+  quickShapeSnapped: boolean;
   needsFullRedraw: boolean;
 }
 
@@ -132,6 +136,10 @@ interface GesturePoint {
 }
 
 const MAX_SCALE = 6.0;
+const TOUCH_EYEDROPPER_HOLD_MS = 420;
+const TOUCH_EYEDROPPER_MOVE_TOL_PX = 9;
+const QUICK_SHAPE_HOLD_MS = 440;
+const QUICK_SHAPE_STILL_PX = 5.5;
 
 export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCanvasProps>(
   (
@@ -169,10 +177,16 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
     const brushCursorRef = useRef<HTMLDivElement>(null);
     const brushCursorVisibleRef = useRef(false);
     const brushCursorPosRef = useRef<{ x: number; y: number } | null>(null);
-    // 3 GPU-composited stacked canvases: paint (committed), scratch (active stroke), line (outlines/guide)
+    // 4 GPU-composited stacked canvases: paint (committed), scratch (active stroke), predict (1-2 frame tip), line (outlines/guide)
     const paintCanvasRef = useRef<HTMLCanvasElement>(null);
     const scratchCanvasRef = useRef<HTMLCanvasElement>(null);
+    const predictCanvasRef = useRef<HTMLCanvasElement>(null);
+    const predictCtxRef = useRef<CanvasRenderingContext2D | null>(null);
+    const predictDirtyRectRef = useRef<{ x: number; y: number; w: number; h: number } | null>(null);
     const lineCanvasRef = useRef<HTMLCanvasElement>(null);
+    const stageRectRef = useRef<{ left: number; top: number; width: number; height: number } | null>(
+      null,
+    );
 
     const engineRef = useRef<ArtworkEngine | null>(null);
     const [loadedLineArt, setLoadedLineArt] = useState<{
@@ -274,6 +288,15 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
     // Active pointer, rAF stroke batching, & multi-touch gesture refs
     const activeStrokeRef = useRef<ActiveStrokeState | null>(null);
     const strokeRafRef = useRef<number | null>(null);
+    const quickShapeTimerRef = useRef<number | null>(null);
+    const quickShapeStillAnchorRef = useRef<{ x: number; y: number } | null>(null);
+    const touchEyedropperTimerRef = useRef<number | null>(null);
+    const touchEyedropperPendingRef = useRef<{
+      pointerId: number;
+      startX: number;
+      startY: number;
+    } | null>(null);
+    const touchHoldEyedropperRef = useRef(false);
     const touchPointersRef = useRef<Map<number, GesturePoint>>(new Map());
     const lastTouchTimeRef = useRef(0);
     const maxTouchCountRef = useRef(0);
@@ -430,8 +453,17 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       const stage = stageRef.current;
       if (!stage) return;
       const ro = new ResizeObserver(() => {
+        const r = stage.getBoundingClientRect();
+        stageRectRef.current = { left: r.left, top: r.top, width: r.width, height: r.height };
         fitToStage(lineArt);
       });
+      const initRect = stage.getBoundingClientRect();
+      stageRectRef.current = {
+        left: initRect.left,
+        top: initRect.top,
+        width: initRect.width,
+        height: initRect.height,
+      };
       ro.observe(stage);
       return () => ro.disconnect();
     }, [lineArt, fitToStage]);
@@ -1189,12 +1221,21 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       };
     }, [suspended, toggleReplayPlayback, seekReplay]);
 
+    const refreshStageRect = useCallback(() => {
+      const stage = stageRef.current;
+      if (!stage) return null;
+      const r = stage.getBoundingClientRect();
+      const next = { left: r.left, top: r.top, width: r.width, height: r.height };
+      stageRectRef.current = next;
+      return next;
+    }, []);
+
     // Convert client screen coordinates -> canonical canvas pixel & normalized (0..1) coordinates
     const clientToCanvas = useCallback(
       (clientX: number, clientY: number) => {
-        const stage = stageRef.current;
-        if (!stage || !lineArt) return null;
-        const rect = stage.getBoundingClientRect();
+        if (!lineArt) return null;
+        const rect = stageRectRef.current ?? refreshStageRect();
+        if (!rect) return null;
         const v = viewRef.current;
         const { px, py } = stageToCanvasPoint(clientX - rect.left, clientY - rect.top, v);
         return {
@@ -1205,26 +1246,29 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           inside: px >= 0 && px < lineArt.width && py >= 0 && py < lineArt.height,
         };
       },
-      [lineArt],
+      [lineArt, refreshStageRect],
     );
 
     const extractPressureAndTilt = (e: PointerEvent) => {
       if (e.pointerType === 'pen') {
-        const pressure = e.pressure > 0 ? clamp(e.pressure, 0.08, 1) : 0.55;
-        const tiltMag = Math.hypot(e.tiltX || 0, e.tiltY || 0);
-        const tilt = clamp((tiltMag - 12) / 50, 0, 1);
+        const pressure = mapPenPressure(e.pressure);
+        const { tilt, azimuthRad } = computePenTiltAndAzimuth(
+          e.tiltX || 0,
+          e.tiltY || 0,
+          viewRef.current.rotation,
+        );
         const rawTwist = Number.isFinite(e.twist) && e.twist > 0 ? e.twist : 0;
         const twist =
           rawTwist > 0
             ? (((rawTwist - (viewRef.current.rotation * 180) / Math.PI) % 360) + 360) % 360
             : 0;
-        return { pressure, tilt, twist };
+        return { pressure, tilt, twist, azimuth: azimuthRad ?? undefined };
       }
       if (e.pointerType === 'touch') {
         const pressure = e.pressure > 0 && e.pressure !== 0.5 ? clamp(e.pressure, 0.2, 1) : 0.65;
-        return { pressure, tilt: 0, twist: 0 };
+        return { pressure, tilt: 0, twist: 0, azimuth: undefined };
       }
-      return { pressure: 0.65, tilt: 0, twist: 0 };
+      return { pressure: 0.65, tilt: 0, twist: 0, azimuth: undefined };
     };
 
     const zoomByFactor = useCallback(
@@ -1257,7 +1301,43 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       setView((v) => rotateViewAroundPivot(v, 0, rect.width * 0.5, rect.height * 0.5));
     }, []);
 
+    const clearTouchEyedropperTimer = useCallback(() => {
+      if (touchEyedropperTimerRef.current !== null) {
+        window.clearTimeout(touchEyedropperTimerRef.current);
+        touchEyedropperTimerRef.current = null;
+      }
+      touchEyedropperPendingRef.current = null;
+    }, []);
+
+    const clearQuickShapeTimer = useCallback(() => {
+      if (quickShapeTimerRef.current !== null) {
+        window.clearTimeout(quickShapeTimerRef.current);
+        quickShapeTimerRef.current = null;
+      }
+      quickShapeStillAnchorRef.current = null;
+    }, []);
+
+    const clearPredictedStroke = useCallback(() => {
+      const dirty = predictDirtyRectRef.current;
+      if (!dirty) return;
+      predictDirtyRectRef.current = null;
+      const ctx = predictCtxRef.current;
+      if (ctx) {
+        ctx.clearRect(dirty.x, dirty.y, dirty.w, dirty.h);
+      }
+    }, []);
+
+    useEffect(() => {
+      return () => {
+        clearTouchEyedropperTimer();
+        clearQuickShapeTimer();
+        clearPredictedStroke();
+      };
+    }, [clearTouchEyedropperTimer, clearQuickShapeTimer, clearPredictedStroke]);
+
     const resetTouchGestures = useCallback(() => {
+      clearTouchEyedropperTimer();
+      touchHoldEyedropperRef.current = false;
       touchPointersRef.current.clear();
       suppressedTouchIdsRef.current.clear();
       pinchStartRef.current = null;
@@ -1268,9 +1348,11 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         panDragRef.current = null;
         setIsPanning(false);
       }
-    }, []);
+    }, [clearTouchEyedropperTimer]);
 
     const cancelActiveStroke = useCallback(() => {
+      clearQuickShapeTimer();
+      clearPredictedStroke();
       instrumentSound.endStroke();
       const engine = engineRef.current;
       if (strokeRafRef.current !== null) {
@@ -1286,7 +1368,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           engine.scratchCtx.clearRect(0, 0, engine.lineArt.width, engine.lineArt.height);
         }
       }
-    }, []);
+    }, [clearQuickShapeTimer, clearPredictedStroke]);
 
     // Non-passive Safari gesture, touchmove, and trackpad-pinch wheel listeners so iPadOS/iOS Safari
     // never hijacks 2-finger pinch-to-zoom or cancels our touch pointers.
@@ -1512,6 +1594,13 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
     // pinch-to-zoom or pan once the Pencil lifts.
     useEffect(() => {
       return penInteraction.subscribePenDown(() => {
+        clearTouchEyedropperTimer();
+        if (touchHoldEyedropperRef.current) {
+          touchHoldEyedropperRef.current = false;
+          eyedropperPointerRef.current = null;
+          loupeRef.current = null;
+          setLoupe(null);
+        }
         if (panDragRef.current?.isTouch) {
           panDragRef.current = null;
           setIsPanning(false);
@@ -1587,7 +1676,8 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           return;
         }
 
-        const rect = stage.getBoundingClientRect();
+        const rect = stageRectRef.current ?? refreshStageRect();
+        if (!rect) return;
         const x = native.clientX - rect.left;
         const y = native.clientY - rect.top;
         brushCursorPosRef.current = { x, y };
@@ -1602,12 +1692,13 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         el.style.setProperty('--nib-twist', `${nibTwistDelta.toFixed(1)}deg`);
         el.style.opacity = '1';
       },
-      [showBrushCursor, hideBrushCursor],
+      [showBrushCursor, hideBrushCursor, refreshStageRect],
     );
 
     const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
       if (!lineArt || !engineRef.current || replayProgress.active) return;
 
+      refreshStageRect();
       const native = e.nativeEvent;
       if (native.pointerType === 'touch') {
         hideBrushCursor();
@@ -1675,6 +1766,13 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         }
 
         if (touchPointersRef.current.size >= 2) {
+          clearTouchEyedropperTimer();
+          if (touchHoldEyedropperRef.current) {
+            touchHoldEyedropperRef.current = false;
+            eyedropperPointerRef.current = null;
+            loupeRef.current = null;
+            setLoupe(null);
+          }
           wasMultiTouchRef.current = true;
           pendingFillTapRef.current = null;
           panDragRef.current = null;
@@ -1721,6 +1819,58 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         // while keeping this finger tracked so a 2nd finger can still start a 2-finger pinch immediately.
         if (suppressSingleTouch) {
           return;
+        }
+
+        // Start 1-finger touch-and-hold eyedropper timer (Procreate muscle memory).
+        // Cancels automatically if the finger moves > 9px, a 2nd finger lands, or a pen touches down.
+        if (!eyedropperActive && !renderActiveRef.current) {
+          const holdCoords = clientToCanvas(native.clientX, native.clientY);
+          if (holdCoords && holdCoords.inside) {
+            clearTouchEyedropperTimer();
+            const holdPointerId = native.pointerId;
+            const holdX = native.clientX;
+            const holdY = native.clientY;
+            touchEyedropperPendingRef.current = {
+              pointerId: holdPointerId,
+              startX: holdX,
+              startY: holdY,
+            };
+            touchEyedropperTimerRef.current = window.setTimeout(() => {
+              touchEyedropperTimerRef.current = null;
+              const pending = touchEyedropperPendingRef.current;
+              touchEyedropperPendingRef.current = null;
+              if (
+                !pending ||
+                pending.pointerId !== holdPointerId ||
+                wasMultiTouchRef.current ||
+                touchPointersRef.current.size !== 1 ||
+                penInteraction.isPenActive() ||
+                !engineRef.current
+              ) {
+                return;
+              }
+              const touchPt = touchPointersRef.current.get(holdPointerId);
+              const cx = touchPt?.x ?? holdX;
+              const cy = touchPt?.y ?? holdY;
+              const sampleCoords = clientToCanvas(cx, cy);
+              if (!sampleCoords || !sampleCoords.inside) return;
+
+              // Cancel any stationary pan, fill tap, or 1-dot touch stroke before entering eyedropper
+              panDragRef.current = null;
+              setIsPanning(false);
+              pendingFillTapRef.current = null;
+              if (activeStrokeRef.current?.pointerId === holdPointerId) {
+                cancelActiveStroke();
+              }
+
+              const sampled = engineRef.current.sampleColorAt(sampleCoords.px, sampleCoords.py);
+              eyedropperPointerRef.current = holdPointerId;
+              touchHoldEyedropperRef.current = true;
+              const nextLoupe = { x: cx, y: cy, hex: sampled };
+              loupeRef.current = nextLoupe;
+              setLoupe(nextLoupe);
+            }, TOUCH_EYEDROPPER_HOLD_MS);
+          }
         }
 
         if (pencilOnly) {
@@ -1822,7 +1972,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       } catch {
         // Ignore capture errors on synthetic pointers
       }
-      const { pressure, tilt, twist } = extractPressureAndTilt(native);
+      const { pressure, tilt, twist, azimuth } = extractPressureAndTilt(native);
       const seed = (Math.floor(Math.random() * 0xffffffff) >>> 0) || 1;
       const rng = createSeededRng(seed);
       const firstTime = native.timeStamp > 0 ? native.timeStamp : performance.now();
@@ -1833,10 +1983,21 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         tilt,
         dtMs: 0,
         twist,
+        azimuth,
       };
 
       const scratchEl = scratchCanvasRef.current;
+      const predictEl = predictCanvasRef.current;
       const isEraser = freehandTool === StrokeTool.ERASER;
+      clearPredictedStroke();
+      if (predictEl) {
+        if (!predictCtxRef.current || predictCtxRef.current.canvas !== predictEl) {
+          predictCtxRef.current = predictEl.getContext('2d');
+        }
+        predictEl.style.opacity = isEraser
+          ? '0'
+          : String(Math.max(0.05, Math.min(1, opacity)));
+      }
 
       if (isEraser) {
         // Keep scratchCanvas visually invisible while erasing so it never covers the Trace guide
@@ -1907,8 +2068,11 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         points: [firstPt],
         lastDrawnIndex: 0,
         straightAnchorIndex: native.shiftKey || shiftPressedRef.current ? 0 : null,
+        quickShapeSnapped: false,
         needsFullRedraw: false,
       };
+      clearQuickShapeTimer();
+      quickShapeStillAnchorRef.current = { x: native.clientX, y: native.clientY };
       instrumentSound.beginStroke(freehandTool, brushSize, pressure);
     };
 
@@ -1984,6 +2148,20 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           return;
         }
 
+        // Cancel pending touch-and-hold eyedropper if finger moves noticeably before hold triggers
+        if (
+          touchEyedropperPendingRef.current &&
+          touchEyedropperPendingRef.current.pointerId === native.pointerId
+        ) {
+          const holdMove = Math.hypot(
+            native.clientX - touchEyedropperPendingRef.current.startX,
+            native.clientY - touchEyedropperPendingRef.current.startY,
+          );
+          if (holdMove > TOUCH_EYEDROPPER_MOVE_TOL_PX) {
+            clearTouchEyedropperTimer();
+          }
+        }
+
         // Cancel pending touch fill tap if finger dragged noticeably
         if (pendingFillTapRef.current && pendingFillTapRef.current.pointerId === native.pointerId) {
           const d = Math.hypot(
@@ -2037,9 +2215,10 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         return;
       }
 
-      if (eyedropperActive && engineRef.current) {
+      if ((eyedropperActive || touchHoldEyedropperRef.current) && engineRef.current) {
         const isDraggingEyedropper = eyedropperPointerRef.current === native.pointerId;
         const isHoveringEyedropper =
+          eyedropperActive &&
           eyedropperPointerRef.current === null &&
           (native.pointerType === 'mouse' || native.pointerType === 'pen');
         if (isDraggingEyedropper || isHoveringEyedropper) {
@@ -2074,10 +2253,12 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         list.length > 1 && list[list.length - 1].timeStamp > list[0].timeStamp;
 
       const shiftHeld = native.shiftKey || shiftPressedRef.current;
-      if (shiftHeld) {
+      if (shiftHeld || active.quickShapeSnapped) {
+        clearPredictedStroke();
         if (active.straightAnchorIndex === null) {
-          active.straightAnchorIndex = active.points.length - 1;
+          active.straightAnchorIndex = active.quickShapeSnapped ? 0 : active.points.length - 1;
         }
+        clearQuickShapeTimer();
         const ev = list[list.length - 1];
         const coords = clientToCanvas(ev.clientX, ev.clientY);
         if (!coords) return;
@@ -2099,14 +2280,14 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         );
         if (movePx < 0.75) return;
 
-        const { pressure, tilt, twist } = extractPressureAndTilt(ev);
+        const { pressure, tilt, twist, azimuth } = extractPressureAndTilt(ev);
         active.points.length = active.straightAnchorIndex + 1;
         const distFromAnchorPx = Math.hypot(
           (snapped.x - anchor.x) * lineArt.width,
           (snapped.y - anchor.y) * lineArt.height,
         );
         if (distFromAnchorPx >= 1.0) {
-          active.points.push({ x: snapped.x, y: snapped.y, pressure, tilt, dtMs: 0, twist });
+          active.points.push({ x: snapped.x, y: snapped.y, pressure, tilt, dtMs: 0, twist, azimuth });
         }
 
         const dtMs = clamp(batchNow - active.lastPointTime, 1, 250);
@@ -2149,21 +2330,171 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         const dtMs = clamp(evTime - active.lastPointTime, 1, 250);
         active.lastPointTime = evTime;
 
-        const { pressure, tilt, twist } = extractPressureAndTilt(ev);
-        active.points.push({ x: nx, y: ny, pressure, tilt, dtMs, twist });
+        const { pressure, tilt, twist, azimuth } = extractPressureAndTilt(ev);
+        active.points.push({ x: nx, y: ny, pressure, tilt, dtMs, twist, azimuth });
         batchDistPx += distPx;
         batchDtMs += dtMs;
         lastPressure = pressure;
         added = true;
       }
 
+      // Hold-at-end QuickShape: if pointer pauses still at the end of a line-like stroke,
+      // snap it cleanly into a straight line and let the user pivot the endpoint until release.
+      const stillAnchor = quickShapeStillAnchorRef.current;
+      const movedFromStill =
+        !stillAnchor ||
+        Math.hypot(native.clientX - stillAnchor.x, native.clientY - stillAnchor.y) >
+          QUICK_SHAPE_STILL_PX;
+      if (movedFromStill) {
+        quickShapeStillAnchorRef.current = { x: native.clientX, y: native.clientY };
+        if (quickShapeTimerRef.current !== null) {
+          window.clearTimeout(quickShapeTimerRef.current);
+        }
+        const snapPointerId = active.pointerId;
+        quickShapeTimerRef.current = window.setTimeout(() => {
+          quickShapeTimerRef.current = null;
+          const cur = activeStrokeRef.current;
+          if (
+            !cur ||
+            cur.pointerId !== snapPointerId ||
+            cur.quickShapeSnapped ||
+            cur.straightAnchorIndex !== null
+          ) {
+            return;
+          }
+          if (!shouldSnapStrokeToLine(cur.points, lineArt.width, lineArt.height)) {
+            return;
+          }
+          const startPt = cur.points[0];
+          const endPt = cur.points[cur.points.length - 1];
+          const snappedEnd = computeStraightLineEndpoint(
+            startPt,
+            endPt.x,
+            endPt.y,
+            lineArt.width,
+            lineArt.height,
+          );
+          cur.quickShapeSnapped = true;
+          cur.straightAnchorIndex = 0;
+          clearPredictedStroke();
+          cur.points = [
+            startPt,
+            {
+              x: snappedEnd.x,
+              y: snappedEnd.y,
+              pressure: endPt.pressure,
+              tilt: endPt.tilt,
+              dtMs: 0,
+              twist: endPt.twist,
+              azimuth: endPt.azimuth,
+            },
+          ];
+          cur.needsFullRedraw = true;
+          if (strokeRafRef.current === null) {
+            strokeRafRef.current = requestAnimationFrame(flushPendingStrokePoints);
+          }
+        }, QUICK_SHAPE_HOLD_MS);
+      }
+
       if (added) {
         const speedPxPerSec = (batchDistPx / Math.max(4, batchDtMs)) * 1000;
         instrumentSound.updateStroke(speedPxPerSec, lastPressure, active.size);
+        // Draw incremental segments synchronously inside the vsync-aligned pointermove
+        // instead of deferring 1 full frame to requestAnimationFrame.
+        if (strokeRafRef.current !== null) {
+          cancelAnimationFrame(strokeRafRef.current);
+          strokeRafRef.current = null;
+        }
+        flushPendingStrokePoints();
       }
 
-      if (added && strokeRafRef.current === null) {
-        strokeRafRef.current = requestAnimationFrame(flushPendingStrokePoints);
+      // Draw Apple Pencil / browser hardware-predicted 1-2 frame tip onto the ephemeral
+      // predictCanvas overlay (dirty-rect cleared on the next pointermove / pointerup).
+      clearPredictedStroke();
+      if (
+        active.tool !== StrokeTool.ERASER &&
+        typeof native.getPredictedEvents === 'function' &&
+        predictCtxRef.current
+      ) {
+        let predicted: PointerEvent[] = [];
+        try {
+          predicted = native.getPredictedEvents();
+        } catch {
+          predicted = [];
+        }
+        if (predicted && predicted.length > 0) {
+          const predictCtx = predictCtxRef.current;
+          const maxPred = Math.min(3, predicted.length);
+          let prevPt = active.points[active.points.length - 1];
+          let minX = prevPt.x * lineArt.width;
+          let maxX = minX;
+          let minY = prevPt.y * lineArt.height;
+          let maxY = minY;
+          let drewPredicted = false;
+          let predSpeed = active.inkSpeed;
+          const predRng = createSeededRng((active.seed ^ (active.points.length * 2654435761)) >>> 0);
+
+          for (let i = 0; i < maxPred; i++) {
+            const pev = predicted[i];
+            const pCoords = clientToCanvas(pev.clientX, pev.clientY);
+            if (!pCoords) break;
+            const pnx = clamp(pCoords.nx, -0.02, 1.02);
+            const pny = clamp(pCoords.ny, -0.02, 1.02);
+            const px = pnx * lineArt.width;
+            const py = pny * lineArt.height;
+            const jumpPx = Math.hypot(px - prevPt.x * lineArt.width, py - prevPt.y * lineArt.height);
+            if (jumpPx < 1.2) continue;
+            if (jumpPx > 140) break;
+
+            const { pressure, tilt, twist, azimuth } = extractPressureAndTilt(pev);
+            const nextPt: StrokePointLike = {
+              x: pnx,
+              y: pny,
+              pressure,
+              tilt,
+              dtMs: 8,
+              twist,
+              azimuth,
+            };
+            const nextSpeed =
+              active.tool === StrokeTool.PEN
+                ? advanceInkSpeed(predSpeed, prevPt, nextPt)
+                : predSpeed;
+            renderLiveSegmentToScratch(
+              predictCtx,
+              prevPt,
+              nextPt,
+              active.tool,
+              active.color,
+              active.size,
+              lineArt.width,
+              lineArt.height,
+              predRng,
+              predSpeed,
+              nextSpeed,
+            );
+            predSpeed = nextSpeed;
+            if (px < minX) minX = px;
+            if (px > maxX) maxX = px;
+            if (py < minY) minY = py;
+            if (py > maxY) maxY = py;
+            prevPt = nextPt;
+            drewPredicted = true;
+          }
+
+          if (drewPredicted) {
+            const pad = Math.ceil(
+              getStrokePreviewDiameterPx(active.size, lineArt.width, active.tool, 1, 1) * 1.35 + 8,
+            );
+            const dx = Math.max(0, Math.floor(minX - pad));
+            const dy = Math.max(0, Math.floor(minY - pad));
+            const dw = Math.min(lineArt.width - dx, Math.ceil(maxX - minX + pad * 2));
+            const dh = Math.min(lineArt.height - dy, Math.ceil(maxY - minY + pad * 2));
+            if (dw > 0 && dh > 0) {
+              predictDirtyRectRef.current = { x: dx, y: dy, w: dw, h: dh };
+            }
+          }
+        }
       }
     };
 
@@ -2172,6 +2503,9 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
 
       if (native.pointerType === 'touch') {
         suppressedTouchIdsRef.current.delete(native.pointerId);
+        if (touchEyedropperPendingRef.current?.pointerId === native.pointerId) {
+          clearTouchEyedropperTimer();
+        }
       }
 
       if (native.pointerType === 'touch' && touchPointersRef.current.has(native.pointerId)) {
@@ -2244,6 +2578,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
 
       if (eyedropperPointerRef.current === native.pointerId) {
         eyedropperPointerRef.current = null;
+        touchHoldEyedropperRef.current = false;
         try {
           if (e.currentTarget.hasPointerCapture(native.pointerId)) {
             e.currentTarget.releasePointerCapture(native.pointerId);
@@ -2264,6 +2599,8 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       const active = activeStrokeRef.current;
       const engine = engineRef.current;
       if (active && engine && active.pointerId === native.pointerId) {
+        clearQuickShapeTimer();
+        clearPredictedStroke();
         instrumentSound.endStroke();
         if (strokeRafRef.current !== null) {
           cancelAnimationFrame(strokeRafRef.current);
@@ -2476,6 +2813,16 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
               {/* Layer C: Active live stroke (GPU-composited at stroke opacity for locked 120fps Apple Pencil) */}
               <canvas
                 ref={scratchCanvasRef}
+                className="coloring-canvas canvas-layer scratch-canvas-layer"
+                width={lineArt.width}
+                height={lineArt.height}
+                style={{ zIndex: 3 }}
+                aria-hidden="true"
+              />
+
+              {/* Layer C2: Ephemeral hardware-predicted stroke tip (cleared every frame, never committed) */}
+              <canvas
+                ref={predictCanvasRef}
                 className="coloring-canvas canvas-layer scratch-canvas-layer"
                 width={lineArt.width}
                 height={lineArt.height}
@@ -2743,8 +3090,8 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           </div>
         )}
 
-        {/* Live Eyedropper Loupe */}
-        {eyedropperActive && loupe && (
+        {/* Live Eyedropper Loupe (toolbar eyedropper or 1-finger touch-and-hold) */}
+        {loupe && (
           <div
             className="eyedropper-loupe"
             style={{

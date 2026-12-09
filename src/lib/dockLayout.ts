@@ -516,6 +516,34 @@ export function computePopoverStyleForDock(
   };
 }
 
+/**
+ * Anchors a contextual popover (e.g. triggered by Apple Pencil Pro Squeeze hover pose)
+ * right beside the pointer point while keeping it cleanly inside safe viewport bounds.
+ */
+export function computePopoverStyleForPoint(
+  point: { x: number; y: number },
+  popoverWidth: number,
+  popoverHeight: number,
+  vp: ViewportRect,
+): { left: number; top: number } {
+  const { minX, maxX, minY, maxY } = getSafeBounds(vp);
+  const gapAbove = 20;
+  const gapBelow = 24;
+  const left = point.x - popoverWidth / 2;
+
+  let top = point.y - popoverHeight - gapAbove;
+  if (top < minY && point.y + gapBelow + popoverHeight <= maxY) {
+    top = point.y + gapBelow;
+  }
+
+  const maxLeft = Math.max(minX, maxX - popoverWidth);
+  const maxTop = Math.max(minY, maxY - popoverHeight);
+  return {
+    left: Math.round(Math.min(Math.max(left, minX), maxLeft)),
+    top: Math.round(Math.min(Math.max(top, minY), maxTop)),
+  };
+}
+
 export function readStoredDockAnchor(): DockAnchor {
   if (typeof window === 'undefined') return DEFAULT_DOCK_ANCHOR;
   try {

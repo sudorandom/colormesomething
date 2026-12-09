@@ -49,6 +49,7 @@ import {
 } from './components/ExportFormatPopover';
 import {
   computePopoverStyleForDock,
+  computePopoverStyleForPoint,
   readStoredDockAnchor,
   readViewportRect,
   writeStoredDockAnchor,
@@ -439,6 +440,9 @@ export function App() {
   const [dockCollapsed, setDockCollapsed] = useState(false);
   const [dockAnchor, setDockAnchor] = useState<DockAnchor>(() => readStoredDockAnchor());
   const [dockRect, setDockRect] = useState<ClampedDockRect | null>(null);
+  const [popoverAnchorPoint, setPopoverAnchorPoint] = useState<{ x: number; y: number } | null>(
+    null,
+  );
   const [canvasDisplayMetrics, setCanvasDisplayMetrics] = useState<{
     width: number;
     scale: number;
@@ -1495,6 +1499,7 @@ export function App() {
     setSheetModeOpen(false);
     setMenuOpen(false);
     setExportMenuAnchor(null);
+    setPopoverAnchorPoint(null);
   }, []);
 
   const isBlankPage = !artwork.customSheetSvg && isBlankSheetId(artwork.sheetId);
@@ -1638,6 +1643,7 @@ export function App() {
 
   // Tapping the already-selected tool toggles Apple Notes' thickness & opacity popover
   const handleTapActiveTool = useCallback(() => {
+    setPopoverAnchorPoint(null);
     setColorPickerOpen(false);
     setSheetModeOpen(false);
     setMenuOpen(false);
@@ -1659,6 +1665,7 @@ export function App() {
       previousNonEraserToolRef.current = tool;
     }
     setEyedropperActive(false);
+    setPopoverAnchorPoint(null);
     setColorPickerOpen(false);
     setSheetModeOpen(false);
     setMenuOpen(false);
@@ -3758,9 +3765,18 @@ export function App() {
       if (galleryOpenRef.current || creditsOpenRef.current || aboutOpenRef.current || isReplaying) {
         return;
       }
-      const detail = (e as CustomEvent<{ gesture?: string; action?: NativePencilAction }>).detail;
+      const detail = (
+        e as CustomEvent<{ gesture?: string; action?: NativePencilAction; x?: number; y?: number }>
+      ).detail;
       const action = detail?.action;
       if (!action) return;
+      const hoverPoint =
+        typeof detail.x === 'number' &&
+        typeof detail.y === 'number' &&
+        Number.isFinite(detail.x) &&
+        Number.isFinite(detail.y)
+          ? { x: detail.x, y: detail.y }
+          : null;
 
       const effect = resolveNativePencilAction<DockToolId>({
         action,
@@ -3774,6 +3790,7 @@ export function App() {
 
       switch (effect.type) {
         case 'selectTool':
+          setPopoverAnchorPoint(null);
           handleSelectDockTool(effect.tool);
           break;
         case 'toggleColorPicker':
@@ -3781,13 +3798,21 @@ export function App() {
           setSheetModeOpen(false);
           setMenuOpen(false);
           setEditingSwatchIndex(null);
-          setColorPickerOpen((prev) => !prev);
+          setColorPickerOpen((prev) => {
+            const next = !prev;
+            setPopoverAnchorPoint(next ? hoverPoint : null);
+            return next;
+          });
           break;
         case 'toggleToolOptions':
           setColorPickerOpen(false);
           setSheetModeOpen(false);
           setMenuOpen(false);
-          setToolOptionsOpen((prev) => !prev);
+          setToolOptionsOpen((prev) => {
+            const next = !prev;
+            setPopoverAnchorPoint(next ? hoverPoint : null);
+            return next;
+          });
           break;
         case 'closePopovers':
           closeAllPopovers();
@@ -3798,6 +3823,7 @@ export function App() {
           setSheetModeOpen(false);
           setMenuOpen(false);
           setEditingSwatchIndex(null);
+          setPopoverAnchorPoint(hoverPoint);
           setColorPickerOpen(true);
           break;
       }
@@ -3950,6 +3976,16 @@ export function App() {
   const popoverViewport = readViewportRect();
 
   const makeDockedPopoverStyle = (width: number, height: number): React.CSSProperties | undefined => {
+    if (popoverAnchorPoint) {
+      const pos = computePopoverStyleForPoint(popoverAnchorPoint, width, height, popoverViewport);
+      return {
+        left: pos.left,
+        top: pos.top,
+        right: 'auto',
+        bottom: 'auto',
+        transform: 'none',
+      };
+    }
     if (!dockRect) return undefined;
     const pos = computePopoverStyleForDock(dockRect, dockRect.edge, width, height, popoverViewport);
     return {
@@ -4536,6 +4572,7 @@ export function App() {
             selectColor(hex, false, idx);
           }}
           onEditSwatch={(hex, idx) => {
+            setPopoverAnchorPoint(null);
             if (colorPickerOpen && editingSwatchIndex === idx) {
               setColorPickerOpen(false);
               return;
@@ -4548,6 +4585,7 @@ export function App() {
             setColorPickerOpen(true);
           }}
           onOpenColorMixer={() => {
+            setPopoverAnchorPoint(null);
             setEditingSwatchIndex(selectedSwatchIndex);
             setToolOptionsOpen(false);
             setSheetModeOpen(false);

@@ -497,6 +497,39 @@ export class PenInteractionCoordinator {
 
 export const penInteraction = new PenInteractionCoordinator();
 
+export const PENCIL_PRESSURE_GAMMA = 0.72;
+
+/**
+ * Applies a gentle ease-out gamma curve to raw Apple Pencil force so normal light-to-medium
+ * drawing pressure (0.15..0.45 in WebKit) feels responsive like Apple Notes and Procreate
+ * without requiring hard pressing into the glass.
+ */
+export function mapPenPressure(rawPressure: number): number {
+  if (!Number.isFinite(rawPressure) || rawPressure <= 0) return 0.55;
+  const clamped = clamp(rawPressure, 0.04, 1);
+  return clamp(Math.pow(clamped, PENCIL_PRESSURE_GAMMA), 0.08, 1);
+}
+
+/**
+ * Computes normalized stylus tilt magnitude in [0, 1] and barrel azimuth angle (radians in
+ * canvas coordinates, compensating for viewport rotation) from WebKit tiltX / tiltY degrees.
+ */
+export function computePenTiltAndAzimuth(
+  tiltX: number,
+  tiltY: number,
+  viewRotationRad = 0,
+): { tilt: number; azimuthRad: number | null } {
+  const tx = Number.isFinite(tiltX) ? tiltX : 0;
+  const ty = Number.isFinite(tiltY) ? tiltY : 0;
+  const tiltMag = Math.hypot(tx, ty);
+  const tilt = clamp((tiltMag - 12) / 50, 0, 1);
+  if (tiltMag < 8) {
+    return { tilt, azimuthRad: null };
+  }
+  const screenAzimuth = Math.atan2(ty, tx);
+  return { tilt, azimuthRad: screenAzimuth - viewRotationRad };
+}
+
 export const PENCIL_ONLY_STORAGE_KEY = 'cms.pencilOnly.v1';
 
 export type NativePencilAction =
