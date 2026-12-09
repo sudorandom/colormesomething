@@ -1,10 +1,14 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   BookOpen,
+  ChevronDown,
+  CloudDownload,
   Headphones,
   Download,
   FilePlus2,
   FolderHeart,
+  FolderOpen,
   FolderPlus,
   IceCreamCone,
   ImagePlus,
@@ -18,6 +22,7 @@ import {
   Plus,
   RefreshCw,
   Rocket,
+  RotateCcw,
   Search,
   Shapes,
   Trash2,
@@ -29,7 +34,11 @@ import {
 } from 'lucide-react';
 import type { SavedArtwork } from '../gen/coloring/v1/artwork_pb';
 import { renderArtworkPreviewCanvasAsync } from '../lib/artworkEngine';
-import { getElementAnchor, type PopoverAnchor } from '../lib/nativeBridge';
+import {
+  getElementAnchor,
+  type NativeStorageLocation,
+  type PopoverAnchor,
+} from '../lib/nativeBridge';
 import {
   buildSheetsFromFiles,
   CUSTOM_TEMPLATES_CATEGORY_ID,
@@ -470,6 +479,18 @@ interface GalleryModalProps {
   onExportArchive: (anchor?: PopoverAnchor) => void;
   onImportArchive: (file: File) => void;
   onCacheThumbnail: (id: string, thumbnailKey: string, thumbnailDataUrl: string) => void;
+  storageLocation?: NativeStorageLocation | null;
+  pendingFolderMigration?: {
+    previousLabel: string;
+    previousCount: number;
+    targetLabel: string;
+  } | null;
+  storageBusy?: boolean;
+  onPickStorageFolder?: (anchor?: PopoverAnchor) => void;
+  onResetStorageFolder?: () => void;
+  onCopyPreviousFolder?: () => void;
+  onDismissFolderMigration?: () => void;
+  onRefreshStorage?: () => void;
   onClose: () => void;
 }
 
@@ -938,6 +959,14 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
   onExportArchive,
   onImportArchive,
   onCacheThumbnail,
+  storageLocation,
+  pendingFolderMigration,
+  storageBusy = false,
+  onPickStorageFolder,
+  onResetStorageFolder,
+  onCopyPreviousFolder,
+  onDismissFolderMigration,
+  onRefreshStorage,
   onClose,
 }) => {
   const { tab, category, searchQuery } = viewState;
@@ -966,6 +995,9 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
   );
 
   const [uploading, setUploading] = useState(false);
+  const [storageMenuOpen, setStorageMenuOpen] = useState(false);
+  const storageMenuRef = useRef<HTMLDivElement | null>(null);
+  const storageTriggerRef = useRef<HTMLButtonElement | null>(null);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [savedExportMenu, setSavedExportMenu] = useState<{
     item: SavedArtworkListItem;
@@ -1002,10 +1034,32 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
   useEffect(() => clearInfoTimers, [clearInfoTimers]);
 
   useEffect(() => {
+    if (!storageMenuOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as Node | null;
+      if (!target) return;
+      if (storageMenuRef.current?.contains(target)) return;
+      setStorageMenuOpen(false);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setStorageMenuOpen(false);
+      }
+    };
+    document.addEventListener('pointerdown', onPointerDown, true);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown, true);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [storageMenuOpen]);
+
+  useEffect(() => {
     clearInfoTimers();
     if (tab !== 'saved') {
       setSavedInfoMenu(null);
       setSavedExportMenu(null);
+      setStorageMenuOpen(false);
     }
     if (tab !== 'sheets') {
       setSheetInfoMenu(null);
@@ -2185,9 +2239,97 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                     {resolvedSavedCount} {resolvedSavedCount === 1 ? 'drawing' : 'drawings'}
                   </span>
                 )}
-                <span className="gallery-saved-note">
-                  Saved on this device. Back up or import your drawings anytime.
-                </span>
+                {storageLocation ? (
+                  <div className="storage-folder-controls" ref={storageMenuRef}>
+                    <button
+                      ref={storageTriggerRef}
+                      type="button"
+                      className={`storage-folder-pill${!storageLocation.available ? ' is-unavailable' : ''}`}
+                      disabled={storageBusy}
+                      aria-expanded={storageMenuOpen}
+                      aria-haspopup="menu"
+                      title={`Storage folder: ${storageLocation.label}`}
+                      onClick={() => setStorageMenuOpen((open) => !open)}
+                    >
+                      {storageLocation.available ? (
+                        <FolderOpen size={14} />
+                      ) : (
+                        <AlertTriangle size={14} />
+                      )}
+                      <span className="storage-folder-pill-label">{storageLocation.label}</span>
+                      <ChevronDown size={13} className="storage-folder-pill-caret" />
+                    </button>
+                    {storageLocation.isCustom && onRefreshStorage && (
+                      <button
+                        type="button"
+                        className={`storage-refresh-btn${storageBusy ? ' is-spinning' : ''}`}
+                        disabled={storageBusy}
+                        title="Refresh folder"
+                        aria-label="Refresh folder"
+                        onClick={() => onRefreshStorage()}
+                      >
+                        <RefreshCw size={13} />
+                      </button>
+                    )}
+                    {(storageLocation.pendingDownloads ?? 0) > 0 && (
+                      <span className="storage-sync-note" role="status">
+                        <CloudDownload size={13} />
+                        <span>
+                          Downloading {storageLocation.pendingDownloads} from iCloud...
+                        </span>
+                      </span>
+                    )}
+                    {storageMenuOpen && (
+                      <div className="storage-folder-menu" role="menu">
+                        <div className="storage-folder-menu-header">
+                          <div className="storage-folder-menu-title">{storageLocation.label}</div>
+                          <div className="storage-folder-menu-sub">
+                            {storageLocation.available
+                              ? 'Drawings save here as PNG files you can open or sync anywhere.'
+                              : 'This folder is currently unavailable. Edits stay safe on this device.'}
+                          </div>
+                        </div>
+                        {onPickStorageFolder && (
+                          <button
+                            type="button"
+                            role="menuitem"
+                            className="storage-folder-menu-item"
+                            disabled={storageBusy}
+                            onClick={() => {
+                              const anchor = storageTriggerRef.current
+                                ? getElementAnchor(storageTriggerRef.current)
+                                : undefined;
+                              setStorageMenuOpen(false);
+                              onPickStorageFolder(anchor);
+                            }}
+                          >
+                            <FolderOpen size={15} />
+                            <span>Choose Folder...</span>
+                          </button>
+                        )}
+                        {storageLocation.isCustom && onResetStorageFolder && (
+                          <button
+                            type="button"
+                            role="menuitem"
+                            className="storage-folder-menu-item"
+                            disabled={storageBusy}
+                            onClick={() => {
+                              setStorageMenuOpen(false);
+                              onResetStorageFolder();
+                            }}
+                          >
+                            <RotateCcw size={15} />
+                            <span>Use Default Storage</span>
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <span className="gallery-saved-note">
+                    Saved on this device. Back up or import your drawings anytime.
+                  </span>
+                )}
               </div>
               <div className="gallery-saved-actions">
                 <div
@@ -2250,6 +2392,74 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                 </button>
               </div>
             </div>
+            {storageLocation && !storageLocation.available && (
+              <div className="gallery-inner storage-banner storage-banner-warn" role="alert">
+                <div className="storage-banner-text">
+                  <AlertTriangle size={16} />
+                  <span>
+                    Can&apos;t access <strong>{storageLocation.label}</strong>. Your latest edits
+                    are safe on this device.
+                  </span>
+                </div>
+                <div className="storage-banner-actions">
+                  {onPickStorageFolder && (
+                    <button
+                      type="button"
+                      className="storage-banner-btn primary"
+                      disabled={storageBusy}
+                      onClick={(e) => onPickStorageFolder(getElementAnchor(e.currentTarget))}
+                    >
+                      Reconnect Folder...
+                    </button>
+                  )}
+                  {storageLocation.isCustom && onResetStorageFolder && (
+                    <button
+                      type="button"
+                      className="storage-banner-btn"
+                      disabled={storageBusy}
+                      onClick={() => onResetStorageFolder()}
+                    >
+                      Use Default Storage
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+            {pendingFolderMigration && (
+              <div className="gallery-inner storage-banner storage-banner-migrate" role="status">
+                <div className="storage-banner-text">
+                  <FolderOpen size={16} />
+                  <span>
+                    Copy {pendingFolderMigration.previousCount}{' '}
+                    {pendingFolderMigration.previousCount === 1 ? 'drawing' : 'drawings'} from{' '}
+                    <strong>{pendingFolderMigration.previousLabel}</strong> to{' '}
+                    <strong>{pendingFolderMigration.targetLabel}</strong>?
+                  </span>
+                </div>
+                <div className="storage-banner-actions">
+                  {onCopyPreviousFolder && (
+                    <button
+                      type="button"
+                      className="storage-banner-btn primary"
+                      disabled={storageBusy}
+                      onClick={() => onCopyPreviousFolder()}
+                    >
+                      {storageBusy ? 'Copying...' : 'Copy Drawings'}
+                    </button>
+                  )}
+                  {onDismissFolderMigration && (
+                    <button
+                      type="button"
+                      className="storage-banner-btn"
+                      disabled={storageBusy}
+                      onClick={() => onDismissFolderMigration()}
+                    >
+                      Keep Separate
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
 
           <div

@@ -1,11 +1,38 @@
+import ImageIO
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 import WebKit
 import Capacitor
 
+private struct NativeStorageLocationInfo {
+    let isCustom: Bool
+    let label: String
+    let available: Bool
+
+    func toDictionary(pendingDownloads: Int = 0) -> [String: Any] {
+        var dict: [String: Any] = [
+            "isCustom": isCustom,
+            "label": label,
+            "available": available,
+        ]
+        if pendingDownloads > 0 {
+            dict["pendingDownloads"] = pendingDownloads
+        }
+        return dict
+    }
+}
+
+private struct MigrationSourceFolder {
+    let isCustom: Bool
+    let label: String
+    let bookmarkData: Data?
+}
+
 private enum NativePngStorage {
     static let embeddedKeyword = "squirrel-coloring-v1"
+    private static let folderBookmarkDefaultsKey = "colorMeStorage.folderBookmark"
+    private static let folderLabelDefaultsKey = "colorMeStorage.folderLabel"
     private static let pngSignature: [UInt8] = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]
     private static let crcTable: [UInt32] = (0..<256).map { n -> UInt32 in
         var c = UInt32(n)
@@ -13,6 +40,12 @@ private enum NativePngStorage {
             c = (c & 1) != 0 ? (0xEDB88320 ^ (c >> 1)) : (c >> 1)
         }
         return c
+    }
+
+    static var cachedDefaultStorageLabel: String = "On This Device"
+
+    static func defaultStorageLabel() -> String {
+        cachedDefaultStorageLabel
     }
 
     static func documentsDirectory() throws -> URL {
@@ -23,6 +56,319 @@ private enum NativePngStorage {
             create: true
         )
         return dir
+    }
+
+    static func previewCacheDirectory() throws -> URL {
+        let caches = try FileManager.default.url(
+            for: .cachesDirectory,
+            in: .userDomainMask,
+            appropriateFor: nil,
+            create: true
+        )
+        let dir = caches.appendingPathComponent("ColorMeSomethingPreviews", isDirectory: true)
+        if !FileManager.default.fileExists(atPath: dir.path) {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        }
+        return dir
+    }
+
+    static func savedBookmarkData() -> Data? {
+        UserDefaults.standard.data(forKey: folderBookmarkDefaultsKey)
+    }
+
+    static func savedFolderLabel() -> String? {
+        UserDefaults.standard.string(forKey: folderLabelDefaultsKey)
+    }
+
+    static func saveCustomFolderBookmark(_ data: Data, label: String) {
+        UserDefaults.standard.set(data, forKey: folderBookmarkDefaultsKey)
+        UserDefaults.standard.set(label, forKey: folderLabelDefaultsKey)
+    }
+
+    static func clearCustomFolderBookmark() {
+        UserDefaults.standard.removeObject(forKey: folderBookmarkDefaultsKey)
+        UserDefaults.standard.removeObject(forKey: folderLabelDefaultsKey)
+    }
+
+    static func currentMigrationSource() -> MigrationSourceFolder {
+        if let bookmark = savedBookmarkData() {
+            return MigrationSourceFolder(
+                isCustom: true,
+                label: savedFolderLabel() ?? "Selected Folder",
+                bookmarkData: bookmark
+            )
+        }
+        return MigrationSourceFolder(
+            isCustom: false,
+            label: defaultStorageLabel(),
+            bookmarkData: nil
+        )
+    }
+
+    static func folderDisplayLabel(for url: URL) -> String {
+        let name = url.lastPathComponent.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !name.isEmpty && name != "/" {
+            return name
+        }
+        return "Selected Folder"
+    }
+
+    static func withFolderURL<T>(
+        bookmarkData: Data?,
+        isCustom: Bool,
+        persistRefreshedBookmark: Bool = true,
+        _ body: (URL, Bool) throws -> T
+    ) throws -> T {
+        guard isCustom, let data = bookmarkData else {
+            let dir = try documentsDirectory()
+            return try body(dir, false)
+        }
+
+        var isStale = false
+        let url = try URL(
+            resolvingBookmarkData: data,
+            options: [],
+            relativeTo: nil,
+            bookmarkDataIsStale: &isStale
+        )
+        let accessed = url.startAccessingSecurityScopedResource()
+        defer {
+            if accessed {
+                url.stopAccessingSecurityScopedResource()
+            }
+        }
+        guard accessed else {
+            throw NSError(
+                domain: "ColorMeStorage",
+                code: 10,
+                userInfo: [NSLocalizedDescriptionKey: "Storage folder permission expired. Please reconnect the folder."]
+            )
+        }
+
+        var isDir: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir), isDir.boolValue else {
+            throw NSError(
+                domain: "ColorMeStorage",
+                code: 11,
+                userInfo: [NSLocalizedDescriptionKey: "Selected storage folder could not be found."]
+            )
+        }
+
+        if isStale && persistRefreshedBookmark {
+            if let refreshed = try? url.bookmarkData() {
+                saveCustomFolderBookmark(refreshed, label: folderDisplayLabel(for: url))
+            }
+        }
+
+        return try body(url, true)
+    }
+
+    static func withActiveDirectory<T>(_ body: (URL, Bool) throws -> T) throws -> T {
+        let bookmark = savedBookmarkData()
+        return try withFolderURL(bookmarkData: bookmark, isCustom: bookmark != nil, body)
+    }
+
+    static func getStorageLocation() -> NativeStorageLocationInfo {
+        guard let bookmark = savedBookmarkData() else {
+            return NativeStorageLocationInfo(
+                isCustom: false,
+                label: defaultStorageLabel(),
+                available: true
+            )
+        }
+        let fallbackLabel = savedFolderLabel() ?? "Selected Folder"
+        do {
+            let resolvedLabel = try withFolderURL(bookmarkData: bookmark, isCustom: true) { url, _ in
+                folderDisplayLabel(for: url)
+            }
+            return NativeStorageLocationInfo(
+                isCustom: true,
+                label: resolvedLabel,
+                available: true
+            )
+        } catch {
+            return NativeStorageLocationInfo(
+                isCustom: true,
+                label: fallbackLabel,
+                available: false
+            )
+        }
+    }
+
+    static func coordinatedRead<T>(at url: URL, isCustom: Bool, _ block: (URL) throws -> T) throws -> T {
+        guard isCustom else {
+            return try block(url)
+        }
+        var coordinatorError: NSError?
+        var blockResult: Result<T, Error>?
+        let coordinator = NSFileCoordinator(filePresenter: nil)
+        coordinator.coordinate(readingItemAt: url, options: [], error: &coordinatorError) { coordinatedURL in
+            blockResult = Result { try block(coordinatedURL) }
+        }
+        if let err = coordinatorError {
+            throw err
+        }
+        guard let result = blockResult else {
+            throw NSError(domain: "ColorMeStorage", code: 12, userInfo: [NSLocalizedDescriptionKey: "Coordinated read failed"])
+        }
+        return try result.get()
+    }
+
+    static func coordinatedWrite<T>(at url: URL, isCustom: Bool, _ block: (URL) throws -> T) throws -> T {
+        guard isCustom else {
+            return try block(url)
+        }
+        var coordinatorError: NSError?
+        var blockResult: Result<T, Error>?
+        let coordinator = NSFileCoordinator(filePresenter: nil)
+        coordinator.coordinate(writingItemAt: url, options: [.forReplacing], error: &coordinatorError) { coordinatedURL in
+            blockResult = Result { try block(coordinatedURL) }
+        }
+        if let err = coordinatorError {
+            throw err
+        }
+        guard let result = blockResult else {
+            throw NSError(domain: "ColorMeStorage", code: 13, userInfo: [NSLocalizedDescriptionKey: "Coordinated write failed"])
+        }
+        return try result.get()
+    }
+
+    /// Generates (or reuses) a compact sandbox-cached JPEG thumbnail for custom folders
+    /// so WKWebView can always render previews via `Capacitor.convertFileSrc` without
+    /// needing an active security-scoped bookmark during HTTP image loads.
+    static func cachedPreviewPath(for sourceURL: URL, filename: String, modifiedAtMs: Int64) -> String? {
+        guard let cacheDir = try? previewCacheDirectory() else { return nil }
+        let hash = String(format: "%08x", crc32(Data(filename.utf8)))
+        let cacheFilename = "\(hash)-\(modifiedAtMs).jpg"
+        let cacheURL = cacheDir.appendingPathComponent(cacheFilename)
+        if FileManager.default.fileExists(atPath: cacheURL.path) {
+            return cacheURL.path
+        }
+
+        guard let imgSource = CGImageSourceCreateWithURL(sourceURL as CFURL, nil) else {
+            return nil
+        }
+        return writePreviewThumbnail(from: imgSource, to: cacheURL)
+    }
+
+    static func cachedPreviewPath(forData data: Data, filename: String, modifiedAtMs: Int64) -> String? {
+        guard let cacheDir = try? previewCacheDirectory() else { return nil }
+        let hash = String(format: "%08x", crc32(Data(filename.utf8)))
+        let cacheFilename = "\(hash)-\(modifiedAtMs).jpg"
+        let cacheURL = cacheDir.appendingPathComponent(cacheFilename)
+        if FileManager.default.fileExists(atPath: cacheURL.path) {
+            return cacheURL.path
+        }
+        guard let imgSource = CGImageSourceCreateWithData(data as CFData, nil) else {
+            return nil
+        }
+        return writePreviewThumbnail(from: imgSource, to: cacheURL)
+    }
+
+    private static func writePreviewThumbnail(from imgSource: CGImageSource, to cacheURL: URL) -> String? {
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceThumbnailMaxPixelSize: 480,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+        ]
+        guard let cgThumb = CGImageSourceCreateThumbnailAtIndex(imgSource, 0, options as CFDictionary) else {
+            return nil
+        }
+        let uiImg = UIImage(cgImage: cgThumb)
+        guard let jpegData = uiImg.jpegData(compressionQuality: 0.84) else {
+            return nil
+        }
+        do {
+            try jpegData.write(to: cacheURL, options: .atomic)
+            return cacheURL.path
+        } catch {
+            return nil
+        }
+    }
+
+    static func prunePreviewCache(keepingPaths: Set<String>) {
+        guard let cacheDir = try? previewCacheDirectory(),
+              let files = try? FileManager.default.contentsOfDirectory(at: cacheDir, includingPropertiesForKeys: nil) else {
+            return
+        }
+        for file in files where !keepingPaths.contains(file.path) {
+            try? FileManager.default.removeItem(at: file)
+        }
+    }
+
+    /// Resolves any iCloud Drive file conflict versions by preserving divergent Color Me Something
+    /// artworks as sibling copies so offline edits on two devices are never silently overwritten.
+    private static func preserveUnresolvedConflicts(at url: URL, in dir: URL) {
+        guard let conflicts = NSFileVersion.unresolvedConflictVersionsOfItem(at: url), !conflicts.isEmpty else {
+            return
+        }
+        let stem = url.deletingPathExtension().lastPathComponent
+        for (idx, version) in conflicts.enumerated() {
+            let conflictURL = version.url
+            if extractEmbeddedText(at: conflictURL) != nil {
+                let suffix = String(format: "%04x", crc32(Data("\(stem)-\(idx)-\(version.modificationDate?.timeIntervalSince1970 ?? 0)".utf8)) & 0xFFFF)
+                let copyURL = dir.appendingPathComponent("\(stem)-copy-\(suffix).png")
+                if !FileManager.default.fileExists(atPath: copyURL.path) {
+                    try? coordinatedWrite(at: copyURL, isCustom: true) { coordCopy in
+                        try FileManager.default.copyItem(at: conflictURL, to: coordCopy)
+                    }
+                }
+            }
+            version.isResolved = true
+        }
+    }
+
+    static func countArtworks(in source: MigrationSourceFolder) -> Int {
+        (try? withFolderURL(bookmarkData: source.bookmarkData, isCustom: source.isCustom, persistRefreshedBookmark: false) { dir, isCustom in
+            let urls = try coordinatedRead(at: dir, isCustom: isCustom) { coordDir in
+                try FileManager.default.contentsOfDirectory(
+                    at: coordDir,
+                    includingPropertiesForKeys: [.isRegularFileKey],
+                    options: [.skipsHiddenFiles]
+                )
+            }
+            var count = 0
+            for url in urls where url.pathExtension.lowercased() == "png" {
+                if extractEmbeddedText(at: url) != nil {
+                    count += 1
+                }
+            }
+            return count
+        }) ?? 0
+    }
+
+    static func copyArtworks(from source: MigrationSourceFolder) throws -> Int {
+        try withFolderURL(bookmarkData: source.bookmarkData, isCustom: source.isCustom, persistRefreshedBookmark: false) { srcDir, srcCustom in
+            try withActiveDirectory { dstDir, dstCustom in
+                if srcDir.standardizedFileURL == dstDir.standardizedFileURL {
+                    return 0
+                }
+                let urls = try coordinatedRead(at: srcDir, isCustom: srcCustom) { coordDir in
+                    try FileManager.default.contentsOfDirectory(
+                        at: coordDir,
+                        includingPropertiesForKeys: [.isRegularFileKey],
+                        options: [.skipsHiddenFiles]
+                    )
+                }
+                var copied = 0
+                for srcURL in urls {
+                    guard srcURL.pathExtension.lowercased() == "png" else { continue }
+                    let values = try? srcURL.resourceValues(forKeys: [.isRegularFileKey])
+                    guard values?.isRegularFile != false else { continue }
+                    guard extractEmbeddedText(at: srcURL) != nil else { continue }
+                    let dstURL = dstDir.appendingPathComponent(srcURL.lastPathComponent)
+                    if FileManager.default.fileExists(atPath: dstURL.path) {
+                        continue
+                    }
+                    let data = try coordinatedRead(at: srcURL, isCustom: srcCustom) { try Data(contentsOf: $0) }
+                    try coordinatedWrite(at: dstURL, isCustom: dstCustom) { coordDst in
+                        try data.write(to: coordDst, options: .atomic)
+                    }
+                    copied += 1
+                }
+                return copied
+            }
+        }
     }
 
     static func sanitizePngFilename(_ raw: String) -> String? {
@@ -100,32 +446,81 @@ private enum NativePngStorage {
         return nil
     }
 
-    static func listPngs() throws -> [[String: Any]] {
-        let dir = try documentsDirectory()
-        let urls = try FileManager.default.contentsOfDirectory(
-            at: dir,
-            includingPropertiesForKeys: [.fileSizeKey, .contentModificationDateKey, .isRegularFileKey],
-            options: [.skipsHiddenFiles]
-        )
+    static func listPngs() throws -> (entries: [[String: Any]], pendingDownloads: Int) {
+        try withActiveDirectory { dir, isCustom in
+            let keys: Set<URLResourceKey> = [
+                .fileSizeKey,
+                .contentModificationDateKey,
+                .isRegularFileKey,
+                .ubiquitousItemDownloadingStatusKey,
+            ]
+            let urls = try coordinatedRead(at: dir, isCustom: isCustom) { coordDir in
+                try FileManager.default.contentsOfDirectory(
+                    at: coordDir,
+                    includingPropertiesForKeys: Array(keys),
+                    options: isCustom ? [] : [.skipsHiddenFiles]
+                )
+            }
 
-        var entries: [[String: Any]] = []
-        for url in urls {
-            guard url.pathExtension.lowercased() == "png" else { continue }
-            let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey, .isRegularFileKey])
-            guard values?.isRegularFile != false else { continue }
-            guard let embeddedText = extractEmbeddedText(at: url) else { continue }
+            var entries: [[String: Any]] = []
+            var pendingDownloads = 0
+            var activePreviewPaths = Set<String>()
 
-            let byteSize = values?.fileSize ?? 0
-            let modifiedAtMs = Int64(((values?.contentModificationDate ?? Date()).timeIntervalSince1970 * 1000.0).rounded())
-            entries.append([
-                "filename": url.lastPathComponent,
-                "byteSize": byteSize,
-                "modifiedAtMs": modifiedAtMs,
-                "embeddedText": embeddedText,
-                "filePath": url.path,
-            ])
+            for url in urls {
+                let name = url.lastPathComponent
+                // Detect evicted iCloud Drive stubs (.<filename>.png.icloud) and trigger automatic download
+                if isCustom && name.hasPrefix(".") && name.lowercased().hasSuffix(".png.icloud") {
+                    try? FileManager.default.startDownloadingUbiquitousItem(at: url)
+                    pendingDownloads += 1
+                    continue
+                }
+                guard !name.hasPrefix("."), url.pathExtension.lowercased() == "png" else { continue }
+
+                let values = try? url.resourceValues(forKeys: keys)
+                if isCustom, values?.ubiquitousItemDownloadingStatus == .notDownloaded {
+                    try? FileManager.default.startDownloadingUbiquitousItem(at: url)
+                    pendingDownloads += 1
+                    continue
+                }
+                guard values?.isRegularFile != false else { continue }
+
+                if isCustom {
+                    preserveUnresolvedConflicts(at: url, in: dir)
+                }
+
+                let embeddedText: String? = try? coordinatedRead(at: url, isCustom: isCustom) { coordURL in
+                    extractEmbeddedText(at: coordURL)
+                }
+                guard let validEmbedded = embeddedText else { continue }
+
+                let byteSize = values?.fileSize ?? 0
+                let modifiedAtMs = Int64(((values?.contentModificationDate ?? Date()).timeIntervalSince1970 * 1000.0).rounded())
+
+                var previewPath = url.path
+                if isCustom {
+                    let cached: String? = try? coordinatedRead(at: url, isCustom: true) { coordURL in
+                        cachedPreviewPath(for: coordURL, filename: name, modifiedAtMs: modifiedAtMs)
+                    }
+                    if let cached {
+                        previewPath = cached
+                        activePreviewPaths.insert(cached)
+                    }
+                }
+
+                entries.append([
+                    "filename": name,
+                    "byteSize": byteSize,
+                    "modifiedAtMs": modifiedAtMs,
+                    "embeddedText": validEmbedded,
+                    "filePath": previewPath,
+                ])
+            }
+
+            if isCustom {
+                prunePreviewCache(keepingPaths: activePreviewPaths)
+            }
+            return (entries, pendingDownloads)
         }
-        return entries
     }
 
     static func crc32(_ data: Data) -> UInt32 {
@@ -162,9 +557,13 @@ private enum NativePngStorage {
         withUnsafeBytes(of: &v) { data.append(contentsOf: $0) }
     }
 
-    /// Streams stored PNG files from `Documents/` directly into a standard uncompressed (STORE)
+    /// Streams stored PNG files from the active storage folder directly into a standard uncompressed (STORE)
     /// ZIP archive on disk so peak memory stays bounded to a single PNG file.
-    static func writeStoreZip(entries: [(sourceURL: URL, archiveName: String)], to destURL: URL) throws -> Int {
+    static func writeStoreZip(
+        entries: [(sourceURL: URL, archiveName: String)],
+        isCustom: Bool = false,
+        to destURL: URL
+    ) throws -> Int {
         if FileManager.default.fileExists(atPath: destURL.path) {
             try FileManager.default.removeItem(at: destURL)
         }
@@ -185,14 +584,19 @@ private enum NativePngStorage {
         var offset: UInt64 = 0
 
         for entry in entries {
-            guard let fileData = try? Data(contentsOf: entry.sourceURL), !fileData.isEmpty else {
+            let readResult: (data: Data, modDate: Date)? = try? coordinatedRead(at: entry.sourceURL, isCustom: isCustom) { coordURL in
+                let data = try Data(contentsOf: coordURL)
+                let attrs = try? FileManager.default.attributesOfItem(atPath: coordURL.path)
+                let modDate = (attrs?[.modificationDate] as? Date) ?? Date()
+                return (data, modDate)
+            }
+            guard let fileData = readResult?.data, !fileData.isEmpty else {
                 continue
             }
             guard fileData.count <= Int(UInt32.max), offset <= UInt64(UInt32.max) else {
                 continue
             }
-            let attrs = try? FileManager.default.attributesOfItem(atPath: entry.sourceURL.path)
-            let modDate = (attrs?[.modificationDate] as? Date) ?? Date()
+            let modDate = readResult?.modDate ?? Date()
             let (dosTime, dosDate) = dosDateTime(from: modDate)
             let nameData = Data(entry.archiveName.utf8)
             let checksum = crc32(fileData)
@@ -425,12 +829,47 @@ private final class NativeActionsMessageHandler: NSObject, WKScriptMessageHandle
     }
 }
 
+private final class FolderPickerDelegate: NSObject, UIDocumentPickerDelegate, UIAdaptivePresentationControllerDelegate {
+    private let onComplete: (URL?) -> Void
+    private var completed = false
+
+    init(onComplete: @escaping (URL?) -> Void) {
+        self.onComplete = onComplete
+    }
+
+    private func finish(_ url: URL?) {
+        guard !completed else { return }
+        completed = true
+        onComplete(url)
+    }
+
+    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        finish(urls.first)
+    }
+
+    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+        finish(nil)
+    }
+
+    func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
+        finish(nil)
+    }
+}
+
 private final class NativeStorageMessageHandler: NSObject, WKScriptMessageHandlerWithReply {
     weak var viewController: UIViewController?
     private let ioQueue = DispatchQueue(label: "com.colormesomething.storage", qos: .userInitiated)
+    private var activeFolderPickerDelegate: FolderPickerDelegate?
+    private var pendingMigrationSource: MigrationSourceFolder?
 
     init(viewController: UIViewController) {
         self.viewController = viewController
+        if ProcessInfo.processInfo.isiOSAppOnMac {
+            NativePngStorage.cachedDefaultStorageLabel = "On This Mac"
+        } else {
+            NativePngStorage.cachedDefaultStorageLabel =
+                UIDevice.current.userInterfaceIdiom == .pad ? "On This iPad" : "On This iPhone"
+        }
         super.init()
     }
 
@@ -446,12 +885,135 @@ private final class NativeStorageMessageHandler: NSObject, WKScriptMessageHandle
         }
 
         switch action {
+        case "getStorageLocation":
+            ioQueue.async {
+                let loc = NativePngStorage.getStorageLocation()
+                DispatchQueue.main.async {
+                    replyHandler(["location": loc.toDictionary()], nil)
+                }
+            }
+
+        case "pickStorageFolder":
+            DispatchQueue.main.async {
+                guard let vc = self.viewController else {
+                    replyHandler(nil, "View controller unavailable")
+                    return
+                }
+                let presenter = NativeActionsMessageHandler.topPresenter(from: vc)
+                let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.folder])
+                picker.allowsMultipleSelection = false
+                let delegate = FolderPickerDelegate { [weak self] pickedURL in
+                    guard let self else {
+                        replyHandler(["cancelled": true], nil)
+                        return
+                    }
+                    self.activeFolderPickerDelegate = nil
+                    guard let url = pickedURL else {
+                        replyHandler(["cancelled": true], nil)
+                        return
+                    }
+                    self.ioQueue.async {
+                        let accessed = url.startAccessingSecurityScopedResource()
+                        defer {
+                            if accessed {
+                                url.stopAccessingSecurityScopedResource()
+                            }
+                        }
+                        guard accessed else {
+                            DispatchQueue.main.async {
+                                replyHandler(nil, "Could not access the selected folder")
+                            }
+                            return
+                        }
+                        do {
+                            let prevSource = NativePngStorage.currentMigrationSource()
+                            let prevURL: URL? = try? NativePngStorage.withFolderURL(
+                                bookmarkData: prevSource.bookmarkData,
+                                isCustom: prevSource.isCustom,
+                                persistRefreshedBookmark: false
+                            ) { dir, _ in dir.standardizedFileURL }
+                            let isSameFolder = prevURL == url.standardizedFileURL
+                            let prevCount = isSameFolder ? 0 : NativePngStorage.countArtworks(in: prevSource)
+
+                            let bookmark = try url.bookmarkData()
+                            let label = NativePngStorage.folderDisplayLabel(for: url)
+                            NativePngStorage.saveCustomFolderBookmark(bookmark, label: label)
+                            self.pendingMigrationSource = prevCount > 0 ? prevSource : nil
+
+                            let loc = NativeStorageLocationInfo(isCustom: true, label: label, available: true)
+                            var payload: [String: Any] = [
+                                "cancelled": false,
+                                "location": loc.toDictionary(),
+                            ]
+                            if prevCount > 0 {
+                                payload["previousLabel"] = prevSource.label
+                                payload["previousCount"] = prevCount
+                            }
+                            DispatchQueue.main.async {
+                                replyHandler(payload, nil)
+                            }
+                        } catch {
+                            DispatchQueue.main.async {
+                                replyHandler(nil, error.localizedDescription)
+                            }
+                        }
+                    }
+                }
+                self.activeFolderPickerDelegate = delegate
+                picker.delegate = delegate
+                picker.presentationController?.delegate = delegate
+                presenter.present(picker, animated: true)
+            }
+
+        case "resetStorageFolder":
+            ioQueue.async {
+                let prevSource = NativePngStorage.currentMigrationSource()
+                let prevCount = prevSource.isCustom ? NativePngStorage.countArtworks(in: prevSource) : 0
+                NativePngStorage.clearCustomFolderBookmark()
+                self.pendingMigrationSource = prevCount > 0 ? prevSource : nil
+                let loc = NativePngStorage.getStorageLocation()
+                var payload: [String: Any] = [
+                    "location": loc.toDictionary(),
+                ]
+                if prevCount > 0 {
+                    payload["previousLabel"] = prevSource.label
+                    payload["previousCount"] = prevCount
+                }
+                DispatchQueue.main.async {
+                    replyHandler(payload, nil)
+                }
+            }
+
+        case "copyPreviousFolderPngs":
+            ioQueue.async {
+                guard let source = self.pendingMigrationSource else {
+                    DispatchQueue.main.async {
+                        replyHandler(["copied": 0], nil)
+                    }
+                    return
+                }
+                do {
+                    let copied = try NativePngStorage.copyArtworks(from: source)
+                    self.pendingMigrationSource = nil
+                    DispatchQueue.main.async {
+                        replyHandler(["copied": copied], nil)
+                    }
+                } catch {
+                    DispatchQueue.main.async {
+                        replyHandler(nil, error.localizedDescription)
+                    }
+                }
+            }
+
         case "listPngs":
             ioQueue.async {
                 do {
-                    let entries = try NativePngStorage.listPngs()
+                    let listed = try NativePngStorage.listPngs()
                     DispatchQueue.main.async {
-                        replyHandler(["entries": entries], nil)
+                        replyHandler([
+                            "entries": listed.entries,
+                            "pendingDownloads": listed.pendingDownloads,
+                        ], nil)
                     }
                 } catch {
                     DispatchQueue.main.async {
@@ -474,22 +1036,36 @@ private final class NativeStorageMessageHandler: NSObject, WKScriptMessageHandle
                     guard let data = Data(base64Encoded: base64, options: .ignoreUnknownCharacters) else {
                         throw NSError(domain: "ColorMeStorage", code: 1, userInfo: [NSLocalizedDescriptionKey: "Invalid base64 PNG data"])
                     }
-                    let dir = try NativePngStorage.documentsDirectory()
-                    let destURL = dir.appendingPathComponent(filename)
-                    try data.write(to: destURL, options: .atomic)
-                    if let oldName = replaceFilename, oldName != filename {
-                        let oldURL = dir.appendingPathComponent(oldName)
-                        if FileManager.default.fileExists(atPath: oldURL.path) {
-                            try? FileManager.default.removeItem(at: oldURL)
+                    let result: (modifiedAtMs: Int64, previewPath: String) = try NativePngStorage.withActiveDirectory { dir, isCustom in
+                        let destURL = dir.appendingPathComponent(filename)
+                        let writtenModDate: Date = try NativePngStorage.coordinatedWrite(at: destURL, isCustom: isCustom) { coordURL in
+                            try data.write(to: coordURL, options: .atomic)
+                            let vals = try? coordURL.resourceValues(forKeys: [.contentModificationDateKey])
+                            return vals?.contentModificationDate ?? Date()
                         }
+                        if let oldName = replaceFilename, oldName != filename {
+                            let oldURL = dir.appendingPathComponent(oldName)
+                            if FileManager.default.fileExists(atPath: oldURL.path) {
+                                try? NativePngStorage.coordinatedWrite(at: oldURL, isCustom: isCustom) { coordOld in
+                                    try FileManager.default.removeItem(at: coordOld)
+                                }
+                            }
+                        }
+                        let modMs = Int64((writtenModDate.timeIntervalSince1970 * 1000.0).rounded())
+                        let previewPath: String
+                        if isCustom, let cached = NativePngStorage.cachedPreviewPath(forData: data, filename: filename, modifiedAtMs: modMs) {
+                            previewPath = cached
+                        } else {
+                            previewPath = destURL.path
+                        }
+                        return (modMs, previewPath)
                     }
-                    let modifiedAtMs = Int64((Date().timeIntervalSince1970 * 1000.0).rounded())
                     DispatchQueue.main.async {
                         replyHandler([
                             "filename": filename,
                             "byteSize": data.count,
-                            "modifiedAtMs": modifiedAtMs,
-                            "filePath": destURL.path,
+                            "modifiedAtMs": result.modifiedAtMs,
+                            "filePath": result.previewPath,
                         ], nil)
                     }
                 } catch {
@@ -507,9 +1083,12 @@ private final class NativeStorageMessageHandler: NSObject, WKScriptMessageHandle
             }
             ioQueue.async {
                 do {
-                    let dir = try NativePngStorage.documentsDirectory()
-                    let url = dir.appendingPathComponent(filename)
-                    let data = try Data(contentsOf: url)
+                    let data = try NativePngStorage.withActiveDirectory { dir, isCustom in
+                        let url = dir.appendingPathComponent(filename)
+                        return try NativePngStorage.coordinatedRead(at: url, isCustom: isCustom) { coordURL in
+                            try Data(contentsOf: coordURL)
+                        }
+                    }
                     let base64 = data.base64EncodedString()
                     DispatchQueue.main.async {
                         replyHandler([
@@ -533,10 +1112,13 @@ private final class NativeStorageMessageHandler: NSObject, WKScriptMessageHandle
             }
             ioQueue.async {
                 do {
-                    let dir = try NativePngStorage.documentsDirectory()
-                    let url = dir.appendingPathComponent(filename)
-                    if FileManager.default.fileExists(atPath: url.path) {
-                        try FileManager.default.removeItem(at: url)
+                    try NativePngStorage.withActiveDirectory { dir, isCustom in
+                        let url = dir.appendingPathComponent(filename)
+                        if FileManager.default.fileExists(atPath: url.path) {
+                            try NativePngStorage.coordinatedWrite(at: url, isCustom: isCustom) { coordURL in
+                                try FileManager.default.removeItem(at: coordURL)
+                            }
+                        }
                     }
                     DispatchQueue.main.async {
                         replyHandler(["ok": true], nil)
@@ -562,16 +1144,20 @@ private final class NativeStorageMessageHandler: NSObject, WKScriptMessageHandle
             let anchorY = (body["anchorY"] as? NSNumber)?.doubleValue
             ioQueue.async {
                 do {
-                    let dir = try NativePngStorage.documentsDirectory()
-                    let srcURL = dir.appendingPathComponent(filename)
-                    let tempDir = FileManager.default.temporaryDirectory
-                        .appendingPathComponent("ColorMeSomethingShare", isDirectory: true)
-                    try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
-                    let shareURL = tempDir.appendingPathComponent(exportName)
-                    if FileManager.default.fileExists(atPath: shareURL.path) {
-                        try FileManager.default.removeItem(at: shareURL)
+                    let shareURL = try NativePngStorage.withActiveDirectory { dir, isCustom in
+                        let srcURL = dir.appendingPathComponent(filename)
+                        let tempDir = FileManager.default.temporaryDirectory
+                            .appendingPathComponent("ColorMeSomethingShare", isDirectory: true)
+                        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+                        let dstURL = tempDir.appendingPathComponent(exportName)
+                        if FileManager.default.fileExists(atPath: dstURL.path) {
+                            try FileManager.default.removeItem(at: dstURL)
+                        }
+                        try NativePngStorage.coordinatedRead(at: srcURL, isCustom: isCustom) { coordSrc in
+                            try FileManager.default.copyItem(at: coordSrc, to: dstURL)
+                        }
+                        return dstURL
                     }
-                    try FileManager.default.copyItem(at: srcURL, to: shareURL)
                     DispatchQueue.main.async {
                         guard let vc = self.viewController else {
                             replyHandler(nil, "View controller unavailable")
@@ -602,32 +1188,34 @@ private final class NativeStorageMessageHandler: NSObject, WKScriptMessageHandle
             let anchorY = (body["anchorY"] as? NSNumber)?.doubleValue
             ioQueue.async {
                 do {
-                    let dir = try NativePngStorage.documentsDirectory()
-                    var pairs: [(sourceURL: URL, archiveName: String)] = []
-                    for item in rawEntries {
-                        guard let rawName = item["filename"] as? String,
-                              let safeName = NativePngStorage.sanitizePngFilename(rawName) else {
-                            continue
+                    let zipResult: (url: URL, count: Int) = try NativePngStorage.withActiveDirectory { dir, isCustom in
+                        var pairs: [(sourceURL: URL, archiveName: String)] = []
+                        for item in rawEntries {
+                            guard let rawName = item["filename"] as? String,
+                                  let safeName = NativePngStorage.sanitizePngFilename(rawName) else {
+                                continue
+                            }
+                            let archiveName = NativePngStorage.sanitizeExportFilename(
+                                (item["archiveName"] as? String) ?? safeName,
+                                fallback: safeName
+                            )
+                            let srcURL = dir.appendingPathComponent(safeName)
+                            if FileManager.default.fileExists(atPath: srcURL.path) {
+                                pairs.append((srcURL, archiveName))
+                            }
                         }
-                        let archiveName = NativePngStorage.sanitizeExportFilename(
-                            (item["archiveName"] as? String) ?? safeName,
-                            fallback: safeName
-                        )
-                        let srcURL = dir.appendingPathComponent(safeName)
-                        if FileManager.default.fileExists(atPath: srcURL.path) {
-                            pairs.append((srcURL, archiveName))
+                        guard !pairs.isEmpty else {
+                            throw NSError(domain: "ColorMeStorage", code: 2, userInfo: [NSLocalizedDescriptionKey: "No PNG files found to archive"])
                         }
-                    }
-                    guard !pairs.isEmpty else {
-                        throw NSError(domain: "ColorMeStorage", code: 2, userInfo: [NSLocalizedDescriptionKey: "No PNG files found to archive"])
-                    }
-                    let tempDir = FileManager.default.temporaryDirectory
-                        .appendingPathComponent("ColorMeSomethingShare", isDirectory: true)
-                    try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
-                    let zipURL = tempDir.appendingPathComponent(zipFilename)
-                    let count = try NativePngStorage.writeStoreZip(entries: pairs, to: zipURL)
-                    guard count > 0 else {
-                        throw NSError(domain: "ColorMeStorage", code: 3, userInfo: [NSLocalizedDescriptionKey: "ZIP archive was empty"])
+                        let tempDir = FileManager.default.temporaryDirectory
+                            .appendingPathComponent("ColorMeSomethingShare", isDirectory: true)
+                        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+                        let zipURL = tempDir.appendingPathComponent(zipFilename)
+                        let count = try NativePngStorage.writeStoreZip(entries: pairs, isCustom: isCustom, to: zipURL)
+                        guard count > 0 else {
+                            throw NSError(domain: "ColorMeStorage", code: 3, userInfo: [NSLocalizedDescriptionKey: "ZIP archive was empty"])
+                        }
+                        return (zipURL, count)
                     }
                     DispatchQueue.main.async {
                         guard let vc = self.viewController else {
@@ -635,12 +1223,12 @@ private final class NativeStorageMessageHandler: NSObject, WKScriptMessageHandle
                             return
                         }
                         NativeActionsMessageHandler.presentShareFileURL(
-                            zipURL,
+                            zipResult.url,
                             from: vc,
                             anchorX: anchorX,
                             anchorY: anchorY
                         )
-                        replyHandler(["status": "shared", "count": count], nil)
+                        replyHandler(["status": "shared", "count": zipResult.count], nil)
                     }
                 } catch {
                     DispatchQueue.main.async {

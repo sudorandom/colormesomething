@@ -915,6 +915,10 @@ export async function loadArtwork(id: string): Promise<SavedArtwork | null> {
   return pngArt;
 }
 
+export async function listPendingJournalArtworks(): Promise<SavedArtworkListItem[]> {
+  return listJournalArtworks().catch(() => []);
+}
+
 export async function listArtworks(): Promise<SavedArtworkListItem[]> {
   const [pngEntries, journalEntries] = await Promise.all([
     listStoredPngArtworks().catch(() => [] as StoredPngArtwork[]),

@@ -1,3 +1,5 @@
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { create } from '@bufbuild/protobuf';
 import {
@@ -106,7 +108,21 @@ import {
   simplifyStrokePoints,
   unpackStrokePoints,
 } from '../strokeCompression';
-import { buildCanonicalPngFilename } from '../pngStore';
+import {
+  buildCanonicalPngFilename,
+  clearKnownPngFilenameIndex,
+  copyPreviousStorageFolderPngs,
+  deleteStoredPngById,
+  didLastNativeListFail,
+  disambiguateDuplicateArtworkIds,
+  getLastPendingCloudDownloads,
+  getNativeStorageLocation,
+  listStoredPngArtworks,
+  normalizeNativeStorageLocation,
+  pickNativeStorageFolder,
+  resetNativeStorageFolder,
+  writeStoredPngArtwork,
+} from '../pngStore';
 import { createZipArchive, extractZipArchive, isZipBytes } from '../zipArchive';
 import { resolveTheme } from '../theme';
 import {
@@ -135,6 +151,7 @@ import {
   computeCollagePagePose,
   computeFridgeCollageLayout,
   computeTrimmedArtworkRect,
+  GalleryModal,
 } from '../../components/GalleryModal';
 import {
   anchorFromDragCenter,
@@ -160,6 +177,7 @@ import {
   decodeArtwork,
   decodeArtworkJson,
   decodeBackupBytes,
+  deflateBytes,
   encodeArchive,
   encodeArchiveGzippedJson,
   encodeArchiveJson,
@@ -169,6 +187,7 @@ import {
   extractArtworkUsedColors,
   isGzipBytes,
   isJournalNewerThanPng,
+  listArtworks,
   MAX_ARTWORK_TITLE_LENGTH,
   mergeStoredPngsAndJournal,
   normalizeArtworkTitle,
@@ -4465,5 +4484,397 @@ describe('Compact stroke compression, delta packing, and legacy PNG compatibilit
 
     const markerRaw = stabilizeStrokePoint(prevPt, 0.502, 0.504, StrokeTool.MARKER, 1000, 1000, 40);
     expect(markerRaw).toEqual({ x: 0.502, y: 0.504 });
+  });
+
+  it('normalizes native storage locations and bridges folder pick/reset/copy/pending downloads', async () => {
+    expect(normalizeNativeStorageLocation(null)).toEqual({
+      isCustom: false,
+      label: 'On This Device',
+      available: true,
+    });
+    expect(
+      normalizeNativeStorageLocation({
+        isCustom: true,
+        label: '  iCloud Drive / Drawings  ',
+        available: false,
+        pendingDownloads: 3.8,
+      }),
+    ).toEqual({
+      isCustom: true,
+      label: 'iCloud Drive / Drawings',
+      available: false,
+      pendingDownloads: 3,
+    });
+    expect(
+      normalizeNativeStorageLocation({
+        isCustom: true,
+        label: '',
+        available: true,
+        pendingDownloads: 0,
+      }),
+    ).toEqual({
+      isCustom: true,
+      label: 'Custom Folder',
+      available: true,
+    });
+
+    // Web (no native bridge): all native folder helpers return null / 0 gracefully
+    expect(await getNativeStorageLocation()).toBeNull();
+    expect(await pickNativeStorageFolder()).toBeNull();
+    expect(await resetNativeStorageFolder()).toBeNull();
+    expect(await copyPreviousStorageFolderPngs()).toBe(0);
+
+    // Mock iOS WKWebView colorMeStorage bridge
+    const sentMessages: unknown[] = [];
+    const globalWithWin = globalThis as unknown as {
+      window?: {
+        webkit?: {
+          messageHandlers?: {
+            colorMeStorage?: { postMessage: (body: unknown) => Promise<unknown> };
+          };
+        };
+      };
+    };
+    const prevWindow = globalWithWin.window;
+    const mockHandler = {
+      postMessage: async (body: unknown) => {
+        sentMessages.push(body);
+        const action = (body as { action?: string }).action;
+        if (action === 'getStorageLocation') {
+          return { location: { isCustom: false, label: 'On My iPad', available: true } };
+        }
+        if (action === 'pickStorageFolder') {
+          return {
+            cancelled: false,
+            location: { isCustom: true, label: 'iCloud Drive', available: true },
+            previousLabel: 'On My iPad',
+            previousCount: 4,
+          };
+        }
+        if (action === 'copyPreviousFolderPngs') {
+          return { copied: 4 };
+        }
+        if (action === 'resetStorageFolder') {
+          return {
+            location: { isCustom: false, label: 'On My iPad', available: true },
+            previousLabel: 'iCloud Drive',
+            previousCount: 2,
+          };
+        }
+        if (action === 'listPngs') {
+          return { entries: [], pendingDownloads: 5 };
+        }
+        return {};
+      },
+    };
+    globalWithWin.window = {
+      webkit: { messageHandlers: { colorMeStorage: mockHandler } },
+    };
+
+    try {
+      clearKnownPngFilenameIndex();
+      expect(await getNativeStorageLocation()).toEqual({
+        isCustom: false,
+        label: 'On My iPad',
+        available: true,
+      });
+
+      const picked = await pickNativeStorageFolder({ x: 120, y: 80 });
+      expect(picked).toEqual({
+        cancelled: false,
+        location: { isCustom: true, label: 'iCloud Drive', available: true },
+        previousLabel: 'On My iPad',
+        previousCount: 4,
+      });
+      expect(sentMessages.at(-1)).toEqual({
+        action: 'pickStorageFolder',
+        anchorX: 120,
+        anchorY: 80,
+      });
+
+      expect(await copyPreviousStorageFolderPngs()).toBe(4);
+
+      const reset = await resetNativeStorageFolder();
+      expect(reset).toEqual({
+        location: { isCustom: false, label: 'On My iPad', available: true },
+        previousLabel: 'iCloud Drive',
+        previousCount: 2,
+      });
+
+      const listed = await listStoredPngArtworks();
+      expect(listed).toEqual([]);
+      expect(getLastPendingCloudDownloads()).toBe(5);
+      expect(didLastNativeListFail()).toBe(false);
+    } finally {
+      globalWithWin.window = prevWindow;
+    }
+  });
+
+  it('disambiguates iCloud conflict copy PNGs, recovers from unavailable folders, and clears filename cache on folder switch', async () => {
+    const baseArt = createNewArtwork({ sheetId: 'butterfly', sheetTitle: 'Butterfly' });
+    const olderArt = create(SavedArtworkSchema, {
+      ...baseArt,
+      updatedAtMs: 1000n,
+    });
+    const newerArt = create(SavedArtworkSchema, {
+      ...baseArt,
+      updatedAtMs: 2000n,
+    });
+
+    const encodeZtxt = async (art: typeof baseArt) => {
+      const pbBytes = encodeArtwork(art);
+      const magic = new TextEncoder().encode('pb2:');
+      const framed = new Uint8Array(magic.length + pbBytes.length);
+      framed.set(magic, 0);
+      framed.set(pbBytes, magic.length);
+      return `ztxtb64:${uint8ArrayToBase64(await deflateBytes(framed))}`;
+    };
+
+    const olderZtxt = await encodeZtxt(olderArt);
+    const newerZtxt = await encodeZtxt(newerArt);
+
+    // Direct disambiguation check: canonical keeps ID, conflict copy gets deterministic derived ID + (Copy)
+    const direct = disambiguateDuplicateArtworkIds([
+      {
+        filename: 'butterfly-copy-9f2a.png',
+        artwork: olderArt,
+        byteSize: 1200,
+        modifiedAtMs: 1000,
+      },
+      {
+        filename: 'butterfly-orig.png',
+        artwork: newerArt,
+        byteSize: 1400,
+        modifiedAtMs: 2000,
+      },
+    ]);
+    expect(direct).toHaveLength(2);
+    expect(direct[0].filename).toBe('butterfly-orig.png');
+    expect(direct[0].artwork.id).toBe(baseArt.id);
+    expect(direct[0].artwork.sheetTitle).toBe('Butterfly');
+    expect(direct[1].filename).toBe('butterfly-copy-9f2a.png');
+    expect(direct[1].artwork.id).not.toBe(baseArt.id);
+    expect(direct[1].artwork.id).toContain('-copy-');
+    expect(direct[1].artwork.sheetTitle).toBe('Butterfly (Copy)');
+
+    // End-to-end native storage mock: conflict editing, deletion, folder unavailability, and switch vs cancel
+    let folderAvailable = true;
+    let cancelNextPick = true;
+    const writtenCalls: Array<{ filename: string; replaceFilename?: string }> = [];
+    const deletedFilenames: string[] = [];
+
+    const globalWithWin = globalThis as unknown as {
+      window?: {
+        webkit?: {
+          messageHandlers?: {
+            colorMeStorage?: { postMessage: (body: unknown) => Promise<unknown> };
+          };
+        };
+      };
+    };
+    const prevWindow = globalWithWin.window;
+    globalWithWin.window = {
+      webkit: {
+        messageHandlers: {
+          colorMeStorage: {
+            postMessage: async (body: unknown) => {
+              const req = body as Record<string, unknown>;
+              if (req.action === 'listPngs') {
+                if (!folderAvailable) {
+                  throw new Error('Selected storage folder could not be found.');
+                }
+                return {
+                  entries: [
+                    {
+                      filename: 'My Custom Butterfly.png',
+                      byteSize: 1400,
+                      modifiedAtMs: 2000,
+                      embeddedText: newerZtxt,
+                    },
+                    {
+                      filename: 'My Custom Butterfly-copy-1a2b.png',
+                      byteSize: 1200,
+                      modifiedAtMs: 1000,
+                      embeddedText: olderZtxt,
+                    },
+                  ],
+                  pendingDownloads: 0,
+                };
+              }
+              if (req.action === 'writePng') {
+                writtenCalls.push({
+                  filename: String(req.filename),
+                  replaceFilename:
+                    typeof req.replaceFilename === 'string' ? req.replaceFilename : undefined,
+                });
+                return {
+                  filename: String(req.filename),
+                  byteSize: 1500,
+                  modifiedAtMs: 3000,
+                };
+              }
+              if (req.action === 'deletePng') {
+                deletedFilenames.push(String(req.filename));
+                return { ok: true };
+              }
+              if (req.action === 'pickStorageFolder') {
+                if (cancelNextPick) return { cancelled: true };
+                return {
+                  cancelled: false,
+                  location: { isCustom: true, label: 'Family iCloud', available: true },
+                  previousLabel: 'On This iPad',
+                  previousCount: 2,
+                };
+              }
+              return {};
+            },
+          },
+        },
+      },
+    };
+
+    try {
+      clearKnownPngFilenameIndex();
+      const listed = await listStoredPngArtworks();
+      expect(listed).toHaveLength(2);
+      const primary = listed.find((i) => i.filename === 'My Custom Butterfly.png')!;
+      const conflictCopy = listed.find((i) => i.filename === 'My Custom Butterfly-copy-1a2b.png')!;
+      expect(primary.artwork.id).toBe(baseArt.id);
+      expect(conflictCopy.artwork.id).not.toBe(baseArt.id);
+
+      // Editing the conflict copy writes back to the conflict copy's filename, never clobbering primary
+      const dummyPng = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+      await writeStoredPngArtwork(conflictCopy.artwork, dummyPng);
+      expect(writtenCalls.at(-1)?.filename).toBe('My Custom Butterfly-copy-1a2b.png');
+
+      // Deleting the conflict copy removes only the conflict copy
+      await deleteStoredPngById(conflictCopy.artwork.id);
+      expect(deletedFilenames).toEqual(['My Custom Butterfly-copy-1a2b.png']);
+
+      // Cancelling folder picker keeps the known custom filename for primary intact
+      const cancelled = await pickNativeStorageFolder();
+      expect(cancelled?.cancelled).toBe(true);
+      await writeStoredPngArtwork(primary.artwork, dummyPng);
+      expect(writtenCalls.at(-1)?.filename).toBe('My Custom Butterfly.png');
+
+      // Switching to a new folder clears stale filename cache so primary writes with a canonical filename
+      cancelNextPick = false;
+      const switched = await pickNativeStorageFolder();
+      expect(switched?.cancelled).toBe(false);
+      await writeStoredPngArtwork(primary.artwork, dummyPng);
+      expect(writtenCalls.at(-1)?.filename).toBe(buildCanonicalPngFilename(primary.artwork));
+
+      // Unavailable folder sets didLastNativeListFail() and listArtworks() stays crash-free
+      folderAvailable = false;
+      await expect(listStoredPngArtworks()).rejects.toThrow();
+      expect(didLastNativeListFail()).toBe(true);
+      const fallbackItems = await listArtworks();
+      expect(Array.isArray(fallbackItems)).toBe(true);
+
+      // Recovery clears didLastNativeListFail()
+      folderAvailable = true;
+      const recovered = await listStoredPngArtworks();
+      expect(recovered).toHaveLength(2);
+      expect(didLastNativeListFail()).toBe(false);
+    } finally {
+      globalWithWin.window = prevWindow;
+    }
+  });
+
+  it('renders My Book storage folder controls only on native and shows sync, unavailable, and migration banners', () => {
+    const noop = () => {};
+    const noopAsync = async () => {};
+    const baseProps = {
+      viewState: {
+        tab: 'saved' as const,
+        category: 'all' as const,
+        searchQuery: '',
+        scrollTop: 0,
+        savedLayout: 'grid' as const,
+      },
+      onChangeViewState: noop,
+      savedArtworks: [],
+      savedArtworksLoaded: true,
+      savedCountHint: 0,
+      customCategories: [],
+      activeArtworkId: '',
+      onSelectSheet: noop,
+      onDownloadSheet: noopAsync,
+      onStartBlankPage: noop,
+      onSelectSaved: noop,
+      onDownloadSaved: noopAsync,
+      onRenameSaved: noopAsync,
+      onDeleteSaved: noop,
+      onUploadCustomSheet: noop,
+      onSaveCustomCategory: noopAsync,
+      onDeleteCustomCategory: noopAsync,
+      onExportArchive: noop,
+      onImportArchive: noop,
+      onCacheThumbnail: noop,
+      onClose: noop,
+    };
+
+    // 1. Web: no storageLocation -> standard text, no native folder pill or banners
+    const webHtml = renderToStaticMarkup(React.createElement(GalleryModal, baseProps));
+    expect(webHtml).toContain('Saved on this device.');
+    expect(webHtml).not.toContain('storage-folder-pill');
+    expect(webHtml).not.toContain('storage-banner');
+
+    // 2. Native default folder: shows pill with label, no refresh button or banners
+    const defaultNativeHtml = renderToStaticMarkup(
+      React.createElement(GalleryModal, {
+        ...baseProps,
+        storageLocation: { isCustom: false, label: 'On This iPad', available: true },
+        onPickStorageFolder: noop,
+        onRefreshStorage: noop,
+      }),
+    );
+    expect(defaultNativeHtml).toContain('storage-folder-pill');
+    expect(defaultNativeHtml).toContain('On This iPad');
+    expect(defaultNativeHtml).not.toContain('storage-refresh-btn');
+    expect(defaultNativeHtml).not.toContain('storage-banner');
+
+    // 3. Native custom folder with pending iCloud downloads + migration prompt
+    const customSyncHtml = renderToStaticMarkup(
+      React.createElement(GalleryModal, {
+        ...baseProps,
+        storageLocation: {
+          isCustom: true,
+          label: 'iCloud Drive',
+          available: true,
+          pendingDownloads: 3,
+        },
+        pendingFolderMigration: {
+          previousLabel: 'On This iPad',
+          previousCount: 5,
+          targetLabel: 'iCloud Drive',
+        },
+        onPickStorageFolder: noop,
+        onResetStorageFolder: noop,
+        onCopyPreviousFolder: noop,
+        onDismissFolderMigration: noop,
+        onRefreshStorage: noop,
+      }),
+    );
+    expect(customSyncHtml).toContain('iCloud Drive');
+    expect(customSyncHtml).toContain('storage-refresh-btn');
+    expect(customSyncHtml).toContain('Downloading 3 from iCloud...');
+    expect(customSyncHtml).toContain('Copy 5 drawings from');
+    expect(customSyncHtml).toContain('Copy Drawings');
+    expect(customSyncHtml).toContain('Keep Separate');
+
+    // 4. Unavailable custom folder warning banner
+    const unavailableHtml = renderToStaticMarkup(
+      React.createElement(GalleryModal, {
+        ...baseProps,
+        storageLocation: { isCustom: true, label: 'USB Drive', available: false },
+        onPickStorageFolder: noop,
+        onResetStorageFolder: noop,
+      }),
+    );
+    expect(unavailableHtml).toContain('storage-banner-warn');
+    expect(unavailableHtml).toContain('USB Drive');
+    expect(unavailableHtml).toContain('Reconnect Folder...');
+    expect(unavailableHtml).toContain('Use Default Storage');
   });
 });

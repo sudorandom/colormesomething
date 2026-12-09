@@ -1,14 +1,19 @@
 import { Capacitor } from '@capacitor/core';
-import type { SavedArtwork } from '../gen/coloring/v1/artwork_pb';
+import { create } from '@bufbuild/protobuf';
+import { SavedArtworkSchema, type SavedArtwork } from '../gen/coloring/v1/artwork_pb';
 import {
   getAndroidNativeStoragePlugin,
   type NativeStorageListEntry,
+  type NativeStorageLocation,
   type NativeStorageReadResult,
   type NativeStorageWriteResult,
+  type PickStorageFolderResult,
   type PopoverAnchor,
+  type ResetStorageFolderResult,
 } from './nativeBridge';
 import {
   base64ToUint8Array,
+  crc32,
   decodeEmbeddedArtworkText,
   decodeEmbeddedArtworkZtxt,
   estimateEmbeddedChunkBytesFromText,
@@ -91,6 +96,8 @@ const MAX_CACHED_PNG_FILENAMES = 256;
 
 const knownFilenameByArtworkId = new Map<string, string>();
 let knownFilenameIndexHydrated = false;
+let lastPendingCloudDownloads = 0;
+let lastNativeListFailed = false;
 const objectUrlCache = new Map<string, { modifiedAtMs: number; byteSize: number; url: string }>();
 const decodedPngCache = new Map<
   string,
@@ -160,6 +167,234 @@ function forgetKnownPngFilename(artworkId: string): void {
   hydrateKnownFilenameIndex();
   if (!knownFilenameByArtworkId.delete(artworkId)) return;
   flushKnownFilenameIndex();
+}
+
+export function clearKnownPngFilenameIndex(): void {
+  knownFilenameByArtworkId.clear();
+  knownFilenameIndexHydrated = true;
+  if (typeof localStorage === 'undefined') return;
+  try {
+    localStorage.removeItem(PNG_FILENAME_INDEX_KEY);
+  } catch {
+    // Ignore storage removal errors
+  }
+}
+
+export function getLastPendingCloudDownloads(): number {
+  return lastPendingCloudDownloads;
+}
+
+export function didLastNativeListFail(): boolean {
+  return lastNativeListFailed;
+}
+
+/**
+ * When two distinct PNG files in the same folder embed the same `artwork.id`
+ * (for example an iCloud Drive offline conflict copy or a file duplicated in Files),
+ * keep the primary file on the original ID and assign a deterministic copy ID to
+ * the secondary file so both drawings stay visible and editable independently.
+ */
+export function disambiguateDuplicateArtworkIds(
+  items: readonly StoredPngArtwork[],
+): StoredPngArtwork[] {
+  const byId = new Map<string, StoredPngArtwork[]>();
+  for (const item of items) {
+    const list = byId.get(item.artwork.id);
+    if (list) list.push(item);
+    else byId.set(item.artwork.id, [item]);
+  }
+
+  let hasDuplicates = false;
+  for (const group of byId.values()) {
+    if (group.length > 1) {
+      hasDuplicates = true;
+      break;
+    }
+  }
+  if (!hasDuplicates) return [...items];
+
+  const isCopyName = (name: string) => /-copy-[0-9a-f]{4,}\.png$/i.test(name);
+  const usedIds = new Set<string>();
+  const out: StoredPngArtwork[] = [];
+
+  for (const group of byId.values()) {
+    if (group.length === 1) {
+      usedIds.add(group[0].artwork.id);
+      out.push(group[0]);
+      continue;
+    }
+    const sorted = [...group].sort((a, b) => {
+      const aCopy = isCopyName(a.filename) ? 1 : 0;
+      const bCopy = isCopyName(b.filename) ? 1 : 0;
+      if (aCopy !== bCopy) return aCopy - bCopy;
+      if (a.artwork.updatedAtMs !== b.artwork.updatedAtMs) {
+        return a.artwork.updatedAtMs > b.artwork.updatedAtMs ? -1 : 1;
+      }
+      return a.filename.localeCompare(b.filename);
+    });
+
+    sorted.forEach((item, index) => {
+      if (index === 0 && !usedIds.has(item.artwork.id)) {
+        usedIds.add(item.artwork.id);
+        out.push(item);
+        return;
+      }
+      const hashHex = crc32(new TextEncoder().encode(item.filename))
+        .toString(16)
+        .padStart(8, '0');
+      let nextId = `${item.artwork.id}-copy-${hashHex}`;
+      let suffix = 2;
+      while (usedIds.has(nextId)) {
+        nextId = `${item.artwork.id}-copy-${hashHex}-${suffix}`;
+        suffix += 1;
+      }
+      usedIds.add(nextId);
+      const baseTitle = item.artwork.sheetTitle || 'Drawing';
+      const nextTitle = /\(Copy\)$/i.test(baseTitle) ? baseTitle : `${baseTitle} (Copy)`;
+      const disambiguatedArtwork = create(SavedArtworkSchema, {
+        ...item.artwork,
+        id: nextId,
+        sheetTitle: nextTitle,
+      });
+      out.push({
+        ...item,
+        artwork: disambiguatedArtwork,
+      });
+    });
+  }
+
+  return out;
+}
+
+export function normalizeNativeStorageLocation(raw: unknown): NativeStorageLocation {
+  const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const isCustom = Boolean(obj.isCustom);
+  const label =
+    typeof obj.label === 'string' && obj.label.trim().length > 0
+      ? obj.label.trim()
+      : isCustom
+        ? 'Custom Folder'
+        : 'On This Device';
+  const available = typeof obj.available === 'boolean' ? obj.available : true;
+  const pendingDownloads =
+    typeof obj.pendingDownloads === 'number' && Number.isFinite(obj.pendingDownloads) && obj.pendingDownloads > 0
+      ? Math.floor(obj.pendingDownloads)
+      : 0;
+  return {
+    isCustom,
+    label,
+    available,
+    ...(pendingDownloads > 0 ? { pendingDownloads } : {}),
+  };
+}
+
+export async function getNativeStorageLocation(): Promise<NativeStorageLocation | null> {
+  const native = getNativeStorageHandler();
+  if (native) {
+    const reply = (await native.postMessage({ action: 'getStorageLocation' })) as {
+      location?: unknown;
+    };
+    return normalizeNativeStorageLocation(reply?.location);
+  }
+
+  const androidPlugin = getAndroidNativeStoragePlugin();
+  if (androidPlugin) {
+    const reply = await androidPlugin.getStorageLocation();
+    return normalizeNativeStorageLocation(reply?.location);
+  }
+
+  return null;
+}
+
+export async function pickNativeStorageFolder(anchor?: PopoverAnchor): Promise<PickStorageFolderResult | null> {
+  const native = getNativeStorageHandler();
+  if (native) {
+    const reply = (await native.postMessage({
+      action: 'pickStorageFolder',
+      anchorX: anchor?.x,
+      anchorY: anchor?.y,
+    })) as {
+      cancelled?: boolean;
+      location?: unknown;
+      previousLabel?: string;
+      previousCount?: number;
+    };
+    if (reply?.cancelled) {
+      return { cancelled: true };
+    }
+    clearKnownPngFilenameIndex();
+    return {
+      cancelled: false,
+      location: normalizeNativeStorageLocation(reply?.location),
+      previousLabel: typeof reply?.previousLabel === 'string' ? reply.previousLabel : undefined,
+      previousCount: typeof reply?.previousCount === 'number' ? reply.previousCount : 0,
+    };
+  }
+
+  const androidPlugin = getAndroidNativeStoragePlugin();
+  if (androidPlugin) {
+    const reply = await androidPlugin.pickStorageFolder();
+    if (reply?.cancelled) {
+      return { cancelled: true };
+    }
+    clearKnownPngFilenameIndex();
+    return {
+      cancelled: false,
+      location: normalizeNativeStorageLocation(reply?.location),
+      previousLabel: typeof reply?.previousLabel === 'string' ? reply.previousLabel : undefined,
+      previousCount: typeof reply?.previousCount === 'number' ? reply.previousCount : 0,
+    };
+  }
+
+  return null;
+}
+
+export async function resetNativeStorageFolder(): Promise<ResetStorageFolderResult | null> {
+  const native = getNativeStorageHandler();
+  if (native) {
+    const reply = (await native.postMessage({ action: 'resetStorageFolder' })) as {
+      location?: unknown;
+      previousLabel?: string;
+      previousCount?: number;
+    };
+    clearKnownPngFilenameIndex();
+    return {
+      location: normalizeNativeStorageLocation(reply?.location),
+      previousLabel: typeof reply?.previousLabel === 'string' ? reply.previousLabel : undefined,
+      previousCount: typeof reply?.previousCount === 'number' ? reply.previousCount : 0,
+    };
+  }
+
+  const androidPlugin = getAndroidNativeStoragePlugin();
+  if (androidPlugin) {
+    const reply = await androidPlugin.resetStorageFolder();
+    clearKnownPngFilenameIndex();
+    return {
+      location: normalizeNativeStorageLocation(reply?.location),
+      previousLabel: typeof reply?.previousLabel === 'string' ? reply.previousLabel : undefined,
+      previousCount: typeof reply?.previousCount === 'number' ? reply.previousCount : 0,
+    };
+  }
+
+  return null;
+}
+
+export async function copyPreviousStorageFolderPngs(): Promise<number> {
+  const native = getNativeStorageHandler();
+  if (native) {
+    const reply = (await native.postMessage({ action: 'copyPreviousFolderPngs' })) as {
+      copied?: number;
+    };
+    return typeof reply?.copied === 'number' && Number.isFinite(reply.copied) ? Math.max(0, Math.floor(reply.copied)) : 0;
+  }
+
+  const androidPlugin = getAndroidNativeStoragePlugin();
+  if (androidPlugin) {
+    const reply = await androidPlugin.copyPreviousFolderPngs();
+    return typeof reply?.copied === 'number' && Number.isFinite(reply.copied) ? Math.max(0, Math.floor(reply.copied)) : 0;
+  }
+
+  return 0;
 }
 
 function getNativeStorageHandler(): NativeStorageReplyHandler | null {
@@ -615,20 +850,33 @@ export async function listStoredPngArtworks(): Promise<StoredPngArtwork[]> {
   const native = getNativeStorageHandler();
   const androidPlugin = !native ? getAndroidNativeStoragePlugin() : null;
   if (native || androidPlugin) {
-    const reply = native
-      ? ((await native.postMessage({ action: 'listPngs' })) as { entries?: NativeListEntry[] })
-      : await androidPlugin!.listPngs();
+    let reply: { entries?: NativeListEntry[]; pendingDownloads?: number };
+    try {
+      reply = native
+        ? ((await native.postMessage({ action: 'listPngs' })) as {
+            entries?: NativeListEntry[];
+            pendingDownloads?: number;
+          })
+        : await androidPlugin!.listPngs();
+      lastNativeListFailed = false;
+    } catch (err) {
+      lastNativeListFailed = true;
+      throw err;
+    }
+    lastPendingCloudDownloads =
+      typeof reply?.pendingDownloads === 'number' && Number.isFinite(reply.pendingDownloads) && reply.pendingDownloads > 0
+        ? Math.floor(reply.pendingDownloads)
+        : 0;
     const rawEntries = Array.isArray(reply?.entries) ? reply.entries : [];
-    const results: StoredPngArtwork[] = [];
+    const decoded: StoredPngArtwork[] = [];
     for (const entry of rawEntries) {
       if (!entry.embeddedText) continue;
       try {
         const artwork = await decodeEmbeddedArtworkText(entry.embeddedText);
         if (!artwork) continue;
-        rememberKnownPngFilename(artwork.id, entry.filename, false);
         const metadataByteSize = estimateEmbeddedChunkBytesFromText(entry.embeddedText);
         const imageByteSize = Math.max(0, entry.byteSize - metadataByteSize);
-        results.push({
+        decoded.push({
           filename: entry.filename,
           artwork,
           byteSize: entry.byteSize,
@@ -641,6 +889,10 @@ export async function listStoredPngArtworks(): Promise<StoredPngArtwork[]> {
       } catch {
         // Skip unreadable PNG metadata gracefully
       }
+    }
+    const results = disambiguateDuplicateArtworkIds(decoded);
+    for (const item of results) {
+      rememberKnownPngFilename(item.artwork.id, item.filename, false);
     }
     flushKnownFilenameIndex();
     return results;

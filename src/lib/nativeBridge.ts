@@ -28,8 +28,32 @@ export interface NativeStorageReadResult {
   base64: string;
 }
 
+export interface NativeStorageLocation {
+  isCustom: boolean;
+  label: string;
+  available: boolean;
+  pendingDownloads?: number;
+}
+
+export interface PickStorageFolderResult {
+  cancelled: boolean;
+  location?: NativeStorageLocation;
+  previousLabel?: string;
+  previousCount?: number;
+}
+
+export interface ResetStorageFolderResult {
+  location: NativeStorageLocation;
+  previousLabel?: string;
+  previousCount?: number;
+}
+
 export interface ColorMeStorageCapacitorPlugin {
-  listPngs: () => Promise<{ entries?: NativeStorageListEntry[] }>;
+  getStorageLocation: () => Promise<{ location?: NativeStorageLocation }>;
+  pickStorageFolder: () => Promise<PickStorageFolderResult>;
+  resetStorageFolder: () => Promise<ResetStorageFolderResult>;
+  copyPreviousFolderPngs: () => Promise<{ copied?: number }>;
+  listPngs: () => Promise<{ entries?: NativeStorageListEntry[]; pendingDownloads?: number }>;
   writePng: (options: {
     filename: string;
     base64: string;

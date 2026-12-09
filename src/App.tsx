@@ -68,6 +68,7 @@ import {
   printImageNatively,
   shareFileIfSupported,
   sharePngIfSupported,
+  type NativeStorageLocation,
   type PopoverAnchor,
 } from './lib/nativeBridge';
 import { parseAppRoute, pushAppRoute, type AppRoute } from './lib/appRoutes';
@@ -121,9 +122,15 @@ import {
   type CustomCategorySheet,
 } from './lib/customPacks';
 import {
+  copyPreviousStorageFolderPngs,
+  didLastNativeListFail,
   exportStoredBookZipNatively,
+  getLastPendingCloudDownloads,
+  getNativeStorageLocation,
   isNativePngStorageAvailable,
+  pickNativeStorageFolder,
   readStoredPngByFilename,
+  resetNativeStorageFolder,
   shareStoredPngNatively,
 } from './lib/pngStore';
 import {
@@ -387,6 +394,17 @@ export function App() {
   const [savedCountHint, setSavedCountHint] = useState<number | undefined>(() =>
     readSavedCountHint(),
   );
+  const [storageLocation, setStorageLocation] = useState<NativeStorageLocation | null>(null);
+  const storageLocationRef = useRef<NativeStorageLocation | null>(null);
+  storageLocationRef.current = storageLocation;
+  const [pendingFolderMigration, setPendingFolderMigration] = useState<{
+    previousLabel: string;
+    previousCount: number;
+    targetLabel: string;
+  } | null>(null);
+  const [storageBusy, setStorageBusy] = useState<boolean>(false);
+  const migrationInFlightRef = useRef<boolean>(false);
+  const cloudPollAttemptsRef = useRef<number>(0);
   const [customCategories, setCustomCategories] = useState<CustomCategory[]>([]);
 
   // Studio modes & Apple Notes per-tool memory
@@ -707,6 +725,23 @@ export function App() {
     return subscribeAppErrors(showErrorToast);
   }, [showErrorToast]);
 
+  const refreshStorageLocation = useCallback(async () => {
+    if (!isNativePngStorageAvailable()) return null;
+    try {
+      const loc = await getNativeStorageLocation();
+      if (!loc) return null;
+      const pendingDownloads = loc.pendingDownloads ?? getLastPendingCloudDownloads();
+      const merged: NativeStorageLocation = {
+        ...loc,
+        ...(pendingDownloads > 0 ? { pendingDownloads } : {}),
+      };
+      setStorageLocation(merged);
+      return merged;
+    } catch {
+      return null;
+    }
+  }, []);
+
   const refreshSavedList = useCallback(async () => {
     try {
       const items = await listArtworks();
@@ -733,13 +768,31 @@ export function App() {
       });
       setSavedCountHint(items.length);
       writeSavedCountHint(items.length);
+      if (isNativePngStorageAvailable()) {
+        if (didLastNativeListFail()) {
+          void refreshStorageLocation();
+        } else {
+          const pending = getLastPendingCloudDownloads();
+          setStorageLocation((prev) => {
+            if (!prev) return prev;
+            const prevPending = prev.pendingDownloads ?? 0;
+            if (prevPending === pending) return prev;
+            return {
+              isCustom: prev.isCustom,
+              label: prev.label,
+              available: prev.available,
+              ...(pending > 0 ? { pendingDownloads: pending } : {}),
+            };
+          });
+        }
+      }
       return items;
     } catch {
       return [];
     } finally {
       setSavedArtworksLoaded(true);
     }
-  }, []);
+  }, [refreshStorageLocation]);
 
   const resolveBaseSvgForSheet = useCallback(
     async (sheetId: string, cats: CustomCategory[] = customCategoriesRef.current): Promise<string | undefined> => {
@@ -862,35 +915,41 @@ export function App() {
       cats: CustomCategory[],
       isStillActive: () => boolean,
     ) => {
+      if (migrationInFlightRef.current) return;
       const pending = items.filter((item) => item.needsPngSync);
       if (pending.length === 0) return;
 
-      // Let startup & initial canvas reveal settle before migrating legacy/journal records to PNGs
-      await new Promise((resolve) => window.setTimeout(resolve, 900));
-      while (isStillActive() && canvasRef.current?.isRenderActive()) {
-        await new Promise((resolve) => window.setTimeout(resolve, 400));
-      }
-      if (!isStillActive()) return;
-
-      let anyMigrated = false;
-      for (const item of pending) {
-        if (!isStillActive()) return;
-        try {
-          const { artwork: enriched, pngBytes } = await renderArtworkToEmbeddedPngBytes(
-            item.artwork,
-            cats,
-          );
-          if (!isStillActive()) return;
-          await saveArtworkPngFile(enriched, pngBytes);
-          anyMigrated = true;
-        } catch {
-          // Keep journal record intact if sheet/render temporarily fails
+      migrationInFlightRef.current = true;
+      try {
+        // Let startup & initial canvas reveal settle before migrating legacy/journal records to PNGs
+        await new Promise((resolve) => window.setTimeout(resolve, 900));
+        while (isStillActive() && canvasRef.current?.isRenderActive()) {
+          await new Promise((resolve) => window.setTimeout(resolve, 400));
         }
-        await new Promise((resolve) => window.setTimeout(resolve, 80));
-      }
+        if (!isStillActive()) return;
 
-      if (anyMigrated && isStillActive()) {
-        await refreshSavedList();
+        let anyMigrated = false;
+        for (const item of pending) {
+          if (!isStillActive()) return;
+          try {
+            const { artwork: enriched, pngBytes } = await renderArtworkToEmbeddedPngBytes(
+              item.artwork,
+              cats,
+            );
+            if (!isStillActive()) return;
+            await saveArtworkPngFile(enriched, pngBytes);
+            anyMigrated = true;
+          } catch {
+            // Keep journal record intact if sheet/render temporarily fails
+          }
+          await new Promise((resolve) => window.setTimeout(resolve, 80));
+        }
+
+        if (anyMigrated && isStillActive()) {
+          await refreshSavedList();
+        }
+      } finally {
+        migrationInFlightRef.current = false;
       }
     },
     [renderArtworkToEmbeddedPngBytes, refreshSavedList],
@@ -1367,9 +1426,12 @@ export function App() {
         }
       } catch {
         // Keep the fast IndexedDB journal intact so nothing is lost; migration retries later
+        if (isNativePngStorageAvailable()) {
+          void refreshStorageLocation();
+        }
       }
     },
-    [attachBaseSvgForPersistence, renderArtworkToEmbeddedPngBytes],
+    [attachBaseSvgForPersistence, renderArtworkToEmbeddedPngBytes, refreshStorageLocation],
   );
 
   const flushPendingSave = useCallback(
@@ -1458,12 +1520,49 @@ export function App() {
   persistArtworkRef.current = persistArtwork;
 
   useEffect(() => {
+    void refreshStorageLocation();
+  }, [refreshStorageLocation]);
+
+  useEffect(() => {
+    const pending = storageLocation?.pendingDownloads ?? 0;
+    if (pending <= 0) {
+      cloudPollAttemptsRef.current = 0;
+      return;
+    }
+    let cancelled = false;
+    let timerId: number | null = null;
+    const scheduleNext = () => {
+      if (cancelled || cloudPollAttemptsRef.current >= 8) return;
+      timerId = window.setTimeout(() => {
+        if (cancelled) return;
+        cloudPollAttemptsRef.current += 1;
+        void refreshSavedList().finally(() => {
+          if (!cancelled && (storageLocationRef.current?.pendingDownloads ?? 0) > 0) {
+            scheduleNext();
+          }
+        });
+      }, 2500);
+    };
+    scheduleNext();
+    return () => {
+      cancelled = true;
+      if (timerId !== null) window.clearTimeout(timerId);
+    };
+  }, [storageLocation?.pendingDownloads, refreshSavedList]);
+
+  useEffect(() => {
     const onVisibilityChange = () => {
       if (document.visibilityState === 'hidden') {
         void flushPendingSave({ includePng: true });
       } else if (document.visibilityState === 'visible') {
-        // Pick up any PNG files added or removed via iPadOS Files app / Finder while backgrounded
-        void refreshSavedList();
+        // Pick up any PNG files added or removed via Files app / cloud folder while backgrounded
+        void (async () => {
+          const loc = await refreshStorageLocation();
+          const items = await refreshSavedList();
+          if (loc?.available !== false && items.some((it) => it.needsPngSync)) {
+            void migratePendingArtworksToPng(items, customCategoriesRef.current, () => true);
+          }
+        })();
       }
     };
     const onPageHide = () => {
@@ -1475,7 +1574,108 @@ export function App() {
       document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('pagehide', onPageHide);
     };
-  }, [flushPendingSave, refreshSavedList]);
+  }, [flushPendingSave, refreshSavedList, refreshStorageLocation, migratePendingArtworksToPng]);
+
+  const handlePickStorageFolder = useCallback(
+    async (anchor?: PopoverAnchor) => {
+      if (!isNativePngStorageAvailable() || storageBusy) return;
+      setStorageBusy(true);
+      try {
+        await flushPendingSave({ includePng: true });
+        const result = await pickNativeStorageFolder(anchor);
+        if (!result || result.cancelled || !result.location) return;
+        cloudPollAttemptsRef.current = 0;
+        setStorageLocation(result.location);
+        if (result.previousLabel && (result.previousCount ?? 0) > 0) {
+          setPendingFolderMigration({
+            previousLabel: result.previousLabel,
+            previousCount: result.previousCount ?? 0,
+            targetLabel: result.location.label,
+          });
+        } else {
+          setPendingFolderMigration(null);
+        }
+        const items = await refreshSavedList();
+        showToast(`Storage folder: ${result.location.label}`);
+        if (result.location.available && items.some((it) => it.needsPngSync)) {
+          void migratePendingArtworksToPng(items, customCategoriesRef.current, () => true);
+        }
+      } catch (err) {
+        reportAppError('Couldn\u2019t open folder picker', err);
+      } finally {
+        setStorageBusy(false);
+      }
+    },
+    [storageBusy, flushPendingSave, refreshSavedList, showToast, migratePendingArtworksToPng],
+  );
+
+  const handleResetStorageFolder = useCallback(async () => {
+    if (!isNativePngStorageAvailable() || storageBusy) return;
+    setStorageBusy(true);
+    try {
+      await flushPendingSave({ includePng: true });
+      const result = await resetNativeStorageFolder();
+      if (!result) return;
+      cloudPollAttemptsRef.current = 0;
+      setStorageLocation(result.location);
+      if (result.previousLabel && (result.previousCount ?? 0) > 0) {
+        setPendingFolderMigration({
+          previousLabel: result.previousLabel,
+          previousCount: result.previousCount ?? 0,
+          targetLabel: result.location.label,
+        });
+      } else {
+        setPendingFolderMigration(null);
+      }
+      const items = await refreshSavedList();
+      showToast(`Using ${result.location.label}`);
+      if (result.location.available && items.some((it) => it.needsPngSync)) {
+        void migratePendingArtworksToPng(items, customCategoriesRef.current, () => true);
+      }
+    } catch (err) {
+      reportAppError('Couldn\u2019t reset storage folder', err);
+    } finally {
+      setStorageBusy(false);
+    }
+  }, [storageBusy, flushPendingSave, refreshSavedList, showToast, migratePendingArtworksToPng]);
+
+  const handleCopyPreviousFolder = useCallback(async () => {
+    if (!isNativePngStorageAvailable() || storageBusy) return;
+    setStorageBusy(true);
+    try {
+      const copied = await copyPreviousStorageFolderPngs();
+      setPendingFolderMigration(null);
+      await refreshSavedList();
+      if (copied > 0) {
+        showToast(`Copied ${copied} ${copied === 1 ? 'drawing' : 'drawings'}`);
+      } else {
+        showToast('All drawings are already in this folder');
+      }
+    } catch (err) {
+      reportAppError('Couldn\u2019t copy drawings to the new folder', err);
+    } finally {
+      setStorageBusy(false);
+    }
+  }, [storageBusy, refreshSavedList, showToast]);
+
+  const handleDismissFolderMigration = useCallback(() => {
+    setPendingFolderMigration(null);
+  }, []);
+
+  const handleRefreshStorage = useCallback(async () => {
+    if (!isNativePngStorageAvailable() || storageBusy) return;
+    setStorageBusy(true);
+    try {
+      cloudPollAttemptsRef.current = 0;
+      const loc = await refreshStorageLocation();
+      const items = await refreshSavedList();
+      if (loc?.available !== false && items.some((it) => it.needsPngSync)) {
+        void migratePendingArtworksToPng(items, customCategoriesRef.current, () => true);
+      }
+    } finally {
+      setStorageBusy(false);
+    }
+  }, [storageBusy, refreshStorageLocation, refreshSavedList, migratePendingArtworksToPng]);
 
   const handleCacheThumbnail = useCallback(
     (id: string, thumbnailKey: string, thumbnailDataUrl: string) => {
@@ -4903,6 +5103,14 @@ export function App() {
           onExportArchive={handleExportArchive}
           onImportArchive={handleImportArchive}
           onCacheThumbnail={handleCacheThumbnail}
+          storageLocation={storageLocation}
+          pendingFolderMigration={pendingFolderMigration}
+          storageBusy={storageBusy}
+          onPickStorageFolder={handlePickStorageFolder}
+          onResetStorageFolder={handleResetStorageFolder}
+          onCopyPreviousFolder={handleCopyPreviousFolder}
+          onDismissFolderMigration={handleDismissFolderMigration}
+          onRefreshStorage={handleRefreshStorage}
           onClose={closeGallery}
         />
       )}
