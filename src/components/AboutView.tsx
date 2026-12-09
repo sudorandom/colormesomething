@@ -8,6 +8,7 @@ import {
   Sparkles,
   Trash2,
 } from 'lucide-react';
+import { formatAppVersionDisplay } from '../lib/appVersion';
 import { reportAppError } from '../lib/errorReporter';
 import { clearAllWebAppData, isWebBrowserRuntime } from '../lib/webDataReset';
 
@@ -26,6 +27,7 @@ export const AboutView: React.FC<AboutViewProps> = ({
 }) => {
   const bodyRef = useRef<HTMLDivElement>(null);
   const isWeb = isWebBrowserRuntime();
+  const versionInfo = formatAppVersionDisplay();
   const [confirmingReset, setConfirmingReset] = useState(false);
   const [resetAcknowledged, setResetAcknowledged] = useState(false);
   const [clearingData, setClearingData] = useState(false);
@@ -115,7 +117,24 @@ export const AboutView: React.FC<AboutViewProps> = ({
           <section className="about-hero">
             <img src="/icon-192.png" alt="Color Me Something app icon" className="about-hero-icon" />
             <div className="about-hero-text">
-              <h2 className="about-hero-title">Color Me Something</h2>
+              <div className="about-hero-heading">
+                <h2 className="about-hero-title">Color Me Something</h2>
+                {versionInfo.commitUrl ? (
+                  <a
+                    href={versionInfo.commitUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="about-version-badge"
+                    title={`View commit ${versionInfo.commit} on GitHub`}
+                  >
+                    <code>{versionInfo.label}</code>
+                  </a>
+                ) : (
+                  <span className="about-version-badge">
+                    <code>{versionInfo.label}</code>
+                  </span>
+                )}
+              </div>
               <p className="about-hero-subtitle">
                 A simple, free, offline coloring and drawing app built for kids and families.
               </p>

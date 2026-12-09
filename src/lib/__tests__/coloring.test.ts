@@ -34,6 +34,7 @@ import {
   suggestComplementaryColors,
 } from '../color';
 import { formatAppRouteUrl, parseAppRoute } from '../appRoutes';
+import { formatAppVersionDisplay } from '../appVersion';
 import {
   ACTIVE_SHEET_MIN_OPS,
   resetReportedActiveSheetsForTests,
@@ -4143,5 +4144,59 @@ describe('Compact stroke compression, delta packing, and legacy PNG compatibilit
         delete (globalThis as unknown as { ImageData?: unknown }).ImageData;
       }
     }
+  });
+
+  it('formats app version, store build number, and commit hash cleanly across tag, describe, and CI builds', () => {
+    expect(formatAppVersionDisplay('v1.0.1-81-g5c00e60', '5c00e60', '1.0.1', null)).toEqual({
+      label: 'v1.0.1-81-g5c00e60',
+      commit: '5c00e60',
+      commitUrl: 'https://github.com/sudorandom/colormesomething/commit/5c00e60',
+      buildNumber: null,
+    });
+
+    expect(formatAppVersionDisplay('v1.0.2', '5c00e60', '1.0.2', null)).toEqual({
+      label: 'v1.0.2 (5c00e60)',
+      commit: '5c00e60',
+      commitUrl: 'https://github.com/sudorandom/colormesomething/commit/5c00e60',
+      buildNumber: null,
+    });
+
+    expect(formatAppVersionDisplay('5c00e60', '5c00e60', '1.0.1', null)).toEqual({
+      label: 'v1.0.1 (5c00e60)',
+      commit: '5c00e60',
+      commitUrl: 'https://github.com/sudorandom/colormesomething/commit/5c00e60',
+      buildNumber: null,
+    });
+
+    // Store CI shallow clone with shared APP_BUILD_NUMBER
+    expect(formatAppVersionDisplay('5c00e60', '5c00e60', '1.0.1', '481')).toEqual({
+      label: 'v1.0.1 (481) · 5c00e60',
+      commit: '5c00e60',
+      commitUrl: 'https://github.com/sudorandom/colormesomething/commit/5c00e60',
+      buildNumber: '481',
+    });
+
+    // Tagged release with shared APP_BUILD_NUMBER
+    expect(formatAppVersionDisplay('v1.0.2', '5c00e60', '1.0.2', '481')).toEqual({
+      label: 'v1.0.2 (481) · 5c00e60',
+      commit: '5c00e60',
+      commitUrl: 'https://github.com/sudorandom/colormesomething/commit/5c00e60',
+      buildNumber: '481',
+    });
+
+    // Local full git checkout with APP_BUILD_NUMBER
+    expect(formatAppVersionDisplay('v1.0.1-81-g5c00e60', '5c00e60', '1.0.1', '481')).toEqual({
+      label: 'v1.0.1-81-g5c00e60 · build 481',
+      commit: '5c00e60',
+      commitUrl: 'https://github.com/sudorandom/colormesomething/commit/5c00e60',
+      buildNumber: '481',
+    });
+
+    expect(formatAppVersionDisplay('dev', null, null, null)).toEqual({
+      label: 'dev',
+      commit: null,
+      commitUrl: null,
+      buildNumber: null,
+    });
   });
 });

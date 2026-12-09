@@ -1,8 +1,53 @@
 import { execSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { loadExternalCatalogs } from './scripts/fetch-catalogs.mjs';
 import { generateProjectSitemapXml } from './scripts/sitemap.mjs';
+
+function resolveEnvCommitSha(): string {
+  const envSha =
+    process.env.WORKERS_CI_COMMIT_SHA ||
+    process.env.CF_PAGES_COMMIT_SHA ||
+    process.env.GITHUB_SHA ||
+    process.env.COMMIT_SHA;
+  return envSha ? envSha.trim().slice(0, 7) : '';
+}
+
+function resolvePackageVersion(): string {
+  try {
+    const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as {
+      version?: string;
+    };
+    if (typeof pkg.version === 'string' && pkg.version.trim().length > 0) {
+      return pkg.version.trim();
+    }
+  } catch {
+    // Fallback to npm env var
+  }
+  return process.env.npm_package_version || '';
+}
+
+function resolveAppCommit(): string {
+  try {
+    const shortSha = execSync('git rev-parse --short HEAD', {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim();
+    if (shortSha) return shortSha;
+  } catch {
+    // Fallback for environments without git metadata
+  }
+  return resolveEnvCommitSha();
+}
+
+function resolveAppBuildNumber(): string {
+  const envBuild = process.env.APP_BUILD_NUMBER?.trim();
+  if (envBuild && /^\d+$/.test(envBuild)) {
+    return envBuild;
+  }
+  return '';
+}
 
 function resolveAppVersion(): string {
   try {
@@ -14,13 +59,9 @@ function resolveAppVersion(): string {
   } catch {
     // Fallback for environments without git metadata
   }
-  const envSha =
-    process.env.WORKERS_CI_COMMIT_SHA ||
-    process.env.CF_PAGES_COMMIT_SHA ||
-    process.env.GITHUB_SHA ||
-    process.env.COMMIT_SHA;
-  if (envSha) return envSha.slice(0, 7);
-  return process.env.npm_package_version || 'dev';
+  const envSha = resolveEnvCommitSha();
+  if (envSha) return envSha;
+  return resolvePackageVersion() || 'dev';
 }
 
 const VIRTUAL_CATALOGS_ID = 'virtual:external-catalogs';
@@ -99,6 +140,9 @@ export default defineConfig(({ mode }) => {
     ],
     define: {
       __APP_VERSION__: JSON.stringify(resolveAppVersion()),
+      __APP_COMMIT__: JSON.stringify(resolveAppCommit()),
+      __APP_PACKAGE_VERSION__: JSON.stringify(resolvePackageVersion()),
+      __APP_BUILD_NUMBER__: JSON.stringify(resolveAppBuildNumber()),
       __INCLUDE_POKEMON__: JSON.stringify(includePokemon),
       __ENABLE_WEB_ANALYTICS__: JSON.stringify(!isStoreBuild),
     },
