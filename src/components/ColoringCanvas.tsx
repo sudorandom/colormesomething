@@ -2024,7 +2024,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
 
       const scratchEl = scratchCanvasRef.current;
       const isEraser = freehandTool === StrokeTool.ERASER;
-      const compositeOp = getStrokeCompositeOperation(freehandTool, opacity);
+      const compositeOp = getStrokeCompositeOperation(freehandTool, opacity, color);
       const usesLiveComposite = compositeOp === 'destination-out' || compositeOp === 'multiply';
       let clipRegion: FloodFillResult | null = null;
       let clipMaskCanvas: RenderCanvas2D | null = null;
@@ -2672,7 +2672,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           engine.finishLiveCompositeStroke();
         } else {
           // Instant GPU commit: stamp scratchCanvas onto paintCanvas once (zero re-render lag!)
-          engine.commitLiveScratchStroke(active.tool, active.opacity);
+          engine.commitLiveScratchStroke(active.tool, active.opacity, active.color);
         }
 
         const op = createStrokeOp({

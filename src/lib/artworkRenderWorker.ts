@@ -163,7 +163,7 @@ function applyWorkerOperation(
         }
       }
     }
-    compositeScratchStroke(pCtx, sCanvas, sCtx, op.tool, op.opacity, width, height);
+    compositeScratchStroke(pCtx, sCanvas, sCtx, op.tool, op.opacity, width, height, op.color);
     return true;
   }
 

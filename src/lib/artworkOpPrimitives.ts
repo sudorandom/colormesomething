@@ -1,4 +1,5 @@
 import { StrokeTool } from '../gen/coloring/v1/artwork_pb';
+import { hexToRgb } from './color';
 import {
   clampOpOpacity,
   computeDynamicFloodFill,
@@ -15,18 +16,30 @@ export type RenderContext2D = CanvasRenderingContext2D | OffscreenCanvasRenderin
 /** Translucent Marker strokes below this opacity composite with `multiply` so overlapping layers blend optically and preserve ink lines. */
 export const MARKER_MULTIPLY_MAX_OPACITY = 0.95;
 
+/** Minimum RGB channel threshold above which a Marker color is near-white and uses `source-over` so it tints/lightens instead of disappearing in `multiply`. */
+export const MARKER_MULTIPLY_NEAR_WHITE_MIN_RGB = 228;
+
 /**
  * Returns the Canvas 2D composite operation for a committed or live stroke.
  * - Eraser uses `destination-out`.
- * - Translucent Marker (`opacity < 0.95`) uses `multiply` like an alcohol marker/highlighter.
+ * - Translucent Marker (`opacity < 0.95`) uses `multiply` like an alcohol marker/highlighter,
+ *   except for white and near-white colors (`min(r,g,b) >= 228`) which stay `source-over`
+ *   so white marker can lighten/highlight over darker paint instead of multiplying by 1.0.
  * - Opaque Marker (`>= 0.95`) and other brushes use `source-over`.
  */
 export function getStrokeCompositeOperation(
   tool: StrokeTool,
   opacity: number,
+  color?: string,
 ): GlobalCompositeOperation {
   if (tool === StrokeTool.ERASER) return 'destination-out';
   if (tool === StrokeTool.MARKER && clampOpOpacity(opacity) < MARKER_MULTIPLY_MAX_OPACITY) {
+    if (color) {
+      const { r, g, b } = hexToRgb(color);
+      if (Math.min(r, g, b) >= MARKER_MULTIPLY_NEAR_WHITE_MIN_RGB) {
+        return 'source-over';
+      }
+    }
     return 'multiply';
   }
   return 'source-over';
@@ -244,9 +257,10 @@ export function compositeScratchStroke(
   opacity: number,
   width: number,
   height: number,
+  color?: string,
 ): void {
   paintCtx.save();
-  paintCtx.globalCompositeOperation = getStrokeCompositeOperation(tool, opacity);
+  paintCtx.globalCompositeOperation = getStrokeCompositeOperation(tool, opacity, color);
   paintCtx.globalAlpha = clampOpOpacity(opacity);
   paintCtx.drawImage(scratchCanvas, 0, 0);
   paintCtx.restore();

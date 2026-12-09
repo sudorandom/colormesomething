@@ -381,7 +381,7 @@ export class ArtworkEngine {
    * Commits an already-drawn live stroke on `scratchCanvas` directly onto `paintCanvas` in a
    * single GPU drawImage call (zero re-rendering on pointerup).
    */
-  commitLiveScratchStroke(tool: StrokeTool, opacity: number): void {
+  commitLiveScratchStroke(tool: StrokeTool, opacity: number, color?: string): void {
     const { width, height } = this.lineArt;
     this.prepareInteractiveCommit(this.paintCanvas);
     compositeScratchStroke(
@@ -392,6 +392,7 @@ export class ArtworkEngine {
       opacity,
       width,
       height,
+      color,
     );
     this.hasNonPureMaskPaint = true;
     this.finishInteractiveCommit();
@@ -484,6 +485,7 @@ export class ArtworkEngine {
         stroke.opacity,
         width,
         height,
+        stroke.color,
       );
 
       this.hasNonPureMaskPaint = true;

@@ -4359,12 +4359,16 @@ describe('Compact stroke compression, delta packing, and legacy PNG compatibilit
   });
 
   it('uses multiply blend for translucent Marker, clips Stay Inside Lines strokes, and stabilizes Ink Pen and Pencil', () => {
-    // 1. Marker multiply threshold: translucent layers blend optically; opaque marker stays source-over
-    expect(getStrokeCompositeOperation(StrokeTool.MARKER, 0.75)).toBe('multiply');
+    // 1. Marker multiply threshold: translucent tinted layers blend optically; white/near-white and opaque marker stay source-over
+    expect(getStrokeCompositeOperation(StrokeTool.MARKER, 0.75, '#FEF08A')).toBe('multiply');
+    expect(getStrokeCompositeOperation(StrokeTool.MARKER, 0.75, '#EF4444')).toBe('multiply');
+    expect(getStrokeCompositeOperation(StrokeTool.MARKER, 0.75, '#FFFFFF')).toBe('source-over');
+    expect(getStrokeCompositeOperation(StrokeTool.MARKER, 0.75, '#E5E5EA')).toBe('source-over');
     expect(getStrokeCompositeOperation(StrokeTool.MARKER, MARKER_MULTIPLY_MAX_OPACITY - 0.01)).toBe(
       'multiply',
     );
-    expect(getStrokeCompositeOperation(StrokeTool.MARKER, 1)).toBe('source-over');
+    expect(getStrokeCompositeOperation(StrokeTool.MARKER, 1, '#EF4444')).toBe('source-over');
+    expect(getStrokeCompositeOperation(StrokeTool.MARKER, 1, '#FFFFFF')).toBe('source-over');
     expect(getStrokeCompositeOperation(StrokeTool.ERASER, 0.5)).toBe('destination-out');
     expect(getStrokeCompositeOperation(StrokeTool.PEN, 0.6)).toBe('source-over');
     expect(getStrokeCompositeOperation(StrokeTool.PENCIL, 0.6)).toBe('source-over');
