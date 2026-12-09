@@ -212,6 +212,7 @@ interface ActiveStrokeVoice {
   freqWander: number;
   gainWander: number;
   rateWander: number;
+  lastUpdateAt: number;
 }
 
 /**
@@ -612,6 +613,7 @@ class InstrumentSoundEngine {
       freqWander: 0,
       gainWander: 0,
       rateWander: 0,
+      lastUpdateAt: 0,
     };
   }
 
@@ -628,6 +630,12 @@ class InstrumentSoundEngine {
     }
 
     const now = ctx.currentTime;
+    // Throttle AudioParam automation to ~32Hz (matching the 18-30ms smoothing constants)
+    // so long 240Hz Apple Pencil strokes do not enqueue thousands of CoreAudio events.
+    if (voice.lastUpdateAt > 0 && now - voice.lastUpdateAt < 0.03) {
+      return;
+    }
+    voice.lastUpdateAt = now;
     const rawSpeed = Math.max(0, speedPxPerSec);
     // Track acceleration bursts (e.g. quick scribbling or direction changes)
     const speedDelta = Math.max(0, rawSpeed - voice.smoothedSpeed);

@@ -248,7 +248,7 @@ function collectPencilDabGrains(
 ) {
   // Pure paper-tooth graphite texture: cohesive inner core + textured dry-paper rim.
   // Avoids any flat translucent stroke tube (no round-cap vertex beads, no butt-cap bend notches).
-  const grains = Math.max(10, Math.min(36, Math.floor(radius * (3.6 + t * 1.1))));
+  const grains = Math.max(9, Math.min(28, Math.floor(radius * (2.9 + t * 0.9))));
   const aspectY = 1 - t * 0.45;
   const maxReach = 0.94;
   const hasAzimuth = typeof azimuthRad === 'number' && Number.isFinite(azimuthRad);
@@ -268,7 +268,7 @@ function collectPencilDabGrains(
     const deposit = tooth * (0.7 + p * 0.48) * edgeFade * (1 - t * 0.16);
     if (deposit < (inCore ? 0.14 : 0.24)) continue;
 
-    const grainSize = Math.max(0.85, Math.min(2.1, (0.85 + rng() * 0.7) * Math.min(1.4, 0.75 + radius * 0.05)));
+    const grainSize = Math.max(0.92, Math.min(2.2, (0.92 + rng() * 0.72) * Math.min(1.4, 0.78 + radius * 0.05)));
     const bucketIdx = deposit > 0.64 ? 3 : deposit > 0.42 ? 2 : deposit > 0.26 ? 1 : 0;
     const half = grainSize * 0.5;
     pencilGrainBuckets[bucketIdx].push(gx - half, gy - half, grainSize);
@@ -367,7 +367,7 @@ function drawPencilSegment(
   const dist = Math.hypot(dx, dy);
   if (!Number.isFinite(dist)) return;
   const avgR = (sr0 + sr1) * 0.5;
-  const step = Math.max(0.85, avgR * 0.24);
+  const step = Math.max(1.0, avgR * 0.28);
   const steps = Math.max(1, Math.min(MAX_PENCIL_SEGMENT_STEPS, Math.ceil(dist / step)));
 
   if (dist < 0.35) {

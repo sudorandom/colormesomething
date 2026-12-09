@@ -135,6 +135,8 @@ interface ActiveStrokeState {
   lastDrawnIndex: number;
   straightAnchorIndex: number | null;
   quickShapeSnapped: boolean;
+  quickShapeDisqualified: boolean;
+  pathLengthPx: number;
   needsFullRedraw: boolean;
   clipRegion: FloodFillResult | null;
   clipMaskCanvas: RenderCanvas2D | null;
@@ -192,12 +194,10 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
     const brushCursorRef = useRef<HTMLDivElement>(null);
     const brushCursorVisibleRef = useRef(false);
     const brushCursorPosRef = useRef<{ x: number; y: number } | null>(null);
-    // 4 GPU-composited stacked canvases: paint (committed), scratch (active stroke), predict (1-2 frame tip), line (outlines/guide)
+    const brushCursorNibTwistRef = useRef<string>('0.0deg');
+    // 3 GPU-composited stacked canvases: paint (committed), scratch (active stroke), line (outlines/guide)
     const paintCanvasRef = useRef<HTMLCanvasElement>(null);
     const scratchCanvasRef = useRef<HTMLCanvasElement>(null);
-    const predictCanvasRef = useRef<HTMLCanvasElement>(null);
-    const predictCtxRef = useRef<CanvasRenderingContext2D | null>(null);
-    const predictDirtyRectRef = useRef<{ x: number; y: number; w: number; h: number } | null>(null);
     const lineCanvasRef = useRef<HTMLCanvasElement>(null);
     const stageRectRef = useRef<{ left: number; top: number; width: number; height: number } | null>(
       null,
@@ -1356,23 +1356,12 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       quickShapeStillAnchorRef.current = null;
     }, []);
 
-    const clearPredictedStroke = useCallback(() => {
-      const dirty = predictDirtyRectRef.current;
-      if (!dirty) return;
-      predictDirtyRectRef.current = null;
-      const ctx = predictCtxRef.current;
-      if (ctx) {
-        ctx.clearRect(dirty.x, dirty.y, dirty.w, dirty.h);
-      }
-    }, []);
-
     useEffect(() => {
       return () => {
         clearTouchEyedropperTimer();
         clearQuickShapeTimer();
-        clearPredictedStroke();
       };
-    }, [clearTouchEyedropperTimer, clearQuickShapeTimer, clearPredictedStroke]);
+    }, [clearTouchEyedropperTimer, clearQuickShapeTimer]);
 
     const resetTouchGestures = useCallback(() => {
       clearTouchEyedropperTimer();
@@ -1391,7 +1380,6 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
 
     const cancelActiveStroke = useCallback(() => {
       clearQuickShapeTimer();
-      clearPredictedStroke();
       instrumentSound.endStroke();
       const engine = engineRef.current;
       if (strokeRafRef.current !== null) {
@@ -1408,7 +1396,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           engine.scratchCtx.clearRect(0, 0, engine.lineArt.width, engine.lineArt.height);
         }
       }
-    }, [clearQuickShapeTimer, clearPredictedStroke]);
+    }, [clearQuickShapeTimer]);
 
     // Non-passive Safari gesture, touchmove, and trackpad-pinch wheel listeners so iPadOS/iOS Safari
     // never hijacks 2-finger pinch-to-zoom or cancels our touch pointers.
@@ -1721,18 +1709,24 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         const x = native.clientX - rect.left;
         const y = native.clientY - rect.top;
         brushCursorPosRef.current = { x, y };
-        brushCursorVisibleRef.current = true;
         el.style.transform = `translate3d(${x}px, ${y}px, 0)`;
-        const hasBarrelTwist =
-          native.pointerType === 'pen' && Number.isFinite(native.twist) && native.twist > 0;
-        const viewRotDeg = (viewRef.current.rotation * 180) / Math.PI;
-        // When Apple Pencil Pro reports barrel roll, screen angle is INK_NIB_ANGLE + rawTwist;
-        // otherwise it follows the rotated canvas at INK_NIB_ANGLE + viewRotDeg.
-        const nibTwistDelta = hasBarrelTwist ? native.twist - viewRotDeg : 0;
-        el.style.setProperty('--nib-twist', `${nibTwistDelta.toFixed(1)}deg`);
-        el.style.opacity = '1';
+        if (freehandTool === StrokeTool.PEN) {
+          const hasBarrelTwist =
+            native.pointerType === 'pen' && Number.isFinite(native.twist) && native.twist > 0;
+          const viewRotDeg = (viewRef.current.rotation * 180) / Math.PI;
+          const nibTwistDelta = hasBarrelTwist ? native.twist - viewRotDeg : 0;
+          const nextTwist = `${nibTwistDelta.toFixed(1)}deg`;
+          if (nextTwist !== brushCursorNibTwistRef.current) {
+            brushCursorNibTwistRef.current = nextTwist;
+            el.style.setProperty('--nib-twist', nextTwist);
+          }
+        }
+        if (!brushCursorVisibleRef.current) {
+          brushCursorVisibleRef.current = true;
+          el.style.opacity = '1';
+        }
       },
-      [showBrushCursor, hideBrushCursor, refreshStageRect],
+      [showBrushCursor, hideBrushCursor, refreshStageRect, freehandTool],
     );
 
     const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -2027,7 +2021,6 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       };
 
       const scratchEl = scratchCanvasRef.current;
-      const predictEl = predictCanvasRef.current;
       const isEraser = freehandTool === StrokeTool.ERASER;
       const liveBlendMode =
         getStrokeCompositeOperation(freehandTool, opacity) === 'multiply' ? 'multiply' : 'normal';
@@ -2049,18 +2042,8 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         }
       }
 
-      clearPredictedStroke();
       if (scratchEl) {
         scratchEl.style.mixBlendMode = liveBlendMode;
-      }
-      if (predictEl) {
-        if (!predictCtxRef.current || predictCtxRef.current.canvas !== predictEl) {
-          predictCtxRef.current = predictEl.getContext('2d');
-        }
-        predictEl.style.mixBlendMode = liveBlendMode;
-        predictEl.style.opacity = isEraser
-          ? '0'
-          : String(Math.max(0.05, Math.min(1, opacity)));
       }
 
       if (isEraser) {
@@ -2151,6 +2134,8 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         lastDrawnIndex: 0,
         straightAnchorIndex: native.shiftKey || shiftPressedRef.current ? 0 : null,
         quickShapeSnapped: false,
+        quickShapeDisqualified: false,
+        pathLengthPx: 0,
         needsFullRedraw: false,
         clipRegion,
         clipMaskCanvas,
@@ -2339,7 +2324,6 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
 
       const shiftHeld = native.shiftKey || shiftPressedRef.current;
       if (shiftHeld || active.quickShapeSnapped) {
-        clearPredictedStroke();
         if (active.straightAnchorIndex === null) {
           active.straightAnchorIndex = active.quickShapeSnapped ? 0 : active.points.length - 1;
         }
@@ -2444,6 +2428,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           twist,
           azimuth,
         });
+        active.pathLengthPx += stepDistPx;
         batchDistPx += stepDistPx;
         batchDtMs += dtMs;
         lastPressure = pressure;
@@ -2452,169 +2437,85 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
 
       // Hold-at-end QuickShape: if pointer pauses still at the end of a line-like stroke,
       // snap it cleanly into a straight line and let the user pivot the endpoint until release.
-      const stillAnchor = quickShapeStillAnchorRef.current;
-      const movedFromStill =
-        !stillAnchor ||
-        Math.hypot(native.clientX - stillAnchor.x, native.clientY - stillAnchor.y) >
-          QUICK_SHAPE_STILL_PX;
-      if (movedFromStill) {
-        quickShapeStillAnchorRef.current = { x: native.clientX, y: native.clientY };
-        if (quickShapeTimerRef.current !== null) {
-          window.clearTimeout(quickShapeTimerRef.current);
+      // Once a stroke has clearly curved/scribbled, disqualify QuickShape so long strokes do zero timer churn.
+      if (!active.quickShapeDisqualified && active.pathLengthPx > 220) {
+        const startPt = active.points[0];
+        const endPt = active.points[active.points.length - 1];
+        const chordPx = Math.hypot(
+          (endPt.x - startPt.x) * lineArt.width,
+          (endPt.y - startPt.y) * lineArt.height,
+        );
+        if (chordPx / active.pathLengthPx < 0.65) {
+          active.quickShapeDisqualified = true;
+          clearQuickShapeTimer();
         }
-        const snapPointerId = active.pointerId;
-        quickShapeTimerRef.current = window.setTimeout(() => {
-          quickShapeTimerRef.current = null;
-          const cur = activeStrokeRef.current;
-          if (
-            !cur ||
-            cur.pointerId !== snapPointerId ||
-            cur.quickShapeSnapped ||
-            cur.straightAnchorIndex !== null
-          ) {
-            return;
+      }
+
+      if (!active.quickShapeDisqualified) {
+        const stillAnchor = quickShapeStillAnchorRef.current;
+        const movedFromStill =
+          !stillAnchor ||
+          Math.hypot(native.clientX - stillAnchor.x, native.clientY - stillAnchor.y) >
+            QUICK_SHAPE_STILL_PX;
+        if (movedFromStill) {
+          quickShapeStillAnchorRef.current = { x: native.clientX, y: native.clientY };
+          if (quickShapeTimerRef.current !== null) {
+            window.clearTimeout(quickShapeTimerRef.current);
           }
-          if (!shouldSnapStrokeToLine(cur.points, lineArt.width, lineArt.height)) {
-            return;
-          }
-          const startPt = cur.points[0];
-          const endPt = cur.points[cur.points.length - 1];
-          const snappedEnd = computeStraightLineEndpoint(
-            startPt,
-            endPt.x,
-            endPt.y,
-            lineArt.width,
-            lineArt.height,
-          );
-          cur.quickShapeSnapped = true;
-          cur.straightAnchorIndex = 0;
-          clearPredictedStroke();
-          cur.points = [
-            startPt,
-            {
-              x: snappedEnd.x,
-              y: snappedEnd.y,
-              pressure: endPt.pressure,
-              tilt: endPt.tilt,
-              dtMs: 0,
-              twist: endPt.twist,
-              azimuth: endPt.azimuth,
-            },
-          ];
-          cur.needsFullRedraw = true;
-          if (strokeRafRef.current === null) {
-            strokeRafRef.current = requestAnimationFrame(flushPendingStrokePoints);
-          }
-        }, QUICK_SHAPE_HOLD_MS);
+          const snapPointerId = active.pointerId;
+          quickShapeTimerRef.current = window.setTimeout(() => {
+            quickShapeTimerRef.current = null;
+            const cur = activeStrokeRef.current;
+            if (
+              !cur ||
+              cur.pointerId !== snapPointerId ||
+              cur.quickShapeSnapped ||
+              cur.quickShapeDisqualified ||
+              cur.straightAnchorIndex !== null
+            ) {
+              return;
+            }
+            if (!shouldSnapStrokeToLine(cur.points, lineArt.width, lineArt.height)) {
+              return;
+            }
+            const startPt = cur.points[0];
+            const endPt = cur.points[cur.points.length - 1];
+            const snappedEnd = computeStraightLineEndpoint(
+              startPt,
+              endPt.x,
+              endPt.y,
+              lineArt.width,
+              lineArt.height,
+            );
+            cur.quickShapeSnapped = true;
+            cur.straightAnchorIndex = 0;
+            cur.points = [
+              startPt,
+              {
+                x: snappedEnd.x,
+                y: snappedEnd.y,
+                pressure: endPt.pressure,
+                tilt: endPt.tilt,
+                dtMs: 0,
+                twist: endPt.twist,
+                azimuth: endPt.azimuth,
+              },
+            ];
+            cur.needsFullRedraw = true;
+            if (strokeRafRef.current === null) {
+              strokeRafRef.current = requestAnimationFrame(flushPendingStrokePoints);
+            }
+          }, QUICK_SHAPE_HOLD_MS);
+        }
       }
 
       if (added) {
         const speedPxPerSec = (batchDistPx / Math.max(4, batchDtMs)) * 1000;
         instrumentSound.updateStroke(speedPxPerSec, lastPressure, active.size);
-        // Draw incremental segments synchronously inside the vsync-aligned pointermove
-        // instead of deferring 1 full frame to requestAnimationFrame.
-        if (strokeRafRef.current !== null) {
-          cancelAnimationFrame(strokeRafRef.current);
-          strokeRafRef.current = null;
-        }
-        flushPendingStrokePoints();
-      }
-
-      // Draw Apple Pencil / browser hardware-predicted 1-2 frame tip onto the ephemeral
-      // predictCanvas overlay (dirty-rect cleared on the next pointermove / pointerup).
-      clearPredictedStroke();
-      if (
-        active.tool !== StrokeTool.ERASER &&
-        typeof native.getPredictedEvents === 'function' &&
-        predictCtxRef.current
-      ) {
-        let predicted: PointerEvent[] = [];
-        try {
-          predicted = native.getPredictedEvents();
-        } catch {
-          predicted = [];
-        }
-        if (predicted && predicted.length > 0) {
-          const predictCtx = predictCtxRef.current;
-          const maxPred = Math.min(3, predicted.length);
-          let prevPt = active.points[active.points.length - 1];
-          let minX = prevPt.x * lineArt.width;
-          let maxX = minX;
-          let minY = prevPt.y * lineArt.height;
-          let maxY = minY;
-          let drewPredicted = false;
-          let predSpeed = active.inkSpeed;
-          const predRng = createSeededRng((active.seed ^ (active.points.length * 2654435761)) >>> 0);
-
-          for (let i = 0; i < maxPred; i++) {
-            const pev = predicted[i];
-            const pCoords = clientToCanvas(pev.clientX, pev.clientY);
-            if (!pCoords) break;
-            const pnx = clamp(pCoords.nx, -0.02, 1.02);
-            const pny = clamp(pCoords.ny, -0.02, 1.02);
-            const px = pnx * lineArt.width;
-            const py = pny * lineArt.height;
-            const jumpPx = Math.hypot(px - prevPt.x * lineArt.width, py - prevPt.y * lineArt.height);
-            if (jumpPx < 1.2) continue;
-            if (jumpPx > 140) break;
-
-            const { pressure, tilt, twist, azimuth } = extractPressureAndTilt(pev);
-            const nextPt: StrokePointLike = {
-              x: pnx,
-              y: pny,
-              pressure,
-              tilt,
-              dtMs: 8,
-              twist,
-              azimuth,
-            };
-            const nextSpeed =
-              active.tool === StrokeTool.PEN
-                ? advanceInkSpeed(predSpeed, prevPt, nextPt)
-                : predSpeed;
-            renderLiveSegmentToScratch(
-              predictCtx,
-              prevPt,
-              nextPt,
-              active.tool,
-              active.color,
-              active.size,
-              lineArt.width,
-              lineArt.height,
-              predRng,
-              predSpeed,
-              nextSpeed,
-            );
-            predSpeed = nextSpeed;
-            if (px < minX) minX = px;
-            if (px > maxX) maxX = px;
-            if (py < minY) minY = py;
-            if (py > maxY) maxY = py;
-            prevPt = nextPt;
-            drewPredicted = true;
-          }
-
-          if (drewPredicted) {
-            if (active.clipRegion && active.clipMaskCanvas) {
-              maskCanvasToRegion(
-                predictCtx,
-                active.clipMaskCanvas,
-                active.clipRegion,
-                lineArt.width,
-                lineArt.height,
-              );
-            }
-            const pad = Math.ceil(
-              getStrokePreviewDiameterPx(active.size, lineArt.width, active.tool, 1, 1) * 1.35 + 8,
-            );
-            const dx = Math.max(0, Math.floor(minX - pad));
-            const dy = Math.max(0, Math.floor(minY - pad));
-            const dw = Math.min(lineArt.width - dx, Math.ceil(maxX - minX + pad * 2));
-            const dh = Math.min(lineArt.height - dy, Math.ceil(maxY - minY + pad * 2));
-            if (dw > 0 && dh > 0) {
-              predictDirtyRectRef.current = { x: dx, y: dy, w: dw, h: dh };
-            }
-          }
+        // Batch all 240Hz Apple Pencil events into one vsync-aligned GPU flush per display frame
+        // so long continuous strokes never back up WebKit's Metal GPU command queue.
+        if (strokeRafRef.current === null) {
+          strokeRafRef.current = requestAnimationFrame(flushPendingStrokePoints);
         }
       }
     };
@@ -2721,7 +2622,6 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       const engine = engineRef.current;
       if (active && engine && active.pointerId === native.pointerId) {
         clearQuickShapeTimer();
-        clearPredictedStroke();
         instrumentSound.endStroke();
         if (strokeRafRef.current !== null) {
           cancelAnimationFrame(strokeRafRef.current);
@@ -2959,16 +2859,6 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
               {/* Layer C: Active live stroke (GPU-composited at stroke opacity for locked 120fps Apple Pencil) */}
               <canvas
                 ref={scratchCanvasRef}
-                className="coloring-canvas canvas-layer scratch-canvas-layer"
-                width={lineArt.width}
-                height={lineArt.height}
-                style={{ zIndex: 3 }}
-                aria-hidden="true"
-              />
-
-              {/* Layer C2: Ephemeral hardware-predicted stroke tip (cleared every frame, never committed) */}
-              <canvas
-                ref={predictCanvasRef}
                 className="coloring-canvas canvas-layer scratch-canvas-layer"
                 width={lineArt.width}
                 height={lineArt.height}
