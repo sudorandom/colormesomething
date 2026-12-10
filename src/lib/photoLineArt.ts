@@ -45,25 +45,7 @@ const LAB_F_LUT = (() => {
   return lut;
 })();
 
-function labF(t: number): number {
-  const clamped = t <= 0 ? 0 : t >= 1.1 ? 1.1 : t;
-  const idx = (clamped / 1.1) * LAB_F_LUT_SIZE;
-  return LAB_F_LUT[idx | 0];
-}
-
-function rgbToLabPixel(r: number, g: number, b: number): [number, number, number] {
-  const rl = SRGB_TO_LINEAR_LUT[r | 0];
-  const gl = SRGB_TO_LINEAR_LUT[g | 0];
-  const bl = SRGB_TO_LINEAR_LUT[b | 0];
-  // D65 reference white normalized XYZ
-  const x = (0.4124564 * rl + 0.3575761 * gl + 0.1804375 * bl) / 0.95047;
-  const y = 0.2126729 * rl + 0.7151522 * gl + 0.0721750 * bl;
-  const z = (0.0193339 * rl + 0.1191920 * gl + 0.9503041 * bl) / 1.08883;
-  const fx = labF(x);
-  const fy = labF(y);
-  const fz = labF(z);
-  return [116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)];
-}
+const LAB_F_LUT_SCALE = LAB_F_LUT_SIZE / 1.1;
 
 /**
  * Tiled CLAHE on CIE L* (0..100) with clip limit and flat-tile variance damping.
@@ -190,14 +172,15 @@ function bilateralFilterLabSeparable(
 
   const rangeLutSize = 2048;
   const rangeScale = 0.5;
-  const rangeLut = new Float32Array(rangeLutSize);
+  const rangeLut = new Float32Array(rangeLutSize + 1);
   const inv2Range2 = 1 / (2 * sigmaRange * sigmaRange);
   for (let i = 0; i < rangeLutSize; i++) {
     const dE2 = i / rangeScale;
     rangeLut[i] = Math.exp(-dE2 * inv2Range2);
   }
+  rangeLut[rangeLutSize] = 0;
 
-  // Pass 1: Horizontal 1D bilateral
+  // Pass 1: Horizontal 1D bilateral (branchless CMOV range lookup avoids CPU misprediction stalls)
   for (let y = 0; y < h; y++) {
     const row = y * w;
     for (let x = 0; x < w; x++) {
@@ -210,24 +193,50 @@ function bilateralFilterLabSeparable(
       let sumB = cB;
       let sumW = 1.0;
 
-      const xMin = x - radius < 0 ? 0 : x - radius;
-      const xMax = x + radius >= w ? w - 1 : x + radius;
-      for (let nx = xMin; nx <= xMax; nx++) {
-        if (nx === x) continue;
-        const nIdx = row + nx;
-        const dL = srcL[nIdx] - cL;
-        const dA = srcA[nIdx] - cA;
-        const dB = srcB[nIdx] - cB;
-        const dE2 = dL * dL + dA * dA + dB * dB;
-        const rIdx = (dE2 * rangeScale) | 0;
-        const rw = rIdx < rangeLutSize ? rangeLut[rIdx] : 0;
-        if (rw <= 0.002) continue;
-        const sw = spatialWeights[nx > x ? nx - x : x - nx];
-        const wt = sw * rw;
-        sumL += srcL[nIdx] * wt;
-        sumA += srcA[nIdx] * wt;
-        sumB += srcB[nIdx] * wt;
-        sumW += wt;
+      if (x >= radius && x < w - radius) {
+        for (let d = 1; d <= radius; d++) {
+          const sw = spatialWeights[d];
+
+          let nIdx = idx - d;
+          let dL = srcL[nIdx] - cL;
+          let dA = srcA[nIdx] - cA;
+          let dB = srcB[nIdx] - cB;
+          let rIdx = ((dL * dL + dA * dA + dB * dB) * rangeScale) | 0;
+          let wt = sw * rangeLut[rIdx < rangeLutSize ? rIdx : rangeLutSize];
+          sumL += srcL[nIdx] * wt;
+          sumA += srcA[nIdx] * wt;
+          sumB += srcB[nIdx] * wt;
+          sumW += wt;
+
+          nIdx = idx + d;
+          dL = srcL[nIdx] - cL;
+          dA = srcA[nIdx] - cA;
+          dB = srcB[nIdx] - cB;
+          rIdx = ((dL * dL + dA * dA + dB * dB) * rangeScale) | 0;
+          wt = sw * rangeLut[rIdx < rangeLutSize ? rIdx : rangeLutSize];
+          sumL += srcL[nIdx] * wt;
+          sumA += srcA[nIdx] * wt;
+          sumB += srcB[nIdx] * wt;
+          sumW += wt;
+        }
+      } else {
+        const xMin = x - radius < 0 ? 0 : x - radius;
+        const xMax = x + radius >= w ? w - 1 : x + radius;
+        for (let nx = xMin; nx <= xMax; nx++) {
+          if (nx === x) continue;
+          const nIdx = row + nx;
+          const dL = srcL[nIdx] - cL;
+          const dA = srcA[nIdx] - cA;
+          const dB = srcB[nIdx] - cB;
+          const rIdx = ((dL * dL + dA * dA + dB * dB) * rangeScale) | 0;
+          const wt =
+            spatialWeights[nx > x ? nx - x : x - nx] *
+            rangeLut[rIdx < rangeLutSize ? rIdx : rangeLutSize];
+          sumL += srcL[nIdx] * wt;
+          sumA += srcA[nIdx] * wt;
+          sumB += srcB[nIdx] * wt;
+          sumW += wt;
+        }
       }
 
       const invW = 1 / sumW;
@@ -240,6 +249,7 @@ function bilateralFilterLabSeparable(
   // Pass 2: Vertical 1D bilateral
   for (let y = 0; y < h; y++) {
     const row = y * w;
+    const isInteriorY = y >= radius && y < h - radius;
     const yMin = y - radius < 0 ? 0 : y - radius;
     const yMax = y + radius >= h ? h - 1 : y + radius;
     for (let x = 0; x < w; x++) {
@@ -252,22 +262,49 @@ function bilateralFilterLabSeparable(
       let sumB = cB;
       let sumW = 1.0;
 
-      for (let ny = yMin; ny <= yMax; ny++) {
-        if (ny === y) continue;
-        const nIdx = ny * w + x;
-        const dL = tmpL[nIdx] - cL;
-        const dA = tmpA[nIdx] - cA;
-        const dB = tmpB[nIdx] - cB;
-        const dE2 = dL * dL + dA * dA + dB * dB;
-        const rIdx = (dE2 * rangeScale) | 0;
-        const rw = rIdx < rangeLutSize ? rangeLut[rIdx] : 0;
-        if (rw <= 0.002) continue;
-        const sw = spatialWeights[ny > y ? ny - y : y - ny];
-        const wt = sw * rw;
-        sumL += tmpL[nIdx] * wt;
-        sumA += tmpA[nIdx] * wt;
-        sumB += tmpB[nIdx] * wt;
-        sumW += wt;
+      if (isInteriorY) {
+        for (let d = 1; d <= radius; d++) {
+          const sw = spatialWeights[d];
+          const dw = d * w;
+
+          let nIdx = idx - dw;
+          let dL = tmpL[nIdx] - cL;
+          let dA = tmpA[nIdx] - cA;
+          let dB = tmpB[nIdx] - cB;
+          let rIdx = ((dL * dL + dA * dA + dB * dB) * rangeScale) | 0;
+          let wt = sw * rangeLut[rIdx < rangeLutSize ? rIdx : rangeLutSize];
+          sumL += tmpL[nIdx] * wt;
+          sumA += tmpA[nIdx] * wt;
+          sumB += tmpB[nIdx] * wt;
+          sumW += wt;
+
+          nIdx = idx + dw;
+          dL = tmpL[nIdx] - cL;
+          dA = tmpA[nIdx] - cA;
+          dB = tmpB[nIdx] - cB;
+          rIdx = ((dL * dL + dA * dA + dB * dB) * rangeScale) | 0;
+          wt = sw * rangeLut[rIdx < rangeLutSize ? rIdx : rangeLutSize];
+          sumL += tmpL[nIdx] * wt;
+          sumA += tmpA[nIdx] * wt;
+          sumB += tmpB[nIdx] * wt;
+          sumW += wt;
+        }
+      } else {
+        for (let ny = yMin; ny <= yMax; ny++) {
+          if (ny === y) continue;
+          const nIdx = ny * w + x;
+          const dL = tmpL[nIdx] - cL;
+          const dA = tmpA[nIdx] - cA;
+          const dB = tmpB[nIdx] - cB;
+          const rIdx = ((dL * dL + dA * dA + dB * dB) * rangeScale) | 0;
+          const wt =
+            spatialWeights[ny > y ? ny - y : y - ny] *
+            rangeLut[rIdx < rangeLutSize ? rIdx : rangeLutSize];
+          sumL += tmpL[nIdx] * wt;
+          sumA += tmpA[nIdx] * wt;
+          sumB += tmpB[nIdx] * wt;
+          sumW += wt;
+        }
       }
 
       const invW = 1 / sumW;
@@ -299,7 +336,24 @@ function gaussianBlur1DSeparable(
 
   for (let y = 0; y < h; y++) {
     const row = y * w;
-    for (let x = 0; x < w; x++) {
+    for (let x = 0; x < radius && x < w; x++) {
+      let acc = 0;
+      for (let k = -radius; k <= radius; k++) {
+        const nx = x + k < 0 ? 0 : x + k >= w ? w - 1 : x + k;
+        acc += src[row + nx] * kernel[k + radius];
+      }
+      tmp[row + x] = acc;
+    }
+    const xEnd = w - radius;
+    for (let x = radius; x < xEnd; x++) {
+      let acc = 0;
+      const base = row + x - radius;
+      for (let k = 0; k < kernel.length; k++) {
+        acc += src[base + k] * kernel[k];
+      }
+      tmp[row + x] = acc;
+    }
+    for (let x = Math.max(radius, xEnd); x < w; x++) {
       let acc = 0;
       for (let k = -radius; k <= radius; k++) {
         const nx = x + k < 0 ? 0 : x + k >= w ? w - 1 : x + k;
@@ -311,13 +365,24 @@ function gaussianBlur1DSeparable(
 
   for (let y = 0; y < h; y++) {
     const row = y * w;
-    for (let x = 0; x < w; x++) {
-      let acc = 0;
-      for (let k = -radius; k <= radius; k++) {
-        const ny = y + k < 0 ? 0 : y + k >= h ? h - 1 : y + k;
-        acc += tmp[ny * w + x] * kernel[k + radius];
+    if (y >= radius && y < h - radius) {
+      for (let x = 0; x < w; x++) {
+        let acc = 0;
+        let ptr = (y - radius) * w + x;
+        for (let k = 0; k < kernel.length; k++, ptr += w) {
+          acc += tmp[ptr] * kernel[k];
+        }
+        dst[row + x] = acc;
       }
-      dst[row + x] = acc;
+    } else {
+      for (let x = 0; x < w; x++) {
+        let acc = 0;
+        for (let k = -radius; k <= radius; k++) {
+          const ny = y + k < 0 ? 0 : y + k >= h ? h - 1 : y + k;
+          acc += tmp[ny * w + x] * kernel[k + radius];
+        }
+        dst[row + x] = acc;
+      }
     }
   }
 }
@@ -364,23 +429,6 @@ function boxMeanClamped(
   }
 
   return dst;
-}
-
-function sampleBilinear(arr: Float32Array, w: number, h: number, fx: number, fy: number): number {
-  const cx = fx < 0 ? 0 : fx > w - 1.001 ? w - 1.001 : fx;
-  const cy = fy < 0 ? 0 : fy > h - 1.001 ? h - 1.001 : fy;
-  const x0 = cx | 0;
-  const y0 = cy | 0;
-  const x1 = x0 + 1 < w ? x0 + 1 : w - 1;
-  const y1 = y0 + 1 < h ? y0 + 1 : h - 1;
-  const wx = cx - x0;
-  const wy = cy - y0;
-  const r0 = y0 * w;
-  const r1 = y1 * w;
-  return (
-    (arr[r0 + x0] * (1 - wx) + arr[r0 + x1] * wx) * (1 - wy) +
-    (arr[r1 + x0] * (1 - wx) + arr[r1 + x1] * wx) * wy
-  );
 }
 
 function estimatePercentileFromHistogram(
@@ -430,15 +478,38 @@ export function extractPerceptualLineArtMask(
   let sumA2 = 0;
   let sumB2 = 0;
 
+  const invXn = 1 / 0.95047;
+  const invZn = 1 / 1.08883;
   for (let p = 0, i = 0; p < total; p++, i += 4) {
     const a = rawData[i + 3];
     compA[p] = a;
-    if (a < 80) transparentPixels++;
-    const af = a / 255;
-    const r = Math.round(rawData[i] * af + 255 * (1 - af));
-    const g = Math.round(rawData[i + 1] * af + 255 * (1 - af));
-    const b = Math.round(rawData[i + 2] * af + 255 * (1 - af));
-    const [L, A, B] = rgbToLabPixel(r, g, b);
+    let r: number;
+    let g: number;
+    let b: number;
+    if (a === 255) {
+      r = rawData[i];
+      g = rawData[i + 1];
+      b = rawData[i + 2];
+    } else {
+      if (a < 80) transparentPixels++;
+      const af = a * (1 / 255);
+      const invAf = 255 * (1 - af);
+      r = (rawData[i] * af + invAf + 0.5) | 0;
+      g = (rawData[i + 1] * af + invAf + 0.5) | 0;
+      b = (rawData[i + 2] * af + invAf + 0.5) | 0;
+    }
+    const rl = SRGB_TO_LINEAR_LUT[r];
+    const gl = SRGB_TO_LINEAR_LUT[g];
+    const bl = SRGB_TO_LINEAR_LUT[b];
+    const xv = (0.4124564 * rl + 0.3575761 * gl + 0.1804375 * bl) * invXn;
+    const yv = 0.2126729 * rl + 0.7151522 * gl + 0.0721750 * bl;
+    const zv = (0.0193339 * rl + 0.1191920 * gl + 0.9503041 * bl) * invZn;
+    const fx = LAB_F_LUT[xv <= 0 ? 0 : xv >= 1.1 ? LAB_F_LUT_SIZE : (xv * LAB_F_LUT_SCALE) | 0];
+    const fy = LAB_F_LUT[yv <= 0 ? 0 : yv >= 1.1 ? LAB_F_LUT_SIZE : (yv * LAB_F_LUT_SCALE) | 0];
+    const fz = LAB_F_LUT[zv <= 0 ? 0 : zv >= 1.1 ? LAB_F_LUT_SIZE : (zv * LAB_F_LUT_SCALE) | 0];
+    const L = 116 * fy - 16;
+    const A = 500 * (fx - fy);
+    const B = 200 * (fy - fz);
     rawL[p] = L;
     labA[p] = A;
     labB[p] = B;
@@ -560,15 +631,16 @@ export function extractPerceptualLineArtMask(
     // Tangent eigenvector for smallest eigenvalue l2: (xx - l2)*tx + xy*ty = 0
     let tx = -xy;
     let ty = xx - l2;
-    let len = Math.hypot(tx, ty);
+    let len = Math.sqrt(tx * tx + ty * ty);
     if (len < 1e-6) {
       tx = yy - l2;
       ty = -xy;
-      len = Math.hypot(tx, ty);
+      len = Math.sqrt(tx * tx + ty * ty);
     }
     if (len > 1e-6) {
-      tanX[i] = tx / len;
-      tanY[i] = ty / len;
+      const invLen = 1 / len;
+      tanX[i] = tx * invLen;
+      tanY[i] = ty * invLen;
     } else {
       tanX[i] = 1;
       tanY[i] = 0;
@@ -576,6 +648,7 @@ export function extractPerceptualLineArtMask(
   }
 
   // 4. Multi-scale normal-direction step + dark occlusion-crease energy (perpendicular to ETF tangent)
+  // Fused inline 3-channel bilinear sampling (pad guarantees strictly in-bounds coordinates).
   const normalEnergy = sxx;
   normalEnergy.fill(0);
   const wideOffset = Math.min(4.5, Math.max(2.2, Math.min(w, h) / 48));
@@ -589,34 +662,132 @@ export function extractPerceptualLineArtMask(
       const nx = -tanY[idx];
       const ny = tanX[idx];
 
-      // Fine normal step (sharp eyes, grapes, ink outlines, crisp silhouettes)
-      const p1L = sampleBilinear(smL, w, h, x + nx * 1.4, y + ny * 1.4);
-      const m1L = sampleBilinear(smL, w, h, x - nx * 1.4, y - ny * 1.4);
-      const p1A = sampleBilinear(smA, w, h, x + nx * 1.4, y + ny * 1.4);
-      const m1A = sampleBilinear(smA, w, h, x - nx * 1.4, y - ny * 1.4);
-      const p1B = sampleBilinear(smB, w, h, x + nx * 1.4, y + ny * 1.4);
-      const m1B = sampleBilinear(smB, w, h, x - nx * 1.4, y - ny * 1.4);
-      const rawStep1 = Math.hypot(p1L - m1L, (p1A - m1A) * 1.12, (p1B - m1B) * 1.12);
-      const stepFine = rawStep1 * 0.56;
+      // Fine normal step (+1.4 and -1.4)
+      const dx1 = nx * 1.4;
+      const dy1 = ny * 1.4;
+      const p1x = x + dx1;
+      const p1y = y + dy1;
+      const p1x0 = p1x | 0;
+      const p1y0 = p1y | 0;
+      const p1wx = p1x - p1x0;
+      const p1wy = p1y - p1y0;
+      const p1iwx = 1 - p1wx;
+      const p1iwy = 1 - p1wy;
+      const p1w00 = p1iwx * p1iwy;
+      const p1w10 = p1wx * p1iwy;
+      const p1w01 = p1iwx * p1wy;
+      const p1w11 = p1wx * p1wy;
+      const p1r0 = p1y0 * w + p1x0;
+      const p1r1 = p1r0 + w;
+      const p1L = smL[p1r0] * p1w00 + smL[p1r0 + 1] * p1w10 + smL[p1r1] * p1w01 + smL[p1r1 + 1] * p1w11;
+      const p1A = smA[p1r0] * p1w00 + smA[p1r0 + 1] * p1w10 + smA[p1r1] * p1w01 + smA[p1r1 + 1] * p1w11;
+      const p1B = smB[p1r0] * p1w00 + smB[p1r0 + 1] * p1w10 + smB[p1r1] * p1w01 + smB[p1r1 + 1] * p1w11;
 
-      // Wide normal step (smooth rounded forms: ceramic bowl shadow, fluffy white fur on snow, plush dino)
-      const p2L = sampleBilinear(smL, w, h, x + nx * wideOffset, y + ny * wideOffset);
-      const m2L = sampleBilinear(smL, w, h, x - nx * wideOffset, y - ny * wideOffset);
-      const p2A = sampleBilinear(smA, w, h, x + nx * wideOffset, y + ny * wideOffset);
-      const m2A = sampleBilinear(smA, w, h, x - nx * wideOffset, y - ny * wideOffset);
-      const p2B = sampleBilinear(smB, w, h, x + nx * wideOffset, y + ny * wideOffset);
-      const m2B = sampleBilinear(smB, w, h, x - nx * wideOffset, y - ny * wideOffset);
-      const rawStep2 = Math.hypot(p2L - m2L, (p2A - m2A) * 1.15, (p2B - m2B) * 1.15);
-      const stepWide = rawStep2 * 0.44;
+      const m1x = x - dx1;
+      const m1y = y - dy1;
+      const m1x0 = m1x | 0;
+      const m1y0 = m1y | 0;
+      const m1wx = m1x - m1x0;
+      const m1wy = m1y - m1y0;
+      const m1iwx = 1 - m1wx;
+      const m1iwy = 1 - m1wy;
+      const m1w00 = m1iwx * m1iwy;
+      const m1w10 = m1wx * m1iwy;
+      const m1w01 = m1iwx * m1wy;
+      const m1w11 = m1wx * m1wy;
+      const m1r0 = m1y0 * w + m1x0;
+      const m1r1 = m1r0 + w;
+      const m1L = smL[m1r0] * m1w00 + smL[m1r0 + 1] * m1w10 + smL[m1r1] * m1w01 + smL[m1r1 + 1] * m1w11;
+      const m1A = smA[m1r0] * m1w00 + smA[m1r0 + 1] * m1w10 + smA[m1r1] * m1w01 + smA[m1r1 + 1] * m1w11;
+      const m1B = smB[m1r0] * m1w00 + smB[m1r0 + 1] * m1w10 + smB[m1r1] * m1w01 + smB[m1r1 + 1] * m1w11;
+
+      const d1L = p1L - m1L;
+      const d1A = (p1A - m1A) * 1.12;
+      const d1B = (p1B - m1B) * 1.12;
+      const stepFine = Math.sqrt(d1L * d1L + d1A * d1A + d1B * d1B) * 0.56;
+
+      // Wide normal step (+wideOffset and -wideOffset)
+      const dx2 = nx * wideOffset;
+      const dy2 = ny * wideOffset;
+      const p2x = x + dx2;
+      const p2y = y + dy2;
+      const p2x0 = p2x | 0;
+      const p2y0 = p2y | 0;
+      const p2wx = p2x - p2x0;
+      const p2wy = p2y - p2y0;
+      const p2iwx = 1 - p2wx;
+      const p2iwy = 1 - p2wy;
+      const p2w00 = p2iwx * p2iwy;
+      const p2w10 = p2wx * p2iwy;
+      const p2w01 = p2iwx * p2wy;
+      const p2w11 = p2wx * p2wy;
+      const p2r0 = p2y0 * w + p2x0;
+      const p2r1 = p2r0 + w;
+      const p2L = smL[p2r0] * p2w00 + smL[p2r0 + 1] * p2w10 + smL[p2r1] * p2w01 + smL[p2r1 + 1] * p2w11;
+      const p2A = smA[p2r0] * p2w00 + smA[p2r0 + 1] * p2w10 + smA[p2r1] * p2w01 + smA[p2r1 + 1] * p2w11;
+      const p2B = smB[p2r0] * p2w00 + smB[p2r0 + 1] * p2w10 + smB[p2r1] * p2w01 + smB[p2r1 + 1] * p2w11;
+
+      const m2x = x - dx2;
+      const m2y = y - dy2;
+      const m2x0 = m2x | 0;
+      const m2y0 = m2y | 0;
+      const m2wx = m2x - m2x0;
+      const m2wy = m2y - m2y0;
+      const m2iwx = 1 - m2wx;
+      const m2iwy = 1 - m2wy;
+      const m2w00 = m2iwx * m2iwy;
+      const m2w10 = m2wx * m2iwy;
+      const m2w01 = m2iwx * m2wy;
+      const m2w11 = m2wx * m2wy;
+      const m2r0 = m2y0 * w + m2x0;
+      const m2r1 = m2r0 + w;
+      const m2L = smL[m2r0] * m2w00 + smL[m2r0 + 1] * m2w10 + smL[m2r1] * m2w01 + smL[m2r1 + 1] * m2w11;
+      const m2A = smA[m2r0] * m2w00 + smA[m2r0 + 1] * m2w10 + smA[m2r1] * m2w01 + smA[m2r1 + 1] * m2w11;
+      const m2B = smB[m2r0] * m2w00 + smB[m2r0 + 1] * m2w10 + smB[m2r1] * m2w01 + smB[m2r1 + 1] * m2w11;
+
+      const d2L = p2L - m2L;
+      const d2A = (p2A - m2A) * 1.15;
+      const d2B = (p2B - m2B) * 1.15;
+      const stepWide = Math.sqrt(d2L * d2L + d2A * d2A + d2B * d2B) * 0.44;
 
       // Dark occlusion crease across normal (captures contact boundaries between touching apples/grapes/limbs)
       const cL = smL[idx];
-      const creaseFine = Math.max(0, Math.min(p1L, m1L) - cL) * 1.25;
-      const p3L = sampleBilinear(smL, w, h, x + nx * medCreaseOffset, y + ny * medCreaseOffset);
-      const m3L = sampleBilinear(smL, w, h, x - nx * medCreaseOffset, y - ny * medCreaseOffset);
-      const creaseMed = Math.max(0, Math.min(p3L, m3L) - cL) * 0.95;
+      const min1L = p1L < m1L ? p1L : m1L;
+      const creaseFine = min1L > cL ? (min1L - cL) * 1.25 : 0;
 
-      normalEnergy[idx] = Math.max(stepFine, stepWide, creaseFine, creaseMed);
+      const dx3 = nx * medCreaseOffset;
+      const dy3 = ny * medCreaseOffset;
+      const p3x = x + dx3;
+      const p3y = y + dy3;
+      const p3x0 = p3x | 0;
+      const p3y0 = p3y | 0;
+      const p3wx = p3x - p3x0;
+      const p3wy = p3y - p3y0;
+      const p3r0 = p3y0 * w + p3x0;
+      const p3r1 = p3r0 + w;
+      const p3L =
+        (smL[p3r0] * (1 - p3wx) + smL[p3r0 + 1] * p3wx) * (1 - p3wy) +
+        (smL[p3r1] * (1 - p3wx) + smL[p3r1 + 1] * p3wx) * p3wy;
+
+      const m3x = x - dx3;
+      const m3y = y - dy3;
+      const m3x0 = m3x | 0;
+      const m3y0 = m3y | 0;
+      const m3wx = m3x - m3x0;
+      const m3wy = m3y - m3y0;
+      const m3r0 = m3y0 * w + m3x0;
+      const m3r1 = m3r0 + w;
+      const m3L =
+        (smL[m3r0] * (1 - m3wx) + smL[m3r0 + 1] * m3wx) * (1 - m3wy) +
+        (smL[m3r1] * (1 - m3wx) + smL[m3r1 + 1] * m3wx) * m3wy;
+
+      const min3L = p3L < m3L ? p3L : m3L;
+      const creaseMed = min3L > cL ? (min3L - cL) * 0.95 : 0;
+
+      let best = stepFine > stepWide ? stepFine : stepWide;
+      if (creaseFine > best) best = creaseFine;
+      if (creaseMed > best) best = creaseMed;
+      normalEnergy[idx] = best;
     }
   }
 
@@ -684,11 +855,33 @@ export function extractPerceptualLineArtMask(
       const idx = row + x;
       const e = flowEnergy[idx];
       if (e < 1.8) continue;
-      const nx = -tanY[idx];
-      const ny = tanX[idx];
-      const ep = sampleBilinear(flowEnergy, w, h, x + nx * 1.15, y + ny * 1.15);
-      const em = sampleBilinear(flowEnergy, w, h, x - nx * 1.15, y - ny * 1.15);
-      if (e >= ep && e >= em) {
+      const nx = -tanY[idx] * 1.15;
+      const ny = tanX[idx] * 1.15;
+      const px = x + nx;
+      const py = y + ny;
+      const px0 = px | 0;
+      const py0 = py | 0;
+      const pwx = px - px0;
+      const pwy = py - py0;
+      const pr0 = py0 * w + px0;
+      const pr1 = pr0 + w;
+      const ep =
+        (flowEnergy[pr0] * (1 - pwx) + flowEnergy[pr0 + 1] * pwx) * (1 - pwy) +
+        (flowEnergy[pr1] * (1 - pwx) + flowEnergy[pr1 + 1] * pwx) * pwy;
+      if (e < ep) continue;
+
+      const mx = x - nx;
+      const my = y - ny;
+      const mx0 = mx | 0;
+      const my0 = my | 0;
+      const mwx = mx - mx0;
+      const mwy = my - my0;
+      const mr0 = my0 * w + mx0;
+      const mr1 = mr0 + w;
+      const em =
+        (flowEnergy[mr0] * (1 - mwx) + flowEnergy[mr0 + 1] * mwx) * (1 - mwy) +
+        (flowEnergy[mr1] * (1 - mwx) + flowEnergy[mr1 + 1] * mwx) * mwy;
+      if (e >= em) {
         nmsMag[idx] = e;
         if (e <= 30) {
           const bin = Math.min(127, (e * histScale) | 0);

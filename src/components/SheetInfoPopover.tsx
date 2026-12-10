@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, ExternalLink, ImagePlus, Pencil, X } from 'lucide-react';
+import { Check, ExternalLink, ImagePlus, Loader2, Pencil, X } from 'lucide-react';
 import type { PopoverAnchor } from '../lib/nativeBridge';
 import { readViewportRect } from '../lib/dockLayout';
 import { computeAnchoredPopoverPosition } from '../lib/popoverPosition';
@@ -346,7 +346,11 @@ export const SheetInfoPopover: React.FC<SheetInfoPopoverProps> = ({
               onReplaceImage(sheet);
             }}
           >
-            <ImagePlus size={14} aria-hidden="true" />
+            {replacingImage ? (
+              <Loader2 size={14} className="gallery-btn-spin" aria-hidden="true" />
+            ) : (
+              <ImagePlus size={14} aria-hidden="true" />
+            )}
             <span>{replacingImage ? 'Updating image...' : 'Replace Image'}</span>
           </button>
         </div>

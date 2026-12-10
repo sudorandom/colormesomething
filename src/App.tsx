@@ -125,6 +125,7 @@ import {
   upsertCustomTemplateInCategories,
   type CustomCategory,
   type CustomCategorySheet,
+  type TemplateImportProgress,
 } from './lib/customPacks';
 import {
   copyPreviousStorageFolderPngs,
@@ -408,6 +409,8 @@ export function App() {
     targetLabel: string;
   } | null>(null);
   const [storageBusy, setStorageBusy] = useState<boolean>(false);
+  const [templateImportProgress, setTemplateImportProgress] =
+    useState<TemplateImportProgress | null>(null);
   const migrationInFlightRef = useRef<boolean>(false);
   const cloudPollAttemptsRef = useRef<number>(0);
   const [customCategories, setCustomCategories] = useState<CustomCategory[]>([]);
@@ -3703,18 +3706,22 @@ export function App() {
       setCreditsOpen(false);
       setAboutOpen(false);
       closeAllPopovers();
-      showToast(
-        imageFiles.length === 1
-          ? 'Creating coloring page template...'
-          : `Creating ${imageFiles.length} coloring page templates...`,
-      );
+      setTemplateImportProgress({
+        completed: 0,
+        total: imageFiles.length,
+        stage: 'analyzing',
+      });
 
       try {
         const targetCategory = resolveEditableTemplateTargetCategory(
           customCategoriesRef.current,
           galleryViewRef.current.category,
         );
-        const addedSheets = await buildTemplateSheetsFromFiles(targetCategory.id, imageFiles);
+        const addedSheets = await buildTemplateSheetsFromFiles(
+          targetCategory.id,
+          imageFiles,
+          (progress) => setTemplateImportProgress(progress),
+        );
         if (addedSheets.length === 0) {
           showToast('Could not create a template from that image');
           return true;
@@ -3730,6 +3737,8 @@ export function App() {
         }
       } catch {
         showToast('Could not read that image file');
+      } finally {
+        setTemplateImportProgress(null);
       }
       return true;
     },
@@ -3799,6 +3808,7 @@ export function App() {
           file.type.startsWith('image/') ||
           /\.(png|jpe?g|webp|svg|gif|heic|heif)$/i.test(lower)
         ) {
+          showToast('Tracing coloring page...');
           const svg = await convertUploadedFileToSvg(file);
           const cleanName = resolveImportedSheetTitle(file.name, source);
           setCreditsOpen(false);
@@ -5205,6 +5215,7 @@ export function App() {
           storageLocation={storageLocation}
           pendingFolderMigration={pendingFolderMigration}
           storageBusy={storageBusy}
+          externalImportProgress={templateImportProgress}
           onPickStorageFolder={handlePickStorageFolder}
           onResetStorageFolder={handleResetStorageFolder}
           onCopyPreviousFolder={handleCopyPreviousFolder}

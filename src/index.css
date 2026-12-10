@@ -4129,6 +4129,67 @@ input.hex-input {
   background: var(--danger-soft);
 }
 
+.gallery-btn-spin {
+  animation: spin 0.8s linear infinite;
+  flex-shrink: 0;
+}
+
+.gallery-import-banner {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px calc(18px + var(--safe-right)) 10px calc(18px + var(--safe-left));
+  background: var(--glass-bg-elevated, var(--glass-bg));
+  border-bottom: 0.5px solid var(--glass-border);
+  color: var(--ink);
+}
+
+.gallery-import-banner-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--ink);
+  min-width: 0;
+}
+
+.gallery-import-banner-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gallery-import-progress-track {
+  position: relative;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--glass-border);
+  overflow: hidden;
+}
+
+.gallery-import-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent, #2563eb);
+  transition: width 0.22s ease;
+}
+
+.gallery-import-progress-fill.is-indeterminate {
+  width: 38%;
+  animation: galleryImportIndeterminate 1.2s ease-in-out infinite;
+}
+
+@keyframes galleryImportIndeterminate {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(320%);
+  }
+}
+
 .gallery-body {
   flex: 1 1 auto;
   min-height: 0;

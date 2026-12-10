@@ -1,4 +1,4 @@
-import { convertUploadedFileToLineArt } from './lineArt';
+import { convertUploadedFileToLineArt, type VectorizeStage } from './lineArt';
 import { extractArtworkFromPng, isPngBytes } from './pngArtwork';
 import {
   FALLBACK_QUICK_COLORS,
@@ -7,6 +7,27 @@ import {
   type ColoringSheet,
   type SheetDifficulty,
 } from '../types/sheets';
+
+export interface TemplateImportProgress {
+  completed: number;
+  total: number;
+  currentTitle?: string;
+  stage?: VectorizeStage;
+}
+
+export function formatTemplateImportProgressLabel(progress: TemplateImportProgress): string {
+  const stageLabel =
+    progress.stage === 'tracing'
+      ? 'Tracing outlines'
+      : progress.stage === 'vectorizing'
+        ? 'Vectorizing paths'
+        : 'Preparing image';
+  const currentIndex = Math.min(progress.total, progress.completed + 1);
+  if (progress.total > 1) {
+    return `${stageLabel} (${currentIndex} of ${progress.total})`;
+  }
+  return progress.currentTitle ? `${stageLabel}: ${progress.currentTitle}` : `${stageLabel}...`;
+}
 
 export interface CustomCategorySheet {
   id: string;
@@ -551,13 +572,20 @@ export async function fetchRemoteCategoryPack(
 export async function buildSheetsFromFiles(
   categoryId: string,
   files: FileList | File[],
+  onProgress?: (progress: TemplateImportProgress) => void,
 ): Promise<CustomCategorySheet[]> {
   const arr = Array.from(files);
+  const total = arr.length;
   const out: CustomCategorySheet[] = [];
-  for (let i = 0; i < arr.length; i++) {
+  for (let i = 0; i < total; i++) {
     const file = arr[i];
-    const { svg, suggestedColors } = await convertUploadedFileToLineArt(file);
     const title = humanizeFilename(file.name);
+    onProgress?.({ completed: i, total, currentTitle: title, stage: 'analyzing' });
+    const { svg, suggestedColors } = await convertUploadedFileToLineArt(file, {
+      onStage: (stage) => {
+        onProgress?.({ completed: i, total, currentTitle: title, stage });
+      },
+    });
     out.push({
       id: `${categoryId}:local-${Date.now().toString(36)}-${i}`,
       title,
@@ -566,6 +594,7 @@ export async function buildSheetsFromFiles(
       inlineSvg: svg,
       suggestedColors: suggestedColors.length >= 2 ? suggestedColors : [...FALLBACK_QUICK_COLORS],
     });
+    onProgress?.({ completed: i + 1, total, currentTitle: title, stage: 'vectorizing' });
   }
   return out;
 }
@@ -644,22 +673,24 @@ export function appendTemplatesToCustomCategory(
 export async function buildTemplateSheetsFromFiles(
   categoryId: string,
   files: readonly File[],
+  onProgress?: (progress: TemplateImportProgress) => void,
 ): Promise<CustomCategorySheet[]> {
+  const total = files.length;
   const addedSheets: CustomCategorySheet[] = [];
-  const plainFiles: File[] = [];
   const stamp = Date.now().toString(36);
 
-  for (let i = 0; i < files.length; i += 1) {
+  for (let i = 0; i < total; i += 1) {
     const file = files[i];
+    const fallbackTitle = humanizeFilename(file.name) || 'Custom Page';
+    onProgress?.({ completed: i, total, currentTitle: fallbackTitle, stage: 'analyzing' });
+
+    let handledEmbedded = false;
     try {
       const bytes = new Uint8Array(await file.arrayBuffer());
       if (isPngBytes(bytes)) {
         const embedded = await extractArtworkFromPng(bytes);
         if (embedded?.customSheetSvg) {
-          const title =
-            embedded.sheetTitle?.trim() ||
-            humanizeFilename(file.name) ||
-            'Custom Page';
+          const title = embedded.sheetTitle?.trim() || fallbackTitle;
           addedSheets.push({
             id: `${categoryId}:tpl-${stamp}-${i}`,
             title,
@@ -671,18 +702,31 @@ export async function buildTemplateSheetsFromFiles(
                 ? [...embedded.paletteColors].slice(0, 6)
                 : undefined,
           });
-          continue;
+          handledEmbedded = true;
         }
       }
     } catch {
       // Fall back to standard image conversion
     }
-    plainFiles.push(file);
-  }
 
-  if (plainFiles.length > 0) {
-    const converted = await buildSheetsFromFiles(categoryId, plainFiles);
-    addedSheets.push(...converted);
+    if (!handledEmbedded) {
+      const { svg, suggestedColors } = await convertUploadedFileToLineArt(file, {
+        onStage: (stage) => {
+          onProgress?.({ completed: i, total, currentTitle: fallbackTitle, stage });
+        },
+      });
+      addedSheets.push({
+        id: `${categoryId}:local-${stamp}-${i}`,
+        title: fallbackTitle,
+        difficulty: 'medium',
+        svgUrl: '',
+        inlineSvg: svg,
+        suggestedColors:
+          suggestedColors.length >= 2 ? suggestedColors : [...FALLBACK_QUICK_COLORS],
+      });
+    }
+
+    onProgress?.({ completed: i + 1, total, currentTitle: fallbackTitle, stage: 'vectorizing' });
   }
 
   return addedSheets;

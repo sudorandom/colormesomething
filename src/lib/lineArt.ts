@@ -1,6 +1,12 @@
 import type { CardCropPreset } from '../types/sheets';
-import { extractPerceptualLineArtMask } from './photoLineArt';
-import { vectorizeBinaryMaskToSvg, vectorizeBwRgbaToSvg } from './vectorizeLineArt';
+import { vectorizeRasterOffMainThread } from './lineArtVectorizeWorkerClient';
+import {
+  extractPaletteFromRgba,
+  isShadedOrColoredRaster,
+  type VectorizeStage,
+} from './rasterLineArtCore';
+
+export { extractPaletteFromRgba, isShadedOrColoredRaster, type VectorizeStage };
 
 export interface PreparedLineArt {
   /** Canonical logical canvas width (deterministic across devices) */
@@ -1616,143 +1622,6 @@ export function convertColoredSvgToLineArt(svgText: string): {
 }
 
 /**
- * Extracts a vivid palette from RGBA pixel data (used for colored PNG/JPEG imports).
- */
-export function extractPaletteFromRgba(data: Uint8ClampedArray, maxColors = 6): string[] {
-  const buckets = new Map<string, { rSum: number; gSum: number; bSum: number; count: number; satSum: number }>();
-  const stride = Math.max(1, Math.floor(data.length / (4 * 36000)));
-
-  for (let p = 0; p < data.length; p += 4 * stride) {
-    const a = data[p + 3];
-    if (a < 180) continue;
-    const r = data[p];
-    const g = data[p + 1];
-    const b = data[p + 2];
-    const lum = rgbLuminance(r, g, b);
-    const sat = rgbSaturation(r, g, b);
-    if (lum > 240 || lum < 36 || sat < 0.2) continue;
-
-    // 4-bit quantization per channel to cluster flat color regions cleanly
-    const key = `${r >> 4},${g >> 4},${b >> 4}`;
-    const prev = buckets.get(key);
-    if (prev) {
-      prev.rSum += r;
-      prev.gSum += g;
-      prev.bSum += b;
-      prev.count++;
-      prev.satSum += sat;
-    } else {
-      buckets.set(key, { rSum: r, gSum: g, bSum: b, count: 1, satSum: sat });
-    }
-  }
-
-  const entries = Array.from(buckets.values()).map((b) => ({
-    rgb: [b.rSum / b.count, b.gSum / b.count, b.bSum / b.count] as [number, number, number],
-    weight: b.count * (1 + (b.satSum / b.count) * 1.6),
-  }));
-
-  return pickDistinctPalette(entries, maxColors);
-}
-
-/**
- * Classifies whether a raster RGBA buffer is a colored/shaded photograph or illustration
- * (needs perceptual edge extraction) versus a black-and-white scan or photographed B&W drawing
- * on paper (best vectorized directly via local paper-normalized ink tracing).
- */
-export function isShadedOrColoredRaster(rawData: Uint8ClampedArray): boolean {
-  let opaqueCount = 0;
-  let chromaticCount = 0;
-  let midtoneCount = 0;
-  let brightCount = 0;
-  let sumChRG = 0;
-  let sumChRB = 0;
-  let sumChRG2 = 0;
-  let sumChRB2 = 0;
-  const lumBins = new Uint32Array(32);
-
-  for (let i = 0; i < rawData.length; i += 16) {
-    if (rawData[i + 3] < 128) continue;
-    opaqueCount++;
-    const r = rawData[i];
-    const g = rawData[i + 1];
-    const b = rawData[i + 2];
-    const lum = rgbLuminance(r, g, b);
-    const sat = rgbSaturation(r, g, b);
-    if (sat > 0.22 && lum > 40 && lum < 238) {
-      chromaticCount++;
-    }
-    if (lum >= 65 && lum <= 215) {
-      midtoneCount++;
-    }
-    // Track luminance-invariant paper chromaticity on non-ink pixels so unevenly lit warm paper
-    // has near-zero chromatic dispersion while pastel multi-colored objects have distinct hues.
-    if (lum >= 70) {
-      brightCount++;
-      const chRG = (r - g) / lum;
-      const chRB = (r - b) / lum;
-      sumChRG += chRG;
-      sumChRB += chRB;
-      sumChRG2 += chRG * chRG;
-      sumChRB2 += chRB * chRB;
-    }
-    const bin = Math.min(31, lum >> 3);
-    lumBins[bin]++;
-  }
-  if (opaqueCount === 0) return false;
-
-  const isCleanBwScan =
-    chromaticCount / opaqueCount <= 0.04 && midtoneCount / opaqueCount <= 0.16;
-  if (isCleanBwScan) return false;
-
-  // Detect photographed B&W pen/pencil sketches on uniformly warm/cool or shadowed paper:
-  // near-zero luminance-invariant hue variation + bright paper peak + clear dark ink minority + minimal mid-shading.
-  if (brightCount > 16) {
-    const meanRG = sumChRG / brightCount;
-    const meanRB = sumChRB / brightCount;
-    const stdChRG = Math.sqrt(Math.max(0, sumChRG2 / brightCount - meanRG * meanRG));
-    const stdChRB = Math.sqrt(Math.max(0, sumChRB2 / brightCount - meanRB * meanRB));
-    if (stdChRG <= 0.025 && stdChRB <= 0.032) {
-      let cum = 0;
-      let p50 = 0;
-      let p90 = 0;
-      const target50 = opaqueCount * 0.5;
-      const target90 = opaqueCount * 0.9;
-      for (let b = 0; b < 32; b++) {
-        cum += lumBins[b];
-        if (!p50 && cum >= target50) p50 = b * 8 + 4;
-        if (!p90 && cum >= target90) {
-          p90 = b * 8 + 4;
-          break;
-        }
-      }
-
-      if (p50 >= 150 && p90 >= 176) {
-        let paperPixels = 0;
-        let darkInkPixels = 0;
-        let midShadingPixels = 0;
-        const paperFloor = p50 - 38;
-        const inkCeil = p50 - 72;
-        for (let b = 0; b < 32; b++) {
-          const binLum = b * 8 + 4;
-          const count = lumBins[b];
-          if (binLum >= paperFloor) paperPixels += count;
-          else if (binLum <= inkCeil) darkInkPixels += count;
-          else midShadingPixels += count;
-        }
-        const paperRatio = paperPixels / opaqueCount;
-        const inkRatio = darkInkPixels / opaqueCount;
-        const midRatio = midShadingPixels / opaqueCount;
-        if (paperRatio >= 0.72 && inkRatio >= 0.01 && inkRatio <= 0.28 && midRatio <= 0.08) {
-          return false;
-        }
-      }
-    }
-  }
-
-  return true;
-}
-
-/**
  * Removes tiny disconnected 1px-to-Npx noise specks and faint floating shading fragments
  * from an extracted line-art mask using 8-connected component filtering.
  */
@@ -1817,13 +1686,14 @@ export function despeckleLineArtMask(
  * Converts a decoded raster image (black-and-white scan OR colored illustration/sprite PNG/JPG/WebP)
  * into a crisp black-and-white coloring page wrapped in an inline SVG, plus extracted palette colors.
  */
-function convertRasterImageToLineArtSvg(
+async function convertRasterImageToLineArtSvg(
   img: HTMLImageElement,
   cropRect?: { left: number; top: number; right: number; bottom: number },
-): {
+  onStage?: (stage: VectorizeStage) => void,
+): Promise<{
   svg: string;
   suggestedColors: string[];
-} {
+}> {
   const fullW = Math.max(1, img.naturalWidth || 800);
   const fullH = Math.max(1, img.naturalHeight || 800);
   const sx = cropRect ? Math.round(fullW * cropRect.left) : 0;
@@ -1832,8 +1702,9 @@ function convertRasterImageToLineArtSvg(
   const sh = cropRect ? Math.max(1, Math.round(fullH * (cropRect.bottom - cropRect.top))) : fullH;
   const maxNat = Math.max(sw, sh);
 
-  // Upscale cropped card art (~600px) and smaller illustrations/sprites (<850px) so outlines render silky smooth
-  const targetMax = cropRect ? 1050 : maxNat < 850 ? 900 : Math.min(1200, maxNat);
+  // Upscale cropped card art (~600px) and smaller illustrations/sprites (<850px) so outlines render silky smooth,
+  // while capping large camera photos at 1050px before Bezier vectorization for fast iPad/mobile imports.
+  const targetMax = cropRect ? 1050 : maxNat < 850 ? 900 : Math.min(1050, maxNat);
   const scale = targetMax / maxNat;
   const w = Math.max(64, Math.round(sw * scale));
   const h = Math.max(64, Math.round(sh * scale));
@@ -1853,27 +1724,11 @@ function convertRasterImageToLineArtSvg(
   const rawData = rawCtx.getImageData(0, 0, w, h).data;
   rawCanvas.width = 0;
   rawCanvas.height = 0;
-  const suggestedColors = extractPaletteFromRgba(rawData, 6);
 
-  const isColoredImage = isShadedOrColoredRaster(rawData);
-
-  if (!isColoredImage) {
-    // High-contrast B&W scan -> smooth Bezier vector outlines (preserving original anti-aliased edges)
-    return {
-      svg: vectorizeBwRgbaToSvg(rawData, w, h),
-      suggestedColors,
-    };
-  }
-
-  // Colored photo / illustration / detailed drawing -> perceptual CIE Lab bilateral + Scharr + DoG outlines
-  const finalMask = extractPerceptualLineArtMask(rawData, w, h, {
+  return vectorizeRasterOffMainThread(rawData, w, h, {
     isCroppedArt: Boolean(cropRect),
+    onStage,
   });
-
-  return {
-    svg: vectorizeBinaryMaskToSvg(finalMask, w, h),
-    suggestedColors,
-  };
 }
 
 const CARD_CROP_RECTS: Record<
@@ -2003,7 +1858,7 @@ export function fetchRemoteSheetAsLineArt(
       }
       const crop =
         resolvedPreset && resolvedPreset !== 'none' ? CARD_CROP_RECTS[resolvedPreset] : undefined;
-      return convertRasterImageToLineArtSvg(img, crop);
+      return await convertRasterImageToLineArtSvg(img, crop);
     } finally {
       URL.revokeObjectURL(objectUrl);
     }
@@ -2022,14 +1877,29 @@ export function fetchRemoteSheetAsLineArt(
  * Converts an uploaded local file (SVG, PNG, JPEG, or WebP) into a clean inline SVG
  * coloring sheet and extracts a suggested color palette when the source is colored.
  */
-export async function convertUploadedFileToLineArt(file: File): Promise<{
+export async function convertUploadedFileToLineArt(
+  file: File,
+  options?: { onStage?: (stage: VectorizeStage) => void },
+): Promise<{
   svg: string;
   suggestedColors: string[];
 }> {
   if (file.type === 'image/svg+xml' || file.name.toLowerCase().endsWith('.svg')) {
+    options?.onStage?.('vectorizing');
     const rawSvg = await file.text();
     const { svg, suggestedColors } = convertColoredSvgToLineArt(rawSvg);
     return { svg, suggestedColors };
+  }
+
+  options?.onStage?.('analyzing');
+  if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+    const objectUrl = URL.createObjectURL(file);
+    try {
+      const img = await loadImage(objectUrl);
+      return await convertRasterImageToLineArtSvg(img, undefined, options?.onStage);
+    } finally {
+      URL.revokeObjectURL(objectUrl);
+    }
   }
 
   const dataUrl = await new Promise<string>((resolve, reject) => {
@@ -2040,15 +1910,18 @@ export async function convertUploadedFileToLineArt(file: File): Promise<{
   });
 
   const img = await loadImage(dataUrl);
-  return convertRasterImageToLineArtSvg(img);
+  return await convertRasterImageToLineArtSvg(img, undefined, options?.onStage);
 }
 
 /**
  * Converts an uploaded raster or SVG image into a clean inline SVG coloring page
  * so custom coloring pages can be saved inside the protobuf SavedArtwork message.
  */
-export async function convertUploadedFileToSvg(file: File): Promise<string> {
-  const { svg } = await convertUploadedFileToLineArt(file);
+export async function convertUploadedFileToSvg(
+  file: File,
+  options?: { onStage?: (stage: VectorizeStage) => void },
+): Promise<string> {
+  const { svg } = await convertUploadedFileToLineArt(file, options);
   return svg;
 }
 

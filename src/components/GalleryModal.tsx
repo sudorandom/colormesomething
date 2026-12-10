@@ -15,6 +15,7 @@ import {
   LayoutGrid,
   Library,
   Link2,
+  Loader2,
   Palette,
   PartyPopper,
   Plus,
@@ -45,12 +46,14 @@ import {
   CUSTOM_TEMPLATES_CATEGORY_LABEL,
   customSheetToColoringSheet,
   fetchRemoteCategoryPack,
+  formatTemplateImportProgressLabel,
   removeSheetFromCustomCategory,
   resolveEditableTemplateTargetCategory,
   SAMPLE_GITHUB_PACK_PRESETS,
   slugifyCategoryId,
   updateSheetInCustomCategory,
   type CustomCategory,
+  type TemplateImportProgress,
 } from '../lib/customPacks';
 import { convertUploadedFileToLineArt, prepareLineArt } from '../lib/lineArt';
 import {
@@ -501,6 +504,7 @@ interface GalleryModalProps {
     targetLabel: string;
   } | null;
   storageBusy?: boolean;
+  externalImportProgress?: TemplateImportProgress | null;
   onPickStorageFolder?: (anchor?: PopoverAnchor) => void;
   onResetStorageFolder?: () => void;
   onCopyPreviousFolder?: () => void;
@@ -1396,6 +1400,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
   storageLocation,
   pendingFolderMigration,
   storageBusy = false,
+  externalImportProgress = null,
   onPickStorageFolder,
   onResetStorageFolder,
   onCopyPreviousFolder,
@@ -1429,6 +1434,8 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
   );
 
   const [uploading, setUploading] = useState(false);
+  const [importProgress, setImportProgress] = useState<TemplateImportProgress | null>(null);
+  const activeImportProgress = importProgress ?? externalImportProgress ?? null;
   const [recentCategoryUsage, setRecentCategoryUsage] = useState<CategoryRecencyMap>(() =>
     readRecentCategoryUsage(),
   );
@@ -1997,9 +2004,14 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
     e.target.value = '';
     if (picked.length === 0) return;
     setUploading(true);
+    setImportProgress({ completed: 0, total: picked.length, stage: 'analyzing' });
     try {
       const targetCustom = resolveEditableTemplateTargetCategory(customCategories, category);
-      const addedSheets = await buildTemplateSheetsFromFiles(targetCustom.id, picked);
+      const addedSheets = await buildTemplateSheetsFromFiles(
+        targetCustom.id,
+        picked,
+        (progress) => setImportProgress(progress),
+      );
       if (addedSheets.length === 0) return;
       const updated = appendTemplatesToCustomCategory(targetCustom, addedSheets);
       const toastMsg =
@@ -2014,6 +2026,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
       alert('Could not read that image file. Try a PNG, JPG, WebP, or SVG coloring page.');
     } finally {
       setUploading(false);
+      setImportProgress(null);
     }
   };
 
@@ -2036,8 +2049,11 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
       const id = slugifyCategoryId(label);
       setPackBusy(true);
       setPackError(null);
+      setImportProgress({ completed: 0, total: selectedFiles.length, stage: 'analyzing' });
       try {
-        const sheets = await buildSheetsFromFiles(id, selectedFiles);
+        const sheets = await buildSheetsFromFiles(id, selectedFiles, (progress) =>
+          setImportProgress(progress),
+        );
         const now = Date.now();
         const created: CustomCategory = {
           id,
@@ -2053,6 +2069,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
         setPackError('Could not read one or more of those image files.');
       } finally {
         setPackBusy(false);
+        setImportProgress(null);
       }
       return;
     }
@@ -2080,8 +2097,11 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
     e.target.value = '';
     if (!files || files.length === 0 || !activeCustomCategory) return;
     setPackBusy(true);
+    setImportProgress({ completed: 0, total: files.length, stage: 'analyzing' });
     try {
-      const added = await buildSheetsFromFiles(activeCustomCategory.id, files);
+      const added = await buildSheetsFromFiles(activeCustomCategory.id, files, (progress) =>
+        setImportProgress(progress),
+      );
       const now = Date.now();
       const updated: CustomCategory = {
         ...activeCustomCategory,
@@ -2094,6 +2114,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
       alert('Could not read one or more of those image files.');
     } finally {
       setPackBusy(false);
+      setImportProgress(null);
     }
   };
 
@@ -2187,8 +2208,12 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
       replaceSheetTargetRef.current = null;
       if (!file || !target) return;
       setReplacingSheetImage(true);
+      setImportProgress({ completed: 0, total: 1, currentTitle: target.title, stage: 'analyzing' });
       try {
-        const { svg, suggestedColors } = await convertUploadedFileToLineArt(file);
+        const { svg, suggestedColors } = await convertUploadedFileToLineArt(file, {
+          onStage: (stage) =>
+            setImportProgress({ completed: 0, total: 1, currentTitle: target.title, stage }),
+        });
         const previewUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
         const { updatedCategory } = updateSheetInCustomCategory(
           customCategories,
@@ -2221,6 +2246,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
         alert('Could not read that image file.');
       } finally {
         setReplacingSheetImage(false);
+        setImportProgress(null);
       }
     },
     [customCategories, onSaveCustomCategory],
@@ -2390,13 +2416,17 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                 <button
                   type="button"
                   className="icon-btn gallery-import-btn"
-                  disabled={uploading}
+                  disabled={uploading || Boolean(activeImportProgress)}
                   onClick={() => sheetFileRef.current?.click()}
                   title="Import coloring page templates into My Pages"
                   aria-label="Import templates"
                 >
-                  <Upload size={15} />
-                  <span>{uploading ? 'Importing...' : 'Import'}</span>
+                  {uploading || activeImportProgress ? (
+                    <Loader2 size={15} className="gallery-btn-spin" />
+                  ) : (
+                    <Upload size={15} />
+                  )}
+                  <span>{uploading || activeImportProgress ? 'Importing...' : 'Import'}</span>
                 </button>
               </>
             ) : (
@@ -2540,8 +2570,12 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                         disabled={packBusy}
                         onClick={() => appendCatFilesRef.current?.click()}
                       >
-                        <Plus size={14} />
-                        <span>Add Images</span>
+                        {packBusy ? (
+                          <Loader2 size={14} className="gallery-btn-spin" />
+                        ) : (
+                          <Plus size={14} />
+                        )}
+                        <span>{packBusy ? 'Importing...' : 'Add Images'}</span>
                       </button>
                     </>
                   )}
@@ -2566,6 +2600,46 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                     </button>
                   )}
                 </div>
+              </div>
+            </div>
+          )}
+
+          {activeImportProgress && (
+            <div className="gallery-import-banner" role="status" aria-live="polite">
+              <div className="gallery-import-banner-row">
+                <Loader2 size={16} className="gallery-btn-spin" />
+                <span className="gallery-import-banner-text">
+                  {formatTemplateImportProgressLabel(activeImportProgress)}
+                </span>
+              </div>
+              <div className="gallery-import-progress-track">
+                <div
+                  className={`gallery-import-progress-fill${
+                    activeImportProgress.total <= 1 ? ' is-indeterminate' : ''
+                  }`}
+                  style={
+                    activeImportProgress.total > 1
+                      ? {
+                          width: `${Math.max(
+                            8,
+                            Math.min(
+                              100,
+                              Math.round(
+                                ((activeImportProgress.completed +
+                                  (activeImportProgress.stage === 'vectorizing'
+                                    ? 0.8
+                                    : activeImportProgress.stage === 'tracing'
+                                      ? 0.45
+                                      : 0.15)) /
+                                  activeImportProgress.total) *
+                                  100,
+                              ),
+                            ),
+                          )}%`,
+                        }
+                      : undefined
+                  }
+                />
               </div>
             </div>
           )}
@@ -3349,7 +3423,14 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                 className="custom-pack-submit"
                 disabled={!canSubmitNewCategory}
               >
-                {packBusy ? 'Adding...' : 'Add Category'}
+                {packBusy && <Loader2 size={14} className="gallery-btn-spin" />}
+                <span>
+                  {packBusy
+                    ? activeImportProgress
+                      ? formatTemplateImportProgressLabel(activeImportProgress)
+                      : 'Adding...'
+                    : 'Add Category'}
+                </span>
               </button>
             </div>
           </form>

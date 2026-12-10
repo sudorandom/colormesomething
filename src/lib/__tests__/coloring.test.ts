@@ -242,6 +242,7 @@ import {
   buildCustomTemplateTitle,
   CUSTOM_TEMPLATES_CATEGORY_ID,
   CUSTOM_TEMPLATES_CATEGORY_LABEL,
+  formatTemplateImportProgressLabel,
   humanizeFilename,
   inferTcgCardCropPreset,
   isImportableTemplateImageFile,
@@ -267,6 +268,7 @@ import {
   vectorizeBwRgbaToSvg,
 } from '../vectorizeLineArt';
 import { extractPerceptualLineArtMask } from '../photoLineArt';
+import { vectorizeRasterOffMainThread } from '../lineArtVectorizeWorkerClient';
 import {
   computePenTiltAndAzimuth,
   computeRangeValueFromClientX,
@@ -5285,5 +5287,31 @@ describe('Compact stroke compression, delta packing, and legacy PNG compatibilit
     expect(appended.createdAtMs).toBe(5000);
     expect(appended.sheets).toHaveLength(1);
     expect(appended.sheets[0].title).toBe('Golden Retriever');
+
+    // 7. Off-main-thread raster vectorization fallback emits progress stages and formats labels
+    expect(
+      formatTemplateImportProgressLabel({
+        completed: 0,
+        total: 1,
+        currentTitle: 'Sunset',
+        stage: 'tracing',
+      }),
+    ).toBe('Tracing outlines: Sunset');
+    expect(
+      formatTemplateImportProgressLabel({
+        completed: 1,
+        total: 4,
+        currentTitle: 'Cat',
+        stage: 'vectorizing',
+      }),
+    ).toBe('Vectorizing paths (2 of 4)');
+
+    const stages: string[] = [];
+    const workerFallbackRes = await vectorizeRasterOffMainThread(iso, w, h, {
+      onStage: (stage) => stages.push(stage),
+    });
+    expect(stages).toEqual(['analyzing', 'tracing', 'vectorizing']);
+    expect(workerFallbackRes.svg).toContain('<svg');
+    expect(workerFallbackRes.svg).toContain('<path');
   });
 });
