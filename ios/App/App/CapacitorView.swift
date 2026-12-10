@@ -239,7 +239,7 @@ private enum NativePngStorage {
     static func cachedPreviewPath(for sourceURL: URL, filename: String, modifiedAtMs: Int64) -> String? {
         guard let cacheDir = try? previewCacheDirectory() else { return nil }
         let hash = String(format: "%08x", crc32(Data(filename.utf8)))
-        let cacheFilename = "\(hash)-\(modifiedAtMs).jpg"
+        let cacheFilename = "\(hash)-\(modifiedAtMs)-v2.jpg"
         let cacheURL = cacheDir.appendingPathComponent(cacheFilename)
         if FileManager.default.fileExists(atPath: cacheURL.path) {
             return cacheURL.path
@@ -262,7 +262,7 @@ private enum NativePngStorage {
     static func cachedPreviewPath(forData data: Data, filename: String, modifiedAtMs: Int64) -> String? {
         guard let cacheDir = try? previewCacheDirectory() else { return nil }
         let hash = String(format: "%08x", crc32(Data(filename.utf8)))
-        let cacheFilename = "\(hash)-\(modifiedAtMs).jpg"
+        let cacheFilename = "\(hash)-\(modifiedAtMs)-v2.jpg"
         let cacheURL = cacheDir.appendingPathComponent(cacheFilename)
         if FileManager.default.fileExists(atPath: cacheURL.path) {
             return cacheURL.path
@@ -276,14 +276,14 @@ private enum NativePngStorage {
     private static func writePreviewThumbnail(from imgSource: CGImageSource, to cacheURL: URL) -> String? {
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceThumbnailMaxPixelSize: 480,
+            kCGImageSourceThumbnailMaxPixelSize: 720,
             kCGImageSourceCreateThumbnailWithTransform: true,
         ]
         guard let cgThumb = CGImageSourceCreateThumbnailAtIndex(imgSource, 0, options as CFDictionary) else {
             return nil
         }
         let uiImg = UIImage(cgImage: cgThumb)
-        guard let jpegData = uiImg.jpegData(compressionQuality: 0.84) else {
+        guard let jpegData = uiImg.jpegData(compressionQuality: 0.90) else {
             return nil
         }
         do {

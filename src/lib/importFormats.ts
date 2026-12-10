@@ -560,19 +560,18 @@ export function formatPdfPageSheetTitle(
   return totalPages > 1 ? `${clean} (Page ${pageNumber})` : clean;
 }
 
-/**
- * Streams rendered PDF pages one by one and releases each temporary canvas immediately
- * after `onPage` finishes, keeping memory usage low for multi-page coloring book PDFs on iPad.
- */
-export async function forEachRenderedPdfPage(
+interface RenderPdfPagesOptions {
+  maxPages?: number;
+  onDocumentReady?: (totalPages: number) => void;
+  onPageStart?: (pageNumber: number, totalPages: number) => void;
+  signal?: AbortSignal;
+}
+
+async function renderPdfPagesInternal(
   bytes: Uint8Array,
   onPage: (page: RenderedPdfPage) => Promise<void>,
-  options?: {
-    maxPages?: number;
-    onDocumentReady?: (totalPages: number) => void;
-    onPageStart?: (pageNumber: number, totalPages: number) => void;
-    signal?: AbortSignal;
-  },
+  releaseCanvasAfterPage: boolean,
+  options?: RenderPdfPagesOptions,
 ): Promise<number> {
   if (options?.signal?.aborted) {
     throw makeAbortError();
@@ -617,6 +616,7 @@ export async function forEachRenderedPdfPage(
         options?.signal,
       );
       const canvas = document.createElement('canvas');
+      let handedOff = false;
       try {
         const baseViewport = page.getViewport({ scale: 1 });
         const maxSide = Math.max(1, baseViewport.width, baseViewport.height);
@@ -649,9 +649,12 @@ export async function forEachRenderedPdfPage(
           throw makeAbortError();
         }
         await onPage({ pageNumber, totalPages: pageCount, canvas });
+        handedOff = true;
       } finally {
-        canvas.width = 0;
-        canvas.height = 0;
+        if (releaseCanvasAfterPage || !handedOff) {
+          canvas.width = 0;
+          canvas.height = 0;
+        }
         page.cleanup();
       }
     }
@@ -664,98 +667,42 @@ export async function forEachRenderedPdfPage(
 }
 
 /**
+ * Streams rendered PDF pages one by one and releases each temporary canvas immediately
+ * after `onPage` finishes, keeping memory usage low for multi-page coloring book PDFs on iPad.
+ */
+export async function forEachRenderedPdfPage(
+  bytes: Uint8Array,
+  onPage: (page: RenderedPdfPage) => Promise<void>,
+  options?: RenderPdfPagesOptions,
+): Promise<number> {
+  return renderPdfPagesInternal(bytes, onPage, true, options);
+}
+
+/**
  * Rasterizes one or more pages of a PDF (or PDF-compatible `.ai` file) onto white-backed
  * canvases via `pdfjs-dist` (loaded lazily on demand).
  */
 export async function renderPdfPagesToCanvases(
   bytes: Uint8Array,
-  options?: {
-    maxPages?: number;
-    onPageStart?: (pageNumber: number, totalPages: number) => void;
-    signal?: AbortSignal;
-  },
+  options?: Omit<RenderPdfPagesOptions, 'onDocumentReady'>,
 ): Promise<RenderedPdfPage[]> {
-  if (options?.signal?.aborted) {
-    throw makeAbortError();
-  }
-  const pdfjs = await raceWithTimeoutAndAbort(
-    loadPdfJs(),
-    PDF_OPEN_TIMEOUT_MS,
-    'Timed out loading PDF reader.',
-    options?.signal,
-  );
-  const dataCopy = new Uint8Array(bytes.byteLength);
-  dataCopy.set(bytes);
-
-  const loadingTask = pdfjs.getDocument({
-    data: dataCopy,
-    useSystemFonts: true,
-  });
-
-  const doc = await raceWithTimeoutAndAbort(
-    loadingTask.promise,
-    PDF_OPEN_TIMEOUT_MS,
-    'Timed out opening PDF document.',
-    options?.signal,
-    () => {
-      void loadingTask.destroy().catch(() => {});
-    },
-  );
+  const rendered: RenderedPdfPage[] = [];
   try {
-    const maxPages = Math.max(1, options?.maxPages ?? MAX_PDF_IMPORT_PAGES);
-    const pageCount = Math.min(doc.numPages, maxPages);
-    const rendered: RenderedPdfPage[] = [];
-
-    for (let pageNumber = 1; pageNumber <= pageCount; pageNumber++) {
-      if (options?.signal?.aborted) {
-        throw makeAbortError();
-      }
-      options?.onPageStart?.(pageNumber, pageCount);
-      const page = await raceWithTimeoutAndAbort(
-        doc.getPage(pageNumber),
-        PDF_PAGE_TIMEOUT_MS,
-        `Timed out reading PDF page ${pageNumber}.`,
-        options?.signal,
-      );
-      try {
-        const baseViewport = page.getViewport({ scale: 1 });
-        const maxSide = Math.max(1, baseViewport.width, baseViewport.height);
-        const scale = Math.min(3, Math.max(1, PDF_TARGET_MAX_DIM_PX / maxSide));
-        const viewport = page.getViewport({ scale });
-
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.max(1, Math.round(viewport.width));
-        canvas.height = Math.max(1, Math.round(viewport.height));
-        const ctx = canvas.getContext('2d');
-        if (!ctx) throw new Error('2D canvas context unavailable');
-
-        ctx.fillStyle = '#FFFFFF';
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-        const renderTask = page.render({ canvas, canvasContext: ctx, viewport });
-        await raceWithTimeoutAndAbort(
-          renderTask.promise,
-          PDF_PAGE_TIMEOUT_MS,
-          `Timed out rendering PDF page ${pageNumber}.`,
-          options?.signal,
-          () => {
-            try {
-              renderTask.cancel();
-            } catch {
-              // Ignore cancel errors
-            }
-          },
-        );
-        rendered.push({ pageNumber, totalPages: pageCount, canvas });
-      } finally {
-        page.cleanup();
-      }
-    }
-
+    await renderPdfPagesInternal(
+      bytes,
+      async (page) => {
+        rendered.push(page);
+      },
+      false,
+      options,
+    );
     return rendered;
-  } finally {
-    await doc.cleanup().catch(() => {});
-    await loadingTask.destroy().catch(() => {});
+  } catch (err) {
+    for (const item of rendered) {
+      item.canvas.width = 0;
+      item.canvas.height = 0;
+    }
+    throw err;
   }
 }
 

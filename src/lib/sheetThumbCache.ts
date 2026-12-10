@@ -14,8 +14,18 @@ export const FAST_SCROLL_VELOCITY_PX_PER_MS = 0.9;
 export const SCROLL_SETTLE_DELAY_MS = 90;
 export const MAX_CONCURRENT_THUMB_DECODES = 2;
 export const MAX_CONCURRENT_PRECOMPUTED_DECODES = 6;
-export const PERSISTENT_THUMB_CACHE_NAME = 'color-me-thumb-cache-v1';
-const RASTER_THUMB_SIZE_PX = 280;
+export const PERSISTENT_THUMB_CACHE_NAME = 'color-me-thumb-cache-v2';
+const LEGACY_PERSISTENT_THUMB_CACHE_NAMES = ['color-me-thumb-cache-v1'] as const;
+const RASTER_THUMB_SIZE_PX = 480;
+let legacyCachesPruned = false;
+
+function pruneLegacyPersistentCaches(): void {
+  if (legacyCachesPruned || typeof caches === 'undefined') return;
+  legacyCachesPruned = true;
+  for (const oldName of LEGACY_PERSISTENT_THUMB_CACHE_NAMES) {
+    void caches.delete(oldName).catch(() => {});
+  }
+}
 
 interface CacheEntry {
   url: string;
@@ -96,6 +106,7 @@ export async function readPersistentThumbBlob(
   key: string,
 ): Promise<Blob | null> {
   if (typeof caches === 'undefined') return null;
+  pruneLegacyPersistentCaches();
   try {
     const cache = await caches.open(PERSISTENT_THUMB_CACHE_NAME);
     const match = await cache.match(buildPersistentCacheKey(namespace, key));

@@ -35,6 +35,30 @@ export interface TemplateImportProgress {
   targetCategoryId?: string;
 }
 
+export interface SkippedImportFile {
+  name: string;
+  detail: string;
+}
+
+export function formatAddedTemplatesToast(
+  addedSheets: readonly CustomCategorySheet[],
+  categoryLabel: string,
+): string {
+  return addedSheets.length === 1
+    ? `Added "${addedSheets[0].title}" to ${categoryLabel}`
+    : `Added ${addedSheets.length} templates to ${categoryLabel}`;
+}
+
+export function formatSkippedImportFilesMessage(
+  failedFiles: readonly SkippedImportFile[],
+): string | null {
+  if (failedFiles.length === 0) return null;
+  const first = failedFiles[0];
+  return failedFiles.length === 1
+    ? `Skipped "${first.name}": ${first.detail}`
+    : `Skipped ${failedFiles.length} files (first: "${first.name}" - ${first.detail})`;
+}
+
 export function formatTemplateImportProgressLabel(progress: TemplateImportProgress): string {
   const stageLabel =
     progress.stage === 'reading'

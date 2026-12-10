@@ -245,7 +245,7 @@ export function mergeStoredPngsAndJournal(
 export function computeThumbnailKey(artwork: SavedArtwork): string {
   const activeCount = Math.min(artwork.cursor, artwork.operations.length);
   const lastOpId = activeCount > 0 ? artwork.operations[activeCount - 1]?.id ?? '' : '';
-  return `${artwork.sheetId}:${activeCount}:${lastOpId}:${artwork.traceMode ? 1 : 0}`;
+  return `${artwork.sheetId}:${activeCount}:${lastOpId}:${artwork.traceMode ? 1 : 0}:v2`;
 }
 
 function openDb(): Promise<IDBDatabase> {

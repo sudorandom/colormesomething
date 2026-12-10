@@ -1090,7 +1090,7 @@ export class ArtworkEngine {
     cursor?: number;
   }): string | null {
     const { width, height } = this.lineArt;
-    const maxDim = options?.maxDim ?? 320;
+    const maxDim = options?.maxDim ?? 720;
     const traceMode = options?.traceMode ?? false;
     const cursor = options?.cursor ?? this.renderedCount;
     const { tw, th } = computeThumbDimensions(width, height, maxDim);
@@ -1104,7 +1104,7 @@ export class ArtworkEngine {
     compositeThumbnail(ctx, this.lineArt, this.paintCanvas, tw, th, traceMode, cursor);
 
     try {
-      return thumb.toDataURL('image/jpeg', 0.85);
+      return thumb.toDataURL('image/jpeg', 0.9);
     } catch {
       return null;
     } finally {
@@ -1138,7 +1138,7 @@ export function renderArtworkPreviewCanvas(
   lineArt: PreparedLineArt,
   operations: readonly DrawingOperation[],
   cursor: number,
-  maxThumbDim = 360,
+  maxThumbDim = 720,
   traceMode = false,
 ): HTMLCanvasElement {
   const engine = new ArtworkEngine(lineArt);

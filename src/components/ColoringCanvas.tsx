@@ -1,5 +1,4 @@
 import React, { useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
-import { Maximize2, Minus, PenTool, Plus, RotateCcw } from 'lucide-react';
 import {
   StrokeTool,
   type DrawingOperation,
@@ -20,8 +19,16 @@ import {
   type RenderCanvas2D,
 } from '../lib/artworkOpPrimitives';
 import type { FloodFillResult } from '../lib/floodFill';
+import {
+  CanvasEyedropperLoupe,
+  CanvasPencilBadge,
+  CanvasRenderProgressPill,
+  CanvasStatusOverlay,
+  CanvasToolCursor,
+  CanvasZoomPill,
+} from './CanvasOverlays';
 import { ReplayTimeline } from './ReplayTimeline';
-import { clamp, hexToRgb } from '../lib/color';
+import { clamp } from '../lib/color';
 import {
   advancePinchRotation,
   computePinchRotateView,
@@ -60,10 +67,7 @@ import {
   advanceInkSpeed,
   computeStraightLineEndpoint,
   createSeededRng,
-  getStrokePreviewDiameterPx,
   INK_DEFAULT_SPEED,
-  INK_NIB_ANGLE,
-  INK_NIB_ASPECT,
   renderLiveSegmentToScratch,
   shouldSnapStrokeToLine,
   stabilizeStrokePoint,
@@ -1144,7 +1148,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
             }, 'image/png');
           });
         },
-        captureThumbnailDataUrl: (expectedArtworkId, maxDim = 320) => {
+        captureThumbnailDataUrl: (expectedArtworkId, maxDim = 720) => {
           const engine = engineRef.current;
           if (!engine || loading || replayProgress.active || renderActiveRef.current) return null;
           if (artwork.id !== expectedArtworkId) return null;
@@ -2721,26 +2725,6 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       .filter(Boolean)
       .join(' ');
 
-    const zoomPercent = Math.round(view.scale * 100);
-    const rotationDeg = Math.round((view.rotation * 180) / Math.PI);
-    const isRotated = Math.abs(view.rotation) > 0.005;
-    const brushCanvasDiameterPx = lineArt
-      ? getStrokePreviewDiameterPx(brushSize, lineArt.width, freehandTool)
-      : 0;
-    const brushScreenDiameterPx = brushCanvasDiameterPx * view.scale;
-    const isInkNibCursor = freehandTool === StrokeTool.PEN;
-    const isEraserCursor = freehandTool === StrokeTool.ERASER;
-    const cursorWidthPx = Math.max(2, brushScreenDiameterPx);
-    const inkCanvasRx = Math.max(0.9, brushCanvasDiameterPx / 2);
-    const inkCanvasRy = Math.max(0.55, inkCanvasRx * INK_NIB_ASPECT);
-    const inkCursorRx = Math.max(1.2, inkCanvasRx * view.scale);
-    const inkCursorRy = Math.max(0.7, inkCanvasRy * view.scale);
-    const inkBaseDeg = ((INK_NIB_ANGLE + view.rotation) * 180) / Math.PI;
-    const cursorFillColor = (() => {
-      if (isEraserCursor) return 'rgba(255, 255, 255, 0.35)';
-      const rgb = hexToRgb(color);
-      return `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, ${Math.max(0.08, Math.min(0.24, opacity * 0.2))})`;
-    })();
     const lastCursorPos = brushCursorPosRef.current;
     const dpr = typeof window !== 'undefined' ? Math.max(1, window.devicePixelRatio || 1) : 1;
     const safeScale = Math.max(0.2, view.scale);
@@ -2771,65 +2755,19 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           }
         }}
       >
-        {loading && (
-          <div
-            className="stage-loading"
-            role="status"
-            onPointerDown={(e) => e.stopPropagation()}
-          >
-            <div className="spinner" />
-            <span>{isBlankPage ? 'Preparing blank page...' : 'Preparing coloring sheet...'}</span>
-            {slowLoad && (
-              <>
-                <span className="stage-loading-hint">
-                  Still loading {artwork.sheetTitle || artwork.sheetId} ({artwork.sheetId})
-                </span>
-                {onOpenPages && (
-                  <div className="stage-loading-actions">
-                    <button
-                      type="button"
-                      className="stage-loading-btn"
-                      onClick={onOpenPages}
-                    >
-                      Open Pages
-                    </button>
-                  </div>
-                )}
-              </>
-            )}
-          </div>
-        )}
-
-        {loadError && (
-          <div
-            className="stage-loading"
-            role="alert"
-            onPointerDown={(e) => e.stopPropagation()}
-          >
-            <span>{loadError}</span>
-            <div className="stage-loading-actions">
-              <button
-                type="button"
-                className="stage-loading-btn primary"
-                onClick={() => {
-                  clearCachedLineArt(sheetCacheKey);
-                  setLoadRetryCount((c) => c + 1);
-                }}
-              >
-                Retry
-              </button>
-              {onOpenPages && (
-                <button
-                  type="button"
-                  className="stage-loading-btn"
-                  onClick={onOpenPages}
-                >
-                  Open Pages
-                </button>
-              )}
-            </div>
-          </div>
-        )}
+        <CanvasStatusOverlay
+          loading={loading}
+          slowLoad={slowLoad}
+          loadError={loadError}
+          isBlankPage={isBlankPage}
+          sheetTitle={artwork.sheetTitle}
+          sheetId={artwork.sheetId}
+          onRetry={() => {
+            clearCachedLineArt(sheetCacheKey);
+            setLoadRetryCount((c) => c + 1);
+          }}
+          onOpenPages={onOpenPages}
+        />
 
         {lineArt && !loading && (
           <div
@@ -2893,74 +2831,12 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
 
         {/* Off-main-thread render progress pill (only shown when rendering takes >140ms) */}
         {renderProgress.visible && !loading && (
-          <div
-            className="stage-render-progress"
-            role={renderProgress.cancelled ? 'status' : 'progressbar'}
-            aria-label={renderProgress.label}
-            aria-valuemin={renderProgress.cancelled ? undefined : 0}
-            aria-valuemax={renderProgress.cancelled ? undefined : Math.max(1, renderProgress.total)}
-            aria-valuenow={
-              renderProgress.cancelled
-                ? undefined
-                : Math.min(renderProgress.completed, renderProgress.total)
-            }
-            onPointerDown={(e) => e.stopPropagation()}
-          >
-            <div className="stage-render-progress-header">
-              <span className="stage-render-progress-label">{renderProgress.label}</span>
-              <span className="stage-render-progress-meta">
-                {renderProgress.total > 0
-                  ? `${Math.min(renderProgress.completed, renderProgress.total).toLocaleString()} / ${renderProgress.total.toLocaleString()} (${Math.min(
-                      100,
-                      Math.round((renderProgress.completed / renderProgress.total) * 100),
-                    )}%)`
-                  : 'Working...'}
-              </span>
-            </div>
-            {!renderProgress.cancelled && (
-              <div className="stage-render-progress-track">
-                <div
-                  className={`stage-render-progress-bar ${renderProgress.completed === 0 ? 'indeterminate' : ''}`}
-                  style={{
-                    width:
-                      renderProgress.total > 0 && renderProgress.completed > 0
-                        ? `${Math.max(4, Math.min(100, (renderProgress.completed / renderProgress.total) * 100))}%`
-                        : undefined,
-                  }}
-                />
-              </div>
-            )}
-            <div className="stage-render-progress-actions">
-              {renderProgress.cancelled ? (
-                <>
-                  <button
-                    type="button"
-                    className="stage-render-btn primary"
-                    onClick={handleResumeCancelledRender}
-                  >
-                    Resume
-                  </button>
-                  {onOpenPages && (
-                    <button
-                      type="button"
-                      className="stage-render-btn"
-                      onClick={onOpenPages}
-                    >
-                      Open Pages
-                    </button>
-                  )}
-                </>
-              ) : (
-                <button
-                  type="button"
-                  className="stage-render-btn"
-                  onClick={handleUserCancelRender}
-                >
-                  Cancel
-                </button>
-              )}
-            </div>
-          </div>
+          <CanvasRenderProgressPill
+            progress={renderProgress}
+            onResume={handleResumeCancelledRender}
+            onCancel={handleUserCancelRender}
+            onOpenPages={onOpenPages}
+          />
         )}
 
         {/* Interactive Replay Timeline with Visual Filmstrip & Scrubbing */}
@@ -2981,186 +2857,39 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         )}
 
         {/* Apple Pencil Only status indicator */}
-        {pencilOnly && (
-          <div className="pencil-badge active" aria-live="polite">
-            <PenTool size={14} />
-            <span>Pencil draws · Finger pans</span>
-          </div>
-        )}
+        {pencilOnly && <CanvasPencilBadge />}
 
         {/* Zoom Controls */}
         {lineArt && (
-          <div className="zoom-pill" onPointerDown={(e) => e.stopPropagation()}>
-            <button
-              type="button"
-              className="zoom-btn"
-              onClick={() => zoomByFactor(1 / 1.25)}
-              aria-label="Zoom out"
-            >
-              <Minus size={16} />
-            </button>
-            <button
-              type="button"
-              className="zoom-btn"
-              onClick={() => fitToStage(lineArt)}
-              aria-label="Fit page to screen"
-              title="Reset zoom"
-            >
-              {zoomPercent}%
-            </button>
-            <button
-              type="button"
-              className="zoom-btn"
-              onClick={() => zoomByFactor(1.25)}
-              aria-label="Zoom in"
-            >
-              <Plus size={16} />
-            </button>
-            {isRotated && (
-              <button
-                type="button"
-                className="zoom-btn"
-                onClick={resetRotation}
-                aria-label="Reset rotation to upright"
-                title="Straighten page"
-              >
-                <RotateCcw size={13} />
-                <span style={{ marginLeft: 3 }}>{rotationDeg}°</span>
-              </button>
-            )}
-            <button
-              type="button"
-              className="zoom-btn"
-              onClick={() => fitToStage(lineArt)}
-              aria-label="Center page"
-            >
-              <Maximize2 size={15} />
-            </button>
-          </div>
+          <CanvasZoomPill
+            scale={view.scale}
+            rotation={view.rotation}
+            onZoomOut={() => zoomByFactor(1 / 1.25)}
+            onZoomIn={() => zoomByFactor(1.25)}
+            onFitToStage={() => fitToStage(lineArt)}
+            onResetRotation={resetRotation}
+          />
         )}
 
         {/* Live Tool Cursor: pouring paint bucket in Fill mode, exact stroke ring in Draw/Erase mode */}
         {showBrushCursor && (
-          <div
-            ref={brushCursorRef}
-            className="brush-cursor"
-            style={{
-              opacity: brushCursorVisibleRef.current && lastCursorPos ? 1 : 0,
-              transform: lastCursorPos
-                ? `translate3d(${lastCursorPos.x}px, ${lastCursorPos.y}px, 0)`
-                : undefined,
-            }}
-            aria-hidden="true"
-          >
-            {isFillTool ? (
-              <div className="fill-cursor">
-                <svg
-                  className="fill-cursor-svg"
-                  viewBox="0 0 32 32"
-                  width="32"
-                  height="32"
-                >
-                  {/* Crisp white outer halo so arrow + drop read cleanly on both dark lines and white paper */}
-                  <g
-                    fill="none"
-                    stroke="#FFFFFF"
-                    strokeWidth="3.4"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  >
-                    <path d="M2 2 L2 16.5 L5.8 13 L8.6 18.6 L11.1 17.3 L8.3 11.8 L13.4 11.8 Z" />
-                    <path d="M20.5 11.5 C20.5 11.5 14 19.2 14 23.2 C14 26.8 16.9 29.6 20.5 29.6 C24.1 29.6 27 26.8 27 23.2 C27 19.2 20.5 11.5 20.5 11.5 Z" />
-                  </g>
-                  {/* Precision pointer arrow whose tip sits directly at the (0, 0) fill point */}
-                  <path
-                    d="M2 2 L2 16.5 L5.8 13 L8.6 18.6 L11.1 17.3 L8.3 11.8 L13.4 11.8 Z"
-                    fill="#1C1C1E"
-                    stroke="#FFFFFF"
-                    strokeWidth="1.2"
-                    strokeLinejoin="round"
-                  />
-                  {/* Live-colored glossy paint drop tucked beside the arrow */}
-                  <path
-                    d="M20.5 11.5 C20.5 11.5 14 19.2 14 23.2 C14 26.8 16.9 29.6 20.5 29.6 C24.1 29.6 27 26.8 27 23.2 C27 19.2 20.5 11.5 20.5 11.5 Z"
-                    fill={color}
-                    fillOpacity={Math.max(0.45, opacity)}
-                    stroke="#1C1C1E"
-                    strokeWidth="1.45"
-                    strokeLinejoin="round"
-                  />
-                  {/* Glossy specular glint on the paint drop */}
-                  <path
-                    d="M17.5 21.8 C17.1 23.2 17.6 24.8 18.7 25.6"
-                    fill="none"
-                    stroke="rgba(255,255,255,0.72)"
-                    strokeWidth="1.5"
-                    strokeLinecap="round"
-                  />
-                </svg>
-              </div>
-            ) : isInkNibCursor ? (
-              <>
-                <svg
-                  className="brush-cursor-nib-svg"
-                  width={Math.ceil(inkCursorRx * 2 + 8)}
-                  height={Math.ceil(inkCursorRy * 2 + 8)}
-                  viewBox={`${-(inkCursorRx + 4)} ${-(inkCursorRy + 4)} ${inkCursorRx * 2 + 8} ${inkCursorRy * 2 + 8}`}
-                  style={{
-                    transform: `translate(-50%, -50%) rotate(calc(${inkBaseDeg.toFixed(1)}deg + var(--nib-twist, 0deg)))`,
-                  }}
-                  aria-hidden="true"
-                >
-                  <ellipse
-                    cx={0}
-                    cy={0}
-                    rx={inkCursorRx + 0.6}
-                    ry={inkCursorRy + 0.6}
-                    fill={cursorFillColor}
-                    stroke="rgba(255, 255, 255, 0.92)"
-                    strokeWidth={2.4}
-                  />
-                  <ellipse
-                    cx={0}
-                    cy={0}
-                    rx={inkCursorRx + 0.6}
-                    ry={inkCursorRy + 0.6}
-                    fill="none"
-                    stroke="rgba(28, 28, 30, 0.88)"
-                    strokeWidth={1.2}
-                  />
-                </svg>
-                {brushScreenDiameterPx >= 18 && <div className="brush-cursor-dot" />}
-              </>
-            ) : (
-              <>
-                <div
-                  className={`brush-cursor-ring ${isEraserCursor ? 'eraser' : ''}`}
-                  style={{
-                    width: `${cursorWidthPx.toFixed(1)}px`,
-                    height: `${cursorWidthPx.toFixed(1)}px`,
-                    backgroundColor: cursorFillColor,
-                    transform: 'translate(-50%, -50%)',
-                  }}
-                />
-                {brushScreenDiameterPx >= 18 && <div className="brush-cursor-dot" />}
-              </>
-            )}
-          </div>
+          <CanvasToolCursor
+            cursorRef={brushCursorRef}
+            visible={brushCursorVisibleRef.current}
+            position={lastCursorPos}
+            isFillTool={isFillTool}
+            freehandTool={freehandTool}
+            color={color}
+            opacity={opacity}
+            brushSize={brushSize}
+            lineArtWidth={lineArt?.width ?? 0}
+            viewScale={view.scale}
+            viewRotation={view.rotation}
+          />
         )}
 
         {/* Live Eyedropper Loupe (toolbar eyedropper or 1-finger touch-and-hold) */}
-        {loupe && (
-          <div
-            className="eyedropper-loupe"
-            style={{
-              left: Math.max(40, loupe.x),
-              top: Math.max(92, loupe.y),
-              backgroundColor: loupe.hex,
-            }}
-          >
-            <span>{loupe.hex}</span>
-          </div>
-        )}
+        {loupe && <CanvasEyedropperLoupe loupe={loupe} />}
       </div>
     );
   },

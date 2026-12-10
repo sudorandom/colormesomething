@@ -192,7 +192,7 @@ public class ColorMeStoragePlugin extends Plugin {
     private String buildPreviewCacheFilename(String filename, long modifiedAtMs) {
         CRC32 crc = new CRC32();
         crc.update(filename.getBytes(StandardCharsets.UTF_8));
-        return String.format(Locale.US, "%08x-%d.jpg", crc.getValue(), modifiedAtMs);
+        return String.format(Locale.US, "%08x-%d-v2.jpg", crc.getValue(), modifiedAtMs);
     }
 
     private String ensurePreviewThumbFromBytes(byte[] pngBytes, String filename, long modifiedAtMs) {
@@ -206,7 +206,7 @@ public class ColorMeStoragePlugin extends Plugin {
             BitmapFactory.decodeByteArray(pngBytes, 0, pngBytes.length, bounds);
             int maxDim = Math.max(bounds.outWidth, bounds.outHeight);
             int sample = 1;
-            while (maxDim / (sample * 2) >= 480) {
+            while (maxDim / (sample * 2) >= 720) {
                 sample *= 2;
             }
             BitmapFactory.Options opts = new BitmapFactory.Options();
@@ -214,7 +214,7 @@ public class ColorMeStoragePlugin extends Plugin {
             Bitmap bmp = BitmapFactory.decodeByteArray(pngBytes, 0, pngBytes.length, opts);
             if (bmp == null) return null;
             try (FileOutputStream out = new FileOutputStream(cacheFile)) {
-                bmp.compress(Bitmap.CompressFormat.JPEG, 84, out);
+                bmp.compress(Bitmap.CompressFormat.JPEG, 90, out);
                 out.flush();
             } finally {
                 bmp.recycle();
