@@ -47,6 +47,8 @@ import {
   customSheetToColoringSheet,
   fetchRemoteCategoryPack,
   formatTemplateImportProgressLabel,
+  humanizeFilename,
+  isImportAbortError,
   removeSheetFromCustomCategory,
   resolveEditableTemplateTargetCategory,
   SAMPLE_GITHUB_PACK_PRESETS,
@@ -56,6 +58,7 @@ import {
   type TemplateImportProgress,
 } from '../lib/customPacks';
 import { convertUploadedFileToLineArt, prepareLineArt } from '../lib/lineArt';
+import { reportAppError } from '../lib/errorReporter';
 import {
   decodeAndCacheSheetThumb,
   getCachedSheetThumbSrc,
@@ -505,6 +508,7 @@ interface GalleryModalProps {
   } | null;
   storageBusy?: boolean;
   externalImportProgress?: TemplateImportProgress | null;
+  onCancelExternalImport?: () => void;
   onPickStorageFolder?: (anchor?: PopoverAnchor) => void;
   onResetStorageFolder?: () => void;
   onCopyPreviousFolder?: () => void;
@@ -1401,6 +1405,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
   pendingFolderMigration,
   storageBusy = false,
   externalImportProgress = null,
+  onCancelExternalImport,
   onPickStorageFolder,
   onResetStorageFolder,
   onCopyPreviousFolder,
@@ -1435,7 +1440,18 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
 
   const [uploading, setUploading] = useState(false);
   const [importProgress, setImportProgress] = useState<TemplateImportProgress | null>(null);
+  const [importError, setImportError] = useState<string | null>(null);
+  const importAbortRef = useRef<AbortController | null>(null);
   const activeImportProgress = importProgress ?? externalImportProgress ?? null;
+  const handleCancelActiveImport = useCallback(() => {
+    if (importAbortRef.current) {
+      importAbortRef.current.abort();
+      importAbortRef.current = null;
+    }
+    if (externalImportProgress) {
+      onCancelExternalImport?.();
+    }
+  }, [externalImportProgress, onCancelExternalImport]);
   const [recentCategoryUsage, setRecentCategoryUsage] = useState<CategoryRecencyMap>(() =>
     readRecentCategoryUsage(),
   );
@@ -1742,6 +1758,13 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
   const replaceSheetTargetRef = useRef<ColoringSheet | null>(null);
 
   const resetCreator = useCallback(() => {
+    if (importAbortRef.current) {
+      importAbortRef.current.abort();
+      importAbortRef.current = null;
+    }
+    if (localCatFilesRef.current) {
+      localCatFilesRef.current.value = '';
+    }
     setCreatorOpen(false);
     setCreatorMode('local');
     setPackName('');
@@ -2000,19 +2023,40 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
   }, [tab, sheetsBodyEl, savedBodyEl, creatorOpen]);
 
   const handleSheetUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const picked = Array.from(e.target.files ?? []);
-    e.target.value = '';
-    if (picked.length === 0) return;
+    const inputEl = e.currentTarget;
+    const picked = Array.from(inputEl.files ?? []);
+    if (picked.length === 0) {
+      inputEl.value = '';
+      return;
+    }
+    const targetCustom = resolveEditableTemplateTargetCategory(customCategories, category);
+    const pendingTitles = picked.map((f) => humanizeFilename(f.name) || 'Custom Page');
+    const controller = new AbortController();
+    importAbortRef.current = controller;
+    setImportError(null);
     setUploading(true);
-    setImportProgress({ completed: 0, total: picked.length, stage: 'analyzing' });
+    setImportProgress({
+      completed: 0,
+      total: picked.length,
+      currentTitle: pendingTitles[0],
+      stage: 'analyzing',
+      pendingTitles,
+      targetCategoryId: targetCustom.id,
+    });
+    // Yield one frame so iOS/iPadOS paints the loading placeholders and banner immediately after the picker closes
+    await new Promise<void>((resolve) => window.setTimeout(resolve, 24));
     try {
-      const targetCustom = resolveEditableTemplateTargetCategory(customCategories, category);
       const addedSheets = await buildTemplateSheetsFromFiles(
         targetCustom.id,
         picked,
         (progress) => setImportProgress(progress),
+        controller.signal,
       );
-      if (addedSheets.length === 0) return;
+      if (controller.signal.aborted) return;
+      if (addedSheets.length === 0) {
+        setImportError('Could not create a coloring page from that image.');
+        return;
+      }
       const updated = appendTemplatesToCustomCategory(targetCustom, addedSheets);
       const toastMsg =
         addedSheets.length === 1
@@ -2022,18 +2066,25 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
       if (category !== updated.id) {
         setCategory(updated.id);
       }
-    } catch {
-      alert('Could not read that image file. Try a PNG, JPG, WebP, or SVG coloring page.');
+    } catch (err) {
+      if (isImportAbortError(err)) return;
+      const detail = err instanceof Error && err.message ? err.message : 'Could not read that image file.';
+      setImportError(`Could not import image: ${detail}`);
+      reportAppError('Template Import', err);
     } finally {
+      if (importAbortRef.current === controller) {
+        importAbortRef.current = null;
+      }
+      inputEl.value = '';
       setUploading(false);
       setImportProgress(null);
     }
   };
 
   const handlePickLocalFiles = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files;
-    e.target.value = '';
+    const files = e.currentTarget.files;
     if (!files || files.length === 0) return;
+    // Keep input value intact until submission/reset so iOS WKWebView preserves temp file handles
     setSelectedFiles(Array.from(files));
     setPackError(null);
   };
@@ -2047,13 +2098,28 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
       }
       const label = packName.trim() || 'My Category';
       const id = slugifyCategoryId(label);
+      const pendingTitles = selectedFiles.map((f) => humanizeFilename(f.name) || 'Custom Page');
+      const controller = new AbortController();
+      importAbortRef.current = controller;
       setPackBusy(true);
       setPackError(null);
-      setImportProgress({ completed: 0, total: selectedFiles.length, stage: 'analyzing' });
+      setImportProgress({
+        completed: 0,
+        total: selectedFiles.length,
+        currentTitle: pendingTitles[0],
+        stage: 'analyzing',
+        pendingTitles,
+        targetCategoryId: id,
+      });
+      await new Promise<void>((resolve) => window.setTimeout(resolve, 24));
       try {
-        const sheets = await buildSheetsFromFiles(id, selectedFiles, (progress) =>
-          setImportProgress(progress),
+        const sheets = await buildSheetsFromFiles(
+          id,
+          selectedFiles,
+          (progress) => setImportProgress(progress),
+          controller.signal,
         );
+        if (controller.signal.aborted) return;
         const now = Date.now();
         const created: CustomCategory = {
           id,
@@ -2065,9 +2131,13 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
         await onSaveCustomCategory(created);
         setCategory(created.id);
         resetCreator();
-      } catch {
+      } catch (err) {
+        if (isImportAbortError(err)) return;
         setPackError('Could not read one or more of those image files.');
       } finally {
+        if (importAbortRef.current === controller) {
+          importAbortRef.current = null;
+        }
         setPackBusy(false);
         setImportProgress(null);
       }
@@ -2093,15 +2163,34 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
   };
 
   const handleAppendLocalFiles = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files;
-    e.target.value = '';
-    if (!files || files.length === 0 || !activeCustomCategory) return;
+    const inputEl = e.currentTarget;
+    const files = Array.from(inputEl.files ?? []);
+    if (files.length === 0 || !activeCustomCategory) {
+      inputEl.value = '';
+      return;
+    }
+    const pendingTitles = files.map((f) => humanizeFilename(f.name) || 'Custom Page');
+    const controller = new AbortController();
+    importAbortRef.current = controller;
+    setImportError(null);
     setPackBusy(true);
-    setImportProgress({ completed: 0, total: files.length, stage: 'analyzing' });
+    setImportProgress({
+      completed: 0,
+      total: files.length,
+      currentTitle: pendingTitles[0],
+      stage: 'analyzing',
+      pendingTitles,
+      targetCategoryId: activeCustomCategory.id,
+    });
+    await new Promise<void>((resolve) => window.setTimeout(resolve, 24));
     try {
-      const added = await buildSheetsFromFiles(activeCustomCategory.id, files, (progress) =>
-        setImportProgress(progress),
+      const added = await buildSheetsFromFiles(
+        activeCustomCategory.id,
+        files,
+        (progress) => setImportProgress(progress),
+        controller.signal,
       );
+      if (controller.signal.aborted) return;
       const now = Date.now();
       const updated: CustomCategory = {
         ...activeCustomCategory,
@@ -2110,9 +2199,16 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
         sheets: [...activeCustomCategory.sheets, ...added],
       };
       await onSaveCustomCategory(updated);
-    } catch {
-      alert('Could not read one or more of those image files.');
+    } catch (err) {
+      if (isImportAbortError(err)) return;
+      const detail = err instanceof Error && err.message ? err.message : 'Could not read those images.';
+      setImportError(`Could not import image: ${detail}`);
+      reportAppError('Template Import', err);
     } finally {
+      if (importAbortRef.current === controller) {
+        importAbortRef.current = null;
+      }
+      inputEl.value = '';
       setPackBusy(false);
       setImportProgress(null);
     }
@@ -2202,18 +2298,41 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
 
   const handleReplaceTemplateFile = useCallback(
     async (e: React.ChangeEvent<HTMLInputElement>) => {
-      const file = e.target.files?.[0];
-      e.target.value = '';
+      const inputEl = e.currentTarget;
+      const file = inputEl.files?.[0];
       const target = replaceSheetTargetRef.current;
       replaceSheetTargetRef.current = null;
-      if (!file || !target) return;
+      if (!file || !target) {
+        inputEl.value = '';
+        return;
+      }
+      const controller = new AbortController();
+      importAbortRef.current = controller;
+      setImportError(null);
       setReplacingSheetImage(true);
-      setImportProgress({ completed: 0, total: 1, currentTitle: target.title, stage: 'analyzing' });
+      setImportProgress({
+        completed: 0,
+        total: 1,
+        currentTitle: target.title,
+        stage: 'analyzing',
+        pendingTitles: [target.title],
+        targetCategoryId: target.category,
+      });
+      await new Promise<void>((resolve) => window.setTimeout(resolve, 24));
       try {
         const { svg, suggestedColors } = await convertUploadedFileToLineArt(file, {
           onStage: (stage) =>
-            setImportProgress({ completed: 0, total: 1, currentTitle: target.title, stage }),
+            setImportProgress({
+              completed: 0,
+              total: 1,
+              currentTitle: target.title,
+              stage,
+              pendingTitles: [target.title],
+              targetCategoryId: target.category,
+            }),
+          signal: controller.signal,
         });
+        if (controller.signal.aborted) return;
         const previewUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
         const { updatedCategory } = updateSheetInCustomCategory(
           customCategories,
@@ -2242,9 +2361,16 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
               : prev,
           );
         }
-      } catch {
-        alert('Could not read that image file.');
+      } catch (err) {
+        if (isImportAbortError(err)) return;
+        const detail = err instanceof Error && err.message ? err.message : 'Could not read that image file.';
+        setImportError(`Could not replace image: ${detail}`);
+        reportAppError('Template Replace', err);
       } finally {
+        if (importAbortRef.current === controller) {
+          importAbortRef.current = null;
+        }
+        inputEl.value = '';
         setReplacingSheetImage(false);
         setImportProgress(null);
       }
@@ -2409,7 +2535,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                   ref={sheetFileRef}
                   type="file"
                   multiple
-                  accept=".svg,image/svg+xml,image/png,image/jpeg,image/webp"
+                  accept="image/*,.svg"
                   style={{ display: 'none' }}
                   onChange={handleSheetUpload}
                 />
@@ -2560,7 +2686,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                         ref={appendCatFilesRef}
                         type="file"
                         multiple
-                        accept=".svg,image/svg+xml,image/png,image/jpeg,image/webp"
+                        accept="image/*,.svg"
                         style={{ display: 'none' }}
                         onChange={handleAppendLocalFiles}
                       />
@@ -2611,6 +2737,13 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                 <span className="gallery-import-banner-text">
                   {formatTemplateImportProgressLabel(activeImportProgress)}
                 </span>
+                <button
+                  type="button"
+                  className="gallery-import-cancel-btn"
+                  onClick={handleCancelActiveImport}
+                >
+                  Cancel
+                </button>
               </div>
               <div className="gallery-import-progress-track">
                 <div
@@ -2644,6 +2777,23 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
             </div>
           )}
 
+          {importError && !activeImportProgress && (
+            <div className="gallery-import-banner is-error" role="alert">
+              <div className="gallery-import-banner-row">
+                <AlertTriangle size={16} />
+                <span className="gallery-import-banner-text">{importError}</span>
+                <button
+                  type="button"
+                  className="gallery-import-dismiss-btn"
+                  onClick={() => setImportError(null)}
+                  aria-label="Dismiss import error"
+                >
+                  <X size={14} />
+                </button>
+              </div>
+            </div>
+          )}
+
           <div
             ref={attachSheetsBody}
             className="gallery-body"
@@ -2661,70 +2811,118 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
             }}
           >
             <div className="gallery-inner">
-              {filteredSheets.length === 0 && !showBlankCard ? (
-                <div className="empty-state">
-                  <h3>
-                    {category === CUSTOM_TEMPLATES_CATEGORY_ID && !searchQuery.trim()
-                      ? 'No saved templates yet'
-                      : 'No matching pages'}
-                  </h3>
-                  <p>
-                    {category === CUSTOM_TEMPLATES_CATEGORY_ID && !searchQuery.trim()
-                      ? 'Use "Save as Template" in the menu to add any drawing here.'
-                      : (
-                          <>
-                            No coloring pages matched &ldquo;{searchQuery.trim()}&rdquo;
-                            {category !== 'all' ? ' in this category' : ''}.
-                          </>
-                        )}
-                  </p>
-                  <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
-                    {category !== 'all' && (
-                      <button
-                        type="button"
-                        className="brand-pages-btn"
-                        onClick={() => setCategory('all')}
-                      >
+              {(() => {
+                const pendingImportTitles =
+                  activeImportProgress && !replacingSheetImage
+                    ? activeImportProgress.pendingTitles && activeImportProgress.pendingTitles.length > 0
+                      ? activeImportProgress.pendingTitles
+                      : [activeImportProgress.currentTitle || 'Importing Page']
+                    : [];
+                const activeStageLabel =
+                  activeImportProgress?.stage === 'tracing'
+                    ? 'Tracing outlines...'
+                    : activeImportProgress?.stage === 'vectorizing'
+                      ? 'Vectorizing paths...'
+                      : 'Preparing image...';
+
+                if (filteredSheets.length === 0 && !showBlankCard && pendingImportTitles.length === 0) {
+                  return (
+                    <div className="empty-state">
+                      <h3>
                         {category === CUSTOM_TEMPLATES_CATEGORY_ID && !searchQuery.trim()
-                          ? 'Browse All Pages'
-                          : 'Search All Pages'}
-                      </button>
-                    )}
-                    {searchQuery.trim() && (
+                          ? 'No saved templates yet'
+                          : 'No matching pages'}
+                      </h3>
+                      <p>
+                        {category === CUSTOM_TEMPLATES_CATEGORY_ID && !searchQuery.trim()
+                          ? 'Use "Import" above or "Save as Template" in the menu to add any page here.'
+                          : (
+                              <>
+                                No coloring pages matched &ldquo;{searchQuery.trim()}&rdquo;
+                                {category !== 'all' ? ' in this category' : ''}.
+                              </>
+                            )}
+                      </p>
+                      <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+                        {category !== 'all' && (
+                          <button
+                            type="button"
+                            className="brand-pages-btn"
+                            onClick={() => setCategory('all')}
+                          >
+                            {category === CUSTOM_TEMPLATES_CATEGORY_ID && !searchQuery.trim()
+                              ? 'Browse All Pages'
+                              : 'Search All Pages'}
+                          </button>
+                        )}
+                        {searchQuery.trim() && (
+                          <button
+                            type="button"
+                            className="icon-btn"
+                            onClick={() => {
+                              setSearchQuery('');
+                              setCategory('all');
+                            }}
+                          >
+                            Clear Search
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                }
+
+                return (
+                  <div className="sheets-grid">
+                    {showBlankCard && (
                       <button
                         type="button"
-                        className="icon-btn"
-                        onClick={() => {
-                          setSearchQuery('');
-                          setCategory('all');
-                        }}
+                        className="sheet-card blank-sheet-card"
+                        onClick={onStartBlankPage}
                       >
-                        Clear Search
+                        <div className="sheet-card-thumb blank-sheet-thumb">
+                          <div className="blank-sheet-paper" aria-hidden="true">
+                            <span className="blank-sheet-corner" />
+                            <FilePlus2 size={28} strokeWidth={1.6} />
+                            <span className="blank-sheet-hint">Draw anything</span>
+                          </div>
+                          <span className="difficulty-tag blank-tag">Free Draw</span>
+                        </div>
+                        <div className="sheet-card-info">
+                          <span className="sheet-card-name">Blank Page</span>
+                        </div>
                       </button>
                     )}
-                  </div>
-                </div>
-              ) : (
-                <div className="sheets-grid">
-                  {showBlankCard && (
-                    <button
-                      type="button"
-                      className="sheet-card blank-sheet-card"
-                      onClick={onStartBlankPage}
-                    >
-                      <div className="sheet-card-thumb blank-sheet-thumb">
-                        <div className="blank-sheet-paper" aria-hidden="true">
-                          <span className="blank-sheet-corner" />
-                          <FilePlus2 size={28} strokeWidth={1.6} />
-                          <span className="blank-sheet-hint">Draw anything</span>
+                    {pendingImportTitles.map((title, idx) => (
+                      <div
+                        key={`importing-placeholder-${idx}-${title}`}
+                        className="sheet-card-wrap sheet-card-importing"
+                        aria-busy="true"
+                      >
+                        <div className="sheet-card sheet-card-importing-inner">
+                          <div className="sheet-card-thumb sheet-card-importing-thumb">
+                            <div className="sheet-card-importing-body">
+                              <Loader2 size={24} className="gallery-btn-spin" />
+                              <span className="sheet-card-importing-status">
+                                {idx === 0 ? activeStageLabel : 'Waiting...'}
+                              </span>
+                              {idx === 0 && (
+                                <button
+                                  type="button"
+                                  className="sheet-card-importing-cancel"
+                                  onClick={handleCancelActiveImport}
+                                >
+                                  Cancel
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                          <div className="sheet-card-info">
+                            <span className="sheet-card-name">{title}</span>
+                          </div>
                         </div>
-                        <span className="difficulty-tag blank-tag">Free Draw</span>
                       </div>
-                      <div className="sheet-card-info">
-                        <span className="sheet-card-name">Blank Page</span>
-                      </div>
-                    </button>
-                  )}
+                    ))}
                   {visibleFilteredSheets.map((sheet) => (
                     <SheetCardItem
                       key={sheet.id}
@@ -2745,9 +2943,10 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                       onInfoHoverEnd={scheduleInfoClose}
                       onInfoToggle={handleToggleSheetInfoPinned}
                     />
-                  ))}
-                </div>
-              )}
+                    ))}
+                  </div>
+                );
+              })()}
               {visibleSheetCount < filteredSheets.length && (
                 <div ref={sheetsSentinelRef} style={{ height: 32 }} aria-hidden="true" />
               )}
@@ -3244,7 +3443,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
       <input
         ref={editTemplateFileRef}
         type="file"
-        accept=".svg,image/svg+xml,image/png,image/jpeg,image/webp"
+        accept="image/*,.svg"
         style={{ display: 'none' }}
         onChange={handleReplaceTemplateFile}
       />
@@ -3353,7 +3552,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                     ref={localCatFilesRef}
                     type="file"
                     multiple
-                    accept=".svg,image/svg+xml,image/png,image/jpeg,image/webp"
+                    accept="image/*,.svg"
                     style={{ display: 'none' }}
                     onChange={handlePickLocalFiles}
                   />

@@ -268,7 +268,11 @@ import {
   vectorizeBwRgbaToSvg,
 } from '../vectorizeLineArt';
 import { extractPerceptualLineArtMask } from '../photoLineArt';
-import { vectorizeRasterOffMainThread } from '../lineArtVectorizeWorkerClient';
+import {
+  isImportAbortError,
+  setLineArtWorkerFactoryForTests,
+  vectorizeRasterOffMainThread,
+} from '../lineArtVectorizeWorkerClient';
 import {
   computePenTiltAndAzimuth,
   computeRangeValueFromClientX,
@@ -5313,5 +5317,54 @@ describe('Compact stroke compression, delta packing, and legacy PNG compatibilit
     expect(stages).toEqual(['analyzing', 'tracing', 'vectorizing']);
     expect(workerFallbackRes.svg).toContain('<svg');
     expect(workerFallbackRes.svg).toContain('<path');
+
+    // 8. Worker crash automatically falls back to main thread, and AbortSignal cancels & terminates busy worker
+    try {
+      let crashTerminated = false;
+      setLineArtWorkerFactoryForTests(
+        () =>
+          ({
+            onmessage: null,
+            onerror: null,
+            onmessageerror: null,
+            postMessage() {
+              setTimeout(() => {
+                (this as unknown as { onerror?: (ev: Event) => void }).onerror?.(
+                  new Event('error'),
+                );
+              }, 0);
+            },
+            terminate() {
+              crashTerminated = true;
+            },
+          }) as unknown as Worker,
+      );
+      const recovered = await vectorizeRasterOffMainThread(iso, w, h);
+      expect(crashTerminated).toBe(true);
+      expect(recovered.svg).toContain('<svg');
+
+      let cancelTerminated = false;
+      setLineArtWorkerFactoryForTests(
+        () =>
+          ({
+            onmessage: null,
+            onerror: null,
+            onmessageerror: null,
+            postMessage() {
+              // Simulate a busy worker that has not responded yet
+            },
+            terminate() {
+              cancelTerminated = true;
+            },
+          }) as unknown as Worker,
+      );
+      const ac = new AbortController();
+      const pendingPromise = vectorizeRasterOffMainThread(iso, w, h, { signal: ac.signal });
+      ac.abort();
+      await expect(pendingPromise).rejects.toSatisfy((err: unknown) => isImportAbortError(err));
+      expect(cancelTerminated).toBe(true);
+    } finally {
+      setLineArtWorkerFactoryForTests(null);
+    }
   });
 });

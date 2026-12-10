@@ -143,6 +143,7 @@ interface ActiveStrokeState {
   lastRawPoint: StrokePointLike | null;
   compositeOp: GlobalCompositeOperation;
   usesLiveComposite: boolean;
+  soundStarted: boolean;
 }
 
 interface GesturePoint {
@@ -2141,10 +2142,14 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         lastRawPoint: firstPt,
         compositeOp,
         usesLiveComposite,
+        soundStarted: native.pointerType !== 'touch',
       };
       clearQuickShapeTimer();
       quickShapeStillAnchorRef.current = { x: native.clientX, y: native.clientY };
-      instrumentSound.beginStroke(freehandTool, brushSize, pressure);
+      // Defer touch stroke audio until finger drag commits so 2-finger pinches and hold-eyedropper stay silent
+      if (native.pointerType !== 'touch') {
+        instrumentSound.beginStroke(freehandTool, brushSize, pressure);
+      }
     };
 
     const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -2362,7 +2367,9 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
 
         const dtMs = clamp(batchNow - active.lastPointTime, 1, 250);
         active.lastPointTime = batchNow;
-        instrumentSound.updateStroke((movePx / Math.max(4, dtMs)) * 1000, pressure, active.size);
+        if (active.soundStarted) {
+          instrumentSound.updateStroke((movePx / Math.max(4, dtMs)) * 1000, pressure, active.size);
+        }
 
         active.needsFullRedraw = true;
         if (strokeRafRef.current === null) {
@@ -2511,8 +2518,21 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       }
 
       if (added) {
-        const speedPxPerSec = (batchDistPx / Math.max(4, batchDtMs)) * 1000;
-        instrumentSound.updateStroke(speedPxPerSec, lastPressure, active.size);
+        if (
+          !active.soundStarted &&
+          active.pathLengthPx >= 8 &&
+          !wasMultiTouchRef.current &&
+          touchPointersRef.current.size <= 1
+        ) {
+          active.soundStarted = true;
+          instrumentSound.beginStroke(active.tool, active.size, lastPressure, {
+            skipTouchdown: true,
+          });
+        }
+        if (active.soundStarted) {
+          const speedPxPerSec = (batchDistPx / Math.max(4, batchDtMs)) * 1000;
+          instrumentSound.updateStroke(speedPxPerSec, lastPressure, active.size);
+        }
         // Batch all 240Hz Apple Pencil events into one vsync-aligned GPU flush per display frame
         // so long continuous strokes never back up WebKit's Metal GPU command queue.
         if (strokeRafRef.current === null) {

@@ -117,6 +117,8 @@ import {
   CUSTOM_TEMPLATES_CATEGORY_ID,
   customSheetToColoringSheet,
   deleteCustomCategory,
+  humanizeFilename,
+  isImportAbortError,
   isImportableTemplateImageFile,
   listCustomCategories,
   resolveEditableTemplateTargetCategory,
@@ -411,6 +413,7 @@ export function App() {
   const [storageBusy, setStorageBusy] = useState<boolean>(false);
   const [templateImportProgress, setTemplateImportProgress] =
     useState<TemplateImportProgress | null>(null);
+  const templateImportAbortRef = useRef<AbortController | null>(null);
   const migrationInFlightRef = useRef<boolean>(false);
   const cloudPollAttemptsRef = useRef<number>(0);
   const [customCategories, setCustomCategories] = useState<CustomCategory[]>([]);
@@ -3703,25 +3706,36 @@ export function App() {
       }
       lastImportedDropRef.current = { signature, at: now };
 
+      const targetCategory = resolveEditableTemplateTargetCategory(
+        customCategoriesRef.current,
+        galleryViewRef.current.category,
+      );
+      const pendingTitles = imageFiles.map((f) => humanizeFilename(f.name) || 'Custom Page');
+      const controller = new AbortController();
+      templateImportAbortRef.current?.abort();
+      templateImportAbortRef.current = controller;
+
       setCreditsOpen(false);
       setAboutOpen(false);
       closeAllPopovers();
       setTemplateImportProgress({
         completed: 0,
         total: imageFiles.length,
+        currentTitle: pendingTitles[0],
         stage: 'analyzing',
+        pendingTitles,
+        targetCategoryId: targetCategory.id,
       });
+      await new Promise<void>((resolve) => window.setTimeout(resolve, 24));
 
       try {
-        const targetCategory = resolveEditableTemplateTargetCategory(
-          customCategoriesRef.current,
-          galleryViewRef.current.category,
-        );
         const addedSheets = await buildTemplateSheetsFromFiles(
           targetCategory.id,
           imageFiles,
           (progress) => setTemplateImportProgress(progress),
+          controller.signal,
         );
+        if (controller.signal.aborted) return true;
         if (addedSheets.length === 0) {
           showToast('Could not create a template from that image');
           return true;
@@ -3735,9 +3749,16 @@ export function App() {
         if (galleryViewRef.current.category !== updated.id) {
           updateGalleryView({ tab: 'sheets', category: updated.id, searchQuery: '', scrollTop: 0 });
         }
-      } catch {
-        showToast('Could not read that image file');
+      } catch (err) {
+        if (isImportAbortError(err)) {
+          showToast('Import cancelled');
+        } else {
+          showToast('Could not read that image file');
+        }
       } finally {
+        if (templateImportAbortRef.current === controller) {
+          templateImportAbortRef.current = null;
+        }
         setTemplateImportProgress(null);
       }
       return true;
@@ -5216,6 +5237,7 @@ export function App() {
           pendingFolderMigration={pendingFolderMigration}
           storageBusy={storageBusy}
           externalImportProgress={templateImportProgress}
+          onCancelExternalImport={() => templateImportAbortRef.current?.abort()}
           onPickStorageFolder={handlePickStorageFolder}
           onResetStorageFolder={handleResetStorageFolder}
           onCopyPreviousFolder={handleCopyPreviousFolder}

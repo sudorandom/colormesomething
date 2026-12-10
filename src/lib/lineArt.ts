@@ -1,12 +1,22 @@
 import type { CardCropPreset } from '../types/sheets';
-import { vectorizeRasterOffMainThread } from './lineArtVectorizeWorkerClient';
+import {
+  createImportAbortError,
+  isImportAbortError,
+  vectorizeRasterOffMainThread,
+} from './lineArtVectorizeWorkerClient';
 import {
   extractPaletteFromRgba,
   isShadedOrColoredRaster,
   type VectorizeStage,
 } from './rasterLineArtCore';
 
-export { extractPaletteFromRgba, isShadedOrColoredRaster, type VectorizeStage };
+export {
+  createImportAbortError,
+  extractPaletteFromRgba,
+  isImportAbortError,
+  isShadedOrColoredRaster,
+  type VectorizeStage,
+};
 
 export interface PreparedLineArt {
   /** Canonical logical canvas width (deterministic across devices) */
@@ -1690,10 +1700,12 @@ async function convertRasterImageToLineArtSvg(
   img: HTMLImageElement,
   cropRect?: { left: number; top: number; right: number; bottom: number },
   onStage?: (stage: VectorizeStage) => void,
+  signal?: AbortSignal,
 ): Promise<{
   svg: string;
   suggestedColors: string[];
 }> {
+  if (signal?.aborted) throw createImportAbortError();
   const fullW = Math.max(1, img.naturalWidth || 800);
   const fullH = Math.max(1, img.naturalHeight || 800);
   const sx = cropRect ? Math.round(fullW * cropRect.left) : 0;
@@ -1728,6 +1740,7 @@ async function convertRasterImageToLineArtSvg(
   return vectorizeRasterOffMainThread(rawData, w, h, {
     isCroppedArt: Boolean(cropRect),
     onStage,
+    signal,
   });
 }
 
@@ -1879,14 +1892,16 @@ export function fetchRemoteSheetAsLineArt(
  */
 export async function convertUploadedFileToLineArt(
   file: File,
-  options?: { onStage?: (stage: VectorizeStage) => void },
+  options?: { onStage?: (stage: VectorizeStage) => void; signal?: AbortSignal },
 ): Promise<{
   svg: string;
   suggestedColors: string[];
 }> {
+  if (options?.signal?.aborted) throw createImportAbortError();
   if (file.type === 'image/svg+xml' || file.name.toLowerCase().endsWith('.svg')) {
     options?.onStage?.('vectorizing');
     const rawSvg = await file.text();
+    if (options?.signal?.aborted) throw createImportAbortError();
     const { svg, suggestedColors } = convertColoredSvgToLineArt(rawSvg);
     return { svg, suggestedColors };
   }
@@ -1896,21 +1911,42 @@ export async function convertUploadedFileToLineArt(
     const objectUrl = URL.createObjectURL(file);
     try {
       const img = await loadImage(objectUrl);
-      return await convertRasterImageToLineArtSvg(img, undefined, options?.onStage);
+      if (options?.signal?.aborted) throw createImportAbortError();
+      return await convertRasterImageToLineArtSvg(img, undefined, options?.onStage, options?.signal);
+    } catch (err) {
+      if (isImportAbortError(err)) throw err;
+      // Fall back to FileReader data URL when WKWebView/Safari rejects blob: decoding
     } finally {
       URL.revokeObjectURL(objectUrl);
     }
   }
 
+  if (options?.signal?.aborted) throw createImportAbortError();
   const dataUrl = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(new Error('Could not read file'));
+    const onAbort = () => {
+      try {
+        reader.abort();
+      } catch {
+        // Ignore abort errors
+      }
+      reject(createImportAbortError());
+    };
+    options?.signal?.addEventListener('abort', onAbort, { once: true });
+    reader.onload = () => {
+      options?.signal?.removeEventListener('abort', onAbort);
+      resolve(String(reader.result));
+    };
+    reader.onerror = () => {
+      options?.signal?.removeEventListener('abort', onAbort);
+      reject(new Error('Could not read file'));
+    };
     reader.readAsDataURL(file);
   });
 
+  if (options?.signal?.aborted) throw createImportAbortError();
   const img = await loadImage(dataUrl);
-  return await convertRasterImageToLineArtSvg(img, undefined, options?.onStage);
+  return await convertRasterImageToLineArtSvg(img, undefined, options?.onStage, options?.signal);
 }
 
 /**
@@ -1919,7 +1955,7 @@ export async function convertUploadedFileToLineArt(
  */
 export async function convertUploadedFileToSvg(
   file: File,
-  options?: { onStage?: (stage: VectorizeStage) => void },
+  options?: { onStage?: (stage: VectorizeStage) => void; signal?: AbortSignal },
 ): Promise<string> {
   const { svg } = await convertUploadedFileToLineArt(file, options);
   return svg;

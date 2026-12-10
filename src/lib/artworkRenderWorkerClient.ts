@@ -1,4 +1,5 @@
 import type { DrawingOperation } from '../gen/coloring/v1/artwork_pb';
+import ArtworkRenderWorker from './artworkRenderWorker?worker&inline';
 import {
   packWorkerOperations,
   type RenderWorkerRequest,
@@ -82,9 +83,8 @@ export class ArtworkRenderWorkerClient {
     if (this.worker) return this.worker;
 
     try {
-      const worker = new Worker(new URL('./artworkRenderWorker.ts', import.meta.url), {
-        type: 'module',
-      });
+      // Inline classic Blob worker avoids WebKit/WKWebView module-worker issues on capacitor://localhost
+      const worker = new ArtworkRenderWorker();
       worker.onmessage = (event: MessageEvent<RenderWorkerResponse>) => {
         this.handleMessage(event.data);
       };

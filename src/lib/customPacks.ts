@@ -1,4 +1,9 @@
-import { convertUploadedFileToLineArt, type VectorizeStage } from './lineArt';
+import {
+  convertUploadedFileToLineArt,
+  createImportAbortError,
+  isImportAbortError,
+  type VectorizeStage,
+} from './lineArt';
 import { extractArtworkFromPng, isPngBytes } from './pngArtwork';
 import {
   FALLBACK_QUICK_COLORS,
@@ -8,11 +13,16 @@ import {
   type SheetDifficulty,
 } from '../types/sheets';
 
+export { isImportAbortError };
+
 export interface TemplateImportProgress {
   completed: number;
   total: number;
   currentTitle?: string;
   stage?: VectorizeStage;
+  /** Remaining titles (active first, then queued) so the Pages grid can show matching loading cards */
+  pendingTitles?: string[];
+  targetCategoryId?: string;
 }
 
 export function formatTemplateImportProgressLabel(progress: TemplateImportProgress): string {
@@ -573,19 +583,39 @@ export async function buildSheetsFromFiles(
   categoryId: string,
   files: FileList | File[],
   onProgress?: (progress: TemplateImportProgress) => void,
+  signal?: AbortSignal,
 ): Promise<CustomCategorySheet[]> {
   const arr = Array.from(files);
   const total = arr.length;
+  const titles = arr.map((file) => humanizeFilename(file.name));
   const out: CustomCategorySheet[] = [];
   for (let i = 0; i < total; i++) {
+    if (signal?.aborted) throw createImportAbortError();
     const file = arr[i];
-    const title = humanizeFilename(file.name);
-    onProgress?.({ completed: i, total, currentTitle: title, stage: 'analyzing' });
+    const title = titles[i];
+    const pendingTitles = titles.slice(i);
+    onProgress?.({
+      completed: i,
+      total,
+      currentTitle: title,
+      stage: 'analyzing',
+      pendingTitles,
+      targetCategoryId: categoryId,
+    });
     const { svg, suggestedColors } = await convertUploadedFileToLineArt(file, {
       onStage: (stage) => {
-        onProgress?.({ completed: i, total, currentTitle: title, stage });
+        onProgress?.({
+          completed: i,
+          total,
+          currentTitle: title,
+          stage,
+          pendingTitles,
+          targetCategoryId: categoryId,
+        });
       },
+      signal,
     });
+    if (signal?.aborted) throw createImportAbortError();
     out.push({
       id: `${categoryId}:local-${Date.now().toString(36)}-${i}`,
       title,
@@ -594,7 +624,14 @@ export async function buildSheetsFromFiles(
       inlineSvg: svg,
       suggestedColors: suggestedColors.length >= 2 ? suggestedColors : [...FALLBACK_QUICK_COLORS],
     });
-    onProgress?.({ completed: i + 1, total, currentTitle: title, stage: 'vectorizing' });
+    onProgress?.({
+      completed: i + 1,
+      total,
+      currentTitle: title,
+      stage: 'vectorizing',
+      pendingTitles: titles.slice(i + 1),
+      targetCategoryId: categoryId,
+    });
   }
   return out;
 }
@@ -674,47 +711,77 @@ export async function buildTemplateSheetsFromFiles(
   categoryId: string,
   files: readonly File[],
   onProgress?: (progress: TemplateImportProgress) => void,
+  signal?: AbortSignal,
 ): Promise<CustomCategorySheet[]> {
   const total = files.length;
+  const titles = files.map((file) => humanizeFilename(file.name) || 'Custom Page');
   const addedSheets: CustomCategorySheet[] = [];
   const stamp = Date.now().toString(36);
 
   for (let i = 0; i < total; i += 1) {
+    if (signal?.aborted) throw createImportAbortError();
     const file = files[i];
-    const fallbackTitle = humanizeFilename(file.name) || 'Custom Page';
-    onProgress?.({ completed: i, total, currentTitle: fallbackTitle, stage: 'analyzing' });
+    const fallbackTitle = titles[i];
+    const pendingTitles = titles.slice(i);
+    onProgress?.({
+      completed: i,
+      total,
+      currentTitle: fallbackTitle,
+      stage: 'analyzing',
+      pendingTitles,
+      targetCategoryId: categoryId,
+    });
 
     let handledEmbedded = false;
-    try {
-      const bytes = new Uint8Array(await file.arrayBuffer());
-      if (isPngBytes(bytes)) {
-        const embedded = await extractArtworkFromPng(bytes);
-        if (embedded?.customSheetSvg) {
-          const title = embedded.sheetTitle?.trim() || fallbackTitle;
-          addedSheets.push({
-            id: `${categoryId}:tpl-${stamp}-${i}`,
-            title,
-            difficulty: 'medium',
-            svgUrl: '',
-            inlineSvg: embedded.customSheetSvg,
-            suggestedColors:
-              embedded.paletteColors.length >= 2
-                ? [...embedded.paletteColors].slice(0, 6)
-                : undefined,
-          });
-          handledEmbedded = true;
+    const maybePng =
+      file.type === 'image/png' ||
+      file.name.toLowerCase().endsWith('.png') ||
+      !file.type;
+    if (maybePng) {
+      try {
+        const header = new Uint8Array(await file.slice(0, 8).arrayBuffer());
+        if (signal?.aborted) throw createImportAbortError();
+        if (isPngBytes(header)) {
+          const bytes = new Uint8Array(await file.arrayBuffer());
+          if (signal?.aborted) throw createImportAbortError();
+          const embedded = await extractArtworkFromPng(bytes);
+          if (embedded?.customSheetSvg) {
+            const title = embedded.sheetTitle?.trim() || fallbackTitle;
+            addedSheets.push({
+              id: `${categoryId}:tpl-${stamp}-${i}`,
+              title,
+              difficulty: 'medium',
+              svgUrl: '',
+              inlineSvg: embedded.customSheetSvg,
+              suggestedColors:
+                embedded.paletteColors.length >= 2
+                  ? [...embedded.paletteColors].slice(0, 6)
+                  : undefined,
+            });
+            handledEmbedded = true;
+          }
         }
+      } catch (err) {
+        if (isImportAbortError(err)) throw err;
+        // Fall back to standard image conversion
       }
-    } catch {
-      // Fall back to standard image conversion
     }
 
     if (!handledEmbedded) {
       const { svg, suggestedColors } = await convertUploadedFileToLineArt(file, {
         onStage: (stage) => {
-          onProgress?.({ completed: i, total, currentTitle: fallbackTitle, stage });
+          onProgress?.({
+            completed: i,
+            total,
+            currentTitle: fallbackTitle,
+            stage,
+            pendingTitles,
+            targetCategoryId: categoryId,
+          });
         },
+        signal,
       });
+      if (signal?.aborted) throw createImportAbortError();
       addedSheets.push({
         id: `${categoryId}:local-${stamp}-${i}`,
         title: fallbackTitle,
@@ -726,7 +793,14 @@ export async function buildTemplateSheetsFromFiles(
       });
     }
 
-    onProgress?.({ completed: i + 1, total, currentTitle: fallbackTitle, stage: 'vectorizing' });
+    onProgress?.({
+      completed: i + 1,
+      total,
+      currentTitle: fallbackTitle,
+      stage: 'vectorizing',
+      pendingTitles: titles.slice(i + 1),
+      targetCategoryId: categoryId,
+    });
   }
 
   return addedSheets;

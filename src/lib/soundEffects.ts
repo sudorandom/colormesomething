@@ -514,12 +514,17 @@ class InstrumentSoundEngine {
   /**
    * Starts a continuous velocity- and pressure-responsive stroke Foley voice with per-stroke variation.
    */
-  beginStroke(tool: StrokeTool, brushSize: number, pressure = 0.5): void {
+  beginStroke(
+    tool: StrokeTool,
+    brushSize: number,
+    pressure = 0.5,
+    options?: { skipTouchdown?: boolean },
+  ): void {
     this.endStroke();
     const ctx = this.ensureContext();
     if (!ctx || !this.warmthFilter) return;
 
-    this.startStrokeVoice(ctx, tool, brushSize, pressure);
+    this.startStrokeVoice(ctx, tool, brushSize, pressure, Boolean(options?.skipTouchdown));
   }
 
   private startStrokeVoice(
@@ -527,11 +532,14 @@ class InstrumentSoundEngine {
     tool: StrokeTool,
     brushSize: number,
     pressure: number,
+    skipTouchdown = false,
   ): void {
     if (!this.warmthFilter || !this.noiseBuffer || !this.grainModBuffer) return;
 
     const now = ctx.currentTime;
-    this.playTouchdown(ctx, tool, pressure);
+    if (!skipTouchdown) {
+      this.playTouchdown(ctx, tool, pressure);
+    }
 
     const pitchBias = randRange(0.91, 1.09);
     const qBias = randRange(0.88, 1.12);

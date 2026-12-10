@@ -4145,6 +4145,123 @@ input.hex-input {
   color: var(--ink);
 }
 
+.gallery-import-banner.is-error {
+  background: rgba(220, 38, 38, 0.12);
+  color: #b91c1c;
+}
+
+:root[data-theme='dark'] .gallery-import-banner.is-error {
+  background: rgba(239, 68, 68, 0.18);
+  color: #fca5a5;
+}
+
+.gallery-import-dismiss-btn {
+  margin-left: auto;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  color: inherit;
+  opacity: 0.78;
+}
+
+.gallery-import-dismiss-btn:hover {
+  opacity: 1;
+  background: rgba(0, 0, 0, 0.08);
+}
+
+.gallery-import-cancel-btn {
+  margin-left: auto;
+  flex-shrink: 0;
+  height: 26px;
+  padding: 0 11px;
+  border-radius: var(--radius-pill);
+  border: 0.5px solid var(--glass-border);
+  background: var(--surface, rgba(255, 255, 255, 0.72));
+  color: var(--ink);
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.gallery-import-cancel-btn:hover {
+  background: var(--surface-hover, rgba(0, 0, 0, 0.06));
+}
+
+.sheet-card-importing-inner {
+  cursor: default;
+  pointer-events: auto;
+}
+
+.sheet-card-importing-thumb {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(
+    110deg,
+    var(--surface-muted, rgba(148, 163, 184, 0.14)) 25%,
+    var(--surface, rgba(255, 255, 255, 0.45)) 50%,
+    var(--surface-muted, rgba(148, 163, 184, 0.14)) 75%
+  );
+  background-size: 220% 100%;
+  animation: sheetCardShimmer 1.6s ease-in-out infinite;
+}
+
+:root[data-theme='dark'] .sheet-card-importing-thumb {
+  background: linear-gradient(
+    110deg,
+    rgba(255, 255, 255, 0.05) 25%,
+    rgba(255, 255, 255, 0.12) 50%,
+    rgba(255, 255, 255, 0.05) 75%
+  );
+  background-size: 220% 100%;
+}
+
+@keyframes sheetCardShimmer {
+  0% {
+    background-position: 100% 0;
+  }
+  100% {
+    background-position: -100% 0;
+  }
+}
+
+.sheet-card-importing-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 12px;
+  text-align: center;
+  color: var(--ink-subtle);
+}
+
+.sheet-card-importing-status {
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--ink-subtle);
+}
+
+.sheet-card-importing-cancel {
+  margin-top: 2px;
+  height: 26px;
+  padding: 0 12px;
+  border-radius: var(--radius-pill);
+  border: 0.5px solid var(--glass-border);
+  background: var(--glass-bg-elevated, rgba(255, 255, 255, 0.85));
+  color: var(--ink);
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.sheet-card-importing-cancel:hover {
+  background: var(--surface-hover, rgba(0, 0, 0, 0.08));
+}
+
 .gallery-import-banner-row {
   display: flex;
   align-items: center;
