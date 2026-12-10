@@ -9,11 +9,16 @@ import {
   StrokeOperationSchema,
   StrokePointSchema,
   StrokeTool,
+  type DrawingOperation,
 } from '../../gen/coloring/v1/artwork_pb';
 import {
   ArtworkEngine,
+  CHECKPOINT_INTERVAL,
   computeFilmstripSampleSteps,
+  MAX_CHECKPOINTS,
+  MAX_NEAR_CHECKPOINTS,
   MAX_RECENT_SNAPSHOTS,
+  NEAR_CHECKPOINT_INTERVAL,
   renderArtworkPreviewCanvasAsync,
 } from '../artworkEngine';
 import {
@@ -22,7 +27,11 @@ import {
   MARKER_MULTIPLY_MAX_OPACITY,
 } from '../artworkOpPrimitives';
 import {
+  classifySnapshotTier,
   packWorkerOperations,
+  shouldCaptureCoarseCheckpoint,
+  shouldCaptureNearCheckpoint,
+  shouldCaptureTailSnapshot,
   shouldUseAsyncRender,
   unpackWorkerStrokePoints,
 } from '../artworkRenderWorkerProtocol';
@@ -5443,6 +5452,1092 @@ describe('Compact stroke compression, delta packing, and legacy PNG compatibilit
       expect(cancelTerminated).toBe(true);
     } finally {
       setLineArtWorkerFactoryForTests(null);
+    }
+  });
+});
+
+describe('Multi-tier undo/redo checkpoint engine (pixel-exact & bounded VRAM)', () => {
+  interface PixelCanvasMock {
+    canvas: HTMLCanvasElement;
+    rgba: Uint8ClampedArray;
+    released: boolean;
+  }
+
+  function parseCssColor(style: string): [number, number, number, number] {
+    const s = style.trim();
+    if (s.startsWith('#')) {
+      const hex = s.slice(1);
+      if (hex.length === 3) {
+        return [
+          parseInt(hex[0] + hex[0], 16),
+          parseInt(hex[1] + hex[1], 16),
+          parseInt(hex[2] + hex[2], 16),
+          255,
+        ];
+      }
+      if (hex.length === 6) {
+        return [
+          parseInt(hex.slice(0, 2), 16),
+          parseInt(hex.slice(2, 4), 16),
+          parseInt(hex.slice(4, 6), 16),
+          255,
+        ];
+      }
+    }
+    const rgbaMatch = /^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)$/i.exec(
+      s,
+    );
+    if (rgbaMatch) {
+      return [
+        Math.max(0, Math.min(255, Math.round(Number(rgbaMatch[1])))),
+        Math.max(0, Math.min(255, Math.round(Number(rgbaMatch[2])))),
+        Math.max(0, Math.min(255, Math.round(Number(rgbaMatch[3])))),
+        rgbaMatch[4] !== undefined
+          ? Math.max(0, Math.min(255, Math.round(Number(rgbaMatch[4]) * 255)))
+          : 255,
+      ];
+    }
+    return [0, 0, 0, 255];
+  }
+
+  function createPixelCanvasHarness(w: number, h: number) {
+    const allocated: PixelCanvasMock[] = [];
+    const bufferByCanvas = new WeakMap<object, Uint8ClampedArray>();
+
+    const blendPixel = (
+      dst: Uint8ClampedArray,
+      idx: number,
+      sr: number,
+      sg: number,
+      sb: number,
+      sa: number,
+      op: GlobalCompositeOperation,
+    ) => {
+      if (op === 'copy') {
+        dst[idx] = sr;
+        dst[idx + 1] = sg;
+        dst[idx + 2] = sb;
+        dst[idx + 3] = sa;
+        return;
+      }
+      const dr = dst[idx];
+      const dg = dst[idx + 1];
+      const db = dst[idx + 2];
+      const da = dst[idx + 3];
+      const aSrc = sa / 255;
+      const aDst = da / 255;
+
+      if (op === 'destination-out') {
+        const outA = aDst * (1 - aSrc);
+        if (outA <= 1e-4) {
+          dst[idx] = 0;
+          dst[idx + 1] = 0;
+          dst[idx + 2] = 0;
+          dst[idx + 3] = 0;
+        } else {
+          dst[idx + 3] = Math.round(outA * 255);
+        }
+        return;
+      }
+      if (op === 'destination-in') {
+        const outA = aDst * aSrc;
+        if (outA <= 1e-4) {
+          dst[idx] = 0;
+          dst[idx + 1] = 0;
+          dst[idx + 2] = 0;
+          dst[idx + 3] = 0;
+        } else {
+          dst[idx + 3] = Math.round(outA * 255);
+        }
+        return;
+      }
+      if (sa === 0) return;
+
+      if (op === 'destination-over') {
+        const outA = aDst + aSrc * (1 - aDst);
+        if (outA <= 1e-4) return;
+        dst[idx] = Math.round((dr * aDst + sr * aSrc * (1 - aDst)) / outA);
+        dst[idx + 1] = Math.round((dg * aDst + sg * aSrc * (1 - aDst)) / outA);
+        dst[idx + 2] = Math.round((db * aDst + sb * aSrc * (1 - aDst)) / outA);
+        dst[idx + 3] = Math.round(outA * 255);
+        return;
+      }
+
+      if (op === 'multiply') {
+        const mr = Math.round((sr * dr) / 255);
+        const mg = Math.round((sg * dg) / 255);
+        const mb = Math.round((sb * db) / 255);
+        const outA = aSrc + aDst * (1 - aSrc);
+        if (outA <= 1e-4) return;
+        const mixR = sr * (1 - aDst) + mr * aDst;
+        const mixG = sg * (1 - aDst) + mg * aDst;
+        const mixB = sb * (1 - aDst) + mb * aDst;
+        dst[idx] = Math.round((mixR * aSrc + dr * aDst * (1 - aSrc)) / outA);
+        dst[idx + 1] = Math.round((mixG * aSrc + dg * aDst * (1 - aSrc)) / outA);
+        dst[idx + 2] = Math.round((mixB * aSrc + db * aDst * (1 - aSrc)) / outA);
+        dst[idx + 3] = Math.round(outA * 255);
+        return;
+      }
+
+      // Default source-over
+      const outA = aSrc + aDst * (1 - aSrc);
+      if (outA <= 1e-4) return;
+      dst[idx] = Math.round((sr * aSrc + dr * aDst * (1 - aSrc)) / outA);
+      dst[idx + 1] = Math.round((sg * aSrc + dg * aDst * (1 - aSrc)) / outA);
+      dst[idx + 2] = Math.round((sb * aSrc + db * aDst * (1 - aSrc)) / outA);
+      dst[idx + 3] = Math.round(outA * 255);
+    };
+
+    const createCanvas = (cw = w, ch = h): PixelCanvasMock => {
+      let curW = cw;
+      let curH = ch;
+      let rgba = new Uint8ClampedArray(Math.max(0, cw * ch * 4));
+
+      let globalAlpha = 1;
+      let globalCompositeOperation: GlobalCompositeOperation = 'source-over';
+      let fillStyle = '#000000';
+      let strokeStyle = '#000000';
+      let lineWidth = 1;
+      let pathPts: Array<{ x: number; y: number }> = [];
+      let arcCircles: Array<{ x: number; y: number; r: number }> = [];
+      const stack: Array<{
+        globalAlpha: number;
+        globalCompositeOperation: GlobalCompositeOperation;
+        fillStyle: string;
+        strokeStyle: string;
+        lineWidth: number;
+      }> = [];
+
+      const paintDisc = (cx: number, cy: number, radius: number, color: string) => {
+        if (curW <= 0 || curH <= 0) return;
+        const [cr, cg, cb, ca] = parseCssColor(color);
+        const effA = Math.max(0, Math.min(255, Math.round((ca / 255) * globalAlpha * 255)));
+        const r = Math.max(0.6, radius);
+        const minX = Math.max(0, Math.floor(cx - r));
+        const maxX = Math.min(curW - 1, Math.ceil(cx + r));
+        const minY = Math.max(0, Math.floor(cy - r));
+        const maxY = Math.min(curH - 1, Math.ceil(cy + r));
+        const r2 = r * r;
+        for (let py = minY; py <= maxY; py++) {
+          for (let px = minX; px <= maxX; px++) {
+            const dx = px + 0.5 - cx;
+            const dy = py + 0.5 - cy;
+            if (dx * dx + dy * dy <= r2) {
+              blendPixel(rgba, (py * curW + px) * 4, cr, cg, cb, effA, globalCompositeOperation);
+            }
+          }
+        }
+      };
+
+      const paintSegment = (
+        x0: number,
+        y0: number,
+        x1: number,
+        y1: number,
+        color: string,
+        radius: number,
+      ) => {
+        const dist = Math.hypot(x1 - x0, y1 - y0);
+        const steps = Math.max(1, Math.ceil(dist));
+        const rad = Math.max(0.6, radius);
+        for (let s = 0; s <= steps; s++) {
+          const t = s / steps;
+          paintDisc(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, rad, color);
+        }
+      };
+
+      const ctx = {
+        get globalAlpha() {
+          return globalAlpha;
+        },
+        set globalAlpha(v: number) {
+          globalAlpha = v;
+        },
+        get globalCompositeOperation() {
+          return globalCompositeOperation;
+        },
+        set globalCompositeOperation(v: GlobalCompositeOperation) {
+          globalCompositeOperation = v;
+        },
+        get fillStyle() {
+          return fillStyle;
+        },
+        set fillStyle(v: string) {
+          fillStyle = String(v);
+        },
+        get strokeStyle() {
+          return strokeStyle;
+        },
+        set strokeStyle(v: string) {
+          strokeStyle = String(v);
+        },
+        get lineWidth() {
+          return lineWidth;
+        },
+        set lineWidth(v: number) {
+          lineWidth = v;
+        },
+        lineCap: 'round',
+        lineJoin: 'round',
+        createImageData(rw: number, rh: number) {
+          return {
+            data: new Uint8ClampedArray(Math.max(0, rw * rh * 4)),
+            width: rw,
+            height: rh,
+          };
+        },
+        createPattern(_source: unknown, _rep?: string) {
+          return '#4B5563';
+        },
+        translate() {},
+        rotate() {},
+        scale() {},
+        setTransform() {},
+        save() {
+          stack.push({
+            globalAlpha,
+            globalCompositeOperation,
+            fillStyle,
+            strokeStyle,
+            lineWidth,
+          });
+        },
+        restore() {
+          const prev = stack.pop();
+          if (prev) {
+            globalAlpha = prev.globalAlpha;
+            globalCompositeOperation = prev.globalCompositeOperation;
+            fillStyle = prev.fillStyle;
+            strokeStyle = prev.strokeStyle;
+            lineWidth = prev.lineWidth;
+          }
+        },
+        clearRect(rx = 0, ry = 0, rw = curW, rh = curH) {
+          const x0 = Math.max(0, Math.floor(rx));
+          const y0 = Math.max(0, Math.floor(ry));
+          const x1 = Math.min(curW, Math.ceil(rx + rw));
+          const y1 = Math.min(curH, Math.ceil(ry + rh));
+          for (let py = y0; py < y1; py++) {
+            rgba.fill(0, (py * curW + x0) * 4, (py * curW + x1) * 4);
+          }
+        },
+        fillRect(rx: number, ry: number, rw: number, rh: number) {
+          const [cr, cg, cb, ca] = parseCssColor(fillStyle);
+          const effA = Math.max(0, Math.min(255, Math.round((ca / 255) * globalAlpha * 255)));
+          const x0 = Math.max(0, Math.floor(rx));
+          const y0 = Math.max(0, Math.floor(ry));
+          const x1 = Math.min(curW, Math.ceil(rx + rw));
+          const y1 = Math.min(curH, Math.ceil(ry + rh));
+          for (let py = y0; py < y1; py++) {
+            for (let px = x0; px < x1; px++) {
+              blendPixel(rgba, (py * curW + px) * 4, cr, cg, cb, effA, globalCompositeOperation);
+            }
+          }
+        },
+        beginPath() {
+          pathPts = [];
+          arcCircles = [];
+        },
+        closePath() {},
+        moveTo(x: number, y: number) {
+          pathPts.push({ x, y });
+        },
+        lineTo(x: number, y: number) {
+          pathPts.push({ x, y });
+        },
+        quadraticCurveTo(_cx: number, _cy: number, x: number, y: number) {
+          pathPts.push({ x, y });
+        },
+        arc(x: number, y: number, r: number) {
+          arcCircles.push({ x, y, r });
+        },
+        ellipse(x: number, y: number, rx: number, ry: number) {
+          arcCircles.push({ x, y, r: (rx + ry) * 0.5 });
+        },
+        fill() {
+          for (const c of arcCircles) {
+            paintDisc(c.x, c.y, c.r, fillStyle);
+          }
+          if (pathPts.length >= 2) {
+            for (let i = 1; i < pathPts.length; i++) {
+              paintSegment(
+                pathPts[i - 1].x,
+                pathPts[i - 1].y,
+                pathPts[i].x,
+                pathPts[i].y,
+                fillStyle,
+                0.75,
+              );
+            }
+          } else if (pathPts.length === 1) {
+            paintDisc(pathPts[0].x, pathPts[0].y, 0.75, fillStyle);
+          }
+        },
+        stroke() {
+          for (let i = 1; i < pathPts.length; i++) {
+            paintSegment(
+              pathPts[i - 1].x,
+              pathPts[i - 1].y,
+              pathPts[i].x,
+              pathPts[i].y,
+              strokeStyle,
+              lineWidth * 0.5,
+            );
+          }
+          for (const c of arcCircles) {
+            paintDisc(c.x, c.y, c.r, strokeStyle);
+          }
+        },
+        putImageData(img: ImageData, dx = 0, dy = 0) {
+          const sx0 = Math.floor(dx);
+          const sy0 = Math.floor(dy);
+          for (let py = 0; py < img.height; py++) {
+            const ty = sy0 + py;
+            if (ty < 0 || ty >= curH) continue;
+            for (let px = 0; px < img.width; px++) {
+              const tx = sx0 + px;
+              if (tx < 0 || tx >= curW) continue;
+              const sIdx = (py * img.width + px) * 4;
+              const dIdx = (ty * curW + tx) * 4;
+              rgba[dIdx] = img.data[sIdx];
+              rgba[dIdx + 1] = img.data[sIdx + 1];
+              rgba[dIdx + 2] = img.data[sIdx + 2];
+              rgba[dIdx + 3] = img.data[sIdx + 3];
+            }
+          }
+        },
+        getImageData(rx = 0, ry = 0, rw = curW, rh = curH) {
+          const out = new Uint8ClampedArray(rw * rh * 4);
+          const sx0 = Math.floor(rx);
+          const sy0 = Math.floor(ry);
+          for (let py = 0; py < rh; py++) {
+            const sy = sy0 + py;
+            if (sy < 0 || sy >= curH) continue;
+            for (let px = 0; px < rw; px++) {
+              const sx = sx0 + px;
+              if (sx < 0 || sx >= curW) continue;
+              const sIdx = (sy * curW + sx) * 4;
+              const dIdx = (py * rw + px) * 4;
+              out[dIdx] = rgba[sIdx];
+              out[dIdx + 1] = rgba[sIdx + 1];
+              out[dIdx + 2] = rgba[sIdx + 2];
+              out[dIdx + 3] = rgba[sIdx + 3];
+            }
+          }
+          return { data: out, width: rw, height: rh };
+        },
+        drawImage(
+          source: object,
+          a1 = 0,
+          a2 = 0,
+          a3?: number,
+          a4?: number,
+          a5?: number,
+          a6?: number,
+          a7?: number,
+          a8?: number,
+        ) {
+          const srcRgba = bufferByCanvas.get(source);
+          if (!srcRgba) return;
+          const srcCanvas = source as { width: number; height: number };
+          const swFull = srcCanvas.width;
+          const shFull = srcCanvas.height;
+          if (swFull <= 0 || shFull <= 0 || curW <= 0 || curH <= 0) return;
+
+          let sx0 = 0;
+          let sy0 = 0;
+          let sw = swFull;
+          let sh = shFull;
+          let dx = a1;
+          let dy = a2;
+          let dw = a3 ?? swFull;
+          let dh = a4 ?? shFull;
+          if (a5 !== undefined && a6 !== undefined && a7 !== undefined && a8 !== undefined) {
+            sx0 = a1;
+            sy0 = a2;
+            sw = a3 ?? swFull;
+            sh = a4 ?? shFull;
+            dx = a5;
+            dy = a6;
+            dw = a7;
+            dh = a8;
+          }
+          if (sw <= 0 || sh <= 0 || dw <= 0 || dh <= 0) return;
+
+          if (
+            globalCompositeOperation === 'copy' &&
+            globalAlpha >= 0.999 &&
+            sx0 === 0 &&
+            sy0 === 0 &&
+            dx === 0 &&
+            dy === 0 &&
+            sw === curW &&
+            sh === curH &&
+            dw === curW &&
+            dh === curH &&
+            swFull === curW &&
+            shFull === curH
+          ) {
+            rgba.set(srcRgba);
+            return;
+          }
+          const ox = Math.floor(dx);
+          const oy = Math.floor(dy);
+          for (let py = 0; py < dh; py++) {
+            const ty = oy + py;
+            if (ty < 0 || ty >= curH) continue;
+            const sy = Math.min(shFull - 1, Math.max(0, Math.floor(sy0 + (py * sh) / dh)));
+            for (let px = 0; px < dw; px++) {
+              const tx = ox + px;
+              if (tx < 0 || tx >= curW) continue;
+              const sx = Math.min(swFull - 1, Math.max(0, Math.floor(sx0 + (px * sw) / dw)));
+              const sIdx = (sy * swFull + sx) * 4;
+              const effA = Math.round(srcRgba[sIdx + 3] * globalAlpha);
+              blendPixel(
+                rgba,
+                (ty * curW + tx) * 4,
+                srcRgba[sIdx],
+                srcRgba[sIdx + 1],
+                srcRgba[sIdx + 2],
+                effA,
+                globalCompositeOperation,
+              );
+            }
+          }
+        },
+      };
+
+      const entry: PixelCanvasMock = {
+        canvas: null as unknown as HTMLCanvasElement,
+        rgba,
+        released: false,
+      };
+      const canvasObj = {
+        get width() {
+          return curW;
+        },
+        set width(next: number) {
+          curW = next;
+          entry.released = curW === 0 || curH === 0;
+          rgba = new Uint8ClampedArray(Math.max(0, curW * curH * 4));
+          entry.rgba = rgba;
+          bufferByCanvas.set(canvasObj, rgba);
+        },
+        get height() {
+          return curH;
+        },
+        set height(next: number) {
+          curH = next;
+          entry.released = curW === 0 || curH === 0;
+          rgba = new Uint8ClampedArray(Math.max(0, curW * curH * 4));
+          entry.rgba = rgba;
+          bufferByCanvas.set(canvasObj, rgba);
+        },
+        getContext: () => ctx,
+      } as unknown as HTMLCanvasElement;
+
+      entry.canvas = canvasObj;
+      bufferByCanvas.set(canvasObj, rgba);
+      allocated.push(entry);
+      return entry;
+    };
+
+    return {
+      createCanvas,
+      allocated,
+      getBuffer: (c: object) => bufferByCanvas.get(c),
+    };
+  }
+
+  function makeFourCellBoundaryMask(w: number, h: number): Uint8Array {
+    // 2x2 grid of interior cells separated by 2px black outlines + outer border
+    const mask = new Uint8Array(w * h);
+    const midX = Math.floor(w / 2);
+    const midY = Math.floor(h / 2);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        if (x === 0 || y === 0 || x === w - 1 || y === h - 1 || x === midX || y === midY) {
+          mask[y * w + x] = 1;
+        }
+      }
+    }
+    return mask;
+  }
+
+  function buildMixedOperations(count: number, seedStart = 1): DrawingOperation[] {
+    const rng = createSeededRng(seedStart * 7919);
+    const palette = [
+      '#EF4444',
+      '#F59E0B',
+      '#10B981',
+      '#3B82F6',
+      '#8B5CF6',
+      '#EC4899',
+      '#14B8A6',
+      '#1C1C1E',
+    ];
+    const cells = [
+      { x: 0.25, y: 0.25 },
+      { x: 0.75, y: 0.25 },
+      { x: 0.25, y: 0.75 },
+      { x: 0.75, y: 0.75 },
+    ];
+    const ops: DrawingOperation[] = [];
+    for (let i = 0; i < count; i++) {
+      const color = palette[Math.floor(rng() * palette.length)];
+      const kindRoll = rng();
+      if (kindRoll < 0.35) {
+        const cell = cells[Math.floor(rng() * cells.length)];
+        const dynamicBoundary = rng() < 0.35;
+        const opacity = rng() < 0.25 ? 0.55 : 1;
+        ops.push(
+          createFillOp({
+            x: cell.x,
+            y: cell.y,
+            color,
+            opacity,
+            dynamicBoundary,
+          }),
+        );
+      } else {
+        const tools = [
+          StrokeTool.MARKER,
+          StrokeTool.PENCIL,
+          StrokeTool.PEN,
+          StrokeTool.CRAYON,
+          StrokeTool.ERASER,
+        ];
+        const tool = tools[Math.floor(rng() * tools.length)];
+        const opacity = tool === StrokeTool.MARKER && rng() < 0.5 ? 0.65 : 1;
+        const x0 = 0.1 + rng() * 0.8;
+        const y0 = 0.1 + rng() * 0.8;
+        const x1 = 0.1 + rng() * 0.8;
+        const y1 = 0.1 + rng() * 0.8;
+        ops.push(
+          createStrokeOp({
+            tool,
+            color,
+            opacity,
+            size: 0.08 + rng() * 0.08,
+            seed: i + seedStart * 1000 + 1,
+            clipToRegion: tool !== StrokeTool.ERASER && rng() < 0.35,
+            points: [
+              { x: x0, y: y0, pressure: 0.6, tilt: 0, dtMs: 0 },
+              { x: x1, y: y1, pressure: 0.6, tilt: 0, dtMs: 16 },
+            ],
+          }),
+        );
+      }
+    }
+    return ops;
+  }
+
+  function assertBuffersEqual(
+    actual: Uint8ClampedArray | undefined,
+    expected: Uint8ClampedArray | undefined,
+    context: string,
+  ): void {
+    expect(actual, `${context}: missing actual buffer`).toBeDefined();
+    expect(expected, `${context}: missing expected buffer`).toBeDefined();
+    expect(actual!.length, `${context}: length mismatch`).toBe(expected!.length);
+    let diffCount = 0;
+    let firstDiff = '';
+    for (let i = 0; i < actual!.length; i++) {
+      if (actual![i] !== expected![i]) {
+        if (diffCount === 0) {
+          firstDiff = `byte ${i} actual=${actual![i]} expected=${expected![i]}`;
+        }
+        diffCount++;
+      }
+    }
+    expect(diffCount, `${context}: ${diffCount} mismatched RGBA bytes (${firstDiff})`).toBe(0);
+  }
+
+  function assertCheckpointInvariants(engine: ArtworkEngine, maxValidStep: number): void {
+    const state = engine.getCheckpointState();
+    expect(state.deep.length).toBeLessThanOrEqual(MAX_CHECKPOINTS);
+    expect(state.near.length).toBeLessThanOrEqual(MAX_NEAR_CHECKPOINTS);
+    expect(state.recent.length).toBeLessThanOrEqual(MAX_RECENT_SNAPSHOTS);
+
+    const all = [...state.deep, ...state.near, ...state.recent];
+    expect(new Set(all).size).toBe(all.length); // Zero duplicates across pools
+    for (const s of state.deep) {
+      expect(s % CHECKPOINT_INTERVAL).toBe(0);
+      expect(s).toBeGreaterThan(0);
+      expect(s).toBeLessThanOrEqual(maxValidStep);
+    }
+    for (const s of state.near) {
+      expect(s % NEAR_CHECKPOINT_INTERVAL).toBe(0);
+      expect(s % CHECKPOINT_INTERVAL).not.toBe(0);
+      expect(s).toBeGreaterThan(0);
+      expect(s).toBeLessThanOrEqual(maxValidStep);
+    }
+    for (const s of state.recent) {
+      expect(s).toBeGreaterThan(0);
+      expect(s).toBeLessThanOrEqual(maxValidStep);
+    }
+  }
+
+  it('classifies deep (50), near (15), and tail snapshots without duplicating paintCanvas or overlapping tiers', () => {
+    expect(CHECKPOINT_INTERVAL).toBe(50);
+    expect(MAX_CHECKPOINTS).toBe(4);
+    expect(NEAR_CHECKPOINT_INTERVAL).toBe(15);
+    expect(MAX_NEAR_CHECKPOINTS).toBe(2);
+    expect(MAX_RECENT_SNAPSHOTS).toBe(6);
+
+    const policy = {
+      checkpointInterval: CHECKPOINT_INTERVAL,
+      maxCheckpoints: MAX_CHECKPOINTS,
+      nearCheckpointInterval: NEAR_CHECKPOINT_INTERVAL,
+      maxNearCheckpoints: MAX_NEAR_CHECKPOINTS,
+      tailSnapshotCount: 3,
+    };
+
+    // Never captures step === target (paintCanvas already holds target)
+    expect(shouldCaptureCoarseCheckpoint(250, 250, 50, 4)).toBe(false);
+    expect(shouldCaptureNearCheckpoint(150, 150, 15, 2, 50)).toBe(false);
+    expect(shouldCaptureTailSnapshot(250, 250, 3)).toBe(false);
+    expect(classifySnapshotTier(250, 250, policy)).toBeNull();
+
+    // At target = 250: deep captures 50, 100, 150, 200 (all 4 slots strictly < 250!)
+    const deepAt250: number[] = [];
+    const nearAt250: number[] = [];
+    const recentAt250: number[] = [];
+    for (let s = 1; s <= 250; s++) {
+      const tier = classifySnapshotTier(s, 250, policy);
+      if (tier === 'deep') deepAt250.push(s);
+      else if (tier === 'near') nearAt250.push(s);
+      else if (tier === 'recent') recentAt250.push(s);
+    }
+    expect(deepAt250).toEqual([50, 100, 150, 200]);
+    expect(nearAt250).toEqual([210, 225, 240]); // bounded to last 2 ([225, 240]) in cache
+    expect(recentAt250).toEqual([247, 248, 249]);
+
+    // Step 150 is divisible by both 15 and 50: must route strictly to 'deep', never 'near'
+    expect(classifySnapshotTier(150, 160, policy)).toBe('deep');
+    expect(shouldCaptureNearCheckpoint(150, 160, 15, 2, 50)).toBe(false);
+    expect(classifySnapshotTier(135, 160, policy)).toBe('near');
+  });
+
+  it('maintains deep (50), near (15), and recent checkpoints across 260 live ops with bounded replay and pixel-exact undo', async () => {
+    const w = 16;
+    const h = 16;
+    const harness = createPixelCanvasHarness(w, h);
+    const origDocument = globalThis.document;
+    const origImageData = globalThis.ImageData;
+    (globalThis as unknown as { document: unknown }).document = {
+      createElement: () => harness.createCanvas(w, h).canvas,
+    };
+    if (typeof globalThis.ImageData === 'undefined') {
+      (globalThis as unknown as { ImageData: unknown }).ImageData = class {
+        data: Uint8ClampedArray;
+        width: number;
+        height: number;
+        constructor(data: Uint8ClampedArray, width: number, height: number) {
+          this.data = data;
+          this.width = width;
+          this.height = height;
+        }
+      };
+    }
+
+    try {
+      const boundaryMask = makeFourCellBoundaryMask(w, h);
+      const lineArt = {
+        width: w,
+        height: h,
+        lineOverlayCanvas: harness.createCanvas(w, h).canvas,
+        traceGuideCanvas: harness.createCanvas(w, h).canvas,
+        boundaryMask,
+      };
+      const engine = new ArtworkEngine(
+        lineArt,
+        harness.createCanvas(w, h).canvas,
+        harness.createCanvas(w, h).canvas,
+      );
+      const refEngine = new ArtworkEngine(
+        lineArt,
+        harness.createCanvas(w, h).canvas,
+        harness.createCanvas(w, h).canvas,
+      );
+
+      const ops = buildMixedOperations(260, 11);
+      for (const op of ops) {
+        expect(engine.applyOperation(op, true)).toBe(true);
+      }
+
+      expect(engine.renderedCount).toBe(260);
+      assertCheckpointInvariants(engine, 260);
+      expect(engine.getCheckpointState()).toEqual({
+        deep: [100, 150, 200, 250],
+        near: [240, 255],
+        recent: [253, 254, 256, 257, 258, 259],
+        renderedCount: 260,
+      });
+
+      // Step backward 1-by-1 across 160 consecutive undos (260 -> 100):
+      // First 7 undos (259..253) are O(1) zero-replay hits (recent + near[255]); NEVER replays from 0 in [100..260]!
+      const pixelVerifySteps = new Set([
+        259, 255, 254, 250, 249, 240, 239, 225, 200, 199, 196, 150, 149, 100, 99, 50, 49, 15, 1, 0,
+      ]);
+      for (let target = 259; target >= 0; target--) {
+        engine.renderUpTo(ops, target, false);
+        expect(engine.renderedCount).toBe(target);
+        assertCheckpointInvariants(engine, 260);
+
+        if (target >= 256 || target === 254) {
+          // 6 consecutive immediate undos (259, 258, 257, 256, 255 [near], 254) hit cache with 0 ops replayed
+          expect(engine.lastRenderStats.replayedOps).toBe(0);
+          expect(engine.lastRenderStats.restoredFrom).toBe('recent');
+        } else if (target === 255) {
+          expect(engine.lastRenderStats.replayedOps).toBe(0);
+          expect(engine.lastRenderStats.restoredFrom).toBe('near');
+        } else if (target === 250 || target === 200 || target === 150 || target === 100) {
+          expect(engine.lastRenderStats.replayedOps).toBe(0);
+          expect(engine.lastRenderStats.restoredFrom).toBe('deep');
+        } else if (target >= 100) {
+          // Every single undo across 160 strokes back starts from a checkpoint (>= 100), never 0
+          expect(engine.lastRenderStats.startIdx).toBeGreaterThanOrEqual(100);
+          expect(engine.lastRenderStats.replayedOps).toBeLessThanOrEqual(49);
+        }
+
+        // Crossing 200 -> 199 automatically repopulates recent tail [196, 197, 198] so next 3 undos are 0 ops!
+        if (target === 198 || target === 197 || target === 196) {
+          expect(engine.lastRenderStats.replayedOps).toBe(0);
+          expect(engine.lastRenderStats.restoredFrom).toBe('recent');
+        }
+
+        if (pixelVerifySteps.has(target)) {
+          refEngine.renderUpTo(ops, target, true, false);
+          assertBuffersEqual(
+            harness.getBuffer(engine.paintCanvas),
+            harness.getBuffer(refEngine.paintCanvas),
+            `step ${target} during 260->0 undo walk`,
+          );
+        }
+      }
+
+      // Check VRAM cleanup on dispose
+      engine.dispose();
+      refEngine.dispose();
+      const unreleasedSnapshots = harness.allocated.filter(
+        (c) =>
+          !c.released &&
+          c.canvas.width === w &&
+          c.canvas.height === h &&
+          c.canvas !== lineArt.lineOverlayCanvas &&
+          c.canvas !== lineArt.traceGuideCanvas &&
+          c.canvas !== engine.paintCanvas &&
+          c.canvas !== engine.scratchCanvas &&
+          c.canvas !== refEngine.paintCanvas &&
+          c.canvas !== refEngine.scratchCanvas,
+      );
+      expect(unreleasedSnapshots.length).toBe(0);
+    } finally {
+      (globalThis as unknown as { document: unknown }).document = origDocument;
+      (globalThis as unknown as { ImageData: unknown }).ImageData = origImageData;
+    }
+  });
+
+  it('stays bit-for-bit pixel-exact across 120 randomized undo, redo, and branching edits on checkpoint boundaries', () => {
+    const w = 16;
+    const h = 16;
+    const harness = createPixelCanvasHarness(w, h);
+    const origDocument = globalThis.document;
+    const origImageData = globalThis.ImageData;
+    (globalThis as unknown as { document: unknown }).document = {
+      createElement: () => harness.createCanvas(w, h).canvas,
+    };
+    if (typeof globalThis.ImageData === 'undefined') {
+      (globalThis as unknown as { ImageData: unknown }).ImageData = class {
+        data: Uint8ClampedArray;
+        width: number;
+        height: number;
+        constructor(data: Uint8ClampedArray, width: number, height: number) {
+          this.data = data;
+          this.width = width;
+          this.height = height;
+        }
+      };
+    }
+
+    try {
+      const boundaryMask = makeFourCellBoundaryMask(w, h);
+      const lineArt = {
+        width: w,
+        height: h,
+        lineOverlayCanvas: harness.createCanvas(w, h).canvas,
+        traceGuideCanvas: harness.createCanvas(w, h).canvas,
+        boundaryMask,
+      };
+      const engine = new ArtworkEngine(
+        lineArt,
+        harness.createCanvas(w, h).canvas,
+        harness.createCanvas(w, h).canvas,
+      );
+      const refEngine = new ArtworkEngine(
+        lineArt,
+        harness.createCanvas(w, h).canvas,
+        harness.createCanvas(w, h).canvas,
+      );
+
+      let ops: DrawingOperation[] = [];
+      let cursor = 0;
+      let opSeed = 100;
+      const rng = createSeededRng(424242);
+
+      const drawBurst = (n: number) => {
+        if (cursor < ops.length) {
+          ops = ops.slice(0, cursor);
+        }
+        const batch = buildMixedOperations(n, opSeed++);
+        for (const op of batch) {
+          if (engine.applyOperation(op, true)) {
+            ops.push(op);
+            cursor = ops.length;
+          }
+        }
+      };
+
+      // Explicit boundary branching tests first:
+      // 1. Draw 115 ops, undo to exact deep boundary (50), branch new stroke (51)
+      drawBurst(115);
+      cursor = 50;
+      engine.renderUpTo(ops, cursor, false);
+      expect(engine.lastRenderStats.replayedOps).toBe(0);
+      expect(engine.lastRenderStats.restoredFrom).toBe('deep');
+      drawBurst(1);
+      refEngine.renderUpTo(ops, cursor, true, false);
+      assertBuffersEqual(
+        harness.getBuffer(engine.paintCanvas),
+        harness.getBuffer(refEngine.paintCanvas),
+        'branch at exact 50 boundary',
+      );
+      assertCheckpointInvariants(engine, ops.length);
+      expect(engine.getCheckpointState().deep).toEqual([50]);
+
+      // 2. Draw past 100, undo to 49 (1 below 50), branch new ops
+      drawBurst(60); // cursor = 111
+      cursor = 49;
+      engine.renderUpTo(ops, cursor, false);
+      drawBurst(2); // cursor = 51 (rebuilds 50 with NEW content!)
+      refEngine.renderUpTo(ops, cursor, true, false);
+      assertBuffersEqual(
+        harness.getBuffer(engine.paintCanvas),
+        harness.getBuffer(refEngine.paintCanvas),
+        'branch at 49 then cross 50 with new content',
+      );
+      // Undo back to the NEW step 50: must match NEW content, not stale pre-branch 50!
+      cursor = 50;
+      engine.renderUpTo(ops, cursor, false);
+      refEngine.renderUpTo(ops, cursor, true, false);
+      assertBuffersEqual(
+        harness.getBuffer(engine.paintCanvas),
+        harness.getBuffer(refEngine.paintCanvas),
+        'undo to rebuilt 50 after branching at 49',
+      );
+
+      // 3. 120 randomized draw / undo / redo / branch actions verifying pixel equality after EVERY action
+      for (let action = 0; action < 120; action++) {
+        const prevCursor = cursor;
+        const prevTotal = ops.length;
+        let actionKind = '';
+        const roll = rng();
+        if (ops.length < 30 || roll < 0.38) {
+          // Draw 1..25 new operations (branches automatically if cursor < ops.length)
+          const count = 1 + Math.floor(rng() * 25);
+          actionKind = `draw(${count})`;
+          drawBurst(count);
+        } else if (roll < 0.76 && cursor > 0) {
+          // Undo 1..70 steps
+          const stepBack = rng() < 0.5 ? 1 + Math.floor(rng() * 6) : 1 + Math.floor(rng() * 70);
+          cursor = Math.max(0, cursor - stepBack);
+          actionKind = `undo(${stepBack})`;
+          engine.renderUpTo(ops, cursor, false);
+        } else if (cursor < ops.length) {
+          // Redo 1..40 steps
+          const stepForward = rng() < 0.5 ? 1 + Math.floor(rng() * 6) : 1 + Math.floor(rng() * 40);
+          cursor = Math.min(ops.length, cursor + stepForward);
+          actionKind = `redo(${stepForward})`;
+          engine.renderUpTo(ops, cursor, false);
+        } else {
+          actionKind = 'draw(3)';
+          drawBurst(3);
+        }
+
+        expect(engine.renderedCount).toBe(cursor);
+        assertCheckpointInvariants(engine, ops.length);
+        refEngine.renderUpTo(ops, cursor, true, false);
+        assertBuffersEqual(
+          harness.getBuffer(engine.paintCanvas),
+          harness.getBuffer(refEngine.paintCanvas),
+          `random walk action #${action} ${actionKind} (prev=${prevCursor}/${prevTotal} -> ${cursor}/${ops.length}, stats=${JSON.stringify(engine.lastRenderStats)})`,
+        );
+      }
+
+      engine.dispose();
+      refEngine.dispose();
+    } finally {
+      (globalThis as unknown as { document: unknown }).document = origDocument;
+      (globalThis as unknown as { ImageData: unknown }).ImageData = origImageData;
+    }
+  });
+
+  it('preserves distance-aware checkpoints, skip-mask barriers, async fallback, and worker bitmap handoff', async () => {
+    const w = 16;
+    const h = 16;
+    const harness = createPixelCanvasHarness(w, h);
+    const origDocument = globalThis.document;
+    const origImageData = globalThis.ImageData;
+    (globalThis as unknown as { document: unknown }).document = {
+      createElement: () => harness.createCanvas(w, h).canvas,
+    };
+    if (typeof globalThis.ImageData === 'undefined') {
+      (globalThis as unknown as { ImageData: unknown }).ImageData = class {
+        data: Uint8ClampedArray;
+        width: number;
+        height: number;
+        constructor(data: Uint8ClampedArray, width: number, height: number) {
+          this.data = data;
+          this.width = width;
+          this.height = height;
+        }
+      };
+    }
+
+    try {
+      const boundaryMask = makeFourCellBoundaryMask(w, h);
+      const lineArt = {
+        width: w,
+        height: h,
+        lineOverlayCanvas: harness.createCanvas(w, h).canvas,
+        traceGuideCanvas: harness.createCanvas(w, h).canvas,
+        boundaryMask,
+      };
+      const engine = new ArtworkEngine(
+        lineArt,
+        harness.createCanvas(w, h).canvas,
+        harness.createCanvas(w, h).canvas,
+      );
+      const refEngine = new ArtworkEngine(
+        lineArt,
+        harness.createCanvas(w, h).canvas,
+        harness.createCanvas(w, h).canvas,
+      );
+
+      // 1. Skip-mask barrier integrity: 110 pure Color-mode opaque fills overwriting the same cell
+      const fillColors = ['#EF4444', '#3B82F6', '#10B981', '#F59E0B', '#8B5CF6'];
+      const pureFillOps = Array.from({ length: 110 }, (_, idx) =>
+        createFillOp({
+          x: 0.25,
+          y: 0.25,
+          color: fillColors[idx % fillColors.length],
+          opacity: 1,
+          dynamicBoundary: false,
+        }),
+      );
+      const asyncLoad = engine.renderUpToAsync(pureFillOps, 110, { forceFull: true });
+      expect(asyncLoad.isAsync).toBe(true);
+      expect(await asyncLoad.promise).toBe(true);
+      expect(engine.getCheckpointState().deep).toEqual([50, 100]);
+      expect(engine.getCheckpointState().near).toEqual([90, 105]);
+      expect(engine.getCheckpointState().recent).toEqual([107, 108, 109]);
+
+      // Undoing to 109, 108, 107, 105, 100, 90, 50 must all be 0-op hits AND exact color matches!
+      for (const step of [109, 108, 107, 105, 100, 90, 50]) {
+        engine.renderUpTo(pureFillOps, step, false);
+        expect(engine.lastRenderStats.replayedOps).toBe(0);
+        refEngine.renderUpTo(pureFillOps, step, true, false);
+        assertBuffersEqual(
+          harness.getBuffer(engine.paintCanvas),
+          harness.getBuffer(refEngine.paintCanvas),
+          `skip-mask barrier checkpoint at step ${step}`,
+        );
+      }
+
+      // 2. Distance-aware eviction: load 260 ops -> deep=[100,150,200,250] -> undo to 80
+      // Capturing 50 must evict 250 (farthest from 80), NOT 100 (closest to 80)!
+      const ops260 = buildMixedOperations(260, 77);
+      const load260 = engine.renderUpToAsync(ops260, 260, { forceFull: true });
+      expect(await load260.promise).toBe(true);
+      expect(engine.getCheckpointState().deep).toEqual([100, 150, 200, 250]);
+
+      const undoTo80 = engine.renderUpToAsync(ops260, 80, { forceFull: false });
+      expect(await undoTo80.promise).toBe(true);
+      expect(engine.getCheckpointState().deep).toEqual([50, 100, 150, 200]);
+      refEngine.renderUpTo(ops260, 80, true, false);
+      assertBuffersEqual(
+        harness.getBuffer(engine.paintCanvas),
+        harness.getBuffer(refEngine.paintCanvas),
+        'distance-aware eviction after undo to 80',
+      );
+
+      // Redoing from 80 -> 120 now hits preserved deep checkpoint 100 (only 20 ops, not 40!)
+      engine.renderUpTo(ops260, 120, false);
+      expect(engine.lastRenderStats.startIdx).toBe(100);
+      expect(engine.lastRenderStats.restoredFrom).toBe('deep');
+      expect(engine.lastRenderStats.replayedOps).toBe(20);
+
+      // 3. Stepping backward from exact 50 multiple (250 -> 249) must NOT evict deep checkpoint 50
+      const load250 = engine.renderUpToAsync(ops260, 250, { forceFull: true });
+      expect(await load250.promise).toBe(true);
+      expect(engine.getCheckpointState().deep).toEqual([50, 100, 150, 200]);
+      engine.renderUpTo(ops260, 249, false);
+      expect(engine.lastRenderStats.replayedOps).toBe(0);
+      expect(engine.getCheckpointState().deep).toEqual([50, 100, 150, 200]);
+      expect(engine.getCheckpointState().recent).toContain(250);
+      // Immediate Redo 249 -> 250 is O(1) from recentSnapshots!
+      engine.renderUpTo(ops260, 250, false);
+      expect(engine.lastRenderStats.replayedOps).toBe(0);
+
+      // 4. applyRenderedBitmap routes worker-tagged deep/near/recent snapshots and closes every bitmap
+      engine.clear();
+      const closedBitmaps: number[] = [];
+      const makeMockBitmap = (tag: number, step: number): ImageBitmap => {
+        refEngine.renderUpTo(ops260, step, true, false);
+        const snap = harness.createCanvas(w, h);
+        snap.rgba.set(harness.getBuffer(refEngine.paintCanvas)!);
+        const bmp = snap.canvas as unknown as ImageBitmap & { close: () => void };
+        bmp.close = () => {
+          closedBitmaps.push(tag);
+        };
+        return bmp;
+      };
+      engine.applyRenderedBitmap(
+        makeMockBitmap(999, 120),
+        120,
+        [
+          { step: 50, bitmap: makeMockBitmap(50, 50), tier: 'deep' },
+          { step: 100, bitmap: makeMockBitmap(100, 100), tier: 'deep' },
+          { step: 105, bitmap: makeMockBitmap(105, 105), tier: 'near' },
+          { step: 118, bitmap: makeMockBitmap(118, 118), tier: 'recent' },
+          { step: 119, bitmap: makeMockBitmap(119, 119), tier: 'recent' },
+        ],
+        ops260,
+      );
+      expect(closedBitmaps.sort((a, b) => a - b)).toEqual([50, 100, 105, 118, 119, 999]);
+      expect(engine.getCheckpointState()).toEqual({
+        deep: [50, 100],
+        near: [105],
+        recent: [118, 119],
+        renderedCount: 120,
+      });
+      for (const step of [119, 118, 105, 100, 50]) {
+        engine.renderUpTo(ops260, step, false);
+        expect(engine.lastRenderStats.replayedOps).toBe(0);
+        refEngine.renderUpTo(ops260, step, true, false);
+        assertBuffersEqual(
+          harness.getBuffer(engine.paintCanvas),
+          harness.getBuffer(refEngine.paintCanvas),
+          `worker bitmap handoff undo to step ${step}`,
+        );
+      }
+
+      engine.dispose();
+      refEngine.dispose();
+    } finally {
+      (globalThis as unknown as { document: unknown }).document = origDocument;
+      (globalThis as unknown as { ImageData: unknown }).ImageData = origImageData;
     }
   });
 });

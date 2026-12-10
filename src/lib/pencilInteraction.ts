@@ -438,13 +438,21 @@ export class PenInteractionCoordinator {
           e.clientY >= rect.top - slop &&
           e.clientY <= rect.bottom + slop;
         if (withinButton) {
-          this.suppressedClick = {
+          const suppressRecord = {
             button: tap.button,
             clientX: e.clientX,
             clientY: e.clientY,
             until: performance.now() + PEN_CLICK_SUPPRESS_MS,
           };
-          tap.button.click();
+          this.suppressedClick = suppressRecord;
+          try {
+            tap.button.click();
+          } finally {
+            // Re-arm after click() returns so blocking modal dialogs (e.g. window.confirm)
+            // or a blur event fired during confirm() cannot let the queued native click double-fire.
+            suppressRecord.until = performance.now() + PEN_CLICK_SUPPRESS_MS;
+            this.suppressedClick = suppressRecord;
+          }
         }
       }
     }

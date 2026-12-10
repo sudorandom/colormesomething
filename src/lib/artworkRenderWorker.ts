@@ -11,11 +11,11 @@ import {
   releaseMaskCanvas,
 } from './artworkOpPrimitives';
 import {
-  shouldCaptureCoarseCheckpoint,
-  shouldCaptureTailSnapshot,
+  classifySnapshotTier,
   unpackWorkerStrokePoints,
   type RenderWorkerRequest,
   type RenderWorkerResponse,
+  type SnapshotCapturePolicy,
   type WorkerCheckpointSnapshot,
   type WorkerFilmstripSnapshot,
   type WorkerOp,
@@ -217,21 +217,59 @@ function startRenderJob(msg: Extract<RenderWorkerRequest, { type: 'render' }>): 
   const startIdx = msg.startIdx;
   const checkpointInterval = Math.max(1, msg.checkpointInterval);
   const maxCheckpoints = Math.max(0, msg.maxCheckpoints);
+  const nearCheckpointInterval = Math.max(0, msg.nearCheckpointInterval ?? 0);
+  const maxNearCheckpoints = Math.max(0, msg.maxNearCheckpoints ?? 0);
   const tailSnapshotCount = Math.max(0, msg.tailSnapshotCount ?? 0);
+  const snapshotPolicy: SnapshotCapturePolicy = {
+    checkpointInterval,
+    maxCheckpoints,
+    nearCheckpointInterval,
+    maxNearCheckpoints,
+    tailSnapshotCount,
+  };
   const allowPreviews = msg.allowPreviews ?? true;
   let hasNonPureMaskPaint = msg.initialHasNonPureMaskPaint ?? startIdx > 0;
 
-  const checkpoints = new Map<number, ImageBitmap>();
+  const deepCheckpoints = new Map<number, ImageBitmap>();
+  const nearCheckpoints = new Map<number, ImageBitmap>();
   const tailSnapshots = new Map<number, ImageBitmap>();
   activeCleanup = () => {
-    for (const bmp of checkpoints.values()) {
+    for (const bmp of deepCheckpoints.values()) {
       bmp.close();
     }
-    checkpoints.clear();
+    deepCheckpoints.clear();
+    for (const bmp of nearCheckpoints.values()) {
+      bmp.close();
+    }
+    nearCheckpoints.clear();
     for (const bmp of tailSnapshots.values()) {
       bmp.close();
     }
     tailSnapshots.clear();
+  };
+
+  const storeBoundedBitmap = (
+    map: Map<number, ImageBitmap>,
+    limit: number,
+    step: number,
+    bitmap: ImageBitmap,
+  ) => {
+    if (limit <= 0) {
+      bitmap.close();
+      return;
+    }
+    if (map.has(step)) {
+      bitmap.close();
+      return;
+    }
+    if (map.size >= limit) {
+      const oldestKey = map.keys().next().value;
+      if (oldestKey !== undefined) {
+        map.get(oldestKey)?.close();
+        map.delete(oldestKey);
+      }
+    }
+    map.set(step, bitmap);
   };
 
   let opIdx = 0;
@@ -266,24 +304,13 @@ function startRenderJob(msg: Extract<RenderWorkerRequest, { type: 'render' }>): 
         opIdx++;
 
         const step = startIdx + opIdx;
-        if (
-          shouldCaptureCoarseCheckpoint(step, target, checkpointInterval, maxCheckpoints) &&
-          !checkpoints.has(step)
-        ) {
-          if (checkpoints.size >= maxCheckpoints) {
-            const oldestKey = checkpoints.keys().next().value;
-            if (oldestKey !== undefined) {
-              checkpoints.get(oldestKey)?.close();
-              checkpoints.delete(oldestKey);
-            }
-          }
-          checkpoints.set(step, captureSnapshotBitmap());
-        } else if (
-          shouldCaptureTailSnapshot(step, target, tailSnapshotCount) &&
-          !checkpoints.has(step) &&
-          !tailSnapshots.has(step)
-        ) {
-          tailSnapshots.set(step, captureSnapshotBitmap());
+        const tier = classifySnapshotTier(step, target, snapshotPolicy);
+        if (tier === 'deep' && !deepCheckpoints.has(step)) {
+          storeBoundedBitmap(deepCheckpoints, maxCheckpoints, step, captureSnapshotBitmap());
+        } else if (tier === 'near' && !nearCheckpoints.has(step)) {
+          storeBoundedBitmap(nearCheckpoints, maxNearCheckpoints, step, captureSnapshotBitmap());
+        } else if (tier === 'recent' && !tailSnapshots.has(step)) {
+          storeBoundedBitmap(tailSnapshots, tailSnapshotCount, step, captureSnapshotBitmap());
         }
 
         if (performance.now() - sliceStart >= SLICE_BUDGET_MS) {
@@ -327,13 +354,18 @@ function startRenderJob(msg: Extract<RenderWorkerRequest, { type: 'render' }>): 
       const finalBitmap = captureSnapshotBitmap();
       const checkpointList: WorkerCheckpointSnapshot[] = [];
       const transferables: Transferable[] = [finalBitmap];
-      for (const [step, bmp] of checkpoints.entries()) {
-        checkpointList.push({ step, bitmap: bmp });
+      for (const [step, bmp] of deepCheckpoints.entries()) {
+        checkpointList.push({ step, bitmap: bmp, tier: 'deep' });
         transferables.push(bmp);
       }
-      checkpoints.clear();
+      deepCheckpoints.clear();
+      for (const [step, bmp] of nearCheckpoints.entries()) {
+        checkpointList.push({ step, bitmap: bmp, tier: 'near' });
+        transferables.push(bmp);
+      }
+      nearCheckpoints.clear();
       for (const [step, bmp] of tailSnapshots.entries()) {
-        checkpointList.push({ step, bitmap: bmp });
+        checkpointList.push({ step, bitmap: bmp, tier: 'recent' });
         transferables.push(bmp);
       }
       tailSnapshots.clear();

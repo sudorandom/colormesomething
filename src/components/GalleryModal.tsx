@@ -2184,20 +2184,18 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
     });
     await new Promise<void>((resolve) => window.setTimeout(resolve, 24));
     try {
-      const added = await buildSheetsFromFiles(
+      const added = await buildTemplateSheetsFromFiles(
         activeCustomCategory.id,
         files,
         (progress) => setImportProgress(progress),
         controller.signal,
       );
       if (controller.signal.aborted) return;
-      const now = Date.now();
-      const updated: CustomCategory = {
-        ...activeCustomCategory,
-        createdAtMs: activeCustomCategory.createdAtMs || now,
-        updatedAtMs: now,
-        sheets: [...activeCustomCategory.sheets, ...added],
-      };
+      if (added.length === 0) {
+        setImportError('Could not create a coloring page from those images.');
+        return;
+      }
+      const updated = appendTemplatesToCustomCategory(activeCustomCategory, added);
       await onSaveCustomCategory(updated);
     } catch (err) {
       if (isImportAbortError(err)) return;
@@ -2812,8 +2810,12 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
           >
             <div className="gallery-inner">
               {(() => {
+                const isViewingImportTarget =
+                  !activeImportProgress?.targetCategoryId ||
+                  category === 'all' ||
+                  category === activeImportProgress.targetCategoryId;
                 const pendingImportTitles =
-                  activeImportProgress && !replacingSheetImage
+                  activeImportProgress && !replacingSheetImage && isViewingImportTarget
                     ? activeImportProgress.pendingTitles && activeImportProgress.pendingTitles.length > 0
                       ? activeImportProgress.pendingTitles
                       : [activeImportProgress.currentTitle || 'Importing Page']

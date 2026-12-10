@@ -33,9 +33,20 @@ export interface PackedWorkerOperations {
   hasBoundaryFill: boolean;
 }
 
+export type SnapshotTier = 'deep' | 'near' | 'recent';
+
 export interface WorkerCheckpointSnapshot {
   step: number;
   bitmap: ImageBitmap;
+  tier?: SnapshotTier;
+}
+
+export interface SnapshotCapturePolicy {
+  checkpointInterval: number;
+  maxCheckpoints: number;
+  nearCheckpointInterval?: number;
+  maxNearCheckpoints?: number;
+  tailSnapshotCount?: number;
 }
 
 export interface WorkerFilmstripSnapshot {
@@ -53,6 +64,8 @@ export type RenderWorkerRequest =
       target: number;
       checkpointInterval: number;
       maxCheckpoints: number;
+      nearCheckpointInterval?: number;
+      maxNearCheckpoints?: number;
       tailSnapshotCount?: number;
       allowPreviews?: boolean;
       initialHasNonPureMaskPaint?: boolean;
@@ -113,6 +126,7 @@ export type RenderWorkerResponse =
 /**
  * Shared snapshot capture policy used by both ArtworkEngine (for skip-mask barriers and sync
  * renders) and the render worker so checkpoint boundaries never drift out of sync.
+ * Strictly requires `step < target` so a checkpoint slot is never wasted duplicating `paintCanvas`.
  */
 export function shouldCaptureCoarseCheckpoint(
   step: number,
@@ -120,10 +134,34 @@ export function shouldCaptureCoarseCheckpoint(
   checkpointInterval: number,
   maxCheckpoints: number,
 ): boolean {
-  if (maxCheckpoints <= 0 || step <= 0 || step % checkpointInterval !== 0) {
+  if (maxCheckpoints <= 0 || checkpointInterval <= 0 || step <= 0 || step >= target) {
+    return false;
+  }
+  if (step % checkpointInterval !== 0) {
     return false;
   }
   const tailWindow = maxCheckpoints * checkpointInterval;
+  return target - step <= tailWindow;
+}
+
+export function shouldCaptureNearCheckpoint(
+  step: number,
+  target: number,
+  nearInterval: number,
+  maxNear: number,
+  deepInterval = 0,
+): boolean {
+  if (maxNear <= 0 || nearInterval <= 0 || step <= 0 || step >= target) {
+    return false;
+  }
+  if (step % nearInterval !== 0) {
+    return false;
+  }
+  if (deepInterval > 0 && step % deepInterval === 0) {
+    return false;
+  }
+  // Allow +1 interval of slack so skipping a step that coincides with deepInterval still yields maxNear hits
+  const tailWindow = (maxNear + 1) * nearInterval;
   return target - step <= tailWindow;
 }
 
@@ -133,6 +171,38 @@ export function shouldCaptureTailSnapshot(
   tailSnapshotCount: number,
 ): boolean {
   return tailSnapshotCount > 0 && step > 0 && step < target && target - step <= tailSnapshotCount;
+}
+
+export function classifySnapshotTier(
+  step: number,
+  target: number,
+  policy: SnapshotCapturePolicy,
+): SnapshotTier | null {
+  if (
+    shouldCaptureCoarseCheckpoint(
+      step,
+      target,
+      policy.checkpointInterval,
+      policy.maxCheckpoints,
+    )
+  ) {
+    return 'deep';
+  }
+  if (
+    shouldCaptureNearCheckpoint(
+      step,
+      target,
+      policy.nearCheckpointInterval ?? 0,
+      policy.maxNearCheckpoints ?? 0,
+      policy.checkpointInterval,
+    )
+  ) {
+    return 'near';
+  }
+  if (shouldCaptureTailSnapshot(step, target, policy.tailSnapshotCount ?? 0)) {
+    return 'recent';
+  }
+  return null;
 }
 
 /**

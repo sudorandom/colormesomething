@@ -22,6 +22,8 @@ export interface WorkerRenderParams {
   target: number;
   checkpointInterval: number;
   maxCheckpoints: number;
+  nearCheckpointInterval?: number;
+  maxNearCheckpoints?: number;
   tailSnapshotCount?: number;
   allowPreviews?: boolean;
   initialHasNonPureMaskPaint?: boolean;
@@ -234,6 +236,8 @@ export class ArtworkRenderWorkerClient {
             target: params.target,
             checkpointInterval: params.checkpointInterval,
             maxCheckpoints: params.maxCheckpoints,
+            nearCheckpointInterval: params.nearCheckpointInterval,
+            maxNearCheckpoints: params.maxNearCheckpoints,
             tailSnapshotCount: params.tailSnapshotCount,
             allowPreviews: params.allowPreviews,
             initialHasNonPureMaskPaint: params.initialHasNonPureMaskPaint,

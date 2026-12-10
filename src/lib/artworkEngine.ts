@@ -16,9 +16,9 @@ import {
   ArtworkRenderWorkerClient,
 } from './artworkRenderWorkerClient';
 import {
-  shouldCaptureCoarseCheckpoint,
-  shouldCaptureTailSnapshot,
+  classifySnapshotTier,
   shouldUseAsyncRender,
+  type SnapshotCapturePolicy,
   type WorkerCheckpointSnapshot,
 } from './artworkRenderWorkerProtocol';
 import {
@@ -29,11 +29,29 @@ import {
 import { getAdjustedTraceGuideCanvas, type PreparedLineArt } from './lineArt';
 import { renderStrokeToScratch } from './strokeRenderer';
 
-export const CHECKPOINT_INTERVAL = 12;
-export const MAX_CHECKPOINTS = 5;
-export const MAX_RECENT_SNAPSHOTS = 5;
-const ASYNC_TAIL_SNAPSHOT_COUNT = 2;
+export const CHECKPOINT_INTERVAL = 50;
+export const MAX_CHECKPOINTS = 4;
+export const NEAR_CHECKPOINT_INTERVAL = 15;
+export const MAX_NEAR_CHECKPOINTS = 2;
+export const MAX_RECENT_SNAPSHOTS = 6;
+const RENDER_TAIL_SNAPSHOT_COUNT = 3;
 const FALLBACK_SLICE_BUDGET_MS = 16;
+
+export type RenderRestoreSource = 'none' | 'paint' | 'recent' | 'near' | 'deep';
+
+export interface RenderStats {
+  startIdx: number;
+  target: number;
+  replayedOps: number;
+  restoredFrom: RenderRestoreSource;
+}
+
+export interface CheckpointStateSnapshot {
+  deep: number[];
+  near: number[];
+  recent: number[];
+  renderedCount: number;
+}
 
 export interface AsyncRenderHandle<T> {
   promise: Promise<T>;
@@ -85,8 +103,10 @@ function compositeThumbnail(
 }
 
 /**
- * Bounded LRU cache of GPU-backed HTMLCanvasElement snapshots indexed by operation count.
- * Recycles evicted canvases of matching dimensions to stay well below Safari iPadOS VRAM limits.
+ * Bounded cache of GPU-backed HTMLCanvasElement snapshots indexed by operation count.
+ * Uses distance-aware eviction relative to the active cursor so snapshots closest to
+ * the user's current working step are preserved, and recycles evicted canvases of
+ * matching dimensions to stay well below Safari iPadOS VRAM limits.
  */
 class CanvasSnapshotCache {
   private readonly entriesMap = new Map<number, HTMLCanvasElement>();
@@ -98,6 +118,14 @@ class CanvasSnapshotCache {
     this.width = width;
     this.height = height;
     this.maxEntries = maxEntries;
+  }
+
+  get size(): number {
+    return this.entriesMap.size;
+  }
+
+  steps(): number[] {
+    return Array.from(this.entriesMap.keys()).sort((a, b) => a - b);
   }
 
   has(step: number): boolean {
@@ -112,7 +140,7 @@ class CanvasSnapshotCache {
     }
   }
 
-  save(step: number, source: CanvasImageSource): void {
+  save(step: number, source: CanvasImageSource, targetStep: number = step): void {
     if (typeof document === 'undefined' || step <= 0 || this.maxEntries <= 0) return;
 
     let canvas = this.entriesMap.get(step);
@@ -121,14 +149,26 @@ class CanvasSnapshotCache {
       this.entriesMap.set(step, canvas);
     } else {
       if (this.entriesMap.size >= this.maxEntries) {
-        const oldestKey = this.entriesMap.keys().next().value;
-        if (oldestKey !== undefined) {
-          const oldest = this.entriesMap.get(oldestKey);
-          this.entriesMap.delete(oldestKey);
-          if (oldest && oldest.width === this.width && oldest.height === this.height) {
-            canvas = oldest;
-          } else if (oldest) {
-            releaseCanvas(oldest);
+        let evictKey: number | undefined;
+        let maxDist = -1;
+        for (const key of this.entriesMap.keys()) {
+          const dist = Math.abs(key - targetStep);
+          const preferEvict =
+            evictKey === undefined ||
+            dist > maxDist ||
+            (dist === maxDist && key > targetStep && evictKey <= targetStep);
+          if (preferEvict) {
+            maxDist = dist;
+            evictKey = key;
+          }
+        }
+        if (evictKey !== undefined) {
+          const evicted = this.entriesMap.get(evictKey);
+          this.entriesMap.delete(evictKey);
+          if (evicted && evicted.width === this.width && evicted.height === this.height) {
+            canvas = evicted;
+          } else if (evicted) {
+            releaseCanvas(evicted);
           }
         }
       }
@@ -198,10 +238,17 @@ export class ArtworkEngine {
   private eraserBaseCtx: CanvasRenderingContext2D | null = null;
 
   private readonly checkpoints: CanvasSnapshotCache;
+  private readonly nearCheckpoints: CanvasSnapshotCache;
   private readonly recentSnapshots: CanvasSnapshotCache;
   private hasNonPureMaskPaint = false;
   private hasPartialPreview = false;
   renderedCount = 0;
+  lastRenderStats: RenderStats = {
+    startIdx: 0,
+    target: 0,
+    replayedOps: 0,
+    restoredFrom: 'none',
+  };
 
   constructor(
     lineArt: PreparedLineArt,
@@ -210,6 +257,11 @@ export class ArtworkEngine {
   ) {
     this.lineArt = lineArt;
     this.checkpoints = new CanvasSnapshotCache(lineArt.width, lineArt.height, MAX_CHECKPOINTS);
+    this.nearCheckpoints = new CanvasSnapshotCache(
+      lineArt.width,
+      lineArt.height,
+      MAX_NEAR_CHECKPOINTS,
+    );
     this.recentSnapshots = new CanvasSnapshotCache(
       lineArt.width,
       lineArt.height,
@@ -259,40 +311,85 @@ export class ArtworkEngine {
     }
   }
 
+  getCheckpointState(): CheckpointStateSnapshot {
+    return {
+      deep: this.checkpoints.steps(),
+      near: this.nearCheckpoints.steps(),
+      recent: this.recentSnapshots.steps(),
+      renderedCount: this.renderedCount,
+    };
+  }
+
   private releaseCheckpoints(): void {
     this.checkpoints.releaseAll();
+    this.nearCheckpoints.releaseAll();
     this.recentSnapshots.releaseAll();
   }
 
   invalidateCheckpointsFrom(index: number): void {
     this.checkpoints.invalidateFrom(index);
+    this.nearCheckpoints.invalidateFrom(index);
     this.recentSnapshots.invalidateFrom(index);
   }
 
+  private buildSnapshotPolicy(tailSnapshotCount = 0): SnapshotCapturePolicy {
+    return {
+      checkpointInterval: CHECKPOINT_INTERVAL,
+      maxCheckpoints: MAX_CHECKPOINTS,
+      nearCheckpointInterval: NEAR_CHECKPOINT_INTERVAL,
+      maxNearCheckpoints: MAX_NEAR_CHECKPOINTS,
+      tailSnapshotCount,
+    };
+  }
+
   private prepareInteractiveCommit(preCommitSource: HTMLCanvasElement = this.paintCanvas): void {
-    this.invalidateCheckpointsFrom(this.renderedCount + 1);
-    if (this.renderedCount > 0 && !this.checkpoints.has(this.renderedCount)) {
-      this.recentSnapshots.save(this.renderedCount, preCommitSource);
+    const prevStep = this.renderedCount;
+    const nextStep = prevStep + 1;
+    this.invalidateCheckpointsFrom(nextStep);
+    if (prevStep <= 0) return;
+
+    // Promote pre-commit step into its canonical checkpoint tier without duplicating across pools
+    if (prevStep % CHECKPOINT_INTERVAL === 0) {
+      this.nearCheckpoints.delete(prevStep);
+      this.recentSnapshots.delete(prevStep);
+      this.checkpoints.save(prevStep, preCommitSource, nextStep);
+    } else if (prevStep % NEAR_CHECKPOINT_INTERVAL === 0) {
+      this.recentSnapshots.delete(prevStep);
+      if (!this.checkpoints.has(prevStep)) {
+        this.nearCheckpoints.save(prevStep, preCommitSource, nextStep);
+      }
+    } else if (!this.checkpoints.has(prevStep) && !this.nearCheckpoints.has(prevStep)) {
+      this.recentSnapshots.save(prevStep, preCommitSource, nextStep);
     }
   }
 
   private finishInteractiveCommit(): void {
     this.renderedCount += 1;
-    this.saveStepSnapshots(this.renderedCount, this.renderedCount);
+    this.lastRenderStats = {
+      startIdx: this.renderedCount - 1,
+      target: this.renderedCount,
+      replayedOps: 1,
+      restoredFrom: 'paint',
+    };
   }
 
   private saveStepSnapshots(step: number, target: number, tailSnapshotCount = 0): void {
-    if (
-      shouldCaptureCoarseCheckpoint(step, target, CHECKPOINT_INTERVAL, MAX_CHECKPOINTS) &&
-      !this.checkpoints.has(step)
-    ) {
-      this.recentSnapshots.delete(step);
-      this.checkpoints.save(step, this.paintCanvas);
-    } else if (
-      shouldCaptureTailSnapshot(step, target, tailSnapshotCount) &&
-      !this.checkpoints.has(step)
-    ) {
-      this.recentSnapshots.save(step, this.paintCanvas);
+    const tier = classifySnapshotTier(step, target, this.buildSnapshotPolicy(tailSnapshotCount));
+    if (tier === 'deep') {
+      if (!this.checkpoints.has(step)) {
+        this.nearCheckpoints.delete(step);
+        this.recentSnapshots.delete(step);
+        this.checkpoints.save(step, this.paintCanvas, target);
+      }
+    } else if (tier === 'near') {
+      if (!this.checkpoints.has(step) && !this.nearCheckpoints.has(step)) {
+        this.recentSnapshots.delete(step);
+        this.nearCheckpoints.save(step, this.paintCanvas, target);
+      }
+    } else if (tier === 'recent') {
+      if (!this.checkpoints.has(step) && !this.nearCheckpoints.has(step)) {
+        this.recentSnapshots.save(step, this.paintCanvas, target);
+      }
     }
   }
 
@@ -532,14 +629,27 @@ export class ArtworkEngine {
     if (checkpoints && checkpoints.length > 0) {
       for (const cp of checkpoints) {
         try {
-          if (cp.step > 0 && cp.step <= target) {
-            if (cp.step % CHECKPOINT_INTERVAL === 0) {
+          if (cp.step > 0 && cp.step < target) {
+            const tier =
+              cp.tier ??
+              (cp.step % CHECKPOINT_INTERVAL === 0
+                ? 'deep'
+                : cp.step % NEAR_CHECKPOINT_INTERVAL === 0
+                  ? 'near'
+                  : 'recent');
+            if (tier === 'deep') {
               if (!this.checkpoints.has(cp.step)) {
+                this.nearCheckpoints.delete(cp.step);
                 this.recentSnapshots.delete(cp.step);
-                this.checkpoints.save(cp.step, cp.bitmap);
+                this.checkpoints.save(cp.step, cp.bitmap, target);
               }
-            } else if (!this.checkpoints.has(cp.step)) {
-              this.recentSnapshots.save(cp.step, cp.bitmap);
+            } else if (tier === 'near') {
+              if (!this.checkpoints.has(cp.step) && !this.nearCheckpoints.has(cp.step)) {
+                this.recentSnapshots.delete(cp.step);
+                this.nearCheckpoints.save(cp.step, cp.bitmap, target);
+              }
+            } else if (!this.checkpoints.has(cp.step) && !this.nearCheckpoints.has(cp.step)) {
+              this.recentSnapshots.save(cp.step, cp.bitmap, target);
             }
           }
         } finally {
@@ -551,7 +661,6 @@ export class ArtworkEngine {
     this.renderedCount = target;
     this.hasPartialPreview = false;
     this.hasNonPureMaskPaint = operations ? hasNonPureMaskOps(operations, target) : true;
-    this.saveStepSnapshots(target, target);
   }
 
   private planRenderStart(
@@ -562,12 +671,19 @@ export class ArtworkEngine {
     target: number;
     startIdx: number;
     initialCanvas?: HTMLCanvasElement;
+    restoredFrom: RenderRestoreSource;
     isNoOp: boolean;
   } {
     const target = Math.max(0, Math.min(cursor, operationsLength));
 
     if (!forceFull && !this.hasPartialPreview && target === this.renderedCount) {
-      return { target, startIdx: target, isNoOp: true };
+      this.lastRenderStats = {
+        startIdx: target,
+        target,
+        replayedOps: 0,
+        restoredFrom: 'paint',
+      };
+      return { target, startIdx: target, restoredFrom: 'paint', isNoOp: true };
     }
 
     if (forceFull) {
@@ -575,34 +691,49 @@ export class ArtworkEngine {
       this.hasNonPureMaskPaint = false;
       this.renderedCount = 0;
     } else if (!this.hasPartialPreview && this.renderedCount > 0 && target < this.renderedCount) {
-      // Preserve current state before stepping backward so immediate Redo is an O(1) GPU blit
-      if (!this.checkpoints.has(this.renderedCount)) {
-        this.recentSnapshots.save(this.renderedCount, this.paintCanvas);
+      // Preserve current state in recentSnapshots before stepping backward so immediate Redo is O(1)
+      // without ever evicting older deep/near checkpoints.
+      if (
+        !this.checkpoints.has(this.renderedCount) &&
+        !this.nearCheckpoints.has(this.renderedCount)
+      ) {
+        this.recentSnapshots.save(this.renderedCount, this.paintCanvas, target);
       }
     }
 
     let startIdx = 0;
     let bestCanvas: HTMLCanvasElement | undefined;
+    let restoredFrom: RenderRestoreSource = 'none';
     if (!forceFull && !this.hasPartialPreview && target >= this.renderedCount && this.renderedCount > 0) {
       startIdx = this.renderedCount;
       bestCanvas = this.paintCanvas;
+      restoredFrom = 'paint';
     }
 
-    const bestCoarse = this.checkpoints.findBest(target, startIdx);
-    if (bestCoarse) {
-      startIdx = bestCoarse.step;
-      bestCanvas = bestCoarse.canvas;
+    const bestDeep = this.checkpoints.findBest(target, startIdx);
+    if (bestDeep) {
+      startIdx = bestDeep.step;
+      bestCanvas = bestDeep.canvas;
+      restoredFrom = 'deep';
+    }
+    const bestNear = this.nearCheckpoints.findBest(target, startIdx);
+    if (bestNear) {
+      startIdx = bestNear.step;
+      bestCanvas = bestNear.canvas;
+      restoredFrom = 'near';
     }
     const bestRecent = this.recentSnapshots.findBest(target, startIdx);
     if (bestRecent) {
       startIdx = bestRecent.step;
       bestCanvas = bestRecent.canvas;
+      restoredFrom = 'recent';
     }
 
     return {
       target,
       startIdx,
       initialCanvas: bestCanvas,
+      restoredFrom,
       isNoOp: false,
     };
   }
@@ -613,12 +744,14 @@ export class ArtworkEngine {
     tailSnapshotCount = 0,
   ): Set<number> {
     const steps = new Set<number>();
-    for (let step = startIdx + 1; step <= target; step++) {
-      if (this.checkpoints.has(step)) continue;
-      if (
-        shouldCaptureCoarseCheckpoint(step, target, CHECKPOINT_INTERVAL, MAX_CHECKPOINTS) ||
-        shouldCaptureTailSnapshot(step, target, tailSnapshotCount)
-      ) {
+    const policy = this.buildSnapshotPolicy(tailSnapshotCount);
+    for (let step = startIdx + 1; step < target; step++) {
+      const tier = classifySnapshotTier(step, target, policy);
+      if (tier === 'deep' && !this.checkpoints.has(step)) {
+        steps.add(step);
+      } else if (tier === 'near' && !this.checkpoints.has(step) && !this.nearCheckpoints.has(step)) {
+        steps.add(step);
+      } else if (tier === 'recent' && !this.checkpoints.has(step) && !this.nearCheckpoints.has(step)) {
         steps.add(step);
       }
     }
@@ -631,6 +764,7 @@ export class ArtworkEngine {
       target: number;
       startIdx: number;
       initialCanvas?: HTMLCanvasElement;
+      restoredFrom: RenderRestoreSource;
     },
     skipMask: Uint8Array | null,
     captureCheckpoints = true,
@@ -646,9 +780,11 @@ export class ArtworkEngine {
     this.hasPartialPreview = false;
     this.hasNonPureMaskPaint = hasNonPureMaskOps(operations, plan.startIdx);
 
+    let replayedOps = 0;
     for (let i = plan.startIdx; i < plan.target; i++) {
       if (!skipMask || skipMask[i] !== 1) {
         this.applyOperation(operations[i]);
+        replayedOps++;
       }
       const step = i + 1;
       this.renderedCount = step;
@@ -656,10 +792,17 @@ export class ArtworkEngine {
         this.saveStepSnapshots(step, plan.target, tailSnapshotCount);
       }
     }
+    this.lastRenderStats = {
+      startIdx: plan.startIdx,
+      target: plan.target,
+      replayedOps,
+      restoredFrom: plan.restoredFrom,
+    };
   }
 
   /**
-   * Replays operations[0..cursor-1] deterministically, using GPU canvas checkpoints for fast undo/redo.
+   * Replays operations[0..cursor-1] deterministically, using 3-tier GPU canvas checkpoints
+   * (deep every 50, near every 15, and rolling recent snapshots) for fast undo/redo.
    */
   renderUpTo(
     operations: readonly DrawingOperation[],
@@ -672,8 +815,10 @@ export class ArtworkEngine {
       return;
     }
 
+    const plannedTailSnapshots =
+      captureCheckpoints && plan.target - plan.startIdx >= 4 ? RENDER_TAIL_SNAPSHOT_COUNT : 0;
     const checkpointSteps = captureCheckpoints
-      ? this.computePlannedCheckpointSteps(plan.startIdx, plan.target, 0)
+      ? this.computePlannedCheckpointSteps(plan.startIdx, plan.target, plannedTailSnapshots)
       : undefined;
     const skipMask = computeRedundantFillSkipMask(
       operations,
@@ -684,7 +829,7 @@ export class ArtworkEngine {
       this.lineArt.height,
       checkpointSteps,
     );
-    this.renderUpToFromPlan(operations, plan, skipMask, captureCheckpoints);
+    this.renderUpToFromPlan(operations, plan, skipMask, captureCheckpoints, plannedTailSnapshots);
   }
 
   /**
@@ -711,7 +856,8 @@ export class ArtworkEngine {
       return { promise: Promise.resolve(true), cancel: () => {}, isAsync: false };
     }
 
-    const plannedTailSnapshots = ASYNC_TAIL_SNAPSHOT_COUNT;
+    const plannedTailSnapshots =
+      plan.target - plan.startIdx >= 4 ? RENDER_TAIL_SNAPSHOT_COUNT : 0;
     const checkpointSteps = this.computePlannedCheckpointSteps(
       plan.startIdx,
       plan.target,
@@ -762,6 +908,7 @@ export class ArtworkEngine {
         this.hasNonPureMaskPaint = hasNonPureMaskOps(operations, startIdx);
 
         let i = startIdx;
+        let replayedOps = 0;
         let timer: ReturnType<typeof setTimeout> | null = null;
         activeCancel = () => {
           cancelled = true;
@@ -783,6 +930,7 @@ export class ArtworkEngine {
             while (i < target) {
               if (!skipMask || skipMask[i] !== 1) {
                 this.applyOperation(operations[i]);
+                replayedOps++;
               }
               i++;
               this.renderedCount = i;
@@ -796,6 +944,12 @@ export class ArtworkEngine {
               timer = setTimeout(step, 0);
             } else {
               this.hasPartialPreview = false;
+              this.lastRenderStats = {
+                startIdx,
+                target,
+                replayedOps,
+                restoredFrom: plan.restoredFrom,
+              };
               resolve(true);
             }
           } catch {
@@ -824,6 +978,8 @@ export class ArtworkEngine {
       target: plan.target,
       checkpointInterval: CHECKPOINT_INTERVAL,
       maxCheckpoints: MAX_CHECKPOINTS,
+      nearCheckpointInterval: NEAR_CHECKPOINT_INTERVAL,
+      maxNearCheckpoints: MAX_NEAR_CHECKPOINTS,
       tailSnapshotCount: plannedTailSnapshots,
       allowPreviews: true,
       initialHasNonPureMaskPaint: hasNonPureMaskOps(operations, plan.startIdx),
@@ -866,7 +1022,17 @@ export class ArtworkEngine {
           }
           return false;
         }
+        let replayedOps = 0;
+        for (let idx = plan.startIdx; idx < plan.target; idx++) {
+          if (!skipMask || skipMask[idx] !== 1) replayedOps++;
+        }
         this.applyRenderedBitmap(result.bitmap, plan.target, result.checkpoints, operations);
+        this.lastRenderStats = {
+          startIdx: plan.startIdx,
+          target: plan.target,
+          replayedOps,
+          restoredFrom: plan.restoredFrom,
+        };
         options?.onProgress?.(plan.target, plan.target);
         return true;
       })
