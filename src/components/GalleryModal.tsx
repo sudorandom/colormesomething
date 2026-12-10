@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   BookOpen,
@@ -53,6 +53,11 @@ import {
 } from '../lib/customPacks';
 import { convertUploadedFileToSvg, prepareLineArt } from '../lib/lineArt';
 import { extractArtworkFromPng, isPngBytes } from '../lib/pngArtwork';
+import {
+  decodeAndCacheSheetThumb,
+  getCachedSheetThumbSrc,
+  ThumbLoadScheduler,
+} from '../lib/sheetThumbCache';
 import { ArtworkInfoPopover } from './ArtworkInfoPopover';
 import {
   ExportFormatPopover,
@@ -494,17 +499,20 @@ interface GalleryModalProps {
   onClose: () => void;
 }
 
-/** Tracks thumbnail URLs already decoded during this session so revisits are instant */
-const loadedThumbSrcs = new Set<string>();
-
 type VisibilitySubscriber = (visible: boolean) => void;
 
 /**
  * Shared scroll-container IntersectionObserver so hundreds of cards never spawn
- * hundreds of separate observers. Loads thumbnails inside the visible scroll
- * viewport plus ~1.5-2 rows below (`380px` bottom margin).
+ * hundreds of separate observers. When `continuous` is true, subscribers receive
+ * both enter (`true`) and leave (`false`) notifications so fast-scrolled-past cards
+ * can cancel queued decodes immediately.
  */
-function useViewportLoader(scrollRoot: HTMLElement | null) {
+function useViewportLoader(
+  scrollRoot: HTMLElement | null,
+  options?: { continuous?: boolean; rootMargin?: string },
+) {
+  const continuous = Boolean(options?.continuous);
+  const rootMargin = options?.rootMargin ?? '120px 0px 280px 0px';
   const callbacksRef = useRef(new Map<Element, VisibilitySubscriber>());
   const observerRef = useRef<IntersectionObserver | null>(null);
 
@@ -513,19 +521,22 @@ function useViewportLoader(scrollRoot: HTMLElement | null) {
     const obs = new IntersectionObserver(
       (entries) => {
         for (const entry of entries) {
+          const cb = callbacksRef.current.get(entry.target);
+          if (!cb) continue;
           if (entry.isIntersecting) {
-            const cb = callbacksRef.current.get(entry.target);
-            if (cb) {
-              cb(true);
+            cb(true);
+            if (!continuous) {
               obs.unobserve(entry.target);
               callbacksRef.current.delete(entry.target);
             }
+          } else if (continuous) {
+            cb(false);
           }
         }
       },
       {
         root: scrollRoot,
-        rootMargin: '140px 0px 380px 0px',
+        rootMargin,
         threshold: 0.01,
       },
     );
@@ -537,7 +548,7 @@ function useViewportLoader(scrollRoot: HTMLElement | null) {
       obs.disconnect();
       observerRef.current = null;
     };
-  }, [scrollRoot]);
+  }, [scrollRoot, continuous, rootMargin]);
 
   const observe = useCallback((el: Element, cb: VisibilitySubscriber) => {
     if (typeof IntersectionObserver === 'undefined') {
@@ -555,76 +566,244 @@ function useViewportLoader(scrollRoot: HTMLElement | null) {
   return observe;
 }
 
+const ThumbPlaceholderGraphic: React.FC = () => (
+  <div className="thumb-placeholder" aria-hidden="true">
+    <svg
+      className="thumb-placeholder-icon"
+      viewBox="0 0 64 64"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+    >
+      <rect x="9" y="7" width="46" height="50" rx="6" stroke="currentColor" strokeWidth="2.2" />
+      <circle cx="24" cy="23" r="4.5" stroke="currentColor" strokeWidth="2.2" />
+      <path
+        d="M14 46L26 33L35 42L43 34L51 46"
+        stroke="currentColor"
+        strokeWidth="2.2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  </div>
+);
+
 /**
- * Smart lazy thumbnail loader bound to the modal's scroll container.
- * Loads only visible thumbnails plus 1-2 rows ahead, keeping large galleries fast.
+ * Scroll-aware, concurrency-limited thumbnail loader bound to the modal's scroll container.
+ * Shows a lightweight paper-sketch placeholder until decoded, cancels cards scrolled past
+ * during fast flicks, and caches compact rasterized thumbnails for instant repeat passes.
  */
 const SheetThumbImg: React.FC<{
   src: string;
   alt: string;
   observeVisibility: (el: Element, cb: VisibilitySubscriber) => () => void;
-}> = ({ src, alt, observeVisibility }) => {
+  scheduler: ThumbLoadScheduler;
+}> = React.memo(({ src, alt, observeVisibility, scheduler }) => {
   const holderRef = useRef<HTMLDivElement>(null);
-  const alreadyCached = loadedThumbSrcs.has(src) || src.startsWith('data:');
-  const [shouldLoad, setShouldLoad] = useState(
-    () => alreadyCached || typeof IntersectionObserver === 'undefined',
-  );
-  const [loaded, setLoaded] = useState(() => alreadyCached);
-
+  const initialCached = getCachedSheetThumbSrc(src);
+  const [resolvedSrc, setResolvedSrc] = useState<string | null>(() => initialCached);
+  const [imgReady, setImgReady] = useState<boolean>(() => Boolean(initialCached));
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
-    const cached = loadedThumbSrcs.has(src) || src.startsWith('data:');
-    setLoaded(cached);
+    const cached = getCachedSheetThumbSrc(src);
     setFailed(false);
     if (cached) {
-      setShouldLoad(true);
+      setResolvedSrc(cached);
+      setImgReady(true);
       return;
     }
-    setShouldLoad(false);
+    setResolvedSrc(null);
+    setImgReady(false);
+
     const el = holderRef.current;
     if (!el) return;
-    return observeVisibility(el, () => setShouldLoad(true));
-  }, [src, observeVisibility]);
+    let cancelled = false;
+    let done = false;
+    const jobKey = `sheet:${src}`;
+
+    const startDecode = () => {
+      if (cancelled || done) return;
+      const quickHit = getCachedSheetThumbSrc(src);
+      if (quickHit) {
+        done = true;
+        setResolvedSrc(quickHit);
+        setImgReady(true);
+        return;
+      }
+      scheduler.enqueue({
+        key: jobKey,
+        run: async () => {
+          if (cancelled || done) return;
+          try {
+            const readyUrl = await decodeAndCacheSheetThumb(src);
+            if (!cancelled) {
+              done = true;
+              setResolvedSrc(readyUrl);
+            }
+          } catch {
+            if (!cancelled) {
+              done = true;
+              setFailed(true);
+            }
+          }
+        },
+      });
+    };
+
+    const unobserve = observeVisibility(el, (visible) => {
+      if (done) {
+        unobserve();
+        return;
+      }
+      if (visible) {
+        startDecode();
+      } else {
+        scheduler.cancel(jobKey);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+      scheduler.cancel(jobKey);
+      unobserve();
+    };
+  }, [src, observeVisibility, scheduler]);
 
   return (
     <div
       ref={holderRef}
-      className={!loaded && !failed ? 'thumb-placeholder' : undefined}
-      style={{
-        width: '100%',
-        height: '100%',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-      }}
+      className="sheet-thumb-stage"
     >
       {failed ? (
         <span className="thumb-error-label">Offline</span>
       ) : (
-        shouldLoad && (
-          <img
-            src={src}
-            alt={alt}
-            decoding="async"
-            draggable={false}
-            onLoad={() => {
-              loadedThumbSrcs.add(src);
-              setLoaded(true);
-            }}
-            onError={() => {
-              setFailed(true);
-            }}
-            style={{
-              opacity: loaded ? 1 : 0,
-              transition: 'opacity 0.16s ease',
-            }}
-          />
-        )
+        <>
+          {!imgReady && <ThumbPlaceholderGraphic />}
+          {resolvedSrc && (
+            <img
+              src={resolvedSrc}
+              alt={alt}
+              decoding="async"
+              draggable={false}
+              onLoad={() => setImgReady(true)}
+              onError={() => setFailed(true)}
+              className={imgReady ? 'thumb-img is-loaded' : 'thumb-img'}
+            />
+          )}
+        </>
       )}
     </div>
   );
-};
+});
+
+interface SheetCardItemProps {
+  sheet: ColoringSheet;
+  canEditSheet: boolean;
+  isDownloading: boolean;
+  isSheetInfoOpen: boolean;
+  observeVisibility: (el: Element, cb: VisibilitySubscriber) => () => void;
+  scheduler: ThumbLoadScheduler;
+  onSelectSheet: (sheet: ColoringSheet) => void;
+  onDeleteCustomSheet: (sheet: ColoringSheet) => void;
+  onEditCustomSheet: (sheet: ColoringSheet) => void;
+  bindDownloadHold: (sheet: ColoringSheet) => Record<string, unknown>;
+  onInfoHoverStart: (sheet: ColoringSheet, el: HTMLElement, x: number, y: number) => void;
+  onInfoHoverEnd: () => void;
+  onInfoToggle: (sheet: ColoringSheet, e: React.MouseEvent<HTMLButtonElement>) => void;
+}
+
+const SheetCardItem: React.FC<SheetCardItemProps> = React.memo(
+  ({
+    sheet,
+    canEditSheet,
+    isDownloading,
+    isSheetInfoOpen,
+    observeVisibility,
+    scheduler,
+    onSelectSheet,
+    onDeleteCustomSheet,
+    onEditCustomSheet,
+    bindDownloadHold,
+    onInfoHoverStart,
+    onInfoHoverEnd,
+    onInfoToggle,
+  }) => (
+    <div className="sheet-card-wrap">
+      <button
+        type="button"
+        className="sheet-card"
+        onClick={() => onSelectSheet(sheet)}
+      >
+        <div className="sheet-card-thumb">
+          <SheetThumbImg
+            src={sheet.svgUrl}
+            alt={sheet.title}
+            observeVisibility={observeVisibility}
+            scheduler={scheduler}
+          />
+        </div>
+        <div className="sheet-card-info">
+          <span className="sheet-card-name">{sheet.title}</span>
+        </div>
+      </button>
+      <div className="sheet-card-corner-actions">
+        {canEditSheet && (
+          <>
+            <button
+              type="button"
+              className="sheet-card-action-btn sheet-card-delete-btn"
+              aria-label={`Delete ${sheet.title}`}
+              title={`Delete "${sheet.title}"`}
+              onClick={() => onDeleteCustomSheet(sheet)}
+            >
+              <Trash2 size={14} />
+            </button>
+            <button
+              type="button"
+              className="sheet-card-action-btn"
+              aria-label={`Edit ${sheet.title}`}
+              title={`Edit "${sheet.title}"`}
+              onClick={() => onEditCustomSheet(sheet)}
+            >
+              <Pencil size={13} />
+            </button>
+          </>
+        )}
+        <button
+          type="button"
+          className="sheet-card-action-btn"
+          disabled={isDownloading}
+          aria-label={`Download ${sheet.title}`}
+          title={`Download "${sheet.title}" (hold or right-click for line art formats)`}
+          {...(bindDownloadHold(sheet) as React.ButtonHTMLAttributes<HTMLButtonElement>)}
+        >
+          <Download size={13} />
+        </button>
+        <button
+          type="button"
+          className={`sheet-card-action-btn sheet-card-info-btn ${isSheetInfoOpen ? 'active' : ''}`}
+          aria-label={`Details for ${sheet.title}`}
+          aria-expanded={isSheetInfoOpen}
+          aria-haspopup="dialog"
+          onPointerEnter={(e) => {
+            if (e.pointerType !== 'mouse') return;
+            onInfoHoverStart(sheet, e.currentTarget, e.clientX, e.clientY);
+          }}
+          onPointerLeave={(e) => {
+            if (e.pointerType !== 'mouse') return;
+            onInfoHoverEnd();
+          }}
+          onClick={(e) => {
+            e.stopPropagation();
+            onInfoToggle(sheet, e);
+          }}
+        >
+          <Info size={14} />
+        </button>
+      </div>
+    </div>
+  ),
+);
 
 /**
  * Displays a persisted thumbnail immediately when cached in IndexedDB.
@@ -712,75 +891,134 @@ export function computeTrimmedArtworkRect(
   return { sx: x0, sy: y0, sw, sh };
 }
 
-const trimmedThumbCache = new Map<string, string>();
-const MAX_TRIMMED_THUMB_CACHE = 160;
+interface TrimmedThumbEntry {
+  url: string;
+  isObjectUrl: boolean;
+}
 
-function trimImageDataUrl(src: string): Promise<string> {
-  const cached = trimmedThumbCache.get(src);
+const trimmedThumbCache = new Map<string, TrimmedThumbEntry>();
+const MAX_TRIMMED_THUMB_CACHE = 160;
+const MAX_TRIM_SCAN_DIM = 360;
+
+function getCachedTrimmedThumb(src: string): string | null {
+  const hit = trimmedThumbCache.get(src);
+  if (!hit) return null;
+  trimmedThumbCache.delete(src);
+  trimmedThumbCache.set(src, hit);
+  return hit.url;
+}
+
+function setCachedTrimmedThumb(src: string, entry: TrimmedThumbEntry): void {
+  const existing = trimmedThumbCache.get(src);
+  if (existing) {
+    if (existing.isObjectUrl && existing.url !== entry.url && typeof URL !== 'undefined') {
+      URL.revokeObjectURL(existing.url);
+    }
+    trimmedThumbCache.delete(src);
+  }
+  trimmedThumbCache.set(src, entry);
+  while (trimmedThumbCache.size > MAX_TRIMMED_THUMB_CACHE) {
+    const oldestKey = trimmedThumbCache.keys().next().value;
+    if (oldestKey === undefined) break;
+    const oldest = trimmedThumbCache.get(oldestKey);
+    trimmedThumbCache.delete(oldestKey);
+    if (oldest?.isObjectUrl && typeof URL !== 'undefined') {
+      URL.revokeObjectURL(oldest.url);
+    }
+  }
+}
+
+async function canvasToThumbEntry(canvas: HTMLCanvasElement, fallbackSrc: string): Promise<TrimmedThumbEntry> {
+  if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+    const blob = await new Promise<Blob | null>((resolve) => {
+      canvas.toBlob((b) => resolve(b), 'image/jpeg', 0.86);
+    });
+    if (blob && blob.size > 0) {
+      return { url: URL.createObjectURL(blob), isObjectUrl: true };
+    }
+  }
+  try {
+    return { url: canvas.toDataURL('image/jpeg', 0.86), isObjectUrl: false };
+  } catch {
+    return { url: fallbackSrc, isObjectUrl: false };
+  }
+}
+
+function trimImageDataUrl(src: string): Promise<string | null> {
+  const cached = getCachedTrimmedThumb(src);
   if (cached) return Promise.resolve(cached);
 
   return new Promise((resolve) => {
     const img = new Image();
     img.decoding = 'async';
     img.onload = () => {
-      try {
-        const w = img.naturalWidth;
-        const h = img.naturalHeight;
-        if (!w || !h) {
-          resolve(src);
-          return;
-        }
-        const scanCanvas = document.createElement('canvas');
-        scanCanvas.width = w;
-        scanCanvas.height = h;
-        const scanCtx = scanCanvas.getContext('2d', { willReadFrequently: true });
-        if (!scanCtx) {
-          resolve(src);
-          return;
-        }
-        scanCtx.fillStyle = '#FFFFFF';
-        scanCtx.fillRect(0, 0, w, h);
-        scanCtx.drawImage(img, 0, 0);
-        const pixels = scanCtx.getImageData(0, 0, w, h).data;
-        const rect = computeTrimmedArtworkRect(pixels, w, h);
-        let result = src;
-        if (rect) {
-          const outCanvas = document.createElement('canvas');
-          outCanvas.width = rect.sw;
-          outCanvas.height = rect.sh;
-          const outCtx = outCanvas.getContext('2d');
-          if (outCtx) {
-            outCtx.fillStyle = '#FFFFFF';
-            outCtx.fillRect(0, 0, rect.sw, rect.sh);
-            outCtx.drawImage(
-              scanCanvas,
-              rect.sx,
-              rect.sy,
-              rect.sw,
-              rect.sh,
-              0,
-              0,
-              rect.sw,
-              rect.sh,
-            );
-            result = outCanvas.toDataURL('image/jpeg', 0.88);
+      void (async () => {
+        try {
+          if (typeof img.decode === 'function') {
+            await img.decode().catch(() => {});
           }
-          outCanvas.width = 0;
-          outCanvas.height = 0;
+          const natW = img.naturalWidth;
+          const natH = img.naturalHeight;
+          if (!natW || !natH) {
+            resolve(null);
+            return;
+          }
+          // Downscale large PNGs (e.g. 1600px saved files) before pixel scanning so
+          // getImageData stays ~20x smaller and main-thread work stays under a few ms.
+          const scale = Math.min(1, MAX_TRIM_SCAN_DIM / Math.max(natW, natH));
+          const w = Math.max(1, Math.round(natW * scale));
+          const h = Math.max(1, Math.round(natH * scale));
+          const scanCanvas = document.createElement('canvas');
+          scanCanvas.width = w;
+          scanCanvas.height = h;
+          const scanCtx = scanCanvas.getContext('2d', { willReadFrequently: true });
+          if (!scanCtx) {
+            resolve(src);
+            return;
+          }
+          scanCtx.fillStyle = '#FFFFFF';
+          scanCtx.fillRect(0, 0, w, h);
+          scanCtx.drawImage(img, 0, 0, w, h);
+          const pixels = scanCtx.getImageData(0, 0, w, h).data;
+          const rect = computeTrimmedArtworkRect(pixels, w, h);
+          let entry: TrimmedThumbEntry = { url: src, isObjectUrl: false };
+          if (rect) {
+            const outCanvas = document.createElement('canvas');
+            outCanvas.width = rect.sw;
+            outCanvas.height = rect.sh;
+            const outCtx = outCanvas.getContext('2d', { alpha: false });
+            if (outCtx) {
+              outCtx.fillStyle = '#FFFFFF';
+              outCtx.fillRect(0, 0, rect.sw, rect.sh);
+              outCtx.drawImage(
+                scanCanvas,
+                rect.sx,
+                rect.sy,
+                rect.sw,
+                rect.sh,
+                0,
+                0,
+                rect.sw,
+                rect.sh,
+              );
+              entry = await canvasToThumbEntry(outCanvas, src);
+            }
+            outCanvas.width = 0;
+            outCanvas.height = 0;
+          } else if (Math.max(natW, natH) > MAX_TRIM_SCAN_DIM) {
+            // Even without cropping, keep the compact 360px JPEG thumbnail for fast GPU scrolling
+            entry = await canvasToThumbEntry(scanCanvas, src);
+          }
+          scanCanvas.width = 0;
+          scanCanvas.height = 0;
+          setCachedTrimmedThumb(src, entry);
+          resolve(entry.url);
+        } catch {
+          resolve(src);
         }
-        scanCanvas.width = 0;
-        scanCanvas.height = 0;
-        if (trimmedThumbCache.size >= MAX_TRIMMED_THUMB_CACHE) {
-          const oldest = trimmedThumbCache.keys().next().value;
-          if (oldest !== undefined) trimmedThumbCache.delete(oldest);
-        }
-        trimmedThumbCache.set(src, result);
-        resolve(result);
-      } catch {
-        resolve(src);
-      }
+      })();
     };
-    img.onerror = () => resolve(src);
+    img.onerror = () => resolve(null);
     img.src = src;
   });
 }
@@ -790,154 +1028,320 @@ const SavedArtworkThumb: React.FC<{
   thumbnailDataUrl?: string;
   sheetLookup: Map<string, ColoringSheet>;
   observeVisibility: (el: Element, cb: VisibilitySubscriber) => () => void;
+  scheduler: ThumbLoadScheduler;
   onCacheThumbnail: (id: string, thumbnailKey: string, dataUrl: string) => void;
   trimWhitespace?: boolean;
   fitNaturalHeight?: boolean;
   onAspectRatio?: (id: string, ratio: number) => void;
-}> = ({
-  artwork,
-  thumbnailDataUrl,
-  sheetLookup,
-  observeVisibility,
-  onCacheThumbnail,
-  trimWhitespace = false,
-  fitNaturalHeight = false,
-  onAspectRatio,
-}) => {
-  const holderRef = useRef<HTMLDivElement>(null);
-  const [generatedUrl, setGeneratedUrl] = useState<string | null>(null);
-  const [brokenProvidedUrl, setBrokenProvidedUrl] = useState<string | null>(null);
-  const activeProvidedUrl =
-    thumbnailDataUrl && thumbnailDataUrl !== brokenProvidedUrl ? thumbnailDataUrl : undefined;
-  const [trimmedUrl, setTrimmedUrl] = useState<string | null>(() =>
-    trimWhitespace && activeProvidedUrl ? (trimmedThumbCache.get(activeProvidedUrl) ?? null) : null,
-  );
-  const [failed, setFailed] = useState(false);
-  const [visible, setVisible] = useState(() => typeof IntersectionObserver === 'undefined');
+}> = React.memo(
+  ({
+    artwork,
+    thumbnailDataUrl,
+    sheetLookup,
+    observeVisibility,
+    scheduler,
+    onCacheThumbnail,
+    trimWhitespace = false,
+    fitNaturalHeight = false,
+    onAspectRatio,
+  }) => {
+    const holderRef = useRef<HTMLDivElement>(null);
+    const [generatedUrl, setGeneratedUrl] = useState<string | null>(null);
+    const [brokenProvidedUrl, setBrokenProvidedUrl] = useState<string | null>(null);
+    const activeProvidedUrl =
+      thumbnailDataUrl && thumbnailDataUrl !== brokenProvidedUrl ? thumbnailDataUrl : undefined;
+    const rawSourceUrl = activeProvidedUrl ?? generatedUrl;
+    const cachedTrimmed =
+      trimWhitespace && rawSourceUrl ? getCachedTrimmedThumb(rawSourceUrl) : null;
+    const [trimmedUrl, setTrimmedUrl] = useState<string | null>(() => cachedTrimmed);
+    const [failed, setFailed] = useState(false);
+    const [imgLoaded, setImgLoaded] = useState<boolean>(() => Boolean(cachedTrimmed));
 
-  const resolvedUrl = activeProvidedUrl ?? generatedUrl;
-  const displayUrl = trimWhitespace ? (trimmedUrl ?? resolvedUrl) : resolvedUrl;
+    const displayUrl = trimWhitespace ? trimmedUrl : rawSourceUrl;
 
-  useEffect(() => {
-    if (!trimWhitespace || !resolvedUrl) {
-      setTrimmedUrl(null);
-      return;
-    }
-    const cached = trimmedThumbCache.get(resolvedUrl);
-    if (cached) {
-      setTrimmedUrl(cached);
-      return;
-    }
-    let cancelled = false;
-    void trimImageDataUrl(resolvedUrl).then((url) => {
-      if (!cancelled) setTrimmedUrl(url);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [trimWhitespace, resolvedUrl]);
-
-  useEffect(() => {
-    if (resolvedUrl || visible) return;
-    const el = holderRef.current;
-    if (!el) return;
-    return observeVisibility(el, () => setVisible(true));
-  }, [resolvedUrl, visible, observeVisibility]);
-
-  useEffect(() => {
-    if (resolvedUrl || !visible) return;
-    let cancelled = false;
-    const abortController = new AbortController();
-    const sheet = getSheetById(artwork.sheetId) ?? sheetLookup.get(artwork.sheetId);
-    const isBlank = !artwork.customSheetSvg && isBlankSheetId(artwork.sheetId);
-    const cacheKey = artwork.customSheetSvg
-      ? `custom:${artwork.id}:${artwork.customSheetSvg.length}`
-      : `sheet:${artwork.sheetId}`;
-
-    prepareLineArt(cacheKey, {
-      svgUrl: artwork.customSheetSvg ? undefined : sheet?.svgUrl,
-      inlineSvg: artwork.customSheetSvg || undefined,
-      blank: isBlank,
-      cropPreset: sheet?.cropPreset,
-    })
-      .then((lineArt) => {
-        if (cancelled) return null;
-        return renderArtworkPreviewCanvasAsync(
-          lineArt,
-          artwork.operations,
-          artwork.cursor,
-          320,
-          artwork.traceMode,
-          { maskKey: cacheKey, signal: abortController.signal },
-        );
-      })
-      .then((thumbCanvas) => {
-        if (cancelled || !thumbCanvas) {
-          if (thumbCanvas) {
-            thumbCanvas.width = 0;
-            thumbCanvas.height = 0;
-          }
+    useEffect(() => {
+      if (trimWhitespace && rawSourceUrl) {
+        const hit = getCachedTrimmedThumb(rawSourceUrl);
+        if (hit) {
+          setTrimmedUrl(hit);
+          setImgLoaded(true);
           return;
         }
-        const dataUrl = thumbCanvas.toDataURL('image/jpeg', 0.85);
-        thumbCanvas.width = 0;
-        thumbCanvas.height = 0;
-        setGeneratedUrl(dataUrl);
-        onCacheThumbnail(artwork.id, computeThumbnailKey(artwork), dataUrl);
-      })
-      .catch(() => {
-        if (!cancelled) setFailed(true);
+      }
+      setTrimmedUrl(null);
+      setImgLoaded(false);
+    }, [trimWhitespace, rawSourceUrl]);
+
+    useEffect(() => {
+      // Already ready from cache (or untrimmed image already available)
+      if (rawSourceUrl && (!trimWhitespace || getCachedTrimmedThumb(rawSourceUrl))) {
+        return;
+      }
+      const el = holderRef.current;
+      if (!el) return;
+
+      let cancelled = false;
+      let done = false;
+      let activeAbort: AbortController | null = null;
+      const jobKey = `saved:${artwork.id}:${rawSourceUrl ?? 'render'}`;
+
+      const enqueueWork = () => {
+        if (cancelled || done) return;
+        if (rawSourceUrl && trimWhitespace) {
+          const hit = getCachedTrimmedThumb(rawSourceUrl);
+          if (hit) {
+            done = true;
+            setTrimmedUrl(hit);
+            setImgLoaded(true);
+            return;
+          }
+          scheduler.enqueue({
+            key: jobKey,
+            run: async () => {
+              if (cancelled || done) return;
+              const result = await trimImageDataUrl(rawSourceUrl);
+              if (cancelled) return;
+              if (result === null && activeProvidedUrl && rawSourceUrl === activeProvidedUrl) {
+                // Provided preview URL failed to load -> fall back to stroke replay
+                done = true;
+                setBrokenProvidedUrl(activeProvidedUrl);
+                return;
+              }
+              done = true;
+              setTrimmedUrl(result ?? rawSourceUrl);
+            },
+          });
+          return;
+        }
+
+        // No provided image URL yet: lazily replay artwork strokes into a 320px thumbnail
+        scheduler.enqueue({
+          key: jobKey,
+          run: async () => {
+            if (cancelled || done) return;
+            const abortController = new AbortController();
+            activeAbort = abortController;
+            try {
+              const sheet = getSheetById(artwork.sheetId) ?? sheetLookup.get(artwork.sheetId);
+              const isBlank = !artwork.customSheetSvg && isBlankSheetId(artwork.sheetId);
+              const cacheKey = artwork.customSheetSvg
+                ? `custom:${artwork.id}:${artwork.customSheetSvg.length}`
+                : `sheet:${artwork.sheetId}`;
+              const lineArt = await prepareLineArt(cacheKey, {
+                svgUrl: artwork.customSheetSvg ? undefined : sheet?.svgUrl,
+                inlineSvg: artwork.customSheetSvg || undefined,
+                blank: isBlank,
+                cropPreset: sheet?.cropPreset,
+              });
+              if (cancelled) return;
+              const thumbCanvas = await renderArtworkPreviewCanvasAsync(
+                lineArt,
+                artwork.operations,
+                artwork.cursor,
+                320,
+                artwork.traceMode,
+                { maskKey: cacheKey, signal: abortController.signal },
+              );
+              if (cancelled || !thumbCanvas) {
+                if (thumbCanvas) {
+                  thumbCanvas.width = 0;
+                  thumbCanvas.height = 0;
+                }
+                return;
+              }
+              const dataUrl = thumbCanvas.toDataURL('image/jpeg', 0.85);
+              thumbCanvas.width = 0;
+              thumbCanvas.height = 0;
+              done = true;
+              setGeneratedUrl(dataUrl);
+              onCacheThumbnail(artwork.id, computeThumbnailKey(artwork), dataUrl);
+            } catch {
+              if (!cancelled) {
+                done = true;
+                setFailed(true);
+              }
+            } finally {
+              if (activeAbort === abortController) activeAbort = null;
+            }
+          },
+        });
+      };
+
+      const unobserve = observeVisibility(el, (visible) => {
+        if (done) {
+          unobserve();
+          return;
+        }
+        if (visible) {
+          enqueueWork();
+        } else {
+          scheduler.cancel(jobKey);
+        }
       });
 
-    return () => {
-      cancelled = true;
-      abortController.abort();
-    };
-  }, [artwork, resolvedUrl, visible, onCacheThumbnail]);
+      return () => {
+        cancelled = true;
+        scheduler.cancel(jobKey);
+        activeAbort?.abort();
+        unobserve();
+      };
+    }, [
+      artwork,
+      rawSourceUrl,
+      activeProvidedUrl,
+      trimWhitespace,
+      sheetLookup,
+      observeVisibility,
+      scheduler,
+      onCacheThumbnail,
+    ]);
 
-  if (failed) {
-    return <span style={{ fontSize: '0.8rem', color: 'var(--ink-subtle)' }}>Preview unavailable</span>;
-  }
+    if (failed) {
+      return (
+        <span style={{ fontSize: '0.8rem', color: 'var(--ink-subtle)' }}>Preview unavailable</span>
+      );
+    }
 
-  return (
-    <div
-      ref={holderRef}
-      style={{
-        width: '100%',
-        height: fitNaturalHeight ? 'auto' : '100%',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-      }}
-    >
-      {displayUrl && (
-        <img
-          src={displayUrl}
-          alt={artwork.sheetTitle}
-          decoding="async"
-          draggable={false}
-          onLoad={(e) => {
-            if (!onAspectRatio) return;
-            const img = e.currentTarget;
-            if (img.naturalWidth > 0 && img.naturalHeight > 0) {
-              onAspectRatio(artwork.id, img.naturalWidth / img.naturalHeight);
-            }
-          }}
-          onError={() => {
-            if (activeProvidedUrl && displayUrl === activeProvidedUrl) {
-              setBrokenProvidedUrl(activeProvidedUrl);
-              setVisible(true);
-            } else if (trimmedUrl && displayUrl === trimmedUrl && activeProvidedUrl) {
-              setTrimmedUrl(null);
-              setBrokenProvidedUrl(activeProvidedUrl);
-              setVisible(true);
-            }
-          }}
-        />
-      )}
-    </div>
-  );
-};
+    return (
+      <div
+        ref={holderRef}
+        className="sheet-thumb-stage"
+        style={fitNaturalHeight ? { height: 'auto', minHeight: displayUrl ? undefined : 140 } : undefined}
+      >
+        {!imgLoaded && <ThumbPlaceholderGraphic />}
+        {displayUrl && (
+          <img
+            src={displayUrl}
+            alt={artwork.sheetTitle}
+            decoding="async"
+            draggable={false}
+            className={imgLoaded ? 'thumb-img is-loaded' : 'thumb-img'}
+            onLoad={(e) => {
+              setImgLoaded(true);
+              if (!onAspectRatio) return;
+              const img = e.currentTarget;
+              if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+                onAspectRatio(artwork.id, img.naturalWidth / img.naturalHeight);
+              }
+            }}
+            onError={() => {
+              if (activeProvidedUrl && (displayUrl === activeProvidedUrl || displayUrl === trimmedUrl)) {
+                setTrimmedUrl(null);
+                setBrokenProvidedUrl(activeProvidedUrl);
+              } else {
+                setFailed(true);
+              }
+            }}
+          />
+        )}
+      </div>
+    );
+  },
+);
+
+interface SavedGridCardItemProps {
+  item: SavedArtworkListItem;
+  isCurrent: boolean;
+  isDownloading: boolean;
+  isInfoOpen: boolean;
+  sheetLookup: Map<string, ColoringSheet>;
+  observeVisibility: (el: Element, cb: VisibilitySubscriber) => () => void;
+  scheduler: ThumbLoadScheduler;
+  onSelectSaved: (artwork: SavedArtwork) => void;
+  onDeleteSavedCard: (artworkId: string) => void;
+  bindDownloadHold: (item: SavedArtworkListItem) => Record<string, unknown>;
+  onInfoHoverStart: (item: SavedArtworkListItem, el: HTMLElement, x: number, y: number) => void;
+  onInfoHoverEnd: () => void;
+  onInfoToggle: (item: SavedArtworkListItem, e: React.MouseEvent<HTMLButtonElement>) => void;
+  onCacheThumbnail: (id: string, thumbnailKey: string, dataUrl: string) => void;
+}
+
+const SavedGridCardItem: React.FC<SavedGridCardItemProps> = React.memo(
+  ({
+    item,
+    isCurrent,
+    isDownloading,
+    isInfoOpen,
+    sheetLookup,
+    observeVisibility,
+    scheduler,
+    onSelectSaved,
+    onDeleteSavedCard,
+    bindDownloadHold,
+    onInfoHoverStart,
+    onInfoHoverEnd,
+    onInfoToggle,
+    onCacheThumbnail,
+  }) => {
+    const { artwork, thumbnailDataUrl } = item;
+    return (
+      <div className="sheet-card-wrap">
+        <button
+          type="button"
+          className={`sheet-card sheet-card-saved ${isCurrent ? 'sheet-card-current' : ''}`}
+          onClick={() => onSelectSaved(artwork)}
+        >
+          <div className="sheet-card-thumb">
+            <SavedArtworkThumb
+              artwork={artwork}
+              thumbnailDataUrl={thumbnailDataUrl}
+              sheetLookup={sheetLookup}
+              observeVisibility={observeVisibility}
+              scheduler={scheduler}
+              onCacheThumbnail={onCacheThumbnail}
+              trimWhitespace
+            />
+          </div>
+          <div className="sheet-card-info">
+            <span className="sheet-card-name">{artwork.sheetTitle}</span>
+          </div>
+        </button>
+        <div className="sheet-card-corner-actions">
+          <button
+            type="button"
+            className="sheet-card-action-btn sheet-card-delete-btn"
+            aria-label={`Delete saved ${artwork.sheetTitle}`}
+            title={`Delete "${artwork.sheetTitle}"`}
+            onClick={() => onDeleteSavedCard(artwork.id)}
+          >
+            <Trash2 size={14} />
+          </button>
+          <button
+            type="button"
+            className="sheet-card-action-btn"
+            disabled={isDownloading}
+            aria-label={`Download ${artwork.sheetTitle}`}
+            title={`Download "${artwork.sheetTitle}" (hold or right-click for formats)`}
+            {...(bindDownloadHold(item) as React.ButtonHTMLAttributes<HTMLButtonElement>)}
+          >
+            <Download size={13} />
+          </button>
+          <button
+            type="button"
+            className={`sheet-card-action-btn sheet-card-info-btn ${isInfoOpen ? 'active' : ''}`}
+            aria-label={`Details for ${artwork.sheetTitle}`}
+            aria-expanded={isInfoOpen}
+            aria-haspopup="dialog"
+            onPointerEnter={(e) => {
+              if (e.pointerType !== 'mouse') return;
+              onInfoHoverStart(item, e.currentTarget, e.clientX, e.clientY);
+            }}
+            onPointerLeave={(e) => {
+              if (e.pointerType !== 'mouse') return;
+              onInfoHoverEnd();
+            }}
+            onClick={(e) => {
+              e.stopPropagation();
+              onInfoToggle(item, e);
+            }}
+          >
+            <Info size={14} />
+          </button>
+        </div>
+      </div>
+    );
+  },
+);
 
 const BLANK_SEARCH_KEYWORDS = [
   'blank',
@@ -1242,8 +1646,23 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
     setSheetsBodyEl(el);
   }, []);
 
-  const observeSheetVisibility = useViewportLoader(sheetsBodyEl);
-  const observeSavedVisibility = useViewportLoader(savedBodyEl);
+  const thumbScheduler = useMemo(() => new ThumbLoadScheduler(), []);
+  const savedThumbScheduler = useMemo(() => new ThumbLoadScheduler(), []);
+  useEffect(() => {
+    return () => {
+      thumbScheduler.dispose();
+      savedThumbScheduler.dispose();
+    };
+  }, [thumbScheduler, savedThumbScheduler]);
+
+  const observeSheetVisibility = useViewportLoader(sheetsBodyEl, {
+    continuous: true,
+    rootMargin: '120px 0px 280px 0px',
+  });
+  const observeSavedVisibility = useViewportLoader(savedBodyEl, {
+    continuous: true,
+    rootMargin: '120px 0px 280px 0px',
+  });
 
   // Fall back to 'all' if a previously remembered custom category was deleted
   useEffect(() => {
@@ -1369,12 +1788,11 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
     return map;
   }, [customCategories]);
 
-  const scrollSyncTimerRef = useRef<number | null>(null);
   const latestScrollTopRef = useRef<number>(viewState.scrollTop);
+  const initialSyncedScrollRef = useRef<number>(viewState.scrollTop);
   useEffect(() => {
     return () => {
-      if (scrollSyncTimerRef.current !== null) {
-        window.clearTimeout(scrollSyncTimerRef.current);
+      if (latestScrollTopRef.current !== initialSyncedScrollRef.current) {
         onChangeViewState({ scrollTop: latestScrollTopRef.current });
       }
     };
@@ -1425,10 +1843,12 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
     const obs = new IntersectionObserver(
       (entries) => {
         if (entries.some((entry) => entry.isIntersecting)) {
-          setVisibleSheetCount((prev) => Math.min(filteredSheets.length, prev + 48));
+          startTransition(() => {
+            setVisibleSheetCount((prev) => Math.min(filteredSheets.length, prev + 24));
+          });
         }
       },
-      { root, rootMargin: '0px 0px 700px 0px' },
+      { root, rootMargin: '0px 0px 900px 0px' },
     );
     obs.observe(sentinel);
     return () => obs.disconnect();
@@ -1644,6 +2064,24 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
       }
     },
     [customCategories, onSaveCustomCategory],
+  );
+
+  const handleCardDeleteCustomSheet = useCallback(
+    (sheet: ColoringSheet) => {
+      clearInfoTimers();
+      setSheetInfoMenu((prev) => (prev?.sheet.id === sheet.id ? null : prev));
+      void handleDeleteCustomSheet(sheet.category, sheet.id, sheet.title);
+    },
+    [clearInfoTimers, handleDeleteCustomSheet],
+  );
+
+  const handleSavedCardDelete = useCallback(
+    (artworkId: string) => {
+      clearInfoTimers();
+      setSavedInfoMenu((prev) => (prev?.item.artwork.id === artworkId ? null : prev));
+      onDeleteSaved(artworkId);
+    },
+    [clearInfoTimers, onDeleteSaved],
   );
 
   const handleStartEditCustomSheet = useCallback((sheet: ColoringSheet) => {
@@ -2062,19 +2500,13 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
             className="gallery-body"
             tabIndex={-1}
             onScroll={(e) => {
+              const nextTop = e.currentTarget.scrollTop;
+              latestScrollTopRef.current = nextTop;
+              thumbScheduler.notifyScroll(nextTop, e.timeStamp || performance.now());
               if (sheetInfoMenu && !sheetInfoMenu.pinned) {
                 clearInfoTimers();
                 setSheetInfoMenu(null);
               }
-              const nextTop = e.currentTarget.scrollTop;
-              latestScrollTopRef.current = nextTop;
-              if (scrollSyncTimerRef.current !== null) {
-                window.clearTimeout(scrollSyncTimerRef.current);
-              }
-              scrollSyncTimerRef.current = window.setTimeout(() => {
-                scrollSyncTimerRef.current = null;
-                onChangeViewState({ scrollTop: latestScrollTopRef.current });
-              }, 180);
             }}
           >
             <div className="gallery-inner">
@@ -2142,96 +2574,24 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                       </div>
                     </button>
                   )}
-                  {visibleFilteredSheets.map((sheet) => {
-                    const canEditSheet = deletableCustomCategoryIds.has(sheet.category);
-                    const isDownloading = downloadingId === sheet.id;
-                    const isSheetInfoOpen = sheetInfoMenu?.sheet.id === sheet.id;
-                    return (
-                      <div key={sheet.id} className="sheet-card-wrap">
-                        <button
-                          type="button"
-                          className="sheet-card"
-                          onClick={() => onSelectSheet(sheet)}
-                        >
-                          <div className="sheet-card-thumb">
-                            <SheetThumbImg
-                              src={sheet.svgUrl}
-                              alt={sheet.title}
-                              observeVisibility={observeSheetVisibility}
-                            />
-                          </div>
-                          <div className="sheet-card-info">
-                            <span className="sheet-card-name">{sheet.title}</span>
-                          </div>
-                        </button>
-                        <div className="sheet-card-corner-actions">
-                          {canEditSheet && (
-                            <>
-                              <button
-                                type="button"
-                                className="sheet-card-action-btn sheet-card-delete-btn"
-                                aria-label={`Delete ${sheet.title}`}
-                                title={`Delete "${sheet.title}"`}
-                                onClick={() => {
-                                  if (isSheetInfoOpen) {
-                                    clearInfoTimers();
-                                    setSheetInfoMenu(null);
-                                  }
-                                  void handleDeleteCustomSheet(
-                                    sheet.category,
-                                    sheet.id,
-                                    sheet.title,
-                                  );
-                                }}
-                              >
-                                <Trash2 size={14} />
-                              </button>
-                              <button
-                                type="button"
-                                className="sheet-card-action-btn"
-                                aria-label={`Edit ${sheet.title}`}
-                                title={`Edit "${sheet.title}"`}
-                                onClick={() => handleStartEditCustomSheet(sheet)}
-                              >
-                                <Pencil size={13} />
-                              </button>
-                            </>
-                          )}
-                          <button
-                            type="button"
-                            className="sheet-card-action-btn"
-                            disabled={isDownloading}
-                            aria-label={`Download ${sheet.title}`}
-                            title={`Download "${sheet.title}" (hold or right-click for line art formats)`}
-                            {...bindSheetDownloadHold(sheet)}
-                          >
-                            <Download size={13} />
-                          </button>
-                          <button
-                            type="button"
-                            className={`sheet-card-action-btn sheet-card-info-btn ${isSheetInfoOpen ? 'active' : ''}`}
-                            aria-label={`Details for ${sheet.title}`}
-                            aria-expanded={isSheetInfoOpen}
-                            aria-haspopup="dialog"
-                            onPointerEnter={(e) => {
-                              if (e.pointerType !== 'mouse') return;
-                              handleSheetInfoHoverStart(sheet, e.currentTarget, e.clientX, e.clientY);
-                            }}
-                            onPointerLeave={(e) => {
-                              if (e.pointerType !== 'mouse') return;
-                              scheduleInfoClose();
-                            }}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleToggleSheetInfoPinned(sheet, e);
-                            }}
-                          >
-                            <Info size={14} />
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
+                  {visibleFilteredSheets.map((sheet) => (
+                    <SheetCardItem
+                      key={sheet.id}
+                      sheet={sheet}
+                      canEditSheet={deletableCustomCategoryIds.has(sheet.category)}
+                      isDownloading={downloadingId === sheet.id}
+                      isSheetInfoOpen={sheetInfoMenu?.sheet.id === sheet.id}
+                      observeVisibility={observeSheetVisibility}
+                      scheduler={thumbScheduler}
+                      onSelectSheet={onSelectSheet}
+                      onDeleteCustomSheet={handleCardDeleteCustomSheet}
+                      onEditCustomSheet={handleStartEditCustomSheet}
+                      bindDownloadHold={bindSheetDownloadHold}
+                      onInfoHoverStart={handleSheetInfoHoverStart}
+                      onInfoHoverEnd={scheduleInfoClose}
+                      onInfoToggle={handleToggleSheetInfoPinned}
+                    />
+                  ))}
                 </div>
               )}
               {visibleSheetCount < filteredSheets.length && (
@@ -2479,7 +2839,11 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
             ref={setSavedBodyEl}
             className={`gallery-body ${savedLayout === 'collage' ? 'gallery-body-collage' : ''}`}
             tabIndex={-1}
-            onScroll={() => {
+            onScroll={(e) => {
+              savedThumbScheduler.notifyScroll(
+                e.currentTarget.scrollTop,
+                e.timeStamp || performance.now(),
+              );
               if (savedInfoMenu && !savedInfoMenu.pinned) {
                 clearInfoTimers();
                 setSavedInfoMenu(null);
@@ -2521,10 +2885,9 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                               backgroundColor: pose.fastenerColor,
                             }}
                           />
-                          <div
-                            className="thumb-placeholder"
-                            style={{ width: '100%', height: '100%' }}
-                          />
+                          <div className="sheet-thumb-stage">
+                            <ThumbPlaceholderGraphic />
+                          </div>
                         </div>
                       );
                     })}
@@ -2534,10 +2897,9 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                     {Array.from({ length: 24 }).map((_, idx) => (
                       <div key={idx} className="sheet-card sheet-card-saved" aria-hidden="true">
                         <div className="sheet-card-thumb">
-                          <div
-                            className="thumb-placeholder"
-                            style={{ width: '100%', height: '100%' }}
-                          />
+                          <div className="sheet-thumb-stage">
+                            <ThumbPlaceholderGraphic />
+                          </div>
                         </div>
                         <div className="sheet-card-info">
                           <span className="sheet-card-name" style={{ opacity: 0 }}>
@@ -2642,6 +3004,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                           thumbnailDataUrl={thumbnailDataUrl}
                           sheetLookup={customSheetLookup}
                           observeVisibility={observeSavedVisibility}
+                          scheduler={savedThumbScheduler}
                           onCacheThumbnail={onCacheThumbnail}
                           trimWhitespace
                           fitNaturalHeight
@@ -2653,84 +3016,26 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                 </div>
               ) : (
                 <div className="sheets-grid">
-                  {savedArtworks.map((item) => {
-                    const { artwork, thumbnailDataUrl } = item;
-                    const isCurrent = artwork.id === activeArtworkId;
-                    const isDownloading = downloadingId === artwork.id;
-                    const isInfoOpen = savedInfoMenu?.item.artwork.id === artwork.id;
-                    return (
-                      <div key={artwork.id} className="sheet-card-wrap">
-                        <button
-                          type="button"
-                          className={`sheet-card sheet-card-saved ${isCurrent ? 'sheet-card-current' : ''}`}
-                          onClick={() => onSelectSaved(artwork)}
-                        >
-                          <div className="sheet-card-thumb">
-                            <SavedArtworkThumb
-                              artwork={artwork}
-                              thumbnailDataUrl={thumbnailDataUrl}
-                              sheetLookup={customSheetLookup}
-                              observeVisibility={observeSavedVisibility}
-                              onCacheThumbnail={onCacheThumbnail}
-                              trimWhitespace
-                            />
-                          </div>
-                          <div className="sheet-card-info">
-                            <span className="sheet-card-name">{artwork.sheetTitle}</span>
-                          </div>
-                        </button>
-                        <div className="sheet-card-corner-actions">
-                          <button
-                            type="button"
-                            className="sheet-card-action-btn sheet-card-delete-btn"
-                            aria-label={`Delete saved ${artwork.sheetTitle}`}
-                            title={`Delete "${artwork.sheetTitle}"`}
-                            onClick={() => {
-                              if (isInfoOpen) {
-                                clearInfoTimers();
-                                setSavedInfoMenu(null);
-                              }
-                              onDeleteSaved(artwork.id);
-                            }}
-                          >
-                            <Trash2 size={14} />
-                          </button>
-                          <button
-                            type="button"
-                            className="sheet-card-action-btn"
-                            disabled={isDownloading}
-                            aria-label={`Download ${artwork.sheetTitle}`}
-                            title={`Download "${artwork.sheetTitle}" (hold or right-click for formats)`}
-                            {...bindSavedDownloadHold(item)}
-                          >
-                            <Download size={13} />
-                          </button>
-                          <button
-                            type="button"
-                            className={`sheet-card-action-btn sheet-card-info-btn ${isInfoOpen ? 'active' : ''}`}
-                            aria-label={`Details for ${artwork.sheetTitle}`}
-                            aria-expanded={isInfoOpen}
-                            aria-haspopup="dialog"
-                            onPointerEnter={(e) => {
-                              if (e.pointerType !== 'mouse') return;
-                              handleInfoHoverStart(item, e.currentTarget, e.clientX, e.clientY);
-                            }}
-                            onPointerLeave={(e) => {
-                              if (e.pointerType !== 'mouse') return;
-                              scheduleInfoClose();
-                            }}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleToggleInfoPinned(item, e);
-                            }}
-                          >
-                            <Info size={14} />
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
-              </div>
+                  {savedArtworks.map((item) => (
+                    <SavedGridCardItem
+                      key={item.artwork.id}
+                      item={item}
+                      isCurrent={item.artwork.id === activeArtworkId}
+                      isDownloading={downloadingId === item.artwork.id}
+                      isInfoOpen={savedInfoMenu?.item.artwork.id === item.artwork.id}
+                      sheetLookup={customSheetLookup}
+                      observeVisibility={observeSavedVisibility}
+                      scheduler={savedThumbScheduler}
+                      onSelectSaved={onSelectSaved}
+                      onDeleteSavedCard={handleSavedCardDelete}
+                      bindDownloadHold={bindSavedDownloadHold}
+                      onInfoHoverStart={handleInfoHoverStart}
+                      onInfoHoverEnd={scheduleInfoClose}
+                      onInfoToggle={handleToggleInfoPinned}
+                      onCacheThumbnail={onCacheThumbnail}
+                    />
+                  ))}
+                </div>
             )}
             </div>
           </div>

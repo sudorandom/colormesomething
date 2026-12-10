@@ -126,6 +126,13 @@ import {
 import { createZipArchive, extractZipArchive, isZipBytes } from '../zipArchive';
 import { resolveTheme } from '../theme';
 import {
+  clearSheetThumbCacheForTests,
+  getCachedSheetThumbSrc,
+  MAX_RASTER_THUMB_CACHE,
+  setCachedSheetThumbSrc,
+  ThumbLoadScheduler,
+} from '../sheetThumbCache';
+import {
   buildProtoToolState,
   DEFAULT_TOOL_OPACITIES,
   DEFAULT_TOOL_SIZES,
@@ -4876,5 +4883,99 @@ describe('Compact stroke compression, delta packing, and legacy PNG compatibilit
     expect(unavailableHtml).toContain('USB Drive');
     expect(unavailableHtml).toContain('Reconnect Folder...');
     expect(unavailableHtml).toContain('Use Default Storage');
+  });
+
+  it('pauses thumbnail decoding during fast scrolls, cancels offscreen jobs, and caches thumbnails in an LRU', async () => {
+    clearSheetThumbCacheForTests();
+
+    // 1. LRU cache stores, refreshes recency, and evicts oldest beyond MAX_RASTER_THUMB_CACHE
+    for (let i = 0; i < MAX_RASTER_THUMB_CACHE + 5; i += 1) {
+      setCachedSheetThumbSrc(`/sheets/s-${i}.svg`, `blob:thumb-${i}`, false);
+    }
+    expect(getCachedSheetThumbSrc('/sheets/s-0.svg')).toBeNull();
+    expect(getCachedSheetThumbSrc(`/sheets/s-${MAX_RASTER_THUMB_CACHE + 4}.svg`)).toBe(
+      `blob:thumb-${MAX_RASTER_THUMB_CACHE + 4}`,
+    );
+
+    // 2. Scroll-velocity scheduler pauses on fast flick, skips cancelled offscreen cards, and respects concurrency
+    const scheduler = new ThumbLoadScheduler({
+      maxConcurrent: 2,
+      fastVelocityThreshold: 0.9,
+      settleDelayMs: 25,
+    });
+    const started: string[] = [];
+    let active = 0;
+    let peakActive = 0;
+
+    // Simulate a fast flick: 0 -> 150px in 20ms (7.5 px/ms)
+    scheduler.notifyScroll(0, 1000);
+    scheduler.notifyScroll(150, 1020);
+    expect(scheduler.isPaused()).toBe(true);
+
+    const makeJob = (id: string) => ({
+      key: id,
+      run: async () => {
+        started.push(id);
+        active += 1;
+        peakActive = Math.max(peakActive, active);
+        await new Promise((r) => setTimeout(r, 15));
+        active -= 1;
+      },
+    });
+
+    scheduler.enqueue(makeJob('passed-1'));
+    scheduler.enqueue(makeJob('visible-1'));
+    scheduler.enqueue(makeJob('visible-2'));
+    scheduler.enqueue(makeJob('visible-3'));
+    // Card scrolled past viewport before settle -> cancel removes it
+    scheduler.cancel('passed-1');
+
+    // While paused, nothing should have started yet
+    await new Promise((r) => setTimeout(r, 10));
+    expect(started).toEqual([]);
+
+    // Wait for scroll settle + jobs to drain
+    await new Promise((r) => setTimeout(r, 90));
+    expect(scheduler.isPaused()).toBe(false);
+    expect(started).toEqual(['visible-1', 'visible-2', 'visible-3']);
+    expect(peakActive).toBeLessThanOrEqual(2);
+    scheduler.dispose();
+
+    // 3. Pages gallery renders placeholder icons immediately for unloaded cards
+    clearSheetThumbCacheForTests();
+    const noop = () => {};
+    const noopAsync = async () => {};
+    const pagesHtml = renderToStaticMarkup(
+      React.createElement(GalleryModal, {
+        viewState: {
+          tab: 'sheets',
+          category: 'all',
+          searchQuery: '',
+          scrollTop: 0,
+          savedLayout: 'grid',
+        },
+        onChangeViewState: noop,
+        savedArtworks: [],
+        savedArtworksLoaded: true,
+        customCategories: [],
+        activeArtworkId: '',
+        onSelectSheet: noop,
+        onDownloadSheet: noopAsync,
+        onStartBlankPage: noop,
+        onSelectSaved: noop,
+        onDownloadSaved: noopAsync,
+        onRenameSaved: noopAsync,
+        onDeleteSaved: noop,
+        onUploadCustomSheet: noop,
+        onSaveCustomCategory: noopAsync,
+        onDeleteCustomCategory: noopAsync,
+        onExportArchive: noop,
+        onImportArchive: noop,
+        onCacheThumbnail: noop,
+        onClose: noop,
+      }),
+    );
+    expect(pagesHtml).toContain('thumb-placeholder');
+    expect(pagesHtml).toContain('thumb-placeholder-icon');
   });
 });

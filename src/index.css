@@ -4244,6 +4244,7 @@ input.hex-input {
   position: relative;
   display: flex;
   min-width: 0;
+  contain: layout style paint;
 }
 
 .sheet-card-corner-actions {
@@ -4264,11 +4265,9 @@ input.hex-input {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: rgba(24, 24, 27, 0.72);
+  background: rgba(24, 24, 27, 0.78);
   color: #ffffff;
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.22);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2);
   transition: background 0.14s ease, transform 0.12s ease;
 }
 
@@ -4352,25 +4351,54 @@ input.hex-input {
   border-bottom: 0.5px solid var(--border);
 }
 
-.thumb-placeholder {
-  border-radius: 10px;
-  background: linear-gradient(
-    90deg,
-    var(--shimmer-a) 25%,
-    var(--shimmer-b) 50%,
-    var(--shimmer-a) 75%
-  );
-  background-size: 200% 100%;
-  animation: thumbShimmer 1.4s ease-in-out infinite;
+.sheet-thumb-stage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
-@keyframes thumbShimmer {
-  0% {
-    background-position: 100% 0;
-  }
+.thumb-placeholder {
+  position: absolute;
+  inset: 0;
+  border-radius: 10px;
+  background: #f4f4f6;
+  color: #c7c7cc;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.thumb-placeholder-icon {
+  width: 44px;
+  height: 44px;
+  opacity: 0.7;
+  animation: thumbPulse 1.6s ease-in-out infinite;
+  will-change: opacity;
+}
+
+@keyframes thumbPulse {
+  0%,
   100% {
-    background-position: -100% 0;
+    opacity: 0.45;
   }
+  50% {
+    opacity: 0.85;
+  }
+}
+
+.thumb-img {
+  position: relative;
+  z-index: 1;
+  opacity: 0;
+  transition: opacity 0.16s ease;
+}
+
+.thumb-img.is-loaded {
+  opacity: 1;
 }
 
 .sheet-card-thumb img,
