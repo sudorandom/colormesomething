@@ -133,6 +133,7 @@ import {
   setCachedSheetThumbSrc,
   ThumbLoadScheduler,
 } from '../sheetThumbCache';
+import { recordCategoryUsage, sortCategoriesByRecency } from '../categoryOrder';
 import {
   buildProtoToolState,
   DEFAULT_TOOL_OPACITIES,
@@ -4940,6 +4941,13 @@ describe('Compact stroke compression, delta packing, and legacy PNG compatibilit
     expect(scheduler.isPaused()).toBe(false);
     expect(started).toEqual(['visible-1', 'visible-2', 'visible-3']);
     expect(peakActive).toBeLessThanOrEqual(2);
+
+    // React 18 StrictMode double-mount cycle: dispose() followed by activate() must resume accepting jobs
+    scheduler.dispose();
+    scheduler.activate();
+    scheduler.enqueue(makeJob('after-strictmode-remount'));
+    await new Promise((r) => setTimeout(r, 40));
+    expect(started).toContain('after-strictmode-remount');
     scheduler.dispose();
 
     // 3. Pages gallery renders placeholder icons immediately for unloaded cards
@@ -4978,6 +4986,11 @@ describe('Compact stroke compression, delta packing, and legacy PNG compatibilit
     );
     expect(pagesHtml).toContain('thumb-placeholder');
     expect(pagesHtml).toContain('thumb-placeholder-icon');
+    expect(pagesHtml).toContain('gallery-sidebar');
+    expect(pagesHtml).toContain('gallery-blank-btn');
+    expect(pagesHtml.indexOf('gallery-blank-btn')).toBeLessThan(
+      pagesHtml.indexOf('gallery-import-btn'),
+    );
 
     // 4. Precomputed WebP thumbnail resolution maps bundled SVGs only and covers all local sheets
     expect(resolvePrecomputedSheetThumbUrl('/sheets/alien-planet.svg')).toBe(
@@ -4999,5 +5012,24 @@ describe('Compact stroke compression, delta packing, and legacy PNG compatibilit
       return !fs.existsSync(thumbPath) || fs.statSync(thumbPath).size === 0;
     });
     expect(missing).toEqual([]);
+
+    // 5. Category recency sorting puts most recently used categories first while preserving default order for others
+    const cats = [{ id: 'animals' }, { id: 'nature' }, { id: 'space' }, { id: 'food' }];
+    let recency = recordCategoryUsage({}, 'space', 1000);
+    recency = recordCategoryUsage(recency, 'food', 2000);
+    expect(sortCategoriesByRecency(cats, recency).map((c) => c.id)).toEqual([
+      'food',
+      'space',
+      'animals',
+      'nature',
+    ]);
+    // Selecting an already-seen category again bumps it to the top even with an equal clock tick
+    recency = recordCategoryUsage(recency, 'space', 2000);
+    expect(sortCategoriesByRecency(cats, recency).map((c) => c.id)).toEqual([
+      'space',
+      'food',
+      'animals',
+      'nature',
+    ]);
   });
 });

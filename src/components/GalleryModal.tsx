@@ -62,6 +62,12 @@ import {
   ThumbLoadScheduler,
   writePersistentThumbBlob,
 } from '../lib/sheetThumbCache';
+import {
+  readRecentCategoryUsage,
+  recordCategoryUsage,
+  sortCategoriesByRecency,
+  type CategoryRecencyMap,
+} from '../lib/categoryOrder';
 import { ArtworkInfoPopover } from './ArtworkInfoPopover';
 import {
   ExportFormatPopover,
@@ -1437,6 +1443,18 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
   );
 
   const [uploading, setUploading] = useState(false);
+  const [recentCategoryUsage, setRecentCategoryUsage] = useState<CategoryRecencyMap>(() =>
+    readRecentCategoryUsage(),
+  );
+  const handleSelectSheetWithRecency = useCallback(
+    (sheet: ColoringSheet) => {
+      if (sheet.category && sheet.category !== 'all' && sheet.category !== CUSTOM_TEMPLATES_CATEGORY_ID) {
+        setRecentCategoryUsage((prev) => recordCategoryUsage(prev, sheet.category));
+      }
+      onSelectSheet(sheet);
+    },
+    [onSelectSheet],
+  );
   const [storageMenuOpen, setStorageMenuOpen] = useState(false);
   const storageMenuRef = useRef<HTMLDivElement | null>(null);
   const storageTriggerRef = useRef<HTMLButtonElement | null>(null);
@@ -1678,6 +1696,9 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
   const thumbScheduler = useMemo(() => new ThumbLoadScheduler(), []);
   const savedThumbScheduler = useMemo(() => new ThumbLoadScheduler({ maxConcurrent: 4 }), []);
   useEffect(() => {
+    fastThumbScheduler.activate();
+    thumbScheduler.activate();
+    savedThumbScheduler.activate();
     return () => {
       fastThumbScheduler.dispose();
       thumbScheduler.dispose();
@@ -1800,6 +1821,15 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
     return null;
   }, [customCategories, category]);
 
+  const categoryCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    counts.set('all', allSheets.length);
+    for (const s of categoryOrderedSheets) {
+      counts.set(s.category, (counts.get(s.category) ?? 0) + 1);
+    }
+    return counts;
+  }, [allSheets.length, categoryOrderedSheets]);
+
   const categoryLabelMap = useMemo(() => {
     const map = new Map<string, string>();
     for (const c of SHEET_CATEGORIES) map.set(c.id, c.label);
@@ -1817,6 +1847,39 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
     }
     return map;
   }, [customCategories]);
+
+  const effectiveCategoryRecency = useMemo(() => {
+    const merged: CategoryRecencyMap = { ...recentCategoryUsage };
+    for (const item of savedArtworks) {
+      const sheet = getSheetById(item.artwork.sheetId) ?? customSheetLookup.get(item.artwork.sheetId);
+      const catId = sheet?.category;
+      if (!catId || catId === 'all' || catId === CUSTOM_TEMPLATES_CATEGORY_ID) continue;
+      const updatedMs = Number(item.artwork.updatedAtMs);
+      if (Number.isFinite(updatedMs) && updatedMs > (merged[catId] ?? 0)) {
+        merged[catId] = updatedMs;
+      }
+    }
+    return merged;
+  }, [recentCategoryUsage, savedArtworks, customSheetLookup]);
+
+  const orderedSidebarCategories = useMemo(() => {
+    const items: Array<{ id: string; label: string; count: number; isRemoteCustom?: boolean }> = [
+      ...SHEET_CATEGORIES.slice(1).map((cat) => ({
+        id: cat.id,
+        label: cat.label,
+        count: categoryCounts.get(cat.id) ?? 0,
+      })),
+      ...customCategories
+        .filter((cat) => cat.id !== CUSTOM_TEMPLATES_CATEGORY_ID)
+        .map((cat) => ({
+          id: cat.id,
+          label: cat.label,
+          count: cat.sheets.length,
+          isRemoteCustom: Boolean(cat.sourceUrl),
+        })),
+    ];
+    return sortCategoriesByRecency(items, effectiveCategoryRecency);
+  }, [customCategories, categoryCounts, effectiveCategoryRecency]);
 
   const latestScrollTopRef = useRef<number>(viewState.scrollTop);
   const initialSyncedScrollRef = useRef<number>(viewState.scrollTop);
@@ -2356,6 +2419,16 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
           <div className="gallery-header-right">
             {tab === 'sheets' && (
               <>
+                <button
+                  type="button"
+                  className="icon-btn gallery-blank-btn"
+                  onClick={onStartBlankPage}
+                  title="Start a blank drawing page (draw anything)"
+                  aria-label="Blank Page"
+                >
+                  <FilePlus2 size={15} />
+                  <span>Blank Page</span>
+                </button>
                 <input
                   ref={sheetFileRef}
                   type="file"
@@ -2369,6 +2442,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                   disabled={uploading}
                   onClick={() => sheetFileRef.current?.click()}
                   title="Import an image from your device"
+                  aria-label="Import image"
                 >
                   <ImagePlus size={15} />
                   <span>{uploading ? 'Opening...' : 'Import'}</span>
@@ -2389,75 +2463,71 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
       </header>
 
       {tab === 'sheets' && (
-        <>
-          <div className="gallery-categories-bar">
-            <div className="gallery-inner">
-              <div className="category-pills" role="group" aria-label="Filter by category">
-                {SHEET_CATEGORIES.slice(0, 1).map((cat) => (
-                  <button
-                    key={cat.id}
-                    type="button"
-                    className={`category-pill ${category === cat.id ? 'active' : ''}`}
-                    onClick={() => setCategory(cat.id)}
-                  >
-                    <CategoryIcon id={cat.id} />
-                    <span>All</span>
-                  </button>
-                ))}
-
+        <div className="gallery-sheets-shell">
+          <aside className="gallery-sidebar" aria-label="Categories">
+            <div className="category-pills" role="group" aria-label="Filter by category">
+              {SHEET_CATEGORIES.slice(0, 1).map((cat) => (
                 <button
+                  key={cat.id}
                   type="button"
-                  className={`category-pill category-pill-my-pages ${
-                    category === CUSTOM_TEMPLATES_CATEGORY_ID ? 'active' : ''
-                  }`}
-                  onClick={() => setCategory(CUSTOM_TEMPLATES_CATEGORY_ID)}
+                  className={`category-pill ${category === cat.id ? 'active' : ''}`}
+                  onClick={() => setCategory(cat.id)}
                 >
-                  <CategoryIcon id={CUSTOM_TEMPLATES_CATEGORY_ID} />
-                  <span>{CUSTOM_TEMPLATES_CATEGORY_LABEL}</span>
+                  <CategoryIcon id={cat.id} />
+                  <span className="category-pill-label">All</span>
+                  <span className="category-pill-count">{categoryCounts.get('all') ?? 0}</span>
                 </button>
+              ))}
 
-                {SHEET_CATEGORIES.slice(1).map((cat) => (
-                  <button
-                    key={cat.id}
-                    type="button"
-                    className={`category-pill ${category === cat.id ? 'active' : ''}`}
-                    onClick={() => setCategory(cat.id)}
-                  >
-                    <CategoryIcon id={cat.id} />
-                    <span>{cat.label}</span>
-                  </button>
-                ))}
+              <button
+                type="button"
+                className={`category-pill category-pill-my-pages ${
+                  category === CUSTOM_TEMPLATES_CATEGORY_ID ? 'active' : ''
+                }`}
+                onClick={() => setCategory(CUSTOM_TEMPLATES_CATEGORY_ID)}
+              >
+                <CategoryIcon id={CUSTOM_TEMPLATES_CATEGORY_ID} />
+                <span className="category-pill-label">{CUSTOM_TEMPLATES_CATEGORY_LABEL}</span>
+                {(categoryCounts.get(CUSTOM_TEMPLATES_CATEGORY_ID) ?? 0) > 0 && (
+                  <span className="category-pill-count">
+                    {categoryCounts.get(CUSTOM_TEMPLATES_CATEGORY_ID)}
+                  </span>
+                )}
+              </button>
 
-                {customCategories
-                  .filter((cat) => cat.id !== CUSTOM_TEMPLATES_CATEGORY_ID)
-                  .map((cat) => (
-                    <button
-                      key={cat.id}
-                      type="button"
-                      className={`category-pill ${category === cat.id ? 'active' : ''}`}
-                      onClick={() => setCategory(cat.id)}
-                    >
-                      <CategoryIcon id={cat.id} isRemoteCustom={Boolean(cat.sourceUrl)} />
-                      <span>{cat.label}</span>
-                    </button>
-                  ))}
+              <div className="gallery-sidebar-divider" aria-hidden="true" />
 
+              {orderedSidebarCategories.map((cat) => (
                 <button
+                  key={cat.id}
                   type="button"
-                  className="category-pill category-pill-add"
-                  onClick={() => {
-                    setCreatorMode('local');
-                    setPackError(null);
-                    setCreatorOpen(true);
-                  }}
+                  className={`category-pill ${category === cat.id ? 'active' : ''}`}
+                  onClick={() => setCategory(cat.id)}
                 >
-                  <Plus size={14} aria-hidden="true" />
-                  <span>New</span>
+                  <CategoryIcon id={cat.id} isRemoteCustom={cat.isRemoteCustom} />
+                  <span className="category-pill-label">{cat.label}</span>
+                  <span className="category-pill-count">{cat.count}</span>
                 </button>
-              </div>
+              ))}
+
+              <div className="gallery-sidebar-divider" aria-hidden="true" />
+
+              <button
+                type="button"
+                className="category-pill category-pill-add"
+                onClick={() => {
+                  setCreatorMode('local');
+                  setPackError(null);
+                  setCreatorOpen(true);
+                }}
+              >
+                <Plus size={14} aria-hidden="true" />
+                <span className="category-pill-label">New Category</span>
+              </button>
             </div>
-          </div>
+          </aside>
 
+          <div className="gallery-sheets-main">
           {activeCustomCategory && (
             <div className="custom-pack-toolbar">
               <div className="gallery-inner custom-pack-toolbar-inner">
@@ -2619,7 +2689,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                           ? fastThumbScheduler
                           : thumbScheduler
                       }
-                      onSelectSheet={onSelectSheet}
+                      onSelectSheet={handleSelectSheetWithRecency}
                       onDeleteCustomSheet={handleCardDeleteCustomSheet}
                       onEditCustomSheet={handleStartEditCustomSheet}
                       bindDownloadHold={bindSheetDownloadHold}
@@ -2635,7 +2705,8 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
               )}
             </div>
           </div>
-        </>
+          </div>
+        </div>
       )}
 
       {tab === 'saved' && (

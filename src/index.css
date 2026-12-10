@@ -3310,6 +3310,61 @@ input.hex-input {
   background: var(--surface-bar);
 }
 
+.gallery-sheets-shell {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: row;
+  overflow: hidden;
+}
+
+.gallery-sidebar {
+  width: 218px;
+  flex: 0 0 218px;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
+  border-right: 0.5px solid var(--border);
+  background: var(--surface-bar);
+  padding: 12px 10px calc(22px + var(--safe-bottom)) calc(10px + var(--safe-left));
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+}
+
+.gallery-sheets-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.gallery-sheets-main .gallery-body {
+  padding-left: 18px;
+}
+
+.gallery-sidebar-divider {
+  height: 0.5px;
+  width: calc(100% - 12px);
+  margin: 6px 6px;
+  background: var(--border);
+  flex-shrink: 0;
+}
+
+.gallery-blank-btn {
+  border-color: var(--notes-gold-border);
+  background: var(--notes-gold-soft);
+  color: var(--notes-gold-text);
+}
+
+.gallery-blank-btn:hover {
+  background: var(--notes-gold-soft);
+  border-color: var(--notes-gold);
+  filter: brightness(1.06);
+}
+
 .gallery-filter-bar {
   position: relative;
   z-index: 4;
@@ -3690,29 +3745,47 @@ input.hex-input {
 
 .category-pills {
   display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 3px;
 }
 
 .category-pill {
   flex: 0 0 auto;
-  display: inline-flex;
+  width: 100%;
+  display: flex;
   align-items: center;
-  gap: 6px;
-  height: 32px;
-  padding: 0 13px;
-  border-radius: var(--radius-pill);
-  background: var(--surface);
-  border: 0.5px solid var(--border);
-  font-size: 0.82rem;
+  gap: 9px;
+  height: 36px;
+  padding: 0 11px;
+  border-radius: 10px;
+  background: transparent;
+  border: 0.5px solid transparent;
+  font-size: 0.85rem;
   font-weight: 600;
   color: var(--ink-muted);
+  text-align: left;
   transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
 }
 
+.category-pill-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.category-pill-count {
+  flex: 0 0 auto;
+  font-size: 0.74rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.62;
+}
+
 .category-pill:hover:not(.active) {
-  background: var(--surface-elevated);
+  background: var(--control-fill-hover);
   color: var(--ink);
 }
 
@@ -3722,15 +3795,19 @@ input.hex-input {
   color: var(--ink-on-solid);
 }
 
+.category-pill.active .category-pill-count {
+  opacity: 0.8;
+}
+
 .category-pill-my-pages {
-  border-color: var(--notes-gold-border);
+  border-color: transparent;
   color: var(--notes-gold-text);
   background: var(--notes-gold-soft);
 }
 
 .category-pill-my-pages:hover:not(.active) {
   background: var(--notes-gold-soft);
-  border-color: var(--notes-gold);
+  border-color: var(--notes-gold-border);
   color: var(--notes-gold-text);
   filter: brightness(1.06);
 }
@@ -3745,13 +3822,13 @@ input.hex-input {
   border-style: dashed;
   border-color: var(--border-strong);
   color: var(--notes-gold-text);
-  background: var(--notes-gold-soft);
+  background: transparent;
+  margin-top: 2px;
 }
 
 .category-pill-add:hover:not(.active) {
   background: var(--notes-gold-soft);
   border-color: var(--notes-gold);
-  filter: brightness(1.08);
 }
 
 .category-pill-add.active {
@@ -5318,11 +5395,31 @@ a.about-version-badge:hover {
     font-size: 0.8rem;
   }
 
+  .gallery-blank-btn,
   .gallery-import-btn {
     padding: 0 10px;
   }
 
+  .gallery-blank-btn span,
   .gallery-import-btn span {
+    display: none;
+  }
+
+  .gallery-sheets-shell {
+    flex-direction: column;
+  }
+
+  .gallery-sidebar {
+    width: auto;
+    flex: 0 0 auto;
+    overflow-y: hidden;
+    border-right: none;
+    border-bottom: 0.5px solid var(--border);
+    padding: 8px 12px;
+  }
+
+  .gallery-sidebar-divider,
+  .category-pill-count {
     display: none;
   }
 
@@ -5332,11 +5429,36 @@ a.about-version-badge:hover {
   }
 
   .category-pills {
+    flex-direction: row;
+    align-items: center;
     flex-wrap: nowrap;
+    gap: 6px;
     overflow-x: auto;
     scrollbar-width: none;
     -webkit-overflow-scrolling: touch;
     padding-bottom: 2px;
+  }
+
+  .category-pill {
+    width: auto;
+    height: 32px;
+    padding: 0 12px;
+    gap: 6px;
+    border-radius: var(--radius-pill);
+    background: var(--surface);
+    border-color: var(--border);
+    font-size: 0.82rem;
+  }
+
+  .category-pill-my-pages {
+    background: var(--notes-gold-soft);
+    border-color: var(--notes-gold-border);
+  }
+
+  .category-pill-add {
+    margin-top: 0;
+    background: var(--notes-gold-soft);
+    border-color: var(--border-strong);
   }
 
   .category-pills::-webkit-scrollbar {

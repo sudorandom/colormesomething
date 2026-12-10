@@ -340,18 +340,27 @@ export class ThumbLoadScheduler {
   }
 
   enqueue(job: ThumbQueueJob): void {
-    if (this.disposed) return;
     this.queue.delete(job.key);
     this.queue.set(job.key, job);
-    this.schedulePump();
+    if (!this.disposed) {
+      this.schedulePump();
+    }
   }
 
   cancel(key: string): void {
     this.queue.delete(key);
   }
 
+  activate(): void {
+    this.disposed = false;
+    this.pausedForFastScroll = false;
+    this.pumpScheduled = false;
+    this.schedulePump();
+  }
+
   dispose(): void {
     this.disposed = true;
+    this.pumpScheduled = false;
     this.queue.clear();
     if (this.settleTimer !== null) {
       clearTimeout(this.settleTimer);
