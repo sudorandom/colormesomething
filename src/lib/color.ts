@@ -447,7 +447,7 @@ export interface ColorPickerPrefs {
 export const COLOR_PICKER_PREFS_STORAGE_KEY = 'color-me-something-color-picker-v1';
 
 export const DEFAULT_COLOR_PICKER_PREFS: ColorPickerPrefs = {
-  mode: 'spectrum',
+  mode: 'grid',
   suggestionSource: 'auto',
 };
 
@@ -500,4 +500,93 @@ export function writeStoredColorPickerPrefs(prefs: ColorPickerPrefs): void {
   } catch {
     // Ignore storage quota errors
   }
+}
+
+/**
+ * Elliptical-grid bijection from HSV saturation/brightness (0..100) into the unit disc (u^2 + v^2 <= 1).
+ * Keeps pure white at top-left, pure vivid hue at top-right, and pure black along the bottom rim.
+ */
+export function svToDisc(s: number, v: number): { u: number; v: number } {
+  const sx = clamp(s / 50 - 1, -1, 1);
+  const sy = clamp((1 - v / 100) * 2 - 1, -1, 1);
+  return {
+    u: sx * Math.sqrt(Math.max(0, 1 - 0.5 * sy * sy)),
+    v: sy * Math.sqrt(Math.max(0, 1 - 0.5 * sx * sx)),
+  };
+}
+
+/**
+ * Exact inverse of svToDisc: maps any unit-disc coordinate (clamped to radius 1) back to HSV (0..100).
+ */
+export function discToSv(rawU: number, rawV: number): { s: number; v: number } {
+  let u = rawU;
+  let v = rawV;
+  const r2 = u * u + v * v;
+  if (r2 > 1) {
+    const invR = 1 / Math.sqrt(r2);
+    u *= invR;
+    v *= invR;
+  }
+  const u2 = u * u;
+  const v2 = v * v;
+  const twoSqrt2 = 2 * Math.SQRT2;
+  const sx =
+    0.5 *
+    (Math.sqrt(Math.max(0, 2 + u2 - v2 + twoSqrt2 * u)) -
+      Math.sqrt(Math.max(0, 2 + u2 - v2 - twoSqrt2 * u)));
+  const sy =
+    0.5 *
+    (Math.sqrt(Math.max(0, 2 - u2 + v2 + twoSqrt2 * v)) -
+      Math.sqrt(Math.max(0, 2 - u2 + v2 - twoSqrt2 * v)));
+  return {
+    s: clamp((sx + 1) * 50, 0, 100),
+    v: clamp((1 - (sy + 1) * 0.5) * 100, 0, 100),
+  };
+}
+
+/**
+ * Maps a hue angle in degrees (0 = red at 12 o'clock, clockwise) onto a circle of given radius.
+ */
+export function hueToRingPoint(hueDeg: number, radius: number): { x: number; y: number } {
+  const rad = ((hueDeg - 90) * Math.PI) / 180;
+  return {
+    x: Math.cos(rad) * radius,
+    y: Math.sin(rad) * radius,
+  };
+}
+
+/**
+ * Maps a pointer offset (dx, dy) from disc center to hue angle in degrees (0..360, red at 12 o'clock).
+ */
+export function ringPointToHue(dx: number, dy: number): number {
+  const deg = (Math.atan2(dy, dx) * 180) / Math.PI + 90;
+  return ((deg % 360) + 360) % 360;
+}
+
+/**
+ * Builds an auto-populated, deduplicated swatch tray combining recent colors,
+ * colors already used on the page, and the sheet's curated palette.
+ */
+export function buildAutoPaletteSwatches(
+  recentColors: readonly string[],
+  sheetPalette: readonly string[],
+  pictureColors: readonly string[] = [],
+  maxCount = 12,
+): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  const push = (list: readonly string[]) => {
+    for (const raw of list) {
+      if (out.length >= maxCount) return;
+      if (!raw || !isValidHex(raw)) continue;
+      const norm = normalizeHex(raw);
+      if (seen.has(norm)) continue;
+      seen.add(norm);
+      out.push(norm);
+    }
+  };
+  push(recentColors);
+  push(pictureColors);
+  push(sheetPalette);
+  return out;
 }

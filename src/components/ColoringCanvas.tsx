@@ -1944,6 +1944,9 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       }
 
       if (native.pointerType === 'mouse' && native.button !== 0) return;
+      if (native.pointerType === 'mouse') {
+        e.preventDefault();
+      }
 
       const coords = clientToCanvas(native.clientX, native.clientY);
       if (!coords) return;
@@ -2753,6 +2756,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         ref={stageRef}
         className={stageClass}
         onContextMenu={(e) => e.preventDefault()}
+        onDragStart={(e) => e.preventDefault()}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={(e) => finishPointer(e, false)}

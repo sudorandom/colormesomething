@@ -426,10 +426,13 @@ export function App() {
     () => initialStartup.storedToolState?.toolSizes ?? DEFAULT_TOOL_SIZES,
   );
   const [color, setColor] = useState<string>(initialStartup.color);
+  const colorRef = useRef<string>(initialStartup.color);
+  colorRef.current = color;
+  const colorChangedInPickerRef = useRef<boolean>(false);
+  const wasColorPickerOpenRef = useRef<boolean>(false);
   const [selectedSwatchIndex, setSelectedSwatchIndex] = useState<number | null>(
     initialStartup.selectedSwatchIndex,
   );
-  const [editingSwatchIndex, setEditingSwatchIndex] = useState<number | null>(null);
   const [toolOpacities, setToolOpacities] = useState<Record<DockToolId, number>>(
     () => initialStartup.storedToolState?.toolOpacities ?? DEFAULT_TOOL_OPACITIES,
   );
@@ -1717,7 +1720,6 @@ export function App() {
 
   const closeAllPopovers = useCallback(() => {
     setColorPickerOpen(false);
-    setEditingSwatchIndex(null);
     setToolOptionsOpen(false);
     setSheetModeOpen(false);
     setMenuOpen(false);
@@ -1735,7 +1737,6 @@ export function App() {
       setEyedropperActive(false);
       if (options?.keepPopoverOpen) {
         setColorPickerOpen(false);
-        setEditingSwatchIndex(null);
         setToolOptionsOpen(false);
         setMenuOpen(false);
       } else {
@@ -2232,23 +2233,20 @@ export function App() {
       ? artwork.paletteColors
       : getDefaultPaletteForSheet(artwork.sheetId);
 
-  const updatePagePalette = useCallback(
-    (nextPalette: string[]) => {
-      const normalized = nextPalette.map((hex) => normalizeHex(hex));
-      setArtwork((prev) => {
-        const next = stampArtworkWrite(
-          create(SavedArtworkSchema, {
-            ...prev,
-            paletteColors: normalized,
-            updatedAtMs: BigInt(Date.now()),
-          }),
-        );
-        persistArtwork(next);
-        return next;
-      });
-    },
-    [persistArtwork],
-  );
+  const pushRecentColor = useCallback((hex: string) => {
+    const norm = normalizeHex(hex);
+    setRecentColors((prev) => [norm, ...prev.filter((c) => c !== norm)].slice(0, 10));
+  }, []);
+
+  useEffect(() => {
+    if (colorPickerOpen) {
+      colorChangedInPickerRef.current = false;
+    } else if (wasColorPickerOpenRef.current && colorChangedInPickerRef.current) {
+      pushRecentColor(colorRef.current);
+      colorChangedInPickerRef.current = false;
+    }
+    wasColorPickerOpenRef.current = colorPickerOpen;
+  }, [colorPickerOpen, pushRecentColor]);
 
   const selectColor = useCallback(
     (hex: string, addToRecent = false, swatchIndex?: number | null) => {
@@ -2266,11 +2264,11 @@ export function App() {
       setActiveDockTool((prev) =>
         prev === 'eraser' ? (traceMode ? 'pencil' : 'marker') : prev,
       );
-      if (addToRecent && !activePalette.some((c) => c.toUpperCase() === norm)) {
-        setRecentColors((prev) => [norm, ...prev.filter((c) => c !== norm)].slice(0, 8));
+      if (addToRecent) {
+        pushRecentColor(norm);
       }
     },
-    [activePalette, traceMode],
+    [activePalette, traceMode, pushRecentColor],
   );
 
   // Keyboard shortcuts
@@ -2358,8 +2356,7 @@ export function App() {
         if (!e.shiftKey && /^[0-9]$/.test(e.key)) {
           const idx = e.key === '0' ? 9 : Number(e.key) - 1;
           if (idx >= 0 && idx < activePalette.length) {
-            setEditingSwatchIndex(null);
-            selectColor(activePalette[idx], false, idx);
+            selectColor(activePalette[idx], true, idx);
           }
           return;
         }
@@ -2401,59 +2398,6 @@ export function App() {
     selectColor,
   ]);
 
-  const handleReplaceSwatch = useCallback(
-    (index: number, hex: string, silent = false) => {
-      const norm = normalizeHex(hex);
-      const next = [...activePalette];
-      if (index >= 0 && index < next.length) {
-        next[index] = norm;
-        updatePagePalette(next);
-        setColor(norm);
-        setSelectedSwatchIndex(index);
-        setEyedropperActive(false);
-        setActiveDockTool((prev) =>
-          prev === 'eraser' ? (traceMode ? 'pencil' : 'marker') : prev,
-        );
-        if (!silent) {
-          showToast(`Updated color #${index + 1}`);
-        }
-      }
-    },
-    [activePalette, traceMode, updatePagePalette, showToast],
-  );
-
-  const handleAddSwatch = useCallback(
-    (hex: string) => {
-      const norm = normalizeHex(hex);
-      const existingIdx = activePalette.findIndex((c) => c.toUpperCase() === norm);
-      if (existingIdx >= 0) {
-        setColor(norm);
-        setSelectedSwatchIndex(existingIdx);
-        showToast('Already in quick colors');
-        return;
-      }
-      const next = [...activePalette, norm];
-      updatePagePalette(next);
-      setColor(norm);
-      setSelectedSwatchIndex(next.length - 1);
-      showToast('Added to quick colors');
-    },
-    [activePalette, updatePagePalette, showToast],
-  );
-
-  const handleRemoveSwatch = useCallback(
-    (index: number) => {
-      if (activePalette.length <= 3) return;
-      const next = activePalette.filter((_, i) => i !== index);
-      updatePagePalette(next);
-      const nextIdx = Math.min(index, next.length - 1);
-      setSelectedSwatchIndex(nextIdx);
-      setColor(next[nextIdx]);
-      showToast('Removed color');
-    },
-    [activePalette, updatePagePalette, showToast],
-  );
-
   const resolveSheetById = useCallback(
     (sheetId: string) => {
       const builtIn = getSheetById(sheetId);
@@ -2466,38 +2410,6 @@ export function App() {
     },
     [customCategories],
   );
-
-  const handleResetPalette = useCallback(() => {
-    const resolved = resolveSheetById(artwork.sheetId);
-    const defaults =
-      resolved?.suggestedColors && resolved.suggestedColors.length > 0
-        ? resolved.suggestedColors.slice(0, 6)
-        : getDefaultPaletteForSheet(artwork.sheetId);
-    updatePagePalette(defaults);
-    if (defaults.length > 0 && !traceMode) {
-      setColor(defaults[0]);
-      setSelectedSwatchIndex(0);
-    }
-    showToast(`Reset to ${artwork.sheetTitle} colors`);
-  }, [artwork.sheetId, artwork.sheetTitle, resolveSheetById, traceMode, updatePagePalette, showToast]);
-
-  const handleCreateQuickSwatch = useCallback(() => {
-    const initialHex = '#000000';
-    const next = [...activePalette, initialHex];
-    const newIndex = next.length - 1;
-    updatePagePalette(next);
-    setColor(initialHex);
-    setSelectedSwatchIndex(newIndex);
-    setEditingSwatchIndex(newIndex);
-    setEyedropperActive(false);
-    setToolOptionsOpen(false);
-    setSheetModeOpen(false);
-    setMenuOpen(false);
-    setActiveDockTool((prev) =>
-      prev === 'eraser' ? (traceMode ? 'pencil' : 'marker') : prev,
-    );
-    setColorPickerOpen(true);
-  }, [activePalette, traceMode, updatePagePalette]);
 
   const handleNewBlankPage = useCallback(() => {
     userInteractedRef.current = true;
@@ -4141,7 +4053,6 @@ export function App() {
           setToolOptionsOpen(false);
           setSheetModeOpen(false);
           setMenuOpen(false);
-          setEditingSwatchIndex(null);
           setColorPickerOpen((prev) => {
             const next = !prev;
             setPopoverAnchorPoint(next ? hoverPoint : null);
@@ -4166,7 +4077,6 @@ export function App() {
           setToolOptionsOpen(false);
           setSheetModeOpen(false);
           setMenuOpen(false);
-          setEditingSwatchIndex(null);
           setPopoverAnchorPoint(hoverPoint);
           setColorPickerOpen(true);
           break;
@@ -4239,15 +4149,10 @@ export function App() {
       setEyedropperActive(false);
       setInfoLoupe(null);
       infoEyedropperPointerRef.current = null;
-      if (editingSwatchIndex !== null) {
-        handleReplaceSwatch(editingSwatchIndex, hex);
-        setEditingSwatchIndex(null);
-      } else {
-        selectColor(hex, true);
-        showToast(`Picked ${hex}`);
-      }
+      selectColor(hex, true);
+      showToast(`Picked ${hex}`);
     },
-    [editingSwatchIndex, handleReplaceSwatch, selectColor, showToast],
+    [selectColor, showToast],
   );
 
   const sampleInfoPreviewColor = useCallback(
@@ -4455,7 +4360,15 @@ export function App() {
     <div
       ref={shellRef}
       className="notes-shell"
+      onDragStart={(e) => {
+        // Never allow in-app UI/canvas drags to trigger the external file-drop overlay
+        e.preventDefault();
+      }}
       onPointerDown={(e) => {
+        if (dragDepthRef.current > 0) {
+          dragDepthRef.current = 0;
+          setIsDraggingFile(false);
+        }
         if (
           (colorPickerOpen || toolOptionsOpen || sheetModeOpen || menuOpen) &&
           shouldDismissPopoversOnOutsidePointerDown({
@@ -4899,8 +4812,7 @@ export function App() {
           activeTool={activeDockTool}
           color={color}
           opacity={activeOpacity}
-          paletteColors={activePalette}
-          selectedSwatchIndex={selectedSwatchIndex}
+          colorPickerOpen={colorPickerOpen}
           eyedropperActive={eyedropperActive}
           collapsed={dockCollapsed}
           dockAnchor={dockAnchor}
@@ -4912,32 +4824,13 @@ export function App() {
           onSelectTool={handleSelectDockTool}
           onTapActiveTool={handleTapActiveTool}
           onOpenToolOptions={handleOpenToolOptions}
-          onSelectSwatch={(hex, idx) => {
-            setEditingSwatchIndex(null);
-            selectColor(hex, false, idx);
-          }}
-          onEditSwatch={(hex, idx) => {
-            setPopoverAnchorPoint(null);
-            if (colorPickerOpen && editingSwatchIndex === idx) {
-              setColorPickerOpen(false);
-              return;
-            }
-            selectColor(hex, false, idx);
-            setEditingSwatchIndex(idx);
-            setToolOptionsOpen(false);
-            setSheetModeOpen(false);
-            setMenuOpen(false);
-            setColorPickerOpen(true);
-          }}
           onOpenColorMixer={() => {
             setPopoverAnchorPoint(null);
-            setEditingSwatchIndex(selectedSwatchIndex);
             setToolOptionsOpen(false);
             setSheetModeOpen(false);
             setMenuOpen(false);
             setColorPickerOpen((prev) => !prev);
           }}
-          onAddQuickColor={handleCreateQuickSwatch}
           onToggleCollapsed={() => {
             closeAllPopovers();
             setDockCollapsed((prev) => !prev);
@@ -4983,46 +4876,32 @@ export function App() {
         />
       )}
 
-      {/* Apple Notes Colors Popover */}
+      {/* Procreate-Style Color Disc Popover */}
       {colorPickerOpen && (
         <ColorPickerPopover
           color={color}
           paletteColors={activePalette}
           pictureColors={pictureColors}
           recentColors={recentColors}
-          editingSwatchIndex={editingSwatchIndex}
-          canRemoveSwatch={activePalette.length > 3}
-          sheetTitle={artwork.sheetTitle}
           pencilOnly={pencilOnly}
-          style={makeDockedPopoverStyle(326, recentColors.length > 0 ? 446 : 404)}
-          onChange={(hex) => {
-            if (editingSwatchIndex !== null) {
-              handleReplaceSwatch(editingSwatchIndex, hex, true);
+          style={makeDockedPopoverStyle(336, 316)}
+          onChange={(hex, commitAndClose) => {
+            if (commitAndClose) {
+              colorChangedInPickerRef.current = false;
+              selectColor(hex, true);
+              setColorPickerOpen(false);
             } else {
-              selectColor(hex, true, null);
+              colorChangedInPickerRef.current = true;
+              selectColor(hex, false);
             }
-          }}
-          onAddSwatch={handleAddSwatch}
-          onRemoveSwatch={(idx) => {
-            handleRemoveSwatch(idx);
-            setEditingSwatchIndex(null);
-          }}
-          onResetPalette={() => {
-            handleResetPalette();
-            setEditingSwatchIndex(null);
           }}
           onStartEyedropper={() => {
             setColorPickerOpen(false);
             setEyedropperActive(true);
-            showToast(
-              editingSwatchIndex !== null
-                ? `Tap page to pick new color for slot #${editingSwatchIndex + 1}`
-                : 'Tap anywhere on the page to pick a color',
-            );
+            showToast('Tap anywhere on the page to pick a color');
           }}
           onClose={() => {
             setColorPickerOpen(false);
-            setEditingSwatchIndex(null);
           }}
         />
       )}

@@ -7,12 +7,10 @@ import {
   GripHorizontal,
   GripVertical,
   PenTool,
-  Plus,
   Redo2,
   Undo2,
 } from 'lucide-react';
 import { StrokeTool } from '../gen/coloring/v1/artwork_pb';
-import { isLightColor } from '../lib/color';
 import {
   penInteraction,
   shouldIgnoreControlTouch,
@@ -41,8 +39,7 @@ interface PencilKitDockProps {
   activeTool: DockToolId;
   color: string;
   opacity: number;
-  paletteColors: string[];
-  selectedSwatchIndex: number | null;
+  colorPickerOpen: boolean;
   eyedropperActive: boolean;
   collapsed: boolean;
   dockAnchor: DockAnchor;
@@ -54,10 +51,7 @@ interface PencilKitDockProps {
   onSelectTool: (tool: DockToolId) => void;
   onTapActiveTool: (tool: DockToolId) => void;
   onOpenToolOptions: (tool: DockToolId) => void;
-  onSelectSwatch: (hex: string, index: number) => void;
-  onEditSwatch: (hex: string, index: number) => void;
   onOpenColorMixer: () => void;
-  onAddQuickColor: () => void;
   onToggleCollapsed: () => void;
   onUndo: () => void;
   onRedo: () => void;
@@ -514,8 +508,7 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
   activeTool,
   color,
   opacity,
-  paletteColors,
-  selectedSwatchIndex,
+  colorPickerOpen,
   eyedropperActive,
   collapsed,
   dockAnchor,
@@ -527,10 +520,7 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
   onSelectTool,
   onTapActiveTool,
   onOpenToolOptions,
-  onSelectSwatch,
-  onEditSwatch,
   onOpenColorMixer,
-  onAddQuickColor,
   onToggleCollapsed,
   onUndo,
   onRedo,
@@ -545,8 +535,8 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
     horizontal: { width: number; height: number };
     vertical: { width: number; height: number };
   }>({
-    horizontal: { width: 690, height: 66 },
-    vertical: { width: 66, height: 610 },
+    horizontal: { width: 430, height: 66 },
+    vertical: { width: 66, height: 420 },
   });
   const collapseTailOffsetRef = useRef<{ rightFromBtnCx: number; bottomFromBtnCy: number }>({
     rightFromBtnCx: 29,
@@ -557,8 +547,8 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
     collapsed
       ? { width: 52, height: 52 }
       : dockAnchor.orientation === 'vertical'
-        ? { width: 66, height: 610 }
-        : { width: 690, height: 66 },
+        ? { width: 66, height: 420 }
+        : { width: 430, height: 66 },
   );
 
   // Live pixel drag state (1:1 locked to the exact point the user grabbed, zero center jump!)
@@ -687,7 +677,7 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
       return () => ro.disconnect();
     }
     return undefined;
-  }, [collapsed, isVertical, paletteColors.length]);
+  }, [collapsed, isVertical]);
 
   useEffect(() => {
     const onResize = () => setViewport(readViewportRect());
@@ -1154,7 +1144,7 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
         aria-orientation={effectiveOrientation}
         onPointerDown={(e) => {
           const target = e.target as HTMLElement | null;
-          if (target?.closest('button, input, .pk-swatch-strip')) return;
+          if (target?.closest('button, input')) return;
           startDockDrag(e);
         }}
         onPointerMove={moveDockDrag}
@@ -1236,76 +1226,18 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
 
         <div className="pk-divider" aria-hidden="true" />
 
-        {/* Quick-select sheet-matched color dots + Color Wheel + Collapse */}
+        {/* Active Color Wheel + History + Collapse */}
         <div className="pk-colors-group">
-          <div className="pk-swatch-strip" role="radiogroup" aria-label="Quick-select colors">
-            {paletteColors.map((hex, index) => {
-              const selected =
-                (selectedSwatchIndex === index ||
-                  (selectedSwatchIndex === null && hex.toUpperCase() === color.toUpperCase())) &&
-                activeTool !== 'eraser' &&
-                !eyedropperActive;
-              const light = isLightColor(hex);
-              return (
-                <button
-                  key={index}
-                  type="button"
-                  role="radio"
-                  aria-checked={selected}
-                  aria-label={`Color ${index + 1} (${hex})`}
-                  title={selected ? `${hex} (click to change)` : `${hex} (click again or hold to change)`}
-                  className={`pk-color-dot ${selected ? 'selected' : ''}`}
-                  style={{
-                    backgroundColor: hex,
-                    boxShadow: light
-                      ? 'inset 0 0 0 1px rgba(0, 0, 0, 0.16)'
-                      : 'inset 0 0 0 1px var(--border-strong)',
-                  }}
-                  onPointerDown={(e) => startLongPress(e, () => onEditSwatch(hex, index))}
-                  onPointerMove={moveLongPress}
-                  onPointerUp={(e) => clearLongPress(e.pointerId)}
-                  onPointerLeave={(e) => clearLongPress(e.pointerId)}
-                  onPointerCancel={(e) => clearLongPress(e.pointerId)}
-                  onContextMenu={(e) => {
-                    e.preventDefault();
-                    clearLongPress();
-                    onEditSwatch(hex, index);
-                  }}
-                  onClick={() => {
-                    if (longPressTriggeredRef.current) {
-                      longPressTriggeredRef.current = false;
-                      return;
-                    }
-                    clearLongPress();
-                    if (selected) {
-                      onEditSwatch(hex, index);
-                      return;
-                    }
-                    onSelectSwatch(hex, index);
-                  }}
-                />
-              );
-            })}
-
-            <button
-              type="button"
-              className="pk-add-dot"
-              onClick={onAddQuickColor}
-              aria-label="Add quick-select color"
-              title="Add quick-select color"
-            >
-              <Plus size={14} />
-            </button>
-          </div>
-
           <div className="pk-tail-actions">
-            {/* Apple PencilKit Conic Rainbow Color Wheel */}
+            {/* Active Color Circle with Spectrum Ring */}
             <button
               type="button"
-              className="pk-wheel-btn"
+              className={`pk-wheel-btn ${colorPickerOpen ? 'active' : ''}`}
               onClick={onOpenColorMixer}
-              aria-label="Open color mixer"
-              title="Mix or edit colors"
+              aria-label={`Colors (current ${color})`}
+              aria-haspopup="dialog"
+              aria-expanded={colorPickerOpen}
+              title={`Colors (${color})`}
             >
               <span className="pk-wheel-ring" aria-hidden="true" />
               <span
@@ -1315,7 +1247,7 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
               />
             </button>
 
-            <div className="pk-divider" aria-hidden="true" />
+            <div className="pk-divider pk-tail-divider" aria-hidden="true" />
 
             {/* Undo / Redo on the far right (or bottom in vertical mode) */}
             <div className="pk-history-group" role="group" aria-label="History">

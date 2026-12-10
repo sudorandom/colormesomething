@@ -27,18 +27,23 @@ import {
   unpackWorkerStrokePoints,
 } from '../artworkRenderWorkerProtocol';
 import {
+  buildAutoPaletteSwatches,
   COLOR_PICKER_GRID,
   colorDistance,
+  discToSv,
   getHarmoniesForColor,
   hexToHsl,
   hexToHsv,
   hexToRgb,
   hslToHex,
   hsvToHex,
+  hueToRingPoint,
   normalizeHex,
   parseColorPickerPrefs,
   rgbToHex,
+  ringPointToHue,
   suggestComplementaryColors,
+  svToDisc,
 } from '../color';
 import { formatAppRouteUrl, parseAppRoute } from '../appRoutes';
 import { formatAppVersionDisplay } from '../appVersion';
@@ -856,6 +861,79 @@ describe('Color and deterministic RNG helpers', () => {
     expect(hexToRgb(back).r).toBeCloseTo(0xe6, -1);
     expect(hexToRgb(back).g).toBeCloseTo(0x39, -1);
     expect(hexToRgb(back).b).toBeCloseTo(0x46, -1);
+  });
+
+  it('maps Color Disc SV coordinates bijectively inside the unit circle and aligns hue ring angles', () => {
+    // Pure white (0, 100), pure vivid hue (100, 100), and black (0..100, 0) stay on the unit disc rim
+    const white = svToDisc(0, 100);
+    expect(white.u).toBeLessThan(0);
+    expect(white.v).toBeLessThan(0);
+    expect(Math.hypot(white.u, white.v)).toBeCloseTo(1, 5);
+
+    const vivid = svToDisc(100, 100);
+    expect(vivid.u).toBeGreaterThan(0);
+    expect(vivid.v).toBeLessThan(0);
+    expect(Math.hypot(vivid.u, vivid.v)).toBeCloseTo(1, 5);
+
+    const black = svToDisc(50, 0);
+    expect(black.v).toBeCloseTo(1, 5);
+
+    // Round-trip across interior and boundary SV pairs
+    for (const [s, v] of [
+      [0, 100],
+      [100, 100],
+      [0, 0],
+      [100, 0],
+      [50, 50],
+      [25, 80],
+      [85, 35],
+      [10, 95],
+    ]) {
+      const pt = svToDisc(s, v);
+      expect(Math.hypot(pt.u, pt.v)).toBeLessThanOrEqual(1 + 1e-6);
+      const back = discToSv(pt.u, pt.v);
+      expect(back.s).toBeCloseTo(s, 3);
+      expect(back.v).toBeCloseTo(v, 3);
+    }
+
+    // Out-of-disc drags clamp cleanly onto the unit rim
+    const clamped = discToSv(3, -3);
+    expect(clamped.s).toBeCloseTo(100, 3);
+    expect(clamped.v).toBeCloseTo(100, 3);
+
+    // Hue ring puts 0 deg (red) at 12 o'clock and rotates clockwise
+    const top = hueToRingPoint(0, 100);
+    expect(top.x).toBeCloseTo(0, 5);
+    expect(top.y).toBeCloseTo(-100, 5);
+    expect(ringPointToHue(top.x, top.y)).toBeCloseTo(0, 4);
+
+    const right = hueToRingPoint(90, 100);
+    expect(right.x).toBeCloseTo(100, 5);
+    expect(right.y).toBeCloseTo(0, 5);
+    expect(ringPointToHue(right.x, right.y)).toBeCloseTo(90, 4);
+
+    const left = hueToRingPoint(270, 100);
+    expect(left.x).toBeCloseTo(-100, 5);
+    expect(left.y).toBeCloseTo(0, 5);
+    expect(ringPointToHue(left.x, left.y)).toBeCloseTo(270, 4);
+  });
+
+  it('builds deduplicated auto-populated swatches prioritized by recent, picture, and sheet colors', () => {
+    const swatches = buildAutoPaletteSwatches(
+      ['#ff0000', '#00ff00'],
+      ['#FF0000', '#112233', '#445566'],
+      ['#00FF00', '#778899'],
+      12,
+    );
+    expect(swatches).toEqual(['#FF0000', '#00FF00', '#778899', '#112233', '#445566']);
+
+    const capped = buildAutoPaletteSwatches(
+      ['#111111', '#222222'],
+      ['#333333', '#444444', '#555555', '#666666'],
+      ['#777777'],
+      4,
+    );
+    expect(capped).toEqual(['#111111', '#222222', '#777777', '#333333']);
   });
 
   it('produces identical sequences from createSeededRng for deterministic crayon replay', () => {
@@ -2384,11 +2462,11 @@ describe('Mathematical complementary color suggestions & picture color extractio
       suggestionSource: 'palette',
     });
     expect(parseColorPickerPrefs('{"mode":"invalid","suggestionSource":"nope"}')).toEqual({
-      mode: 'spectrum',
+      mode: 'grid',
       suggestionSource: 'auto',
     });
     expect(parseColorPickerPrefs(null)).toEqual({
-      mode: 'spectrum',
+      mode: 'grid',
       suggestionSource: 'auto',
     });
   });
