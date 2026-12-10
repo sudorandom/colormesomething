@@ -1,4 +1,5 @@
 import type { CardCropPreset } from '../types/sheets';
+import { extractPerceptualLineArtMask } from './photoLineArt';
 import { vectorizeBinaryMaskToSvg, vectorizeBwRgbaToSvg } from './vectorizeLineArt';
 
 export interface PreparedLineArt {
@@ -1654,13 +1655,21 @@ export function extractPaletteFromRgba(data: Uint8ClampedArray, maxColors = 6): 
 }
 
 /**
- * Classifies whether a raster RGBA buffer is a colored/shaded illustration (needs edge extraction)
- * versus a bimodal high-contrast black-and-white line-art scan.
+ * Classifies whether a raster RGBA buffer is a colored/shaded photograph or illustration
+ * (needs perceptual edge extraction) versus a black-and-white scan or photographed B&W drawing
+ * on paper (best vectorized directly via local paper-normalized ink tracing).
  */
 export function isShadedOrColoredRaster(rawData: Uint8ClampedArray): boolean {
   let opaqueCount = 0;
   let chromaticCount = 0;
   let midtoneCount = 0;
+  let brightCount = 0;
+  let sumChRG = 0;
+  let sumChRB = 0;
+  let sumChRG2 = 0;
+  let sumChRB2 = 0;
+  const lumBins = new Uint32Array(32);
+
   for (let i = 0; i < rawData.length; i += 16) {
     if (rawData[i + 3] < 128) continue;
     opaqueCount++;
@@ -1675,11 +1684,72 @@ export function isShadedOrColoredRaster(rawData: Uint8ClampedArray): boolean {
     if (lum >= 65 && lum <= 215) {
       midtoneCount++;
     }
+    // Track luminance-invariant paper chromaticity on non-ink pixels so unevenly lit warm paper
+    // has near-zero chromatic dispersion while pastel multi-colored objects have distinct hues.
+    if (lum >= 70) {
+      brightCount++;
+      const chRG = (r - g) / lum;
+      const chRB = (r - b) / lum;
+      sumChRG += chRG;
+      sumChRB += chRB;
+      sumChRG2 += chRG * chRG;
+      sumChRB2 += chRB * chRB;
+    }
+    const bin = Math.min(31, lum >> 3);
+    lumBins[bin]++;
   }
-  return (
-    opaqueCount > 0 &&
-    (chromaticCount / opaqueCount > 0.04 || midtoneCount / opaqueCount > 0.16)
-  );
+  if (opaqueCount === 0) return false;
+
+  const isCleanBwScan =
+    chromaticCount / opaqueCount <= 0.04 && midtoneCount / opaqueCount <= 0.16;
+  if (isCleanBwScan) return false;
+
+  // Detect photographed B&W pen/pencil sketches on uniformly warm/cool or shadowed paper:
+  // near-zero luminance-invariant hue variation + bright paper peak + clear dark ink minority + minimal mid-shading.
+  if (brightCount > 16) {
+    const meanRG = sumChRG / brightCount;
+    const meanRB = sumChRB / brightCount;
+    const stdChRG = Math.sqrt(Math.max(0, sumChRG2 / brightCount - meanRG * meanRG));
+    const stdChRB = Math.sqrt(Math.max(0, sumChRB2 / brightCount - meanRB * meanRB));
+    if (stdChRG <= 0.025 && stdChRB <= 0.032) {
+      let cum = 0;
+      let p50 = 0;
+      let p90 = 0;
+      const target50 = opaqueCount * 0.5;
+      const target90 = opaqueCount * 0.9;
+      for (let b = 0; b < 32; b++) {
+        cum += lumBins[b];
+        if (!p50 && cum >= target50) p50 = b * 8 + 4;
+        if (!p90 && cum >= target90) {
+          p90 = b * 8 + 4;
+          break;
+        }
+      }
+
+      if (p50 >= 150 && p90 >= 176) {
+        let paperPixels = 0;
+        let darkInkPixels = 0;
+        let midShadingPixels = 0;
+        const paperFloor = p50 - 38;
+        const inkCeil = p50 - 72;
+        for (let b = 0; b < 32; b++) {
+          const binLum = b * 8 + 4;
+          const count = lumBins[b];
+          if (binLum >= paperFloor) paperPixels += count;
+          else if (binLum <= inkCeil) darkInkPixels += count;
+          else midShadingPixels += count;
+        }
+        const paperRatio = paperPixels / opaqueCount;
+        const inkRatio = darkInkPixels / opaqueCount;
+        const midRatio = midShadingPixels / opaqueCount;
+        if (paperRatio >= 0.72 && inkRatio >= 0.01 && inkRatio <= 0.28 && midRatio <= 0.08) {
+          return false;
+        }
+      }
+    }
+  }
+
+  return true;
 }
 
 /**
@@ -1795,347 +1865,15 @@ function convertRasterImageToLineArtSvg(
     };
   }
 
-  // Colored illustration / card / sprite -> crisp, smooth coloring-book vector outlines
-  {
-    const total = w * h;
-    const compR = new Float32Array(total);
-    const compG = new Float32Array(total);
-    const compB = new Float32Array(total);
-    const compA = new Uint8Array(total);
-    let transparentPixels = 0;
+  // Colored photo / illustration / detailed drawing -> perceptual CIE Lab bilateral + Scharr + DoG outlines
+  const finalMask = extractPerceptualLineArtMask(rawData, w, h, {
+    isCroppedArt: Boolean(cropRect),
+  });
 
-    for (let p = 0, i = 0; p < total; p++, i += 4) {
-      const a = rawData[i + 3];
-      compA[p] = a;
-      if (a < 80) transparentPixels++;
-      const af = a / 255;
-      compR[p] = rawData[i] * af + 255 * (1 - af);
-      compG[p] = rawData[i + 1] * af + 255 * (1 - af);
-      compB[p] = rawData[i + 2] * af + 255 * (1 - af);
-    }
-
-    const hasTransparency = transparentPixels / total > 0.05;
-
-    // 1. Two-pass 3x3 Gaussian smoothing suppresses soft shading gradients and JPEG grain
-    // while keeping true ink outlines and strong color boundaries crisp
-    const tmpR = new Float32Array(total);
-    const tmpG = new Float32Array(total);
-    const tmpB = new Float32Array(total);
-    const smR = new Float32Array(total);
-    const smG = new Float32Array(total);
-    const smB = new Float32Array(total);
-    const smLum = new Float32Array(total);
-
-    const blur3x3 = (
-      srcR: Float32Array,
-      srcG: Float32Array,
-      srcB: Float32Array,
-      dstR: Float32Array,
-      dstG: Float32Array,
-      dstB: Float32Array,
-    ) => {
-      for (let y = 0; y < h; y++) {
-        const y0 = Math.max(0, y - 1) * w;
-        const y1 = y * w;
-        const y2 = Math.min(h - 1, y + 1) * w;
-        for (let x = 0; x < w; x++) {
-          const xm = Math.max(0, x - 1);
-          const xp = Math.min(w - 1, x + 1);
-          const idx = y1 + x;
-          dstR[idx] =
-            (srcR[y0 + xm] + 2 * srcR[y0 + x] + srcR[y0 + xp] +
-              2 * srcR[y1 + xm] + 4 * srcR[idx] + 2 * srcR[y1 + xp] +
-              srcR[y2 + xm] + 2 * srcR[y2 + x] + srcR[y2 + xp]) / 16;
-          dstG[idx] =
-            (srcG[y0 + xm] + 2 * srcG[y0 + x] + srcG[y0 + xp] +
-              2 * srcG[y1 + xm] + 4 * srcG[idx] + 2 * srcG[y1 + xp] +
-              srcG[y2 + xm] + 2 * srcG[y2 + x] + srcG[y2 + xp]) / 16;
-          dstB[idx] =
-            (srcB[y0 + xm] + 2 * srcB[y0 + x] + srcB[y0 + xp] +
-              2 * srcB[y1 + xm] + 4 * srcB[idx] + 2 * srcB[y1 + xp] +
-              srcB[y2 + xm] + 2 * srcB[y2 + x] + srcB[y2 + xp]) / 16;
-        }
-      }
-    };
-
-    blur3x3(compR, compG, compB, tmpR, tmpG, tmpB);
-    blur3x3(tmpR, tmpG, tmpB, smR, smG, smB);
-    for (let idx = 0; idx < total; idx++) {
-      smLum[idx] = rgbLuminance(smR[idx], smG[idx], smB[idx]);
-    }
-
-    // 2. Compute multi-channel Sobel gradient magnitude + quantized direction (0..3)
-    const gradMag = new Float32Array(total);
-    const gradDir = new Uint8Array(total);
-
-    for (let y = 1; y < h - 1; y++) {
-      const row = y * w;
-      const rowUp = (y - 1) * w;
-      const rowDn = (y + 1) * w;
-
-      for (let x = 1; x < w - 1; x++) {
-        const idx = row + x;
-        const gxR =
-          -smR[rowUp + x - 1] + smR[rowUp + x + 1] -
-          2 * smR[idx - 1] + 2 * smR[idx + 1] -
-          smR[rowDn + x - 1] + smR[rowDn + x + 1];
-        const gyR =
-          -smR[rowUp + x - 1] - 2 * smR[rowUp + x] - smR[rowUp + x + 1] +
-          smR[rowDn + x - 1] + 2 * smR[rowDn + x] + smR[rowDn + x + 1];
-
-        const gxG =
-          -smG[rowUp + x - 1] + smG[rowUp + x + 1] -
-          2 * smG[idx - 1] + 2 * smG[idx + 1] -
-          smG[rowDn + x - 1] + smG[rowDn + x + 1];
-        const gyG =
-          -smG[rowUp + x - 1] - 2 * smG[rowUp + x] - smG[rowUp + x + 1] +
-          smG[rowDn + x - 1] + 2 * smG[rowDn + x] + smG[rowDn + x + 1];
-
-        const gxB =
-          -smB[rowUp + x - 1] + smB[rowUp + x + 1] -
-          2 * smB[idx - 1] + 2 * smB[idx + 1] -
-          smB[rowDn + x - 1] + smB[rowDn + x + 1];
-        const gyB =
-          -smB[rowUp + x - 1] - 2 * smB[rowUp + x] - smB[rowUp + x + 1] +
-          smB[rowDn + x - 1] + 2 * smB[rowDn + x] + smB[rowDn + x + 1];
-
-        const mR = Math.hypot(gxR, gyR);
-        const mG = Math.hypot(gxG, gyG);
-        const mB = Math.hypot(gxB, gyB);
-
-        let mag = mR;
-        let domGx = gxR;
-        let domGy = gyR;
-        if (mG > mag) {
-          mag = mG;
-          domGx = gxG;
-          domGy = gyG;
-        }
-        if (mB > mag) {
-          mag = mB;
-          domGx = gxB;
-          domGy = gyB;
-        }
-
-        gradMag[idx] = mag;
-        // Quantize gradient normal to 0 (horiz), 1 (45deg), 2 (vert), 3 (135deg)
-        let angle = (Math.atan2(domGy, domGx) * 180) / Math.PI;
-        if (angle < 0) angle += 180;
-        if (angle < 22.5 || angle >= 157.5) gradDir[idx] = 0;
-        else if (angle < 67.5) gradDir[idx] = 1;
-        else if (angle < 112.5) gradDir[idx] = 2;
-        else gradDir[idx] = 3;
-      }
-    }
-
-    // 3. Canny Non-Maximum Suppression (NMS) + hysteresis tuned for upscaled smoothed art
-    const highThresh = cropRect ? 145 : 138;
-    const lowThresh = cropRect ? 72 : 68;
-    const nmsStrong = new Uint8Array(total);
-    const nmsWeak = new Uint8Array(total);
-
-    for (let y = 1; y < h - 1; y++) {
-      const row = y * w;
-      for (let x = 1; x < w - 1; x++) {
-        const idx = row + x;
-        const m = gradMag[idx];
-        if (m < lowThresh) continue;
-
-        const dir = gradDir[idx];
-        let n1 = 0;
-        let n2 = 0;
-        if (dir === 0) {
-          n1 = gradMag[idx - 1];
-          n2 = gradMag[idx + 1];
-        } else if (dir === 1) {
-          n1 = gradMag[idx - w - 1];
-          n2 = gradMag[idx + w + 1];
-        } else if (dir === 2) {
-          n1 = gradMag[idx - w];
-          n2 = gradMag[idx + w];
-        } else {
-          n1 = gradMag[idx - w + 1];
-          n2 = gradMag[idx + w - 1];
-        }
-
-        if (m >= n1 && m >= n2) {
-          if (m >= highThresh) nmsStrong[idx] = 1;
-          else nmsWeak[idx] = 1;
-        }
-      }
-    }
-
-    // Promote weak NMS ridge pixels connected to strong edges (keeps contours unbroken without thickening)
-    const thinMask = new Uint8Array(total);
-    const stack: number[] = [];
-    for (let i = 0; i < total; i++) {
-      if (nmsStrong[i]) {
-        thinMask[i] = 1;
-        stack.push(i);
-      }
-    }
-    while (stack.length > 0) {
-      const cur = stack.pop()!;
-      const cx = cur % w;
-      const cy = (cur - cx) / w;
-      for (let dy = -1; dy <= 1; dy++) {
-        const ny = cy + dy;
-        if (ny < 1 || ny >= h - 1) continue;
-        for (let dx = -1; dx <= 1; dx++) {
-          if (dx === 0 && dy === 0) continue;
-          const nx = cx + dx;
-          if (nx < 1 || nx >= w - 1) continue;
-          const nIdx = ny * w + nx;
-          if (nmsWeak[nIdx] && !thinMask[nIdx]) {
-            thinMask[nIdx] = 1;
-            stack.push(nIdx);
-          }
-        }
-      }
-    }
-
-    // Also include crisp dark-ridge ink lines (narrow dark valleys like pen outlines inside art)
-    // using directional cross-sections so BOTH sides of a line must be brighter than center
-    // (fills thin 2-7px ink strokes solid without filling broad dark areas like Umbreon's body)
-    const maxR = Math.max(3, Math.round(Math.max(w, h) / 260));
-    for (let y = maxR; y < h - maxR; y++) {
-      const row = y * w;
-      for (let x = maxR; x < w - maxR; x++) {
-        const idx = row + x;
-        if (thinMask[idx]) continue;
-        const a = compA[idx];
-        // Transparent PNG sprite silhouette edge (2px crisp rim on upscaled images so flood-fill never leaks)
-        if (hasTransparency && a > 128) {
-          const rim2 = Math.max(w, h) >= 700;
-          if (
-            compA[idx - 1] < 80 ||
-            compA[idx + 1] < 80 ||
-            compA[idx - w] < 80 ||
-            compA[idx + w] < 80 ||
-            (rim2 &&
-              (compA[idx - 2] < 80 ||
-                compA[idx + 2] < 80 ||
-                compA[idx - 2 * w] < 80 ||
-                compA[idx + 2 * w] < 80))
-          ) {
-            thinMask[idx] = 1;
-            continue;
-          }
-        }
-        const centerLum = smLum[idx];
-        if (centerLum < 110) {
-          let isDarkLine = false;
-          for (let r = 2; r <= maxR; r++) {
-            const rw = r * w;
-            const dH = Math.min(smLum[idx - r], smLum[idx + r]) - centerLum;
-            const dV = Math.min(smLum[idx - rw], smLum[idx + rw]) - centerLum;
-            const dD1 = Math.min(smLum[idx - rw - r], smLum[idx + rw + r]) - centerLum;
-            const dD2 = Math.min(smLum[idx - rw + r], smLum[idx + rw - r]) - centerLum;
-            if (dH > 30 || dV > 30 || dD1 > 30 || dD2 > 30) {
-              isDarkLine = true;
-              break;
-            }
-          }
-          if (isDarkLine) {
-            thinMask[idx] = 1;
-          }
-        }
-      }
-    }
-
-    // Seal hollow "railroad track" gaps (1-3px slivers trapped between two parallel Sobel edges
-    // of a single dark ink line) so every stroke becomes one solid, unbroken line
-    const sealedMask = new Uint8Array(thinMask);
-    const sealR = Math.max(2, Math.min(4, Math.round(Math.max(w, h) / 300)));
-    for (let y = sealR; y < h - sealR; y++) {
-      const row = y * w;
-      for (let x = sealR; x < w - sealR; x++) {
-        const idx = row + x;
-        if (thinMask[idx] || smLum[idx] > 185) continue;
-        let hasL = false;
-        let hasR = false;
-        let hasU = false;
-        let hasD = false;
-        let hasUL = false;
-        let hasDR = false;
-        let hasUR = false;
-        let hasDL = false;
-        for (let r = 1; r <= sealR; r++) {
-          const rw = r * w;
-          if (thinMask[idx - r]) hasL = true;
-          if (thinMask[idx + r]) hasR = true;
-          if (thinMask[idx - rw]) hasU = true;
-          if (thinMask[idx + rw]) hasD = true;
-          if (thinMask[idx - rw - r]) hasUL = true;
-          if (thinMask[idx + rw + r]) hasDR = true;
-          if (thinMask[idx - rw + r]) hasUR = true;
-          if (thinMask[idx + rw - r]) hasDL = true;
-        }
-        if ((hasL && hasR) || (hasU && hasD) || (hasUL && hasDR) || (hasUR && hasDL)) {
-          sealedMask[idx] = 1;
-        }
-      }
-    }
-
-    // Fill tiny enclosed white pinholes (<= 24px) trapped inside ink lines (e.g. narrow slits in pupils/corners)
-    const holeVisited = new Uint8Array(total);
-    const holeQueue = new Int32Array(total);
-    const maxPinholePx = Math.max(16, Math.round(Math.max(w, h) * 0.03));
-    for (let startIdx = 0; startIdx < total; startIdx++) {
-      if (sealedMask[startIdx] || holeVisited[startIdx]) continue;
-      let head = 0;
-      let tail = 0;
-      let touchesBorder = false;
-      holeQueue[tail++] = startIdx;
-      holeVisited[startIdx] = 1;
-      while (head < tail) {
-        const cur = holeQueue[head++];
-        const cx = cur % w;
-        const cy = (cur - cx) / w;
-        if (cx === 0 || cx === w - 1 || cy === 0 || cy === h - 1) touchesBorder = true;
-        const nbs = [cur - 1, cur + 1, cur - w, cur + w];
-        for (let ni = 0; ni < 4; ni++) {
-          const nIdx = nbs[ni];
-          if (nIdx < 0 || nIdx >= total) continue;
-          const nx = nIdx % w;
-          if (Math.abs(nx - cx) > 1) continue;
-          if (!sealedMask[nIdx] && !holeVisited[nIdx]) {
-            holeVisited[nIdx] = 1;
-            holeQueue[tail++] = nIdx;
-          }
-        }
-      }
-      if (!touchesBorder && tail <= maxPinholePx) {
-        for (let k = 0; k < tail; k++) {
-          sealedMask[holeQueue[k]] = 1;
-        }
-      }
-    }
-
-    // 4. Connected-component despeckling removes stray 1px spots and tiny floating shading fragments
-    const cleanMask = despeckleLineArtMask(sealedMask, smLum, w, h);
-
-    const finalMask = new Uint8Array(cleanMask);
-    for (let y = 1; y < h - 1; y++) {
-      const row = y * w;
-      for (let x = 1; x < w - 1; x++) {
-        const idx = row + x;
-        if (!cleanMask[idx]) continue;
-        if (cleanMask[idx + w + 1] && !cleanMask[idx + 1] && !cleanMask[idx + w]) {
-          finalMask[idx + 1] = 1;
-        }
-        if (cleanMask[idx + w - 1] && !cleanMask[idx - 1] && !cleanMask[idx + w]) {
-          finalMask[idx - 1] = 1;
-        }
-      }
-    }
-
-    // 5. Trace smoothed Bezier vector contours from the clean binary mask (resolution-independent ink)
-    return {
-      svg: vectorizeBinaryMaskToSvg(finalMask, w, h),
-      suggestedColors,
-    };
-  }
+  return {
+    svg: vectorizeBinaryMaskToSvg(finalMask, w, h),
+    suggestedColors,
+  };
 }
 
 const CARD_CROP_RECTS: Record<

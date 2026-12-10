@@ -111,12 +111,17 @@ import {
 import { exportArtworkToSvg, exportLineArtToSvg } from './lib/svgExport';
 import { createZipArchive, extractZipArchive, isZipBytes, type ZipEntry } from './lib/zipArchive';
 import {
+  appendTemplatesToCustomCategory,
   buildCustomTemplateTitle,
+  buildTemplateSheetsFromFiles,
   CUSTOM_TEMPLATES_CATEGORY_ID,
   customSheetToColoringSheet,
   deleteCustomCategory,
+  isImportableTemplateImageFile,
   listCustomCategories,
+  resolveEditableTemplateTargetCategory,
   saveCustomCategory,
+  shouldDropCreateTemplate,
   upsertCustomTemplateInCategories,
   type CustomCategory,
   type CustomCategorySheet,
@@ -539,6 +544,8 @@ export function App() {
     }
     return { tab: 'sheets', category: 'all', searchQuery: '', scrollTop: 0, savedLayout: 'grid' };
   });
+  const galleryViewRef = useRef(galleryView);
+  galleryViewRef.current = galleryView;
 
   const updateGalleryView = useCallback((patch: Partial<GalleryViewState>) => {
     setGalleryView((prev) => {
@@ -3680,8 +3687,65 @@ export function App() {
     [attachBaseSvgForPersistence, renderArtworkToEmbeddedPngBytes, traceMode],
   );
 
+  const handleDropTemplatesOnPages = useCallback(
+    async (files: readonly File[], source: 'drop' | 'paste' = 'drop') => {
+      const imageFiles = files.filter(isImportableTemplateImageFile);
+      if (imageFiles.length === 0) return false;
+
+      const now = performance.now();
+      const signature = `tpl:${imageFiles.length}:${imageFiles.map((f) => `${f.name}:${f.size}`).join('|')}`;
+      const prev = lastImportedDropRef.current;
+      if (source === 'drop' && prev && prev.signature === signature && now - prev.at < 450) {
+        return true;
+      }
+      lastImportedDropRef.current = { signature, at: now };
+
+      setCreditsOpen(false);
+      setAboutOpen(false);
+      closeAllPopovers();
+      showToast(
+        imageFiles.length === 1
+          ? 'Creating coloring page template...'
+          : `Creating ${imageFiles.length} coloring page templates...`,
+      );
+
+      try {
+        const targetCategory = resolveEditableTemplateTargetCategory(
+          customCategoriesRef.current,
+          galleryViewRef.current.category,
+        );
+        const addedSheets = await buildTemplateSheetsFromFiles(targetCategory.id, imageFiles);
+        if (addedSheets.length === 0) {
+          showToast('Could not create a template from that image');
+          return true;
+        }
+        const updated = appendTemplatesToCustomCategory(targetCategory, addedSheets);
+        const toastMsg =
+          addedSheets.length === 1
+            ? `Added "${addedSheets[0].title}" to ${updated.label}`
+            : `Added ${addedSheets.length} templates to ${updated.label}`;
+        await handleSaveCustomCategory(updated, toastMsg);
+        if (galleryViewRef.current.category !== updated.id) {
+          updateGalleryView({ tab: 'sheets', category: updated.id, searchQuery: '', scrollTop: 0 });
+        }
+      } catch {
+        showToast('Could not read that image file');
+      }
+      return true;
+    },
+    [closeAllPopovers, handleSaveCustomCategory, showToast, updateGalleryView],
+  );
+
   const handleFileDrop = useCallback(
     async (file: File, source: 'drop' | 'paste' = 'drop') => {
+      if (
+        shouldDropCreateTemplate(galleryOpenRef.current, galleryViewRef.current.tab) &&
+        isImportableTemplateImageFile(file)
+      ) {
+        await handleDropTemplatesOnPages([file], source);
+        return;
+      }
+
       const now = performance.now();
       const signature = `1:${file.name}:${file.size}`;
       const prev = lastImportedDropRef.current;
@@ -3758,6 +3822,7 @@ export function App() {
       }
     },
     [
+      handleDropTemplatesOnPages,
       refreshSavedList,
       handleSelectSaved,
       handleImportArchive,
@@ -3771,6 +3836,13 @@ export function App() {
   const handleFilesDrop = useCallback(
     async (files: readonly File[], source: 'drop' | 'paste' = 'drop') => {
       if (files.length === 0) return;
+      if (
+        shouldDropCreateTemplate(galleryOpenRef.current, galleryViewRef.current.tab) &&
+        files.some(isImportableTemplateImageFile)
+      ) {
+        await handleDropTemplatesOnPages(files, source);
+        return;
+      }
       if (files.length === 1) {
         await handleFileDrop(files[0], source);
         return;
@@ -3825,6 +3897,7 @@ export function App() {
       );
     },
     [
+      handleDropTemplatesOnPages,
       handleFileDrop,
       importBatchFileToMyBook,
       refreshSavedList,
@@ -3838,7 +3911,7 @@ export function App() {
   const handleRemoteImageUrlDrop = useCallback(
     async (imageUrl: string) => {
       try {
-        const { svg } = await fetchRemoteSheetAsLineArt(imageUrl);
+        const { svg, suggestedColors } = await fetchRemoteSheetAsLineArt(imageUrl);
         let rawName = '';
         try {
           const parsed = new URL(imageUrl);
@@ -3850,12 +3923,38 @@ export function App() {
         setCreditsOpen(false);
         setAboutOpen(false);
         closeAllPopovers();
+        if (shouldDropCreateTemplate(galleryOpenRef.current, galleryViewRef.current.tab)) {
+          const targetCategory = resolveEditableTemplateTargetCategory(
+            customCategoriesRef.current,
+            galleryViewRef.current.category,
+          );
+          const newSheet: CustomCategorySheet = {
+            id: `${targetCategory.id}:tpl-${Date.now().toString(36)}`,
+            title,
+            difficulty: 'medium',
+            svgUrl: '',
+            inlineSvg: svg,
+            suggestedColors: suggestedColors.length >= 2 ? suggestedColors : undefined,
+          };
+          const updated = appendTemplatesToCustomCategory(targetCategory, [newSheet]);
+          await handleSaveCustomCategory(updated, `Added "${title}" to ${updated.label}`);
+          if (galleryViewRef.current.category !== updated.id) {
+            updateGalleryView({ tab: 'sheets', category: updated.id, searchQuery: '', scrollTop: 0 });
+          }
+          return;
+        }
         handleUploadCustomSheet(title, svg);
       } catch {
         showToast('Could not load that web image directly. Try Copy Image and Paste instead');
       }
     },
-    [closeAllPopovers, handleUploadCustomSheet, showToast],
+    [
+      closeAllPopovers,
+      handleSaveCustomCategory,
+      handleUploadCustomSheet,
+      showToast,
+      updateGalleryView,
+    ],
   );
 
   // Keep drag overlay from sticking on iPadOS and receive native iOS/Android shared & dropped files
@@ -5131,8 +5230,23 @@ export function App() {
       {isDraggingFile && (
         <div className="file-drop-overlay" aria-hidden="true">
           <div className="file-drop-card">
-            <strong>Drop PNGs, ZIP backups, or images to open</strong>
-            <span>Drop multiple files to save them all to My Book</span>
+            {shouldDropCreateTemplate(galleryOpen, galleryView.tab) ? (
+              <>
+                <strong>Drop images to create coloring page templates</strong>
+                <span>
+                  Saves directly to{' '}
+                  {
+                    resolveEditableTemplateTargetCategory(customCategories, galleryView.category)
+                      .label
+                  }
+                </span>
+              </>
+            ) : (
+              <>
+                <strong>Drop PNGs, ZIP backups, or images to open</strong>
+                <span>Drop multiple files to save them all to My Book</span>
+              </>
+            )}
           </div>
         </div>
       )}

@@ -1,0 +1,389 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Color Me Something - Vectorization Test Suite (18 cases)</title>
+<style>
+  :root {
+    --bg: #f6f7f9;
+    --card: #ffffff;
+    --border: #e2e5ec;
+    --ink: #18181b;
+    --muted: #52525b;
+    --accent: #2563eb;
+    --accent-soft: #dbeafe;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--ink);
+    line-height: 1.45;
+  }
+  header {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    background: rgba(255, 255, 255, 0.94);
+    backdrop-filter: blur(8px);
+    border-bottom: 1px solid var(--border);
+    padding: 14px 24px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .title-block h1 {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 700;
+  }
+  .title-block p {
+    margin: 2px 0 0;
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+  }
+  .pill-group {
+    display: inline-flex;
+    background: #eef0f4;
+    padding: 3px;
+    border-radius: 10px;
+    gap: 2px;
+  }
+  button.pill {
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    font-size: 12.5px;
+    font-weight: 600;
+    padding: 6px 11px;
+    border-radius: 8px;
+    cursor: pointer;
+  }
+  button.pill.active {
+    background: #fff;
+    color: var(--ink);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+  }
+  main {
+    max-width: 1680px;
+    margin: 0 auto;
+    padding: 20px 24px 64px;
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+  }
+  .case-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    overflow: hidden;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+  }
+  .case-head {
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .case-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .case-title h2 {
+    margin: 0;
+    font-size: 15px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  .badge {
+    font-size: 11px;
+    font-weight: 600;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: #eef0f4;
+    color: #3f3f46;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+  }
+  .badge.route-photo { background: #dbeafe; color: #1d4ed8; }
+  .badge.route-bw { background: #dcfce7; color: #15803d; }
+  .meta-line {
+    font-size: 12.5px;
+    color: var(--muted);
+    display: flex;
+    gap: 12px;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  .swatches {
+    display: inline-flex;
+    gap: 4px;
+    align-items: center;
+  }
+  .swatch {
+    width: 14px;
+    height: 14px;
+    border-radius: 4px;
+    border: 1px solid rgba(0, 0, 0, 0.16);
+  }
+  .case-note {
+    padding: 8px 16px 0;
+    margin: 0;
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .panels {
+    padding: 12px 16px 16px;
+    display: grid;
+    gap: 12px;
+  }
+  .panels.mode-trio { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .panels.mode-duo { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .panels.mode-svg { grid-template-columns: minmax(0, 820px); justify-content: center; }
+  @media (max-width: 960px) {
+    .panels.mode-trio, .panels.mode-duo { grid-template-columns: 1fr; }
+  }
+  figure {
+    margin: 0;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    overflow: hidden;
+    background: #ffffff;
+    display: flex;
+    flex-direction: column;
+  }
+  figure figcaption {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--muted);
+    padding: 6px 10px;
+    background: #f9fafb;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    justify-content: space-between;
+  }
+  figure img {
+    width: 100%;
+    height: auto;
+    display: block;
+    background: #ffffff;
+    cursor: zoom-in;
+  }
+  .slider-wrap {
+    position: relative;
+    max-width: 780px;
+    margin: 0 auto;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    overflow: hidden;
+    background: #fff;
+    user-select: none;
+  }
+  .slider-wrap img.base {
+    width: 100%;
+    display: block;
+  }
+  .slider-wrap .overlay {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    border-right: 2px solid var(--accent);
+  }
+  .slider-wrap .overlay img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+  .slider-range {
+    width: 100%;
+    margin: 10px 0 0;
+  }
+  #lightbox {
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.88);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    z-index: 100;
+    padding: 24px;
+    cursor: zoom-out;
+  }
+  #lightbox.open { display: flex; }
+  #lightbox img {
+    max-width: 95vw;
+    max-height: 92vh;
+    background: #fff;
+    border-radius: 10px;
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="title-block">
+    <h1>Color Me Something: Vectorization Visual Test Suite</h1>
+    <p id="summary"></p>
+  </div>
+  <div class="controls">
+    <div class="pill-group" id="cat-filters">
+      <button class="pill active" data-cat="all">All</button>
+      <button class="pill" data-cat="photo">Photos</button>
+      <button class="pill" data-cat="sketch">Sketches</button>
+      <button class="pill" data-cat="illustration">Illustrations</button>
+      <button class="pill" data-cat="render">3D Renders</button>
+    </div>
+    <div class="pill-group" id="view-modes">
+      <button class="pill active" data-mode="trio">Original / Legacy / New</button>
+      <button class="pill" data-mode="duo">Original / New</button>
+      <button class="pill" data-mode="slider">Swipe Compare</button>
+      <button class="pill" data-mode="svg">New SVG Only</button>
+    </div>
+  </div>
+</header>
+<main id="gallery"></main>
+<div id="lightbox"><img alt="Enlarged preview" /></div>
+<script>
+const ITEMS = [{"name":"drawing-bw-clean-scan","category":"sketch","note":"Clean anti-aliased B&W raster scan verifying crisp hairlines and zero regression.","inputFile":"drawing-bw-clean-scan.png","inputRel":"inputs/drawing-bw-clean-scan.png","outputSvgRel":"outputs/drawing-bw-clean-scan.svg","legacySvgRel":"outputs-legacy/drawing-bw-clean-scan.svg","comparisonRel":"comparisons/drawing-bw-clean-scan-compare.jpg","width":777,"height":1100,"route":"bw-paper-normalized","totalMs":140,"inkPct":0,"svgBytes":30362,"legacySvgBytes":29294,"suggestedColors":[]},{"name":"drawing-bw-shadowed-paper","category":"sketch","note":"B&W line drawing on warm paper with heavy diagonal lighting shadow and grain.","inputFile":"drawing-bw-shadowed-paper.jpg","inputRel":"inputs/drawing-bw-shadowed-paper.jpg","outputSvgRel":"outputs/drawing-bw-shadowed-paper.svg","legacySvgRel":"outputs-legacy/drawing-bw-shadowed-paper.svg","comparisonRel":"comparisons/drawing-bw-shadowed-paper-compare.jpg","width":777,"height":1100,"route":"bw-paper-normalized","totalMs":122,"inkPct":0,"svgBytes":30299,"legacySvgBytes":56746,"suggestedColors":["#38342B","#595245"]},{"name":"drawing-pen-sketch-notebook","category":"sketch","note":"Phone photo of a black fineliner drawing on textured off-white paper in dim light.","inputFile":"drawing-pen-sketch-notebook.jpg","inputRel":"inputs/drawing-pen-sketch-notebook.jpg","outputSvgRel":"outputs/drawing-pen-sketch-notebook.svg","legacySvgRel":"outputs-legacy/drawing-pen-sketch-notebook.svg","comparisonRel":"comparisons/drawing-pen-sketch-notebook-compare.jpg","width":1100,"height":825,"route":"perceptual-lab-edges","totalMs":611,"inkPct":14.67,"svgBytes":178625,"legacySvgBytes":156133,"suggestedColors":["#583817","#795835","#B58C65","#2B251D","#D8B898","#F4D8BC"]},{"name":"drawing-pencil-sketch-shadowed","category":"sketch","note":"Phone photo of a graphite pencil drawing on warm paper with a dark diagonal shadow.","inputFile":"drawing-pencil-sketch-shadowed.jpg","inputRel":"inputs/drawing-pencil-sketch-shadowed.jpg","outputSvgRel":"outputs/drawing-pencil-sketch-shadowed.svg","legacySvgRel":"outputs-legacy/drawing-pencil-sketch-shadowed.svg","comparisonRel":"comparisons/drawing-pencil-sketch-shadowed-compare.jpg","width":825,"height":1100,"route":"perceptual-lab-edges","totalMs":810,"inkPct":6.27,"svgBytes":119799,"legacySvgBytes":112289,"suggestedColors":["#C8A986","#9A8976","#F8D59B","#786857","#584938","#372919"]},{"name":"illustration-anime-mecha","category":"illustration","note":"Detailed colored anime illustration with dark metallic armor, glowing visor, and pipes.","inputFile":"illustration-anime-mecha.jpg","inputRel":"inputs/illustration-anime-mecha.jpg","outputSvgRel":"outputs/illustration-anime-mecha.svg","legacySvgRel":"outputs-legacy/illustration-anime-mecha.svg","comparisonRel":"comparisons/illustration-anime-mecha-compare.jpg","width":825,"height":1100,"route":"perceptual-lab-edges","totalMs":702,"inkPct":14.53,"svgBytes":272348,"legacySvgBytes":175718,"suggestedColors":["#252B35","#495864","#677A86","#EBC8A8","#79685A","#78A7B6"]},{"name":"illustration-folk-mandala","category":"illustration","note":"Intricate colored folk-art floral mandala with dense motifs and color-on-color edges.","inputFile":"illustration-folk-mandala.jpg","inputRel":"inputs/illustration-folk-mandala.jpg","outputSvgRel":"outputs/illustration-folk-mandala.svg","legacySvgRel":"outputs-legacy/illustration-folk-mandala.svg","comparisonRel":"comparisons/illustration-folk-mandala-compare.jpg","width":1024,"height":1024,"route":"perceptual-lab-edges","totalMs":664,"inkPct":23.23,"svgBytes":424906,"legacySvgBytes":387451,"suggestedColors":["#274658","#C75A48","#A78757","#E7CAA6","#D78768","#473928"]},{"name":"illustration-watercolor-treehouse","category":"illustration","note":"Detailed watercolor-and-ink storybook illustration with soft washes and foliage.","inputFile":"illustration-watercolor-treehouse.jpg","inputRel":"inputs/illustration-watercolor-treehouse.jpg","outputSvgRel":"outputs/illustration-watercolor-treehouse.svg","legacySvgRel":"outputs-legacy/illustration-watercolor-treehouse.svg","comparisonRel":"comparisons/illustration-watercolor-treehouse-compare.jpg","width":825,"height":1100,"route":"perceptual-lab-edges","totalMs":531,"inkPct":21.78,"svgBytes":472905,"legacySvgBytes":442482,"suggestedColors":["#483827","#786548","#969867","#B7B888","#D8D5A7","#C7B559"]},{"name":"photo-cozy-cottage","category":"photo","note":"Detailed half-timbered stone cottage with roof tiles, flower boxes, and cobblestones.","inputFile":"photo-cozy-cottage.jpg","inputRel":"inputs/photo-cozy-cottage.jpg","outputSvgRel":"outputs/photo-cozy-cottage.svg","legacySvgRel":"outputs-legacy/photo-cozy-cottage.svg","comparisonRel":"comparisons/photo-cozy-cottage-compare.jpg","width":1100,"height":825,"route":"perceptual-lab-edges","totalMs":507,"inkPct":21.07,"svgBytes":399002,"legacySvgBytes":338022,"suggestedColors":["#473828","#675847","#897866","#B69A87","#B5CDE7","#DAC4A8"]},{"name":"photo-cupcakes-table","category":"photo","note":"Still-life photo with subtle pastel frosting folds, sprinkles, and wood table grain.","inputFile":"photo-cupcakes-table.jpg","inputRel":"inputs/photo-cupcakes-table.jpg","outputSvgRel":"outputs/photo-cupcakes-table.svg","legacySvgRel":"outputs-legacy/photo-cupcakes-table.svg","comparisonRel":"comparisons/photo-cupcakes-table-compare.jpg","width":1100,"height":825,"route":"perceptual-lab-edges","totalMs":413,"inkPct":5.43,"svgBytes":174055,"legacySvgBytes":83409,"suggestedColors":["#584738","#856C55","#B59C85","#392616","#D4BBA4","#875728"]},{"name":"photo-golden-retriever","category":"photo","note":"Outdoor pet portrait with sunlit fur texture, grass bokeh, and dark eyes/nose.","inputFile":"photo-golden-retriever.jpg","inputRel":"inputs/photo-golden-retriever.jpg","outputSvgRel":"outputs/photo-golden-retriever.svg","legacySvgRel":"outputs-legacy/photo-golden-retriever.svg","comparisonRel":"comparisons/photo-golden-retriever-compare.jpg","width":1100,"height":825,"route":"perceptual-lab-edges","totalMs":451,"inkPct":11.63,"svgBytes":330793,"legacySvgBytes":245345,"suggestedColors":["#66793A","#283717","#997756","#6A4727","#B6B958","#F9D6A8"]},{"name":"photo-lighthouse-coast","category":"photo","note":"Coastal landscape combining crisp striped architecture with rocks, surf, and clouds.","inputFile":"photo-lighthouse-coast.jpg","inputRel":"inputs/photo-lighthouse-coast.jpg","outputSvgRel":"outputs/photo-lighthouse-coast.svg","legacySvgRel":"outputs-legacy/photo-lighthouse-coast.svg","comparisonRel":"comparisons/photo-lighthouse-coast-compare.jpg","width":1100,"height":825,"route":"perceptual-lab-edges","totalMs":411,"inkPct":8.25,"svgBytes":212722,"legacySvgBytes":229500,"suggestedColors":["#3875A9","#055A94","#675737","#395667","#6794BC","#463819"]},{"name":"photo-monarch-butterfly","category":"photo","note":"Macro butterfly with fine dark wing veins and bright spots on a purple flower.","inputFile":"photo-monarch-butterfly.jpg","inputRel":"inputs/photo-monarch-butterfly.jpg","outputSvgRel":"outputs/photo-monarch-butterfly.svg","legacySvgRel":"outputs-legacy/photo-monarch-butterfly.svg","comparisonRel":"comparisons/photo-monarch-butterfly-compare.jpg","width":1100,"height":825,"route":"perceptual-lab-edges","totalMs":402,"inkPct":8.03,"svgBytes":170307,"legacySvgBytes":141123,"suggestedColors":["#777A45","#475827","#A87947","#C96608","#863769","#293409"]},{"name":"photo-portrait-artist","category":"photo","note":"Natural window-light human portrait with soft skin tones, glasses, and knit sweater.","inputFile":"photo-portrait-artist.jpg","inputRel":"inputs/photo-portrait-artist.jpg","outputSvgRel":"outputs/photo-portrait-artist.svg","legacySvgRel":"outputs-legacy/photo-portrait-artist.svg","comparisonRel":"comparisons/photo-portrait-artist-compare.jpg","width":825,"height":1100,"route":"perceptual-lab-edges","totalMs":391,"inkPct":4.84,"svgBytes":142237,"legacySvgBytes":91158,"suggestedColors":["#786857","#584838","#988775","#382719","#C89A85","#DAB9A6"]},{"name":"photo-sunflower-macro","category":"photo","note":"Botanical macro with layered yellow petals, textured seed center, and green leaves.","inputFile":"photo-sunflower-macro.jpg","inputRel":"inputs/photo-sunflower-macro.jpg","outputSvgRel":"outputs/photo-sunflower-macro.svg","legacySvgRel":"outputs-legacy/photo-sunflower-macro.svg","comparisonRel":"comparisons/photo-sunflower-macro-compare.jpg","width":1024,"height":1024,"route":"perceptual-lab-edges","totalMs":514,"inkPct":6.59,"svgBytes":176659,"legacySvgBytes":151996,"suggestedColors":["#C89703","#384618","#F7C718","#596736","#A96703","#889658"]},{"name":"photo-tabby-cat","category":"photo","note":"Close-up tabby cat with fine whiskers, striped coat markings, and soft depth-of-field.","inputFile":"photo-tabby-cat.jpg","inputRel":"inputs/photo-tabby-cat.jpg","outputSvgRel":"outputs/photo-tabby-cat.svg","legacySvgRel":"outputs-legacy/photo-tabby-cat.svg","comparisonRel":"comparisons/photo-tabby-cat-compare.jpg","width":1024,"height":1024,"route":"perceptual-lab-edges","totalMs":598,"inkPct":5.42,"svgBytes":181907,"legacySvgBytes":90537,"suggestedColors":["#695846","#56361A","#887766","#B89677","#D7B798","#B6784B"]},{"name":"photo-tropical-parrot","category":"photo","note":"High-saturation scarlet macaw testing isoluminant color boundaries and foliage.","inputFile":"photo-tropical-parrot.jpg","inputRel":"inputs/photo-tropical-parrot.jpg","outputSvgRel":"outputs/photo-tropical-parrot.svg","legacySvgRel":"outputs-legacy/photo-tropical-parrot.svg","comparisonRel":"comparisons/photo-tropical-parrot-compare.jpg","width":825,"height":1100,"route":"perceptual-lab-edges","totalMs":496,"inkPct":9.64,"svgBytes":273331,"legacySvgBytes":150762,"suggestedColors":["#283718","#475836","#698657","#476506","#780708","#98A666"]},{"name":"photo-vintage-locomotive","category":"photo","note":"Dark metallic steam locomotive testing shadow lift on black iron wheels and rods.","inputFile":"photo-vintage-locomotive.jpg","inputRel":"inputs/photo-vintage-locomotive.jpg","outputSvgRel":"outputs/photo-vintage-locomotive.svg","legacySvgRel":"outputs-legacy/photo-vintage-locomotive.svg","comparisonRel":"comparisons/photo-vintage-locomotive-compare.jpg","width":1100,"height":825,"route":"perceptual-lab-edges","totalMs":462,"inkPct":11.71,"svgBytes":264362,"legacySvgBytes":217449,"suggestedColors":["#37251A","#574539","#786658","#988576","#971918","#C4A78B"]},{"name":"render-plush-dinosaur","category":"render","note":"Softly lit 3D studio render of a fuzzy pastel plush toy with low-contrast shading.","inputFile":"render-plush-dinosaur.jpg","inputRel":"inputs/render-plush-dinosaur.jpg","outputSvgRel":"outputs/render-plush-dinosaur.svg","legacySvgRel":"outputs-legacy/render-plush-dinosaur.svg","comparisonRel":"comparisons/render-plush-dinosaur-compare.jpg","width":1024,"height":1024,"route":"perceptual-lab-edges","totalMs":411,"inkPct":1.44,"svgBytes":48901,"legacySvgBytes":11169,"suggestedColors":["#75886A","#55684B","#2A3727","#94A482"]}];
+let activeCat = 'all';
+let activeMode = 'trio';
+
+const gallery = document.getElementById('gallery');
+const summary = document.getElementById('summary');
+const lightbox = document.getElementById('lightbox');
+const lightboxImg = lightbox.querySelector('img');
+
+lightbox.addEventListener('click', () => lightbox.classList.remove('open'));
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') lightbox.classList.remove('open');
+});
+
+function openLightbox(src) {
+  lightboxImg.src = src;
+  lightbox.classList.add('open');
+}
+
+function render() {
+  const filtered = activeCat === 'all' ? ITEMS : ITEMS.filter((it) => it.category === activeCat);
+  const avgMs = filtered.length
+    ? Math.round(filtered.reduce((s, x) => s + x.totalMs, 0) / filtered.length)
+    : 0;
+  const avgKb = filtered.length
+    ? Math.round(filtered.reduce((s, x) => s + x.svgBytes, 0) / filtered.length / 1024)
+    : 0;
+  summary.textContent = filtered.length + ' cases shown | avg ' + avgMs + ' ms | avg ' + avgKb + ' KB SVG | click any image to zoom';
+
+  gallery.innerHTML = '';
+  for (const it of filtered) {
+    const card = document.createElement('section');
+    card.className = 'case-card';
+
+    const routeLabel = it.route === 'bw-paper-normalized' ? 'Paper-Normalized B&W' : 'Perceptual Lab Edges';
+    const routeClass = it.route === 'bw-paper-normalized' ? 'route-bw' : 'route-photo';
+    const swatchesHtml = (it.suggestedColors || [])
+      .map((hex) => '<span class="swatch" style="background:' + hex + '" title="' + hex + '"></span>')
+      .join('');
+
+    card.innerHTML =
+      '<div class="case-head">' +
+        '<div class="case-title">' +
+          '<h2>' + it.name + '</h2>' +
+          '<span class="badge">' + it.category + '</span>' +
+          '<span class="badge ' + routeClass + '">' + routeLabel + '</span>' +
+        '</div>' +
+        '<div class="meta-line">' +
+          '<span>' + it.width + 'x' + it.height + '</span>' +
+          '<span>New: ' + it.totalMs + 'ms / ' + Math.round(it.svgBytes / 1024) + 'KB</span>' +
+          '<span>Legacy: ' + Math.round(it.legacySvgBytes / 1024) + 'KB</span>' +
+          '<span class="swatches">' + swatchesHtml + '</span>' +
+        '</div>' +
+      '</div>' +
+      (it.note ? '<p class="case-note">' + it.note + '</p>' : '');
+
+    const panels = document.createElement('div');
+    if (activeMode === 'slider') {
+      panels.className = 'panels';
+      const wrap = document.createElement('div');
+      wrap.innerHTML =
+        '<div class="slider-wrap">' +
+          '<img class="base" src="' + it.outputSvgRel + '" alt="New SVG" />' +
+          '<div class="overlay" style="width:50%"><img src="' + it.inputRel + '" alt="Original" /></div>' +
+        '</div>' +
+        '<input class="slider-range" type="range" min="0" max="100" value="50" />';
+      const overlay = wrap.querySelector('.overlay');
+      const range = wrap.querySelector('.slider-range');
+      range.addEventListener('input', () => {
+        overlay.style.width = range.value + '%';
+      });
+      panels.appendChild(wrap);
+    } else {
+      panels.className = 'panels mode-' + activeMode;
+      const figs = [];
+      if (activeMode === 'trio' || activeMode === 'duo') {
+        figs.push({ label: 'Original Input', meta: it.inputFile, src: it.inputRel });
+      }
+      if (activeMode === 'trio') {
+        figs.push({
+          label: 'Legacy Baseline (RGB Sobel 138/68)',
+          meta: Math.round(it.legacySvgBytes / 1024) + ' KB',
+          src: it.legacySvgRel,
+        });
+      }
+      figs.push({
+        label: 'Current Pipeline (Vectorized SVG)',
+        meta: Math.round(it.svgBytes / 1024) + ' KB · ' + it.totalMs + ' ms',
+        src: it.outputSvgRel,
+      });
+
+      for (const f of figs) {
+        const fig = document.createElement('figure');
+        fig.innerHTML =
+          '<figcaption><span>' + f.label + '</span><span>' + f.meta + '</span></figcaption>' +
+          '<img loading="lazy" src="' + f.src + '" alt="' + f.label + '" />';
+        fig.querySelector('img').addEventListener('click', () => openLightbox(f.src));
+        panels.appendChild(fig);
+      }
+    }
+
+    card.appendChild(panels);
+    gallery.appendChild(card);
+  }
+}
+
+document.querySelectorAll('#cat-filters .pill').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('#cat-filters .pill').forEach((b) => b.classList.remove('active'));
+    btn.classList.add('active');
+    activeCat = btn.dataset.cat;
+    render();
+  });
+});
+
+document.querySelectorAll('#view-modes .pill').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('#view-modes .pill').forEach((b) => b.classList.remove('active'));
+    btn.classList.add('active');
+    activeMode = btn.dataset.mode;
+    render();
+  });
+});
+
+render();
+</script>
+</body>
+</html>

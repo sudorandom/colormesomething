@@ -631,8 +631,98 @@ export function vectorizeBinaryMaskToSvg(
 }
 
 /**
- * Vectorizes an anti-aliased black-and-white raster scan (RGBA buffer) into smooth
- * Bezier SVG curves while preserving original edge positions and reinforcing 1px hairlines.
+ * Estimates local paper brightness across unevenly lit B&W drawings/photos using
+ * small-radius morphological dilation (erases thin strokes) followed by a weighted
+ * O(W*H) separable box blur (ignores thick solid black fills).
+ */
+function estimateLocalPaperLuminance(
+  lum: Float32Array,
+  w: number,
+  h: number,
+): Float32Array {
+  const total = w * h;
+  const maxR = Math.min(4, Math.floor(Math.min(w, h) / 4));
+  const dilTmp = new Float32Array(total);
+  const dilated = new Float32Array(total);
+
+  if (maxR >= 1) {
+    for (let y = 0; y < h; y++) {
+      const row = y * w;
+      for (let x = 0; x < w; x++) {
+        const x0 = x - maxR < 0 ? 0 : x - maxR;
+        const x1 = x + maxR >= w ? w - 1 : x + maxR;
+        let m = 0;
+        for (let nx = x0; nx <= x1; nx++) {
+          const v = lum[row + nx];
+          if (v > m) m = v;
+        }
+        dilTmp[row + x] = m;
+      }
+    }
+    for (let y = 0; y < h; y++) {
+      const y0 = y - maxR < 0 ? 0 : y - maxR;
+      const y1 = y + maxR >= h ? h - 1 : y + maxR;
+      const row = y * w;
+      for (let x = 0; x < w; x++) {
+        let m = 0;
+        for (let ny = y0; ny <= y1; ny++) {
+          const v = dilTmp[ny * w + x];
+          if (v > m) m = v;
+        }
+        dilated[row + x] = m;
+      }
+    }
+  } else {
+    dilated.set(lum);
+  }
+
+  const blurR = Math.max(12, Math.min(Math.floor(Math.max(w, h) / 2), Math.round(Math.max(w, h) / 24)));
+  const hVal = new Float32Array(total);
+  const hWt = new Float32Array(total);
+  const prefVal = new Float32Array(Math.max(w, h) + 1);
+  const prefWt = new Float32Array(Math.max(w, h) + 1);
+
+  for (let y = 0; y < h; y++) {
+    const row = y * w;
+    prefVal[0] = 0;
+    prefWt[0] = 0;
+    for (let x = 0; x < w; x++) {
+      const v = dilated[row + x];
+      const wt = v >= 115 ? 1 : 0;
+      prefVal[x + 1] = prefVal[x] + (wt ? v : 0);
+      prefWt[x + 1] = prefWt[x] + wt;
+    }
+    for (let x = 0; x < w; x++) {
+      const x0 = x - blurR < 0 ? 0 : x - blurR;
+      const x1 = x + blurR >= w ? w - 1 : x + blurR;
+      hVal[row + x] = prefVal[x1 + 1] - prefVal[x0];
+      hWt[row + x] = prefWt[x1 + 1] - prefWt[x0];
+    }
+  }
+
+  const localPaper = new Float32Array(total);
+  for (let x = 0; x < w; x++) {
+    prefVal[0] = 0;
+    prefWt[0] = 0;
+    for (let y = 0; y < h; y++) {
+      const idx = y * w + x;
+      prefVal[y + 1] = prefVal[y] + hVal[idx];
+      prefWt[y + 1] = prefWt[y] + hWt[idx];
+    }
+    for (let y = 0; y < h; y++) {
+      const y0 = y - blurR < 0 ? 0 : y - blurR;
+      const y1 = y + blurR >= h ? h - 1 : y + blurR;
+      const sumWt = prefWt[y1 + 1] - prefWt[y0];
+      localPaper[y * w + x] = sumWt > 0 ? (prefVal[y1 + 1] - prefVal[y0]) / sumWt : 240;
+    }
+  }
+
+  return localPaper;
+}
+
+/**
+ * Vectorizes an anti-aliased black-and-white raster scan or photographed sketch (RGBA buffer)
+ * into smooth Bezier SVG curves while normalizing uneven paper shadows and preserving 1px hairlines.
  */
 export function vectorizeBwRgbaToSvg(
   rawData: Uint8ClampedArray,
@@ -641,15 +731,25 @@ export function vectorizeBwRgbaToSvg(
   options?: VectorizeOptions,
 ): string {
   const total = w * h;
-  const ink = new Float32Array(total);
+  const lumArr = new Float32Array(total);
   for (let p = 0, i = 0; p < total; p++, i += 4) {
     const a = rawData[i + 3] / 255;
     const r = rawData[i] * a + 255 * (1 - a);
     const g = rawData[i + 1] * a + 255 * (1 - a);
     const b = rawData[i + 2] * a + 255 * (1 - a);
-    const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-    // Smooth tonal ramp: pure ink <= 75, paper >= 225
-    const strength = (225 - lum) / 150;
+    lumArr[p] = 0.299 * r + 0.587 * g + 0.114 * b;
+  }
+
+  const localPaper = estimateLocalPaperLuminance(lumArr, w, h);
+  const ink = new Float32Array(total);
+  for (let p = 0; p < total; p++) {
+    const paperWhite = Math.max(140, Math.min(255, localPaper[p]));
+    // On pure white scans (paperWhite=255), paperCutoff=225 and inkBlack=75 (exact classic ramp).
+    // On shadowed paper corners, paperCutoff adapts downward so shadows stay clean white paper.
+    const paperCutoff = Math.min(225, paperWhite - 22);
+    const inkBlack = Math.min(75, paperCutoff - 65);
+    const range = Math.max(45, paperCutoff - inkBlack);
+    const strength = (paperCutoff - lumArr[p]) / range;
     ink[p] = strength <= 0 ? 0 : strength >= 1 ? 1 : strength;
   }
 

@@ -34,3 +34,50 @@ All nonsensical fixtures have hazard-striped PNG thumbnails, a `nonsensical-` fi
 | `nonsensical-corrupt-ztxt-garbage.png` | 8.1 KB | corrupt | Valid PNG with valid chunk CRCs, but the `squirrel-coloring-v1` `zTXt` payload is non-zlib random bytes. Should fail inflation cleanly and show an import error toast. |
 | `nonsensical-corrupt-protobuf-in-ztxt.png` | 4.1 KB | corrupt | Valid PNG with valid zlib data starting with `pb2:`, followed by truncated/corrupt protobuf wire bytes. Should fail protobuf decoding cleanly and show an import error toast. |
 | `nonsensical-legacy-json-unknown-fields.png` | 34.8 KB | 200 | Legacy `tEXt` (`json:`) chunk containing extra unknown nonsensical JSON properties alongside 200 fills. Should decode cleanly via `ignoreUnknownFields: true`. |
+
+## Photo & Drawing Vectorization Suite (`testdata/vectorization/`)
+
+18 real-world visual test cases for evaluating coloring-page edge extraction and SVG vectorization across photographs, human/pet portraits, macro nature shots, architecture, shadowed paper sketches, detailed illustrations, and soft 3D renders.
+
+Open the interactive side-by-side review gallery directly in any browser:
+
+```bash
+open testdata/vectorization/index.html
+```
+
+Regenerate all vectorized SVGs, legacy baseline SVGs, 3-up comparison JPEGs, `manifest.json`, and `index.html` after algorithm changes:
+
+```bash
+pnpm run generate:vectorization-testdata
+```
+
+### Directory Layout
+
+- `inputs/`: 18 source test images (drag any file directly onto the app canvas or import it on **Pages**).
+- `outputs/`: Current pipeline SVG outputs (`extractPerceptualLineArtMask` + `vectorizeBinaryMaskToSvg`, or `vectorizeBwRgbaToSvg` for B&W scans and shadowed paper drawings).
+- `outputs-legacy/`: Pre-upgrade RGB Sobel (`138/68`) baseline SVGs for direct A/B inspection.
+- `comparisons/`: 3-panel JPEG strips (`Original | Legacy Baseline | Current Pipeline`) for quick Finder/QuickLook inspection.
+- `index.html`: Self-contained gallery with category filters, 3-up / 2-up / Swipe Compare / SVG-only view modes, palette swatches, timings, and click-to-zoom lightbox.
+
+### Included Cases
+
+| Case | Category | Route | What it tests |
+| --- | --- | --- | --- |
+| `photo-golden-retriever` | Photo | Perceptual Lab | Sunlit fur texture, bokeh grass, dark eyes and nose |
+| `photo-tabby-cat` | Photo | Perceptual Lab | Close-up whiskers, striped fur, eyes, nose, and mouth |
+| `photo-portrait-artist` | Photo | Perceptual Lab | Human portrait with soft skin shading, glasses, hair, and knit sweater |
+| `photo-sunflower-macro` | Photo | Perceptual Lab | Layered petals, textured dark seed head, and green leaves |
+| `photo-lighthouse-coast` | Photo | Perceptual Lab | Striped coastal architecture, rocky cliffs, surf, and clouds |
+| `photo-vintage-locomotive` | Photo | Perceptual Lab | Shadow lift on black iron boiler, spoked wheels, and connecting rods |
+| `photo-cupcakes-table` | Photo | Perceptual Lab | Low-contrast pastel frosting folds, sprinkles, and wood grain |
+| `photo-tropical-parrot` | Photo | Perceptual Lab | Isoluminant saturated red/yellow/blue feathers against jungle bokeh |
+| `photo-monarch-butterfly` | Photo | Perceptual Lab | Thin dark wing veins, white wing spots, and flower petals |
+| `photo-cozy-cottage` | Photo | Perceptual Lab | Dense architectural timbers, terracotta roof tiles, and garden foliage |
+| `drawing-bw-clean-scan` | Sketch | Paper-Normalized B&W | Clean anti-aliased B&W raster scan regression check |
+| `drawing-bw-shadowed-paper` | Sketch | Paper-Normalized B&W | B&W line drawing on warm paper with heavy diagonal shadow and grain |
+| `drawing-pencil-sketch-shadowed` | Sketch | Perceptual Lab | Phone photo of graphite fox/mushroom sketch with dark diagonal shadow |
+| `drawing-pen-sketch-notebook` | Sketch | Perceptual Lab | Phone photo of fineliner sailing ship in open sketchbook under dim light |
+| `illustration-watercolor-treehouse` | Illustration | Perceptual Lab | Soft watercolor washes, ink lines, rope bridge, and canopy foliage |
+| `illustration-anime-mecha` | Illustration | Perceptual Lab | Dark metallic armor, glowing visor, hair, and sci-fi cockpit pipes |
+| `illustration-folk-mandala` | Illustration | Perceptual Lab | Dense symmetrical folk motifs on dark navy background |
+| `render-plush-dinosaur` | 3D Render | Perceptual Lab | Ultra-low-contrast pastel sage plush toy on pale gray cyclorama |

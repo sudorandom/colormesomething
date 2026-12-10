@@ -162,6 +162,7 @@ import {
   computeTrimmedArtworkRect,
   GalleryModal,
 } from '../../components/GalleryModal';
+import { SheetInfoPopover } from '../../components/SheetInfoPopover';
 import {
   anchorFromDragCenter,
   computeClampedDockRect,
@@ -237,13 +238,17 @@ import {
   SHEET_CATEGORIES,
 } from '../../types/sheets';
 import {
+  appendTemplatesToCustomCategory,
   buildCustomTemplateTitle,
   CUSTOM_TEMPLATES_CATEGORY_ID,
   CUSTOM_TEMPLATES_CATEGORY_LABEL,
   humanizeFilename,
   inferTcgCardCropPreset,
+  isImportableTemplateImageFile,
   parsePackSourceUrl,
   removeSheetFromCustomCategory,
+  resolveEditableTemplateTargetCategory,
+  shouldDropCreateTemplate,
   updateSheetInCustomCategory,
   upsertCustomTemplateInCategories,
 } from '../customPacks';
@@ -261,6 +266,7 @@ import {
   vectorizeBinaryMaskToSvg,
   vectorizeBwRgbaToSvg,
 } from '../vectorizeLineArt';
+import { extractPerceptualLineArtMask } from '../photoLineArt';
 import {
   computePenTiltAndAzimuth,
   computeRangeValueFromClientX,
@@ -5036,5 +5042,248 @@ describe('Compact stroke compression, delta packing, and legacy PNG compatibilit
       'animals',
       'nature',
     ]);
+
+    // 6. SheetInfoPopover renders the same inline title rename UI as ArtworkInfoPopover for editable custom pages
+    const customSheet = {
+      id: 'custom-my-pages:1',
+      title: 'My Dragon',
+      category: 'custom-my-pages',
+      difficulty: 'medium' as const,
+      svgUrl: 'data:image/svg+xml;utf8,<svg/>',
+      author: 'Custom Category',
+      license: '',
+      licenseUrl: '',
+      sourceName: '',
+      sourceUrl: '',
+      adapted: false,
+    };
+    const editablePopoverHtml = renderToStaticMarkup(
+      React.createElement(SheetInfoPopover, {
+        sheet: customSheet,
+        categories: ['My Pages'],
+        anchor: { x: 100, y: 100 },
+        pinned: true,
+        onClose: noop,
+        onRename: noop,
+        onReplaceImage: noop,
+      }),
+    );
+    expect(editablePopoverHtml).toContain('artwork-info-title-btn');
+    expect(editablePopoverHtml).toContain('artwork-title-edit-btn');
+    expect(editablePopoverHtml).toContain('Replace Image');
+
+    const readOnlyPopoverHtml = renderToStaticMarkup(
+      React.createElement(SheetInfoPopover, {
+        sheet: customSheet,
+        categories: ['Animals'],
+        anchor: { x: 100, y: 100 },
+        pinned: true,
+        onClose: noop,
+      }),
+    );
+    expect(readOnlyPopoverHtml).not.toContain('artwork-info-title-btn');
+    expect(readOnlyPopoverHtml).not.toContain('Replace Image');
+  });
+
+  it('extracts perceptual edges from low-contrast photos, isoluminant colors, dark ink lines, and shadowed paper sketches', async () => {
+    // 1. Low-contrast shaded photo step (RGB 108 vs 144 -> ΔL ≈ 15) is cleanly detected
+    const w = 160;
+    const h = 160;
+    const lowContrast = new Uint8ClampedArray(w * h * 4);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const i = (y * w + x) * 4;
+        const inside = x >= 45 && x < 115 && y >= 45 && y < 115;
+        const v = inside ? 108 : 146;
+        lowContrast[i] = v;
+        lowContrast[i + 1] = v + 2;
+        lowContrast[i + 2] = v + 5;
+        lowContrast[i + 3] = 255;
+      }
+    }
+    const lowMask = extractPerceptualLineArtMask(lowContrast, w, h);
+    let leftBorderHits = 0;
+    for (let y = 55; y < 105; y++) {
+      if (lowMask[y * w + 44] || lowMask[y * w + 45] || lowMask[y * w + 46]) {
+        leftBorderHits++;
+      }
+    }
+    expect(leftBorderHits).toBeGreaterThan(40);
+    // Flat interior stays clean paper (no solid fill)
+    expect(lowMask[80 * w + 80]).toBe(0);
+
+    // 2. Isoluminant chromatic boundary (saturated red vs saturated green of matching luminance ~128)
+    const iso = new Uint8ClampedArray(w * h * 4);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const i = (y * w + x) * 4;
+        const inside = (x - 80) * (x - 80) + (y - 80) * (y - 80) <= 36 * 36;
+        if (inside) {
+          iso[i] = 220;
+          iso[i + 1] = 85;
+          iso[i + 2] = 85;
+        } else {
+          iso[i] = 65;
+          iso[i + 1] = 168;
+          iso[i + 2] = 85;
+        }
+        iso[i + 3] = 255;
+      }
+    }
+    const isoMask = extractPerceptualLineArtMask(iso, w, h);
+    let circleBoundaryHits = 0;
+    for (let deg = 0; deg < 360; deg += 5) {
+      const rad = (deg * Math.PI) / 180;
+      const cx = Math.round(80 + Math.cos(rad) * 36);
+      const cy = Math.round(80 + Math.sin(rad) * 36);
+      let found = false;
+      for (let dy = -2; dy <= 2 && !found; dy++) {
+        for (let dx = -2; dx <= 2 && !found; dx++) {
+          if (isoMask[(cy + dy) * w + (cx + dx)]) found = true;
+        }
+      }
+      if (found) circleBoundaryHits++;
+    }
+    expect(circleBoundaryHits).toBeGreaterThan(60);
+    expect(isoMask[80 * w + 80]).toBe(0);
+
+    // 3. Dark ink line on colored background fills as a single solid line (not hollow railroad tracks)
+    // while a broad dark block outlines only its perimeter without filling its center solid black
+    const inkTest = new Uint8ClampedArray(w * h * 4);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const i = (y * w + x) * 4;
+        const onStroke = y >= 33 && y <= 36 && x >= 24 && x <= 136; // 4px wide dark stroke
+        const onDarkBlock = x >= 50 && x <= 110 && y >= 85 && y <= 135; // 60x50 dark shape
+        if (onStroke || onDarkBlock) {
+          inkTest[i] = 18;
+          inkTest[i + 1] = 20;
+          inkTest[i + 2] = 24;
+        } else {
+          inkTest[i] = 185;
+          inkTest[i + 1] = 205;
+          inkTest[i + 2] = 235;
+        }
+        inkTest[i + 3] = 255;
+      }
+    }
+    const inkMask = extractPerceptualLineArtMask(inkTest, w, h);
+    // Center of 4px ink stroke is filled solid
+    expect(inkMask[34 * w + 80]).toBe(1);
+    expect(inkMask[35 * w + 80]).toBe(1);
+    // Center of 60x50 dark block stays hollow white fillable paper
+    expect(inkMask[110 * w + 80]).toBe(0);
+
+    // 4. Photographed B&W sketch on warm, unevenly shadowed paper stays on local-paper-normalized B&W path
+    const sketchW = 140;
+    const sketchH = 140;
+    const sketchRgba = new Uint8ClampedArray(sketchW * sketchH * 4);
+    for (let y = 0; y < sketchH; y++) {
+      for (let x = 0; x < sketchW; x++) {
+        const i = (y * sketchW + x) * 4;
+        // Paper darkens from ~232 (top-left) down to ~148 (bottom-right) with warm paper tint
+        const paperBase = 232 - 84 * ((x / sketchW) * 0.5 + (y / sketchH) * 0.5);
+        const onBox =
+          ((x >= 25 && x <= 115 && (Math.abs(y - 25) <= 2 || Math.abs(y - 115) <= 2)) ||
+            (y >= 25 && y <= 115 && (Math.abs(x - 25) <= 2 || Math.abs(x - 115) <= 2)));
+        const lum = onBox ? 35 : paperBase;
+        sketchRgba[i] = Math.round(lum);
+        sketchRgba[i + 1] = Math.round(lum * 0.96);
+        sketchRgba[i + 2] = Math.round(lum * 0.9);
+        sketchRgba[i + 3] = 255;
+      }
+    }
+    expect(isShadedOrColoredRaster(sketchRgba)).toBe(false);
+    const sketchSvg = vectorizeBwRgbaToSvg(sketchRgba, sketchW, sketchH);
+    expect(sketchSvg).toContain('<path');
+    // Shadowed bottom-right corner outside the drawn box must not become a filled solid blob
+    const pathMatch = sketchSvg.match(/d="([^"]+)"/);
+    expect(pathMatch).toBeTruthy();
+    // Subpath count should reflect the clean box outline (outer + inner loop), not dozens of shadow artifacts
+    const subpaths = (pathMatch![1].match(/M\d/g) || []).length;
+    expect(subpaths).toBeGreaterThanOrEqual(2);
+    expect(subpaths).toBeLessThanOrEqual(6);
+
+    // 5. Vectorization testdata suite manifest, inputs, outputs, and gallery stay present and valid
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const vecDir = path.resolve(process.cwd(), 'testdata', 'vectorization');
+    const manifestPath = path.join(vecDir, 'manifest.json');
+    expect(fs.existsSync(manifestPath)).toBe(true);
+    expect(fs.existsSync(path.join(vecDir, 'index.html'))).toBe(true);
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as Array<{
+      name: string;
+      route: string;
+      inputRel: string;
+      outputSvgRel: string;
+      comparisonRel: string;
+      svgBytes: number;
+    }>;
+    expect(manifest.length).toBeGreaterThanOrEqual(16);
+    for (const entry of manifest) {
+      expect(fs.existsSync(path.join(vecDir, entry.inputRel))).toBe(true);
+      expect(fs.existsSync(path.join(vecDir, entry.outputSvgRel))).toBe(true);
+      expect(fs.existsSync(path.join(vecDir, entry.comparisonRel))).toBe(true);
+      expect(entry.svgBytes).toBeGreaterThan(1000);
+    }
+    const byName = new Map(manifest.map((m) => [m.name, m]));
+    expect(byName.get('drawing-bw-clean-scan')?.route).toBe('bw-paper-normalized');
+    expect(byName.get('drawing-bw-shadowed-paper')?.route).toBe('bw-paper-normalized');
+    expect(byName.get('render-plush-dinosaur')?.route).toBe('perceptual-lab-edges');
+    expect(byName.get('photo-portrait-artist')?.route).toBe('perceptual-lab-edges');
+
+    // 6. Drag/drop in the Pages tab routes image files to coloring book templates
+    expect(shouldDropCreateTemplate(true, 'sheets')).toBe(true);
+    expect(shouldDropCreateTemplate(true, 'saved')).toBe(false);
+    expect(shouldDropCreateTemplate(false, 'sheets')).toBe(false);
+
+    expect(isImportableTemplateImageFile({ name: 'photo.jpg', type: 'image/jpeg' })).toBe(true);
+    expect(isImportableTemplateImageFile({ name: 'sketch.svg', type: '' })).toBe(true);
+    expect(isImportableTemplateImageFile({ name: 'backup.zip', type: 'application/zip' })).toBe(false);
+
+    const localPack = {
+      id: 'custom-dinosaurs',
+      label: 'Dinosaurs',
+      createdAtMs: 100,
+      updatedAtMs: 100,
+      sheets: [],
+    };
+    const remotePack = {
+      id: 'custom-remote',
+      label: 'Remote Pack',
+      sourceUrl: 'https://example.com/pack.json',
+      createdAtMs: 100,
+      updatedAtMs: 100,
+      sheets: [],
+    };
+    // Viewing an editable local custom category adds templates there
+    expect(
+      resolveEditableTemplateTargetCategory([localPack, remotePack], 'custom-dinosaurs').id,
+    ).toBe('custom-dinosaurs');
+    // Viewing a built-in or remote category falls back to My Pages
+    expect(
+      resolveEditableTemplateTargetCategory([localPack, remotePack], 'custom-remote').id,
+    ).toBe(CUSTOM_TEMPLATES_CATEGORY_ID);
+    expect(resolveEditableTemplateTargetCategory([localPack], 'animals').label).toBe(
+      CUSTOM_TEMPLATES_CATEGORY_LABEL,
+    );
+
+    const appended = appendTemplatesToCustomCategory(
+      resolveEditableTemplateTargetCategory([], 'all'),
+      [
+        {
+          id: 'custom-my-pages:tpl-1',
+          title: 'Golden Retriever',
+          difficulty: 'medium',
+          svgUrl: '',
+          inlineSvg: '<svg/>',
+        },
+      ],
+      5000,
+    );
+    expect(appended.id).toBe(CUSTOM_TEMPLATES_CATEGORY_ID);
+    expect(appended.createdAtMs).toBe(5000);
+    expect(appended.sheets).toHaveLength(1);
+    expect(appended.sheets[0].title).toBe('Golden Retriever');
   });
 });

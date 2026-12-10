@@ -1,4 +1,5 @@
 import { convertUploadedFileToLineArt } from './lineArt';
+import { extractArtworkFromPng, isPngBytes } from './pngArtwork';
 import {
   FALLBACK_QUICK_COLORS,
   INCLUDE_POKEMON,
@@ -571,6 +572,121 @@ export async function buildSheetsFromFiles(
 
 export const CUSTOM_TEMPLATES_CATEGORY_ID = 'custom-my-pages';
 export const CUSTOM_TEMPLATES_CATEGORY_LABEL = 'My Pages';
+
+/**
+ * Returns true when an incoming file is an image suitable for creating a coloring page template.
+ */
+export function isImportableTemplateImageFile(file: Pick<File, 'name' | 'type'>): boolean {
+  const lower = (file.name || '').toLowerCase();
+  return (
+    file.type.startsWith('image/') ||
+    /\.(png|jpe?g|webp|svg|gif|heic|heif)$/i.test(lower)
+  );
+}
+
+/**
+ * Dropping images while the Pages tab is open creates reusable coloring book templates
+ * instead of opening or batch-saving drawings into My Book.
+ */
+export function shouldDropCreateTemplate(
+  galleryOpen: boolean,
+  galleryTab: 'sheets' | 'saved',
+): boolean {
+  return galleryOpen && galleryTab === 'sheets';
+}
+
+/**
+ * Resolves which editable local custom category should receive newly imported templates:
+ * the currently selected local custom category if editable, otherwise "My Pages".
+ */
+export function resolveEditableTemplateTargetCategory(
+  existingCategories: CustomCategory[],
+  activeCategoryId?: string,
+): CustomCategory {
+  if (activeCategoryId) {
+    const active = existingCategories.find((cat) => cat.id === activeCategoryId);
+    if (active && !active.sourceUrl) {
+      return active;
+    }
+  }
+  const existingMyPages = existingCategories.find((cat) => cat.id === CUSTOM_TEMPLATES_CATEGORY_ID);
+  if (existingMyPages) return existingMyPages;
+  return {
+    id: CUSTOM_TEMPLATES_CATEGORY_ID,
+    label: CUSTOM_TEMPLATES_CATEGORY_LABEL,
+    createdAtMs: 0,
+    updatedAtMs: 0,
+    sheets: [],
+  };
+}
+
+/**
+ * Prepends newly created templates onto a target custom category with updated timestamps.
+ */
+export function appendTemplatesToCustomCategory(
+  target: CustomCategory,
+  addedSheets: CustomCategorySheet[],
+  nowMs: number = Date.now(),
+): CustomCategory {
+  return {
+    ...target,
+    createdAtMs: target.createdAtMs || nowMs,
+    updatedAtMs: nowMs,
+    sheets: [...addedSheets, ...target.sheets],
+  };
+}
+
+/**
+ * Converts uploaded or dropped image files into reusable CustomCategorySheet templates.
+ * Exported Color Me Something PNGs with embedded line-art SVG reuse that SVG directly;
+ * regular photos, drawings, and SVGs run through the line-art vectorization pipeline.
+ */
+export async function buildTemplateSheetsFromFiles(
+  categoryId: string,
+  files: readonly File[],
+): Promise<CustomCategorySheet[]> {
+  const addedSheets: CustomCategorySheet[] = [];
+  const plainFiles: File[] = [];
+  const stamp = Date.now().toString(36);
+
+  for (let i = 0; i < files.length; i += 1) {
+    const file = files[i];
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      if (isPngBytes(bytes)) {
+        const embedded = await extractArtworkFromPng(bytes);
+        if (embedded?.customSheetSvg) {
+          const title =
+            embedded.sheetTitle?.trim() ||
+            humanizeFilename(file.name) ||
+            'Custom Page';
+          addedSheets.push({
+            id: `${categoryId}:tpl-${stamp}-${i}`,
+            title,
+            difficulty: 'medium',
+            svgUrl: '',
+            inlineSvg: embedded.customSheetSvg,
+            suggestedColors:
+              embedded.paletteColors.length >= 2
+                ? [...embedded.paletteColors].slice(0, 6)
+                : undefined,
+          });
+          continue;
+        }
+      }
+    } catch {
+      // Fall back to standard image conversion
+    }
+    plainFiles.push(file);
+  }
+
+  if (plainFiles.length > 0) {
+    const converted = await buildSheetsFromFiles(categoryId, plainFiles);
+    addedSheets.push(...converted);
+  }
+
+  return addedSheets;
+}
 
 /**
  * Generates a readable, collision-free title for a custom coloring page template

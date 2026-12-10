@@ -15,6 +15,7 @@
     "import:sheets": "jiti scripts/import-sheets.ts",
     "generate:icons": "node scripts/generate-app-icons.mjs",
     "generate:thumbs": "node scripts/generate-sheet-thumbs.mjs",
+    "generate:vectorization-testdata": "jiti scripts/generate-vectorization-testdata.mjs",
     "generate:screenshots": "pnpm run build:mobile && node scripts/generate-store-assets.mjs",
     "mobile:sync": "pnpm run build:mobile && cap sync",
     "preview": "vite preview",

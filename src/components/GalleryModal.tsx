@@ -11,14 +11,12 @@ import {
   FolderOpen,
   FolderPlus,
   IceCreamCone,
-  ImagePlus,
   Info,
   LayoutGrid,
   Library,
   Link2,
   Palette,
   PartyPopper,
-  Pencil,
   Plus,
   RefreshCw,
   Rocket,
@@ -40,20 +38,21 @@ import {
   type PopoverAnchor,
 } from '../lib/nativeBridge';
 import {
+  appendTemplatesToCustomCategory,
   buildSheetsFromFiles,
+  buildTemplateSheetsFromFiles,
   CUSTOM_TEMPLATES_CATEGORY_ID,
   CUSTOM_TEMPLATES_CATEGORY_LABEL,
   customSheetToColoringSheet,
   fetchRemoteCategoryPack,
   removeSheetFromCustomCategory,
+  resolveEditableTemplateTargetCategory,
   SAMPLE_GITHUB_PACK_PRESETS,
   slugifyCategoryId,
   updateSheetInCustomCategory,
   type CustomCategory,
-  type CustomCategorySheet,
 } from '../lib/customPacks';
-import { convertUploadedFileToSvg, prepareLineArt } from '../lib/lineArt';
-import { extractArtworkFromPng, isPngBytes } from '../lib/pngArtwork';
+import { convertUploadedFileToLineArt, prepareLineArt } from '../lib/lineArt';
 import {
   decodeAndCacheSheetThumb,
   getCachedSheetThumbSrc,
@@ -716,7 +715,6 @@ interface SheetCardItemProps {
   scheduler: ThumbLoadScheduler;
   onSelectSheet: (sheet: ColoringSheet) => void;
   onDeleteCustomSheet: (sheet: ColoringSheet) => void;
-  onEditCustomSheet: (sheet: ColoringSheet) => void;
   bindDownloadHold: (sheet: ColoringSheet) => Record<string, unknown>;
   onInfoHoverStart: (sheet: ColoringSheet, el: HTMLElement, x: number, y: number) => void;
   onInfoHoverEnd: () => void;
@@ -733,7 +731,6 @@ const SheetCardItem: React.FC<SheetCardItemProps> = React.memo(
     scheduler,
     onSelectSheet,
     onDeleteCustomSheet,
-    onEditCustomSheet,
     bindDownloadHold,
     onInfoHoverStart,
     onInfoHoverEnd,
@@ -759,26 +756,15 @@ const SheetCardItem: React.FC<SheetCardItemProps> = React.memo(
       </button>
       <div className="sheet-card-corner-actions">
         {canEditSheet && (
-          <>
-            <button
-              type="button"
-              className="sheet-card-action-btn sheet-card-delete-btn"
-              aria-label={`Delete ${sheet.title}`}
-              title={`Delete "${sheet.title}"`}
-              onClick={() => onDeleteCustomSheet(sheet)}
-            >
-              <Trash2 size={14} />
-            </button>
-            <button
-              type="button"
-              className="sheet-card-action-btn"
-              aria-label={`Edit ${sheet.title}`}
-              title={`Edit "${sheet.title}"`}
-              onClick={() => onEditCustomSheet(sheet)}
-            >
-              <Pencil size={13} />
-            </button>
-          </>
+          <button
+            type="button"
+            className="sheet-card-action-btn sheet-card-delete-btn"
+            aria-label={`Delete ${sheet.title}`}
+            title={`Delete "${sheet.title}"`}
+            onClick={() => onDeleteCustomSheet(sheet)}
+          >
+            <Trash2 size={14} />
+          </button>
         )}
         <button
           type="button"
@@ -1745,16 +1731,8 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
   const [packBusy, setPackBusy] = useState(false);
   const [packError, setPackError] = useState<string | null>(null);
   const [refreshingPack, setRefreshingPack] = useState(false);
-  const [editingTemplate, setEditingTemplate] = useState<{
-    categoryId: string;
-    sheetId: string;
-    title: string;
-    previewUrl: string;
-    nextSvgUrl?: string;
-    nextInlineSvg?: string;
-    replacingImage: boolean;
-    error: string | null;
-  } | null>(null);
+  const [replacingSheetImage, setReplacingSheetImage] = useState(false);
+  const replaceSheetTargetRef = useRef<ColoringSheet | null>(null);
 
   const resetCreator = useCallback(() => {
     setCreatorOpen(false);
@@ -1767,20 +1745,16 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
 
   // Close open sub-modals first on Escape before closing the Pages view
   useEffect(() => {
-    if (!creatorOpen && !editingTemplate) return;
+    if (!creatorOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.stopPropagation();
-        if (editingTemplate) {
-          setEditingTemplate(null);
-        } else {
-          resetCreator();
-        }
+        resetCreator();
       }
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [creatorOpen, editingTemplate, resetCreator]);
+  }, [creatorOpen, resetCreator]);
 
   const sheetFileRef = useRef<HTMLInputElement>(null);
   const archiveFileRef = useRef<HTMLInputElement>(null);
@@ -2024,59 +1998,10 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
     if (picked.length === 0) return;
     setUploading(true);
     try {
-      const targetCustom =
-        activeCustomCategory && !activeCustomCategory.sourceUrl
-          ? activeCustomCategory
-          : (customCategories.find((cat) => cat.id === CUSTOM_TEMPLATES_CATEGORY_ID) ?? {
-              id: CUSTOM_TEMPLATES_CATEGORY_ID,
-              label: CUSTOM_TEMPLATES_CATEGORY_LABEL,
-              createdAtMs: 0,
-              updatedAtMs: 0,
-              sheets: [],
-            });
-      const addedSheets: CustomCategorySheet[] = [];
-      const plainFiles: File[] = [];
-
-      for (let i = 0; i < picked.length; i += 1) {
-        const file = picked[i];
-        const bytes = new Uint8Array(await file.arrayBuffer());
-        if (isPngBytes(bytes)) {
-          const embedded = await extractArtworkFromPng(bytes);
-          if (embedded?.customSheetSvg) {
-            const title =
-              embedded.sheetTitle?.trim() ||
-              file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim() ||
-              'Custom Page';
-            addedSheets.push({
-              id: `${targetCustom.id}:tpl-${Date.now().toString(36)}-${i}`,
-              title,
-              difficulty: 'medium',
-              svgUrl: '',
-              inlineSvg: embedded.customSheetSvg,
-              suggestedColors:
-                embedded.paletteColors.length >= 2
-                  ? [...embedded.paletteColors].slice(0, 6)
-                  : undefined,
-            });
-            continue;
-          }
-        }
-        plainFiles.push(file);
-      }
-
-      if (plainFiles.length > 0) {
-        const converted = await buildSheetsFromFiles(targetCustom.id, plainFiles);
-        addedSheets.push(...converted);
-      }
-
+      const targetCustom = resolveEditableTemplateTargetCategory(customCategories, category);
+      const addedSheets = await buildTemplateSheetsFromFiles(targetCustom.id, picked);
       if (addedSheets.length === 0) return;
-      const now = Date.now();
-      const updated: CustomCategory = {
-        ...targetCustom,
-        createdAtMs: targetCustom.createdAtMs || now,
-        updatedAtMs: now,
-        sheets: [...addedSheets, ...targetCustom.sheets],
-      };
+      const updated = appendTemplatesToCustomCategory(targetCustom, addedSheets);
       const toastMsg =
         addedSheets.length === 1
           ? `Added "${addedSheets[0].title}" to ${updated.label}`
@@ -2227,104 +2152,79 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
     [clearInfoTimers, onDeleteSaved],
   );
 
-  const handleStartEditCustomSheet = useCallback((sheet: ColoringSheet) => {
-    setEditingTemplate({
-      categoryId: sheet.category,
-      sheetId: sheet.id,
-      title: sheet.title,
-      previewUrl: sheet.svgUrl,
-      replacingImage: false,
-      error: null,
-    });
-  }, []);
-
-  const handleReplaceTemplateFile = useCallback(async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    setEditingTemplate((prev) => (prev ? { ...prev, replacingImage: true, error: null } : null));
-    try {
-      const isSvg =
-        file.type === 'image/svg+xml' || file.name.toLowerCase().endsWith('.svg');
-      if (isSvg) {
-        const svg = await convertUploadedFileToSvg(file);
-        const previewUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
-        setEditingTemplate((prev) =>
-          prev
-            ? {
-                ...prev,
-                previewUrl,
-                nextSvgUrl: '',
-                nextInlineSvg: svg,
-                replacingImage: false,
-                error: null,
-              }
-            : null,
-        );
-      } else {
-        const dataUrl = await new Promise<string>((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onload = () => {
-            if (typeof reader.result === 'string') resolve(reader.result);
-            else reject(new Error('Could not read image'));
-          };
-          reader.onerror = () => reject(new Error('Could not read image'));
-          reader.readAsDataURL(file);
-        });
-        setEditingTemplate((prev) =>
-          prev
-            ? {
-                ...prev,
-                previewUrl: dataUrl,
-                nextSvgUrl: dataUrl,
-                nextInlineSvg: undefined,
-                replacingImage: false,
-                error: null,
-              }
-            : null,
+  const handleRenameCustomSheet = useCallback(
+    async (sheet: ColoringSheet, nextTitle: string) => {
+      const trimmedTitle = nextTitle.trim();
+      if (!trimmedTitle || trimmedTitle === sheet.title) return;
+      const { updatedCategory } = updateSheetInCustomCategory(
+        customCategories,
+        sheet.category,
+        sheet.id,
+        { title: trimmedTitle },
+      );
+      if (updatedCategory) {
+        await onSaveCustomCategory(updatedCategory, `Renamed to "${trimmedTitle}"`);
+        setSheetInfoMenu((prev) =>
+          prev && prev.sheet.id === sheet.id
+            ? { ...prev, sheet: { ...prev.sheet, title: trimmedTitle } }
+            : prev,
         );
       }
-    } catch {
-      setEditingTemplate((prev) =>
-        prev
-          ? {
-              ...prev,
-              replacingImage: false,
-              error: 'Could not read that image file.',
-            }
-          : null,
-      );
-    }
+    },
+    [customCategories, onSaveCustomCategory],
+  );
+
+  const handleStartReplaceCustomSheetImage = useCallback((sheet: ColoringSheet) => {
+    replaceSheetTargetRef.current = sheet;
+    editTemplateFileRef.current?.click();
   }, []);
 
-  const handleSubmitEditTemplate = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editingTemplate || editingTemplate.replacingImage) return;
-    const trimmedTitle = editingTemplate.title.trim();
-    if (!trimmedTitle) {
-      setEditingTemplate((prev) => (prev ? { ...prev, error: 'Please enter a title.' } : null));
-      return;
-    }
-    const patch: {
-      title: string;
-      svgUrl?: string;
-      inlineSvg?: string;
-    } = { title: trimmedTitle };
-    if (editingTemplate.nextSvgUrl !== undefined) {
-      patch.svgUrl = editingTemplate.nextSvgUrl;
-      patch.inlineSvg = editingTemplate.nextInlineSvg;
-    }
-    const { updatedCategory } = updateSheetInCustomCategory(
-      customCategories,
-      editingTemplate.categoryId,
-      editingTemplate.sheetId,
-      patch,
-    );
-    if (updatedCategory) {
-      await onSaveCustomCategory(updatedCategory, `Updated "${trimmedTitle}"`);
-    }
-    setEditingTemplate(null);
-  };
+  const handleReplaceTemplateFile = useCallback(
+    async (e: React.ChangeEvent<HTMLInputElement>) => {
+      const file = e.target.files?.[0];
+      e.target.value = '';
+      const target = replaceSheetTargetRef.current;
+      replaceSheetTargetRef.current = null;
+      if (!file || !target) return;
+      setReplacingSheetImage(true);
+      try {
+        const { svg, suggestedColors } = await convertUploadedFileToLineArt(file);
+        const previewUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+        const { updatedCategory } = updateSheetInCustomCategory(
+          customCategories,
+          target.category,
+          target.id,
+          {
+            svgUrl: '',
+            inlineSvg: svg,
+            suggestedColors: suggestedColors.length > 0 ? suggestedColors : undefined,
+          },
+        );
+        if (updatedCategory) {
+          await onSaveCustomCategory(updatedCategory, `Updated "${target.title}"`);
+          setSheetInfoMenu((prev) =>
+            prev && prev.sheet.id === target.id
+              ? {
+                  ...prev,
+                  sheet: {
+                    ...prev.sheet,
+                    svgUrl: previewUrl,
+                    inlineSvg: svg,
+                    suggestedColors:
+                      suggestedColors.length > 0 ? suggestedColors : prev.sheet.suggestedColors,
+                  },
+                }
+              : prev,
+          );
+        }
+      } catch {
+        alert('Could not read that image file.');
+      } finally {
+        setReplacingSheetImage(false);
+      }
+    },
+    [customCategories, onSaveCustomCategory],
+  );
 
   const deletableCustomCategoryIds = useMemo(() => {
     const ids = new Set<string>();
@@ -2766,7 +2666,6 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                       }
                       onSelectSheet={handleSelectSheetWithRecency}
                       onDeleteCustomSheet={handleCardDeleteCustomSheet}
-                      onEditCustomSheet={handleStartEditCustomSheet}
                       bindDownloadHold={bindSheetDownloadHold}
                       onInfoHoverStart={handleSheetInfoHoverStart}
                       onInfoHoverEnd={scheduleInfoClose}
@@ -3237,6 +3136,21 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
           ]}
           anchor={sheetInfoMenu.anchor}
           pinned={sheetInfoMenu.pinned}
+          onPin={() => {
+            clearInfoTimers();
+            setSheetInfoMenu((prev) => (prev ? { ...prev, pinned: true } : null));
+          }}
+          onRename={
+            deletableCustomCategoryIds.has(sheetInfoMenu.sheet.category)
+              ? handleRenameCustomSheet
+              : undefined
+          }
+          onReplaceImage={
+            deletableCustomCategoryIds.has(sheetInfoMenu.sheet.category)
+              ? handleStartReplaceCustomSheetImage
+              : undefined
+          }
+          replacingImage={replacingSheetImage}
           onClose={() => {
             clearInfoTimers();
             setSheetInfoMenu(null);
@@ -3252,6 +3166,14 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
           }}
         />
       )}
+
+      <input
+        ref={editTemplateFileRef}
+        type="file"
+        accept=".svg,image/svg+xml,image/png,image/jpeg,image/webp"
+        style={{ display: 'none' }}
+        onChange={handleReplaceTemplateFile}
+      />
 
       {savedInfoMenu && (
         <ArtworkInfoPopover
@@ -3277,106 +3199,6 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
             scheduleInfoClose();
           }}
         />
-      )}
-
-      {editingTemplate && (
-        <div
-          className="category-modal-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="edit-template-title"
-          onClick={() => setEditingTemplate(null)}
-        >
-          <form
-            className="category-modal"
-            onClick={(e) => e.stopPropagation()}
-            onSubmit={handleSubmitEditTemplate}
-          >
-            <div className="category-modal-header">
-              <h2 id="edit-template-title" className="category-modal-title">
-                Edit Template
-              </h2>
-              <button
-                type="button"
-                className="ios-close-circle"
-                onClick={() => setEditingTemplate(null)}
-                aria-label="Close"
-              >
-                <X size={14} />
-              </button>
-            </div>
-
-            <div className="category-modal-body">
-              <div className="template-edit-preview">
-                <img
-                  src={editingTemplate.previewUrl}
-                  alt={editingTemplate.title || 'Template preview'}
-                  draggable={false}
-                />
-              </div>
-
-              <label className="category-modal-field">
-                <span className="category-modal-label">Title</span>
-                <input
-                  type="text"
-                  className="custom-pack-input"
-                  value={editingTemplate.title}
-                  onChange={(e) =>
-                    setEditingTemplate((prev) =>
-                      prev ? { ...prev, title: e.target.value, error: null } : null,
-                    )
-                  }
-                  placeholder="Template title"
-                  autoFocus
-                />
-              </label>
-
-              <div className="category-modal-picker">
-                <input
-                  ref={editTemplateFileRef}
-                  type="file"
-                  accept=".svg,image/svg+xml,image/png,image/jpeg,image/webp"
-                  style={{ display: 'none' }}
-                  onChange={handleReplaceTemplateFile}
-                />
-                <button
-                  type="button"
-                  className="category-modal-file-btn"
-                  disabled={editingTemplate.replacingImage}
-                  onClick={() => editTemplateFileRef.current?.click()}
-                >
-                  <ImagePlus size={16} />
-                  <span>
-                    {editingTemplate.replacingImage ? 'Loading image...' : 'Replace Image'}
-                  </span>
-                </button>
-              </div>
-
-              {editingTemplate.error && (
-                <p className="custom-pack-error" role="alert">
-                  {editingTemplate.error}
-                </p>
-              )}
-            </div>
-
-            <div className="category-modal-footer">
-              <button
-                type="button"
-                className="icon-btn"
-                onClick={() => setEditingTemplate(null)}
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                className="custom-pack-submit"
-                disabled={editingTemplate.replacingImage || !editingTemplate.title.trim()}
-              >
-                Save
-              </button>
-            </div>
-          </form>
-        </div>
       )}
 
       {creatorOpen && (
