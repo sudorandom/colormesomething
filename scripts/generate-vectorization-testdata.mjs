@@ -34,9 +34,19 @@ const CASE_NOTES = {
   'photo-golden-retriever': 'Outdoor pet portrait with sunlit fur texture, grass bokeh, and dark eyes/nose.',
   'photo-tabby-cat': 'Close-up tabby cat with fine whiskers, striped coat markings, and soft depth-of-field.',
   'photo-portrait-artist': 'Natural window-light human portrait with soft skin tones, glasses, and knit sweater.',
+  'photo-child-blowing-bubbles': 'Candid outdoor kid portrait with curly hair, iridescent soap bubbles, and park bokeh.',
+  'photo-black-cat-sofa': 'Dark-on-dark stress test: jet-black cat on a charcoal velvet sofa with bright green eyes.',
+  'photo-white-samoyed-snow': 'White-on-white stress test: fluffy white Samoyed dog sitting in bright snow.',
   'photo-sunflower-macro': 'Botanical macro with layered yellow petals, textured seed center, and green leaves.',
   'photo-lighthouse-coast': 'Coastal landscape combining crisp striped architecture with rocks, surf, and clouds.',
   'photo-vintage-locomotive': 'Dark metallic steam locomotive testing shadow lift on black iron wheels and rods.',
+  'photo-vintage-beetle-street': 'Glossy pastel VW Beetle on cobblestones testing paint reflections vs body contours.',
+  'photo-coral-reef-clownfish': 'Underwater clownfish in sea anemone testing hazy lighting and isoluminant hues.',
+  'photo-mountain-lake-reflection': 'Wide alpine lake landscape with wooden rowboat, mountain peaks, and water reflections.',
+  'photo-autumn-owl-branch': 'Camouflaged brown owl perched against rough tree bark and autumn leaves.',
+  'photo-family-bicycle-park': 'Vintage bicycle with thin wheel spokes and flower basket against a textured brick wall.',
+  'photo-fresh-fruit-bowl': 'Smooth curved fruit bowl (apples, bananas, grapes, orange) on textured linen.',
+  'photo-stained-glass-window': 'Backlit cathedral rose stained-glass window with thick dark lead lines and vivid glass.',
   'photo-cupcakes-table': 'Still-life photo with subtle pastel frosting folds, sprinkles, and wood table grain.',
   'photo-tropical-parrot': 'High-saturation scarlet macaw testing isoluminant color boundaries and foliage.',
   'photo-monarch-butterfly': 'Macro butterfly with fine dark wing veins and bright spots on a purple flower.',
@@ -45,10 +55,18 @@ const CASE_NOTES = {
   'drawing-bw-shadowed-paper': 'B&W line drawing on warm paper with heavy diagonal lighting shadow and grain.',
   'drawing-pencil-sketch-shadowed': 'Phone photo of a graphite pencil drawing on warm paper with a dark diagonal shadow.',
   'drawing-pen-sketch-notebook': 'Phone photo of a black fineliner drawing on textured off-white paper in dim light.',
+  'drawing-crayon-kid-house': 'Overhead photo of a child wax-crayon drawing (house, rainbow, sun, family) on white paper.',
+  'drawing-colored-pencil-dragon': 'Layered colored-pencil drawing of a green dragon with scales and soft shading (no black ink).',
+  'drawing-faint-pencil-portrait': 'Very light HB graphite pencil sketch of a horse head on rumpled paper in cool light.',
+  'drawing-marker-doodle-page': 'Felt-tip marker doodles (robots, rockets, planets) drawn over faint blue lined notebook paper.',
   'illustration-watercolor-treehouse': 'Detailed watercolor-and-ink storybook illustration with soft washes and foliage.',
   'illustration-anime-mecha': 'Detailed colored anime illustration with dark metallic armor, glowing visor, and pipes.',
   'illustration-folk-mandala': 'Intricate colored folk-art floral mandala with dense motifs and color-on-color edges.',
+  'illustration-pixel-art-castle': 'Crisp retro 16-bit pixel art scene with castle, knight, clouds, and blocky terrain.',
+  'illustration-oil-painting-sailboat': 'Thick impasto oil painting of colorful harbor sailboats with heavy brushstroke texture.',
+  'illustration-botanical-poster': 'Vintage scientific botanical plate with shaded mushrooms, ferns, beetles, and fine hatching.',
   'render-plush-dinosaur': 'Softly lit 3D studio render of a fuzzy pastel plush toy with low-contrast shading.',
+  'render-lego-spaceship': 'Glossy interlocking plastic brick spaceship toy on white backdrop with specular studs.',
 };
 
 function classifyCategory(name) {
@@ -444,26 +462,58 @@ function buildHtmlGallery(items) {
     overflow: hidden;
     background: #fff;
     user-select: none;
+    touch-action: none;
+    cursor: ew-resize;
   }
   .slider-wrap img.base {
     width: 100%;
+    height: auto;
     display: block;
+    pointer-events: none;
   }
   .slider-wrap .overlay {
     position: absolute;
     inset: 0;
-    overflow: hidden;
-    border-right: 2px solid var(--accent);
+    clip-path: inset(0 50% 0 0);
+    pointer-events: none;
   }
   .slider-wrap .overlay img {
     width: 100%;
     height: 100%;
-    object-fit: cover;
     display: block;
+  }
+  .slider-wrap .slider-divider {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 50%;
+    width: 2px;
+    background: var(--accent);
+    transform: translateX(-1px);
+    pointer-events: none;
+  }
+  .slider-wrap .slider-handle {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 28px;
+    height: 28px;
+    border-radius: 999px;
+    background: var(--accent);
+    color: #fff;
+    font-size: 13px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transform: translate(-50%, -50%);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
   }
   .slider-range {
     width: 100%;
-    margin: 10px 0 0;
+    max-width: 780px;
+    margin: 10px auto 0;
+    display: block;
   }
   #lightbox {
     position: fixed;
@@ -574,14 +624,37 @@ function render() {
       wrap.innerHTML =
         '<div class="slider-wrap">' +
           '<img class="base" src="' + it.outputSvgRel + '" alt="New SVG" />' +
-          '<div class="overlay" style="width:50%"><img src="' + it.inputRel + '" alt="Original" /></div>' +
+          '<div class="overlay"><img src="' + it.inputRel + '" alt="Original" /></div>' +
+          '<div class="slider-divider"><div class="slider-handle">&#8596;</div></div>' +
         '</div>' +
         '<input class="slider-range" type="range" min="0" max="100" value="50" />';
+      const sliderBox = wrap.querySelector('.slider-wrap');
       const overlay = wrap.querySelector('.overlay');
+      const divider = wrap.querySelector('.slider-divider');
       const range = wrap.querySelector('.slider-range');
-      range.addEventListener('input', () => {
-        overlay.style.width = range.value + '%';
+      const setSplit = (pct) => {
+        const clamped = Math.max(0, Math.min(100, pct));
+        overlay.style.clipPath = 'inset(0 ' + (100 - clamped) + '% 0 0)';
+        divider.style.left = clamped + '%';
+        range.value = String(Math.round(clamped));
+      };
+      range.addEventListener('input', () => setSplit(Number(range.value)));
+      let dragging = false;
+      const updateFromPointer = (ev) => {
+        const rect = sliderBox.getBoundingClientRect();
+        if (rect.width <= 0) return;
+        setSplit(((ev.clientX - rect.left) / rect.width) * 100);
+      };
+      sliderBox.addEventListener('pointerdown', (ev) => {
+        dragging = true;
+        sliderBox.setPointerCapture(ev.pointerId);
+        updateFromPointer(ev);
       });
+      sliderBox.addEventListener('pointermove', (ev) => {
+        if (dragging) updateFromPointer(ev);
+      });
+      sliderBox.addEventListener('pointerup', () => { dragging = false; });
+      sliderBox.addEventListener('pointercancel', () => { dragging = false; });
       panels.appendChild(wrap);
     } else {
       panels.className = 'panels mode-' + activeMode;

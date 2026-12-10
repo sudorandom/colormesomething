@@ -37,7 +37,7 @@ All nonsensical fixtures have hazard-striped PNG thumbnails, a `nonsensical-` fi
 
 ## Photo & Drawing Vectorization Suite (`testdata/vectorization/`)
 
-18 real-world visual test cases for evaluating coloring-page edge extraction and SVG vectorization across photographs, human/pet portraits, macro nature shots, architecture, shadowed paper sketches, detailed illustrations, and soft 3D renders.
+36 real-world visual test cases for evaluating coloring-page edge extraction and SVG vectorization across photographs, human/pet portraits, dark-on-dark and white-on-white lighting, macro nature shots, architecture, shadowed paper sketches, kids' crayon/marker drawings, detailed illustrations, and 3D renders.
 
 Open the interactive side-by-side review gallery directly in any browser:
 
@@ -53,11 +53,11 @@ pnpm run generate:vectorization-testdata
 
 ### Directory Layout
 
-- `inputs/`: 18 source test images (drag any file directly onto the app canvas or import it on **Pages**).
+- `inputs/`: 36 source test images (drag any file directly onto the **Pages** tab to create a reusable template, or onto the canvas to open it).
 - `outputs/`: Current pipeline SVG outputs (`extractPerceptualLineArtMask` + `vectorizeBinaryMaskToSvg`, or `vectorizeBwRgbaToSvg` for B&W scans and shadowed paper drawings).
 - `outputs-legacy/`: Pre-upgrade RGB Sobel (`138/68`) baseline SVGs for direct A/B inspection.
 - `comparisons/`: 3-panel JPEG strips (`Original | Legacy Baseline | Current Pipeline`) for quick Finder/QuickLook inspection.
-- `index.html`: Self-contained gallery with category filters, 3-up / 2-up / Swipe Compare / SVG-only view modes, palette swatches, timings, and click-to-zoom lightbox.
+- `index.html`: Self-contained gallery with category filters, 3-up / 2-up / draggable Swipe Compare / SVG-only view modes, palette swatches, timings, and click-to-zoom lightbox.
 
 ### Included Cases
 
@@ -65,10 +65,20 @@ pnpm run generate:vectorization-testdata
 | --- | --- | --- | --- |
 | `photo-golden-retriever` | Photo | Perceptual Lab | Sunlit fur texture, bokeh grass, dark eyes and nose |
 | `photo-tabby-cat` | Photo | Perceptual Lab | Close-up whiskers, striped fur, eyes, nose, and mouth |
-| `photo-portrait-artist` | Photo | Perceptual Lab | Human portrait with soft skin shading, glasses, hair, and knit sweater |
+| `photo-black-cat-sofa` | Photo | Perceptual Lab | Dark-on-dark shadow lift: black cat on dark charcoal velvet sofa |
+| `photo-white-samoyed-snow` | Photo | Perceptual Lab | White-on-white stress test: fluffy white dog in bright snow with dark pines |
+| `photo-portrait-artist` | Photo | Perceptual Lab | Adult portrait with soft skin shading, glasses, hair, and knit sweater |
+| `photo-child-blowing-bubbles` | Photo | Perceptual Lab | Candid kid portrait outdoors with curly hair and translucent soap bubbles |
 | `photo-sunflower-macro` | Photo | Perceptual Lab | Layered petals, textured dark seed head, and green leaves |
 | `photo-lighthouse-coast` | Photo | Perceptual Lab | Striped coastal architecture, rocky cliffs, surf, and clouds |
 | `photo-vintage-locomotive` | Photo | Perceptual Lab | Shadow lift on black iron boiler, spoked wheels, and connecting rods |
+| `photo-vintage-beetle-street` | Photo | Perceptual Lab | Glossy mint VW Beetle paint reflections vs crisp car body contours |
+| `photo-coral-reef-clownfish` | Photo | Perceptual Lab | Underwater haze, swaying sea anemone tentacles, and vivid orange stripes |
+| `photo-mountain-lake-reflection` | Photo | Perceptual Lab | Wide alpine peaks, wooden rowboat planks, and calm lake reflections |
+| `photo-autumn-owl-branch` | Photo | Perceptual Lab | Extreme natural camouflage: brown barred owl against oak bark |
+| `photo-family-bicycle-park` | Photo | Perceptual Lab | Thin bicycle wheel spokes and flower basket against textured red brick |
+| `photo-fresh-fruit-bowl` | Photo | Perceptual Lab | Smooth curved fruit shading (apples, bananas, grapes, orange) on linen |
+| `photo-stained-glass-window` | Photo | Perceptual Lab | Backlit cathedral rose window with thick dark lead lines and stone arches |
 | `photo-cupcakes-table` | Photo | Perceptual Lab | Low-contrast pastel frosting folds, sprinkles, and wood grain |
 | `photo-tropical-parrot` | Photo | Perceptual Lab | Isoluminant saturated red/yellow/blue feathers against jungle bokeh |
 | `photo-monarch-butterfly` | Photo | Perceptual Lab | Thin dark wing veins, white wing spots, and flower petals |
@@ -77,7 +87,15 @@ pnpm run generate:vectorization-testdata
 | `drawing-bw-shadowed-paper` | Sketch | Paper-Normalized B&W | B&W line drawing on warm paper with heavy diagonal shadow and grain |
 | `drawing-pencil-sketch-shadowed` | Sketch | Perceptual Lab | Phone photo of graphite fox/mushroom sketch with dark diagonal shadow |
 | `drawing-pen-sketch-notebook` | Sketch | Perceptual Lab | Phone photo of fineliner sailing ship in open sketchbook under dim light |
+| `drawing-crayon-kid-house` | Sketch | Perceptual Lab | Overhead photo of child's wax crayon drawing on white paper |
+| `drawing-colored-pencil-dragon` | Sketch | Perceptual Lab | Layered colored-pencil green dragon without black ink outlines |
+| `drawing-faint-pencil-portrait` | Sketch | Perceptual Lab | Very faint HB graphite horse sketch on rumpled paper in cool light |
+| `drawing-marker-doodle-page` | Sketch | Perceptual Lab | Colorful felt-tip marker doodles over pale-blue ruled notebook lines |
 | `illustration-watercolor-treehouse` | Illustration | Perceptual Lab | Soft watercolor washes, ink lines, rope bridge, and canopy foliage |
 | `illustration-anime-mecha` | Illustration | Perceptual Lab | Dark metallic armor, glowing visor, hair, and sci-fi cockpit pipes |
 | `illustration-folk-mandala` | Illustration | Perceptual Lab | Dense symmetrical folk motifs on dark navy background |
+| `illustration-pixel-art-castle` | Illustration | Perceptual Lab | Crisp 16-bit retro pixel art castle, knight, clouds, and hills |
+| `illustration-oil-painting-sailboat` | Illustration | Perceptual Lab | Thick impasto oil painting harbor with heavy brushstroke texture |
+| `illustration-botanical-poster` | Illustration | Perceptual Lab | Vintage natural history plate with mushrooms, ferns, beetles, and labels |
 | `render-plush-dinosaur` | 3D Render | Perceptual Lab | Ultra-low-contrast pastel sage plush toy on pale gray cyclorama |
+| `render-lego-spaceship` | 3D Render | Perceptual Lab | Glossy interlocking plastic brick spaceship with repeating studs |

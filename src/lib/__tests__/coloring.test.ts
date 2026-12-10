@@ -5219,7 +5219,7 @@ describe('Compact stroke compression, delta packing, and legacy PNG compatibilit
       comparisonRel: string;
       svgBytes: number;
     }>;
-    expect(manifest.length).toBeGreaterThanOrEqual(16);
+    expect(manifest.length).toBeGreaterThanOrEqual(36);
     for (const entry of manifest) {
       expect(fs.existsSync(path.join(vecDir, entry.inputRel))).toBe(true);
       expect(fs.existsSync(path.join(vecDir, entry.outputSvgRel))).toBe(true);
