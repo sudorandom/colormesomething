@@ -50,6 +50,7 @@ import {
   slugifyCategoryId,
   updateSheetInCustomCategory,
   type CustomCategory,
+  type CustomCategorySheet,
 } from '../lib/customPacks';
 import { convertUploadedFileToSvg, prepareLineArt } from '../lib/lineArt';
 import { extractArtworkFromPng, isPngBytes } from '../lib/pngArtwork';
@@ -1401,7 +1402,6 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
   onDownloadSaved,
   onRenameSaved,
   onDeleteSaved,
-  onUploadCustomSheet,
   onSaveCustomCategory,
   onDeleteCustomCategory,
   onExportArchive,
@@ -2019,24 +2019,74 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
   }, [tab, sheetsBodyEl, savedBodyEl, creatorOpen]);
 
   const handleSheetUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+    const picked = Array.from(e.target.files ?? []);
     e.target.value = '';
-    if (!file) return;
+    if (picked.length === 0) return;
     setUploading(true);
     try {
-      const bytes = new Uint8Array(await file.arrayBuffer());
-      if (isPngBytes(bytes)) {
-        const embedded = await extractArtworkFromPng(bytes);
-        if (embedded) {
-          onImportArchive(file);
-          return;
+      const targetCustom =
+        activeCustomCategory && !activeCustomCategory.sourceUrl
+          ? activeCustomCategory
+          : (customCategories.find((cat) => cat.id === CUSTOM_TEMPLATES_CATEGORY_ID) ?? {
+              id: CUSTOM_TEMPLATES_CATEGORY_ID,
+              label: CUSTOM_TEMPLATES_CATEGORY_LABEL,
+              createdAtMs: 0,
+              updatedAtMs: 0,
+              sheets: [],
+            });
+      const addedSheets: CustomCategorySheet[] = [];
+      const plainFiles: File[] = [];
+
+      for (let i = 0; i < picked.length; i += 1) {
+        const file = picked[i];
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        if (isPngBytes(bytes)) {
+          const embedded = await extractArtworkFromPng(bytes);
+          if (embedded?.customSheetSvg) {
+            const title =
+              embedded.sheetTitle?.trim() ||
+              file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim() ||
+              'Custom Page';
+            addedSheets.push({
+              id: `${targetCustom.id}:tpl-${Date.now().toString(36)}-${i}`,
+              title,
+              difficulty: 'medium',
+              svgUrl: '',
+              inlineSvg: embedded.customSheetSvg,
+              suggestedColors:
+                embedded.paletteColors.length >= 2
+                  ? [...embedded.paletteColors].slice(0, 6)
+                  : undefined,
+            });
+            continue;
+          }
         }
+        plainFiles.push(file);
       }
-      const svg = await convertUploadedFileToSvg(file);
-      const cleanName = file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim() || 'Custom Page';
-      onUploadCustomSheet(cleanName, svg);
+
+      if (plainFiles.length > 0) {
+        const converted = await buildSheetsFromFiles(targetCustom.id, plainFiles);
+        addedSheets.push(...converted);
+      }
+
+      if (addedSheets.length === 0) return;
+      const now = Date.now();
+      const updated: CustomCategory = {
+        ...targetCustom,
+        createdAtMs: targetCustom.createdAtMs || now,
+        updatedAtMs: now,
+        sheets: [...addedSheets, ...targetCustom.sheets],
+      };
+      const toastMsg =
+        addedSheets.length === 1
+          ? `Added "${addedSheets[0].title}" to ${updated.label}`
+          : `Added ${addedSheets.length} templates to ${updated.label}`;
+      await onSaveCustomCategory(updated, toastMsg);
+      if (category !== updated.id) {
+        setCategory(updated.id);
+      }
     } catch {
-      alert('Could not read that image file. Try a PNG, JPG, or SVG coloring page.');
+      alert('Could not read that image file. Try a PNG, JPG, WebP, or SVG coloring page.');
     } finally {
       setUploading(false);
     }
@@ -2417,21 +2467,22 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
           )}
 
           <div className="gallery-header-right">
-            {tab === 'sheets' && (
+            <button
+              type="button"
+              className="icon-btn gallery-blank-btn"
+              onClick={onStartBlankPage}
+              title="Start a blank drawing page (draw anything)"
+              aria-label="Blank Page"
+            >
+              <FilePlus2 size={15} />
+              <span>Blank Page</span>
+            </button>
+            {tab === 'sheets' ? (
               <>
-                <button
-                  type="button"
-                  className="icon-btn gallery-blank-btn"
-                  onClick={onStartBlankPage}
-                  title="Start a blank drawing page (draw anything)"
-                  aria-label="Blank Page"
-                >
-                  <FilePlus2 size={15} />
-                  <span>Blank Page</span>
-                </button>
                 <input
                   ref={sheetFileRef}
                   type="file"
+                  multiple
                   accept=".svg,image/svg+xml,image/png,image/jpeg,image/webp"
                   style={{ display: 'none' }}
                   onChange={handleSheetUpload}
@@ -2441,11 +2492,35 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                   className="icon-btn gallery-import-btn"
                   disabled={uploading}
                   onClick={() => sheetFileRef.current?.click()}
-                  title="Import an image from your device"
-                  aria-label="Import image"
+                  title="Import coloring page templates into My Pages"
+                  aria-label="Import templates"
                 >
-                  <ImagePlus size={15} />
-                  <span>{uploading ? 'Opening...' : 'Import'}</span>
+                  <Upload size={15} />
+                  <span>{uploading ? 'Importing...' : 'Import'}</span>
+                </button>
+              </>
+            ) : (
+              <>
+                <input
+                  ref={archiveFileRef}
+                  type="file"
+                  accept=".zip,application/zip,.png,image/png,.json,.gz,.json.gz,.pb,.bin,application/json,application/gzip,application/x-gzip,application/octet-stream"
+                  style={{ display: 'none' }}
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    e.target.value = '';
+                    if (f) onImportArchive(f);
+                  }}
+                />
+                <button
+                  type="button"
+                  className="icon-btn gallery-import-btn"
+                  onClick={() => archiveFileRef.current?.click()}
+                  title="Import saved drawings or backup (.zip, .png)"
+                  aria-label="Import drawings"
+                >
+                  <Upload size={15} />
+                  <span>Import</span>
                 </button>
               </>
             )}
@@ -2842,25 +2917,6 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                     <span>Collage</span>
                   </button>
                 </div>
-                <input
-                  ref={archiveFileRef}
-                  type="file"
-                  accept=".zip,application/zip,.png,image/png,.json,.gz,.json.gz,.pb,.bin,application/json,application/gzip,application/x-gzip,application/octet-stream"
-                  style={{ display: 'none' }}
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    e.target.value = '';
-                    if (f) onImportArchive(f);
-                  }}
-                />
-                <button
-                  type="button"
-                  className="icon-btn"
-                  onClick={() => archiveFileRef.current?.click()}
-                >
-                  <Upload size={16} />
-                  <span>Import</span>
-                </button>
                 <button
                   type="button"
                   className="icon-btn"

@@ -4823,9 +4823,14 @@ describe('Compact stroke compression, delta packing, and legacy PNG compatibilit
       onClose: noop,
     };
 
-    // 1. Web: no storageLocation -> standard text, no native folder pill or banners
+    // 1. Web: no storageLocation -> standard text, no native folder pill or banners, consistent header actions
     const webHtml = renderToStaticMarkup(React.createElement(GalleryModal, baseProps));
     expect(webHtml).toContain('Saved on this device.');
+    expect(webHtml).toContain('gallery-blank-btn');
+    expect(webHtml).toContain('gallery-import-btn');
+    expect(webHtml.indexOf('gallery-blank-btn')).toBeLessThan(
+      webHtml.indexOf('gallery-import-btn'),
+    );
     expect(webHtml).not.toContain('storage-folder-pill');
     expect(webHtml).not.toContain('storage-banner');
 
