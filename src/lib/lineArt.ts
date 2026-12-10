@@ -1,5 +1,14 @@
 import type { CardCropPreset } from '../types/sheets';
 import {
+  decodeHeicToPngBlob,
+  decodePsdToCanvas,
+  detectImportFormat,
+  extractArtArchivePreviewBlob,
+  isHeicBytes,
+  readFileHeaderBytes,
+  renderPdfPagesToCanvases,
+} from './importFormats';
+import {
   createImportAbortError,
   isImportAbortError,
   vectorizeRasterOffMainThread,
@@ -1697,7 +1706,7 @@ export function despeckleLineArtMask(
  * into a crisp black-and-white coloring page wrapped in an inline SVG, plus extracted palette colors.
  */
 async function convertRasterImageToLineArtSvg(
-  img: HTMLImageElement,
+  img: HTMLImageElement | HTMLCanvasElement,
   cropRect?: { left: number; top: number; right: number; bottom: number },
   onStage?: (stage: VectorizeStage) => void,
   signal?: AbortSignal,
@@ -1706,8 +1715,8 @@ async function convertRasterImageToLineArtSvg(
   suggestedColors: string[];
 }> {
   if (signal?.aborted) throw createImportAbortError();
-  const fullW = Math.max(1, img.naturalWidth || 800);
-  const fullH = Math.max(1, img.naturalHeight || 800);
+  const fullW = Math.max(1, ('naturalWidth' in img ? img.naturalWidth : img.width) || 800);
+  const fullH = Math.max(1, ('naturalHeight' in img ? img.naturalHeight : img.height) || 800);
   const sx = cropRect ? Math.round(fullW * cropRect.left) : 0;
   const sy = cropRect ? Math.round(fullH * cropRect.top) : 0;
   const sw = cropRect ? Math.max(1, Math.round(fullW * (cropRect.right - cropRect.left))) : fullW;
@@ -1887,32 +1896,27 @@ export function fetchRemoteSheetAsLineArt(
 }
 
 /**
- * Converts an uploaded local file (SVG, PNG, JPEG, or WebP) into a clean inline SVG
- * coloring sheet and extracts a suggested color palette when the source is colored.
+ * Converts a pre-rendered HTMLCanvasElement (such as a rendered PDF page or decoded PSD)
+ * directly into a clean inline SVG coloring sheet + extracted color palette.
  */
-export async function convertUploadedFileToLineArt(
-  file: File,
+export async function convertCanvasToLineArt(
+  canvas: HTMLCanvasElement,
   options?: { onStage?: (stage: VectorizeStage) => void; signal?: AbortSignal },
 ): Promise<{
   svg: string;
   suggestedColors: string[];
 }> {
-  if (options?.signal?.aborted) throw createImportAbortError();
-  if (file.type === 'image/svg+xml' || file.name.toLowerCase().endsWith('.svg')) {
-    options?.onStage?.('vectorizing');
-    const rawSvg = await file.text();
-    if (options?.signal?.aborted) throw createImportAbortError();
-    const { svg, suggestedColors } = convertColoredSvgToLineArt(rawSvg);
-    return { svg, suggestedColors };
-  }
+  return convertRasterImageToLineArtSvg(canvas, undefined, options?.onStage, options?.signal);
+}
 
-  options?.onStage?.('analyzing');
+async function decodeBlobToImage(blob: Blob, signal?: AbortSignal): Promise<HTMLImageElement> {
+  if (signal?.aborted) throw createImportAbortError();
   if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
-    const objectUrl = URL.createObjectURL(file);
+    const objectUrl = URL.createObjectURL(blob);
     try {
       const img = await loadImage(objectUrl);
-      if (options?.signal?.aborted) throw createImportAbortError();
-      return await convertRasterImageToLineArtSvg(img, undefined, options?.onStage, options?.signal);
+      if (signal?.aborted) throw createImportAbortError();
+      return img;
     } catch (err) {
       if (isImportAbortError(err)) throw err;
       // Fall back to FileReader data URL when WKWebView/Safari rejects blob: decoding
@@ -1921,7 +1925,7 @@ export async function convertUploadedFileToLineArt(
     }
   }
 
-  if (options?.signal?.aborted) throw createImportAbortError();
+  if (signal?.aborted) throw createImportAbortError();
   const dataUrl = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     const onAbort = () => {
@@ -1932,21 +1936,137 @@ export async function convertUploadedFileToLineArt(
       }
       reject(createImportAbortError());
     };
-    options?.signal?.addEventListener('abort', onAbort, { once: true });
+    signal?.addEventListener('abort', onAbort, { once: true });
     reader.onload = () => {
-      options?.signal?.removeEventListener('abort', onAbort);
+      signal?.removeEventListener('abort', onAbort);
       resolve(String(reader.result));
     };
     reader.onerror = () => {
-      options?.signal?.removeEventListener('abort', onAbort);
+      signal?.removeEventListener('abort', onAbort);
       reject(new Error('Could not read file'));
     };
-    reader.readAsDataURL(file);
+    reader.readAsDataURL(blob);
   });
 
+  if (signal?.aborted) throw createImportAbortError();
+  return loadImage(dataUrl);
+}
+
+/**
+ * Converts an uploaded local file (SVG, PNG, JPEG, WebP, HEIC/HEIF, PDF/AI, PSD,
+ * Procreate, Krita, or OpenRaster) into a clean inline SVG coloring sheet and extracts
+ * a suggested color palette when the source is colored.
+ */
+export async function convertUploadedFileToLineArt(
+  file: File,
+  options?: { onStage?: (stage: VectorizeStage) => void; signal?: AbortSignal },
+): Promise<{
+  svg: string;
+  suggestedColors: string[];
+}> {
   if (options?.signal?.aborted) throw createImportAbortError();
-  const img = await loadImage(dataUrl);
-  return await convertRasterImageToLineArtSvg(img, undefined, options?.onStage, options?.signal);
+  const header = await readFileHeaderBytes(file, 64);
+  if (options?.signal?.aborted) throw createImportAbortError();
+  const format = detectImportFormat(file, header);
+
+  if (format === 'svg') {
+    options?.onStage?.('vectorizing');
+    const rawSvg = await file.text();
+    if (options?.signal?.aborted) throw createImportAbortError();
+    const { svg, suggestedColors } = convertColoredSvgToLineArt(rawSvg);
+    return { svg, suggestedColors };
+  }
+
+  options?.onStage?.('analyzing');
+
+  if (format === 'procreate' || format === 'kra' || format === 'ora') {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    if (options?.signal?.aborted) throw createImportAbortError();
+    const previewBlob = await extractArtArchivePreviewBlob(bytes, format);
+    if (options?.signal?.aborted) throw createImportAbortError();
+    const img = await decodeBlobToImage(previewBlob, options?.signal);
+    return convertRasterImageToLineArtSvg(img, undefined, options?.onStage, options?.signal);
+  }
+
+  if (format === 'psd') {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    if (options?.signal?.aborted) throw createImportAbortError();
+    const canvas = await decodePsdToCanvas(bytes);
+    try {
+      if (options?.signal?.aborted) throw createImportAbortError();
+      return await convertRasterImageToLineArtSvg(canvas, undefined, options?.onStage, options?.signal);
+    } finally {
+      canvas.width = 0;
+      canvas.height = 0;
+    }
+  }
+
+  if (format === 'pdf') {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    if (options?.signal?.aborted) throw createImportAbortError();
+    const pages = await renderPdfPagesToCanvases(bytes, {
+      maxPages: 1,
+      signal: options?.signal,
+    });
+    if (pages.length === 0) {
+      throw new Error('This PDF has no renderable pages.');
+    }
+    const pageCanvas = pages[0].canvas;
+    try {
+      if (options?.signal?.aborted) throw createImportAbortError();
+      return await convertRasterImageToLineArtSvg(
+        pageCanvas,
+        undefined,
+        options?.onStage,
+        options?.signal,
+      );
+    } finally {
+      pageCanvas.width = 0;
+      pageCanvas.height = 0;
+    }
+  }
+
+  if (format === 'heic') {
+    try {
+      const nativeImg = await decodeBlobToImage(file, options?.signal);
+      return await convertRasterImageToLineArtSvg(
+        nativeImg,
+        undefined,
+        options?.onStage,
+        options?.signal,
+      );
+    } catch (err) {
+      if (isImportAbortError(err)) throw err;
+      const pngBlob = await decodeHeicToPngBlob(file);
+      if (options?.signal?.aborted) throw createImportAbortError();
+      const decodedImg = await decodeBlobToImage(pngBlob, options?.signal);
+      return await convertRasterImageToLineArtSvg(
+        decodedImg,
+        undefined,
+        options?.onStage,
+        options?.signal,
+      );
+    }
+  }
+
+  try {
+    const img = await decodeBlobToImage(file, options?.signal);
+    return await convertRasterImageToLineArtSvg(img, undefined, options?.onStage, options?.signal);
+  } catch (err) {
+    if (isImportAbortError(err)) throw err;
+    if (isHeicBytes(header)) {
+      const pngBlob = await decodeHeicToPngBlob(file);
+      if (options?.signal?.aborted) throw createImportAbortError();
+      const decodedImg = await decodeBlobToImage(pngBlob, options?.signal);
+      return await convertRasterImageToLineArtSvg(
+        decodedImg,
+        undefined,
+        options?.onStage,
+        options?.signal,
+      );
+    }
+    throw err;
+  }
 }
 
 /**

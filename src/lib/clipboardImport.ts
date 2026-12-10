@@ -14,6 +14,21 @@ function extensionForImageMime(mime: string): string {
   if (lower === 'image/webp') return 'webp';
   if (lower === 'image/svg+xml') return 'svg';
   if (lower === 'image/gif') return 'gif';
+  if (lower === 'image/bmp') return 'bmp';
+  if (lower === 'image/avif') return 'avif';
+  if (lower === 'image/heic' || lower === 'image/heic-sequence') return 'heic';
+  if (lower === 'image/heif' || lower === 'image/heif-sequence') return 'heif';
+  if (
+    lower === 'image/vnd.adobe.photoshop' ||
+    lower === 'application/photoshop' ||
+    lower === 'application/x-photoshop'
+  ) {
+    return 'psd';
+  }
+  if (lower === 'image/openraster') return 'ora';
+  if (lower === 'application/x-krita') return 'kra';
+  if (lower === 'application/pdf') return 'pdf';
+  if (lower === 'application/illustrator' || lower === 'application/postscript') return 'ai';
   return 'png';
 }
 
@@ -71,11 +86,23 @@ export interface ClipboardDataLike {
   getData?: (format: string) => string;
 }
 
+const IMPORTABLE_DRAG_MIME_TYPES = new Set([
+  'application/pdf',
+  'application/postscript',
+  'application/illustrator',
+  'application/photoshop',
+  'application/x-photoshop',
+  'image/vnd.adobe.photoshop',
+  'application/x-krita',
+  'image/openraster',
+]);
+
 /**
  * Determines whether a dragenter / dragover DataTransfer may carry an importable image,
- * SVG, or backup file. On iPadOS Safari and WKWebView, dragging from Photos or Safari
- * frequently omits `'Files'` during dragover (exposing `image/*`, `text/html`, `text/uri-list`,
- * or even an empty `types` list until `drop`), so we accept all of those.
+ * SVG, PDF, PSD, Procreate/Krita/OpenRaster file, or backup file. On iPadOS Safari and
+ * WKWebView, dragging from Photos or Safari frequently omits `'Files'` during dragover
+ * (exposing `image/*`, `text/html`, `text/uri-list`, or even an empty `types` list until
+ * `drop`), so we accept all of those.
  */
 export function isLikelyImportableDrag(data: ClipboardDataLike | null | undefined): boolean {
   if (!data) return false;
@@ -83,7 +110,12 @@ export function isLikelyImportableDrag(data: ClipboardDataLike | null | undefine
   if (data.items && data.items.length > 0) {
     for (let i = 0; i < data.items.length; i++) {
       const item = data.items[i];
-      if (item.kind === 'file' || item.type.startsWith('image/')) {
+      const lowerType = (item.type || '').toLowerCase();
+      if (
+        item.kind === 'file' ||
+        lowerType.startsWith('image/') ||
+        IMPORTABLE_DRAG_MIME_TYPES.has(lowerType)
+      ) {
         return true;
       }
     }
@@ -104,6 +136,7 @@ export function isLikelyImportableDrag(data: ClipboardDataLike | null | undefine
     return (
       lower === 'files' ||
       lower.startsWith('image/') ||
+      IMPORTABLE_DRAG_MIME_TYPES.has(lower) ||
       lower === 'text/html' ||
       lower === 'text/uri-list' ||
       lower === 'public.image' ||
@@ -111,7 +144,9 @@ export function isLikelyImportableDrag(data: ClipboardDataLike | null | undefine
       lower === 'public.jpeg' ||
       lower === 'public.heic' ||
       lower === 'public.svg-image' ||
-      lower === 'public.file-url'
+      lower === 'public.file-url' ||
+      lower === 'com.adobe.pdf' ||
+      lower === 'com.adobe.photoshop-image'
     );
   });
 }
@@ -140,7 +175,7 @@ export function extractImageUrlFromTransfer(
       .map((l) => l.trim())
       .filter((l) => l.length > 0 && !l.startsWith('#'));
     for (const line of lines) {
-      if (/^https?:\/\/.+\.(png|jpe?g|webp|svg|gif|heic)(\?.*)?$/i.test(line)) {
+      if (/^https?:\/\/.+\.(png|jpe?g|webp|svg|gif|bmp|avif|heic|heif)(\?.*)?$/i.test(line)) {
         return line;
       }
     }
@@ -169,7 +204,17 @@ export function fileFromNativeDropPayload(payload: NativeDropPayload | null | un
       bytes[i] = binary.charCodeAt(i);
     }
     const mime = (payload.mimeType || 'image/png').trim() || 'image/png';
-    const ext = mime.startsWith('image/') ? extensionForImageMime(mime) : 'bin';
+    const lowerMime = mime.toLowerCase();
+    const ext =
+      lowerMime.startsWith('image/') ||
+      lowerMime === 'application/pdf' ||
+      lowerMime === 'application/illustrator' ||
+      lowerMime === 'application/postscript' ||
+      lowerMime === 'application/photoshop' ||
+      lowerMime === 'application/x-photoshop' ||
+      lowerMime === 'application/x-krita'
+        ? extensionForImageMime(lowerMime)
+        : 'bin';
     const filename = (payload.filename || '').trim() || `dropped-image.${ext}`;
     return new File([bytes], filename, { type: mime });
   } catch {

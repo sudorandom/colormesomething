@@ -72,6 +72,8 @@
 				<string>public.heic</string>
 				<string>org.webmproject.webp</string>
 				<string>com.compuserve.gif</string>
+				<string>com.adobe.pdf</string>
+				<string>com.adobe.photoshop-image</string>
 			</array>
 		</dict>
 		<dict>

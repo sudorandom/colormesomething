@@ -79,6 +79,19 @@ import {
   getBoundaryCellLabels,
 } from '../floodFill';
 import {
+  ALL_APP_IMPORT_ACCEPT,
+  decodePsdToCanvas,
+  detectImportFormat,
+  extractArtArchivePreviewBlob,
+  formatPdfPageSheetTitle,
+  isArtArchiveFile,
+  isHeicBytes,
+  isImportableArtOrDocumentFile,
+  isPdfBytes,
+  isPsdBytes,
+  TEMPLATE_IMPORT_ACCEPT,
+} from '../importFormats';
+import {
   applyTraceGuideStrokeDelta,
   computeTraceGuideSdf,
   convertColoredSvgToLineArt,
@@ -254,12 +267,14 @@ import {
 import {
   appendTemplatesToCustomCategory,
   buildCustomTemplateTitle,
+  buildTemplateSheetsFromFiles,
   CUSTOM_TEMPLATES_CATEGORY_ID,
   CUSTOM_TEMPLATES_CATEGORY_LABEL,
   formatTemplateImportProgressLabel,
   humanizeFilename,
   inferTcgCardCropPreset,
   isImportableTemplateImageFile,
+  mergeStreamedBatchIntoCustomCategory,
   parsePackSourceUrl,
   removeSheetFromCustomCategory,
   resolveEditableTemplateTargetCategory,
@@ -6539,5 +6554,577 @@ describe('Multi-tier undo/redo checkpoint engine (pixel-exact & bounded VRAM)', 
       (globalThis as unknown as { document: unknown }).document = origDocument;
       (globalThis as unknown as { ImageData: unknown }).ImageData = origImageData;
     }
+  });
+});
+
+describe('Broad import formats: PDF, AI, PSD, Procreate, Krita, OpenRaster, HEIC', () => {
+  it('sniffs magic bytes, extensions, MIME types, and drag types accurately without confusing art archives with backup ZIPs', () => {
+    // PDF magic bytes (including small leading whitespace / BOM common in some PDF-compatible .ai files)
+    expect(isPdfBytes(new TextEncoder().encode('%PDF-1.7\n'))).toBe(true);
+    expect(isPdfBytes(new Uint8Array([0xef, 0xbb, 0xbf, 0x20, 0x25, 0x50, 0x44, 0x46, 0x2d]))).toBe(
+      true,
+    );
+    expect(isPdfBytes(new TextEncoder().encode('NOT_A_PDF'))).toBe(false);
+
+    // PSD magic bytes ("8BPS")
+    expect(isPsdBytes(new Uint8Array([0x38, 0x42, 0x50, 0x53, 0x00, 0x01]))).toBe(true);
+    expect(isPsdBytes(new Uint8Array([0x89, 0x50, 0x4e, 0x47]))).toBe(false);
+
+    // HEIC / HEIF ISO BMFF ftyp brands
+    expect(
+      isHeicBytes(new Uint8Array([0, 0, 0, 24, 0x66, 0x74, 0x79, 0x70, 0x68, 0x65, 0x69, 0x63])),
+    ).toBe(true);
+    expect(
+      isHeicBytes(new Uint8Array([0, 0, 0, 24, 0x66, 0x74, 0x79, 0x70, 0x6d, 0x69, 0x66, 0x31])),
+    ).toBe(true);
+    expect(
+      isHeicBytes(new Uint8Array([0, 0, 0, 24, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d])),
+    ).toBe(false);
+
+    // Art ZIP containers must never be confused with backup .zip archives
+    expect(isArtArchiveFile({ name: 'Dragon.procreate', type: '' })).toBe(true);
+    expect(isArtArchiveFile({ name: 'Castle.kra', type: 'application/x-krita' })).toBe(true);
+    expect(isArtArchiveFile({ name: 'Forest.ora', type: '' })).toBe(true);
+    expect(isArtArchiveFile({ name: 'backup.zip', type: 'application/zip' })).toBe(false);
+
+    // Concrete format detection via extension, MIME, or magic bytes alone
+    expect(detectImportFormat({ name: 'book.pdf', type: '' })).toBe('pdf');
+    expect(detectImportFormat({ name: 'vector.ai', type: '' })).toBe('pdf');
+    expect(detectImportFormat({ name: 'unnamed', type: '' }, new TextEncoder().encode('%PDF-1.6'))).toBe(
+      'pdf',
+    );
+    expect(detectImportFormat({ name: 'layers.psd', type: '' })).toBe('psd');
+    expect(
+      detectImportFormat({ name: 'unnamed', type: '' }, new Uint8Array([0x38, 0x42, 0x50, 0x53])),
+    ).toBe('psd');
+    expect(detectImportFormat({ name: 'sketch.procreate', type: '' })).toBe('procreate');
+    expect(detectImportFormat({ name: 'paint.kra', type: '' })).toBe('kra');
+    expect(detectImportFormat({ name: 'layers.ora', type: '' })).toBe('ora');
+    expect(detectImportFormat({ name: 'IMG_1024.HEIC', type: '' })).toBe('heic');
+    expect(detectImportFormat({ name: 'photo.heif', type: 'image/heif' })).toBe('heic');
+    expect(detectImportFormat({ name: 'outline.svg', type: '' })).toBe('svg');
+    expect(detectImportFormat({ name: 'photo.png', type: 'image/png' })).toBe('raster');
+
+    // Template & app import acceptance
+    for (const name of [
+      'book.pdf',
+      'art.ai',
+      'sheet.psd',
+      'sketch.procreate',
+      'scene.kra',
+      'layers.ora',
+      'IMG_001.heic',
+      'photo.heif',
+      'cat.webp',
+      'line.svg',
+    ]) {
+      expect(isImportableArtOrDocumentFile({ name, type: '' })).toBe(true);
+      expect(isImportableTemplateImageFile({ name, type: '' })).toBe(true);
+    }
+    for (const rejected of ['backup.zip', 'save.json', 'data.pb', 'notes.txt']) {
+      expect(isImportableArtOrDocumentFile({ name: rejected, type: '' })).toBe(false);
+      expect(isImportableTemplateImageFile({ name: rejected, type: '' })).toBe(false);
+    }
+
+    // File picker accept strings include every newly supported extension
+    for (const ext of ['.pdf', '.ai', '.psd', '.procreate', '.kra', '.ora', '.heic', '.heif']) {
+      expect(TEMPLATE_IMPORT_ACCEPT).toContain(ext);
+      expect(ALL_APP_IMPORT_ACCEPT).toContain(ext);
+    }
+
+    // Multi-page PDF page titles
+    expect(formatPdfPageSheetTitle('Dinosaur Book', 1, 1)).toBe('Dinosaur Book');
+    expect(formatPdfPageSheetTitle('Dinosaur Book', 2, 12)).toBe('Dinosaur Book (Page 2)');
+
+    // Drag detection recognizes PDF, PSD, Krita, and OpenRaster MIME / UTI types
+    expect(isLikelyImportableDrag({ types: ['application/pdf'] })).toBe(true);
+    expect(isLikelyImportableDrag({ types: ['com.adobe.pdf'] })).toBe(true);
+    expect(isLikelyImportableDrag({ types: ['image/vnd.adobe.photoshop'] })).toBe(true);
+    expect(isLikelyImportableDrag({ types: ['com.adobe.photoshop-image'] })).toBe(true);
+    expect(isLikelyImportableDrag({ types: ['application/x-krita'] })).toBe(true);
+    expect(isLikelyImportableDrag({ types: ['image/openraster'] })).toBe(true);
+  });
+
+  it('extracts embedded flattened previews from .procreate, .kra, and .ora ZIP archives', async () => {
+    const pngA = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4]);
+    const pngB = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 9, 8, 7, 6, 5, 4, 3, 2]);
+    const dummyMeta = new TextEncoder().encode('meta');
+
+    // Procreate: QuickLook/Thumbnail.png
+    const procreateZip = createZipArchive([
+      { name: 'Document.archive', data: dummyMeta },
+      { name: 'QuickLook/Thumbnail.png', data: pngA },
+    ]);
+    expect(isZipBytes(procreateZip)).toBe(true);
+    const procreateBlob = await extractArtArchivePreviewBlob(procreateZip, 'procreate');
+    expect(procreateBlob.type).toBe('image/png');
+    expect(new Uint8Array(await procreateBlob.arrayBuffer())).toEqual(pngA);
+
+    // Krita: prefers mergedimage.png over preview.png
+    const kraZip = createZipArchive([
+      { name: 'preview.png', data: pngA },
+      { name: 'mergedimage.png', data: pngB },
+      { name: 'maindoc.xml', data: dummyMeta },
+    ]);
+    const kraBlob = await extractArtArchivePreviewBlob(kraZip, 'kra');
+    expect(new Uint8Array(await kraBlob.arrayBuffer())).toEqual(pngB);
+
+    // OpenRaster: falls back to Thumbnails/thumbnail.png when mergedimage.png is absent
+    const oraZip = createZipArchive([
+      { name: 'mimetype', data: new TextEncoder().encode('image/openraster') },
+      { name: 'Thumbnails/thumbnail.png', data: pngA },
+    ]);
+    const oraBlob = await extractArtArchivePreviewBlob(oraZip, 'ora');
+    expect(new Uint8Array(await oraBlob.arrayBuffer())).toEqual(pngA);
+
+    // Fallback: picks largest PNG/JPEG when standard preview paths are missing
+    const fallbackZip = createZipArchive([
+      { name: 'nested/small.png', data: pngA },
+      { name: 'nested/large.jpg', data: pngB },
+    ]);
+    const fallbackBlob = await extractArtArchivePreviewBlob(fallbackZip, 'procreate');
+    expect(fallbackBlob.type).toBe('image/jpeg');
+    expect(new Uint8Array(await fallbackBlob.arrayBuffer())).toEqual(pngB);
+
+    // Rejects invalid / empty archives cleanly
+    await expect(
+      extractArtArchivePreviewBlob(new Uint8Array([1, 2, 3, 4]), 'procreate'),
+    ).rejects.toThrow(/valid archive/i);
+    const noImageZip = createZipArchive([{ name: 'readme.txt', data: dummyMeta }]);
+    await expect(extractArtArchivePreviewBlob(noImageZip, 'kra')).rejects.toThrow(
+      /No flattened preview/i,
+    );
+  });
+
+  it('decodes real Photoshop .psd files (flattened composite and visible-layer fallback) onto white paper', async () => {
+    const { writePsdUint8Array } = await import('ag-psd');
+    const origDocument = globalThis.document;
+    const origImageData = globalThis.ImageData;
+
+    // Minimal pixel-backed Canvas2D mock supporting ag-psd readPsd/writePsd and decodePsdToCanvas
+    const buffers = new WeakMap<object, { width: number; height: number; rgba: Uint8ClampedArray }>();
+    class MockImageData {
+      width: number;
+      height: number;
+      data: Uint8ClampedArray;
+      constructor(dataOrW: Uint8ClampedArray | number, wOrH: number, maybeH?: number) {
+        if (typeof dataOrW === 'number') {
+          this.width = dataOrW;
+          this.height = wOrH;
+          this.data = new Uint8ClampedArray(dataOrW * wOrH * 4);
+        } else {
+          this.data = dataOrW;
+          this.width = wOrH;
+          this.height = maybeH ?? Math.floor(dataOrW.length / (4 * wOrH));
+        }
+      }
+    }
+
+    function createMockCanvas(): HTMLCanvasElement {
+      let w = 0;
+      let h = 0;
+      let rgba = new Uint8ClampedArray(0);
+      let fillStyle = '#000000';
+      let globalAlpha = 1;
+      const stack: Array<{ fillStyle: string; globalAlpha: number }> = [];
+
+      const resize = (nw: number, nh: number) => {
+        w = Math.max(0, Math.round(nw));
+        h = Math.max(0, Math.round(nh));
+        rgba = new Uint8ClampedArray(w * h * 4);
+        buffers.set(canvas, { width: w, height: h, rgba });
+      };
+
+      const ctx = {
+        get fillStyle() {
+          return fillStyle;
+        },
+        set fillStyle(v: string) {
+          fillStyle = v;
+        },
+        get globalAlpha() {
+          return globalAlpha;
+        },
+        set globalAlpha(v: number) {
+          globalAlpha = v;
+        },
+        save() {
+          stack.push({ fillStyle, globalAlpha });
+        },
+        restore() {
+          const prev = stack.pop();
+          if (prev) {
+            fillStyle = prev.fillStyle;
+            globalAlpha = prev.globalAlpha;
+          }
+        },
+        createImageData(iw: number, ih: number) {
+          return new MockImageData(iw, ih);
+        },
+        putImageData(img: MockImageData, dx = 0, dy = 0) {
+          for (let py = 0; py < img.height; py++) {
+            const ty = dy + py;
+            if (ty < 0 || ty >= h) continue;
+            for (let px = 0; px < img.width; px++) {
+              const tx = dx + px;
+              if (tx < 0 || tx >= w) continue;
+              const s = (py * img.width + px) * 4;
+              const d = (ty * w + tx) * 4;
+              rgba[d] = img.data[s];
+              rgba[d + 1] = img.data[s + 1];
+              rgba[d + 2] = img.data[s + 2];
+              rgba[d + 3] = img.data[s + 3];
+            }
+          }
+        },
+        getImageData(rx = 0, ry = 0, rw = w, rh = h) {
+          const out = new MockImageData(rw, rh);
+          for (let py = 0; py < rh; py++) {
+            const sy = ry + py;
+            if (sy < 0 || sy >= h) continue;
+            for (let px = 0; px < rw; px++) {
+              const sx = rx + px;
+              if (sx < 0 || sx >= w) continue;
+              const s = (sy * w + sx) * 4;
+              const d = (py * rw + px) * 4;
+              out.data[d] = rgba[s];
+              out.data[d + 1] = rgba[s + 1];
+              out.data[d + 2] = rgba[s + 2];
+              out.data[d + 3] = rgba[s + 3];
+            }
+          }
+          return out;
+        },
+        fillRect(rx: number, ry: number, rw: number, rh: number) {
+          const hex = fillStyle.replace('#', '');
+          const r = parseInt(hex.slice(0, 2), 16) || 0;
+          const g = parseInt(hex.slice(2, 4), 16) || 0;
+          const b = parseInt(hex.slice(4, 6), 16) || 0;
+          for (let py = Math.max(0, ry); py < Math.min(h, ry + rh); py++) {
+            for (let px = Math.max(0, rx); px < Math.min(w, rx + rw); px++) {
+              const d = (py * w + px) * 4;
+              rgba[d] = r;
+              rgba[d + 1] = g;
+              rgba[d + 2] = b;
+              rgba[d + 3] = 255;
+            }
+          }
+        },
+        drawImage(src: object, dx = 0, dy = 0) {
+          const sb = buffers.get(src);
+          if (!sb) return;
+          for (let py = 0; py < sb.height; py++) {
+            const ty = dy + py;
+            if (ty < 0 || ty >= h) continue;
+            for (let px = 0; px < sb.width; px++) {
+              const tx = dx + px;
+              if (tx < 0 || tx >= w) continue;
+              const s = (py * sb.width + px) * 4;
+              const d = (ty * w + tx) * 4;
+              const sa = (sb.rgba[s + 3] / 255) * globalAlpha;
+              if (sa <= 0) continue;
+              const inv = 1 - sa;
+              rgba[d] = Math.round(sb.rgba[s] * sa + rgba[d] * inv);
+              rgba[d + 1] = Math.round(sb.rgba[s + 1] * sa + rgba[d + 1] * inv);
+              rgba[d + 2] = Math.round(sb.rgba[s + 2] * sa + rgba[d + 2] * inv);
+              rgba[d + 3] = 255;
+            }
+          }
+        },
+      };
+
+      const canvas = {
+        get width() {
+          return w;
+        },
+        set width(v: number) {
+          resize(v, h);
+        },
+        get height() {
+          return h;
+        },
+        set height(v: number) {
+          resize(w, v);
+        },
+        getContext() {
+          return ctx;
+        },
+      } as unknown as HTMLCanvasElement;
+      buffers.set(canvas, { width: 0, height: 0, rgba });
+      return canvas;
+    }
+
+    (globalThis as unknown as { ImageData: unknown }).ImageData = MockImageData;
+    (globalThis as unknown as { document: unknown }).document = {
+      createElement: (tag: string) => {
+        if (tag === 'canvas') return createMockCanvas();
+        throw new Error(`Unexpected tag ${tag}`);
+      },
+    };
+
+    try {
+      // Case A: PSD with composite image (transparent background + 4x4 red square at (2, 2))
+      const compCanvas = createMockCanvas();
+      compCanvas.width = 8;
+      compCanvas.height = 8;
+      const compCtx = compCanvas.getContext('2d')!;
+      compCtx.fillStyle = '#E11D48';
+      compCtx.fillRect(2, 2, 4, 4);
+
+      const psdWithComposite = writePsdUint8Array({
+        width: 8,
+        height: 8,
+        canvas: compCanvas,
+      });
+      expect(isPsdBytes(psdWithComposite)).toBe(true);
+
+      const decodedComp = await decodePsdToCanvas(psdWithComposite);
+      const compBuf = buffers.get(decodedComp)!;
+      expect(compBuf.width).toBe(8);
+      expect(compBuf.height).toBe(8);
+      // Corner (0, 0) was transparent in PSD -> backed by pure white paper
+      expect(Array.from(compBuf.rgba.slice(0, 4))).toEqual([255, 255, 255, 255]);
+      // Center (3, 3) has the red square
+      const centerIdx = (3 * 8 + 3) * 4;
+      expect(Array.from(compBuf.rgba.slice(centerIdx, centerIdx + 4))).toEqual([0xe1, 0x1d, 0x48, 255]);
+
+      // Case B: Layers-only PSD (visible blue layer + hidden green layer, no composite image)
+      const visLayer = createMockCanvas();
+      visLayer.width = 4;
+      visLayer.height = 4;
+      visLayer.getContext('2d')!.fillStyle = '#2563EB';
+      visLayer.getContext('2d')!.fillRect(0, 0, 4, 4);
+
+      const hidLayer = createMockCanvas();
+      hidLayer.width = 8;
+      hidLayer.height = 8;
+      hidLayer.getContext('2d')!.fillStyle = '#16A34A';
+      hidLayer.getContext('2d')!.fillRect(0, 0, 8, 8);
+
+      const psdLayersOnly = writePsdUint8Array(
+        {
+          width: 8,
+          height: 8,
+          children: [
+            { name: 'Visible Ink', left: 2, top: 2, canvas: visLayer },
+            { name: 'Hidden Ref', left: 0, top: 0, hidden: true, canvas: hidLayer },
+          ],
+        },
+        { noBackground: true, invalidateTextLayers: false },
+      );
+
+      const decodedLayers = await decodePsdToCanvas(psdLayersOnly);
+      const layerBuf = buffers.get(decodedLayers)!;
+      // Corner (0, 0) must stay white (hidden green layer skipped!)
+      expect(Array.from(layerBuf.rgba.slice(0, 4))).toEqual([255, 255, 255, 255]);
+      // Inside visible layer (3, 3) must be blue
+      expect(Array.from(layerBuf.rgba.slice(centerIdx, centerIdx + 4))).toEqual([0x25, 0x63, 0xeb, 255]);
+    } finally {
+      (globalThis as unknown as { document: unknown }).document = origDocument;
+      (globalThis as unknown as { ImageData: unknown }).ImageData = origImageData;
+    }
+  });
+
+  it('validates every real fixture file in testdata/import-formats/ end-to-end', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const corpusDir = path.resolve(process.cwd(), 'testdata', 'import-formats');
+
+    const expectedFormats: Array<[string, ReturnType<typeof detectImportFormat>]> = [
+      ['sample-single-page.pdf', 'pdf'],
+      ['sample-coloring-book-3pages.pdf', 'pdf'],
+      ['sample-illustrator-compatible.ai', 'pdf'],
+      ['sample-photoshop-composite.psd', 'psd'],
+      ['sample-photoshop-layers-only.psd', 'psd'],
+      ['sample-procreate-sketch.procreate', 'procreate'],
+      ['sample-krita-painting.kra', 'kra'],
+      ['sample-openraster-layers.ora', 'ora'],
+      ['sample-photo.heic', 'heic'],
+      ['sample-photo.heif', 'heic'],
+      ['sample-colored-vector.svg', 'svg'],
+      ['sample-photo.webp', 'raster'],
+    ];
+
+    for (const [filename, expected] of expectedFormats) {
+      const fullPath = path.join(corpusDir, filename);
+      expect(fs.existsSync(fullPath), `Missing corpus fixture ${filename}`).toBe(true);
+      const bytes = new Uint8Array(fs.readFileSync(fullPath));
+      expect(bytes.byteLength).toBeGreaterThan(100);
+      expect(isImportableTemplateImageFile({ name: filename, type: '' })).toBe(true);
+      expect(detectImportFormat({ name: filename, type: '' }, bytes.slice(0, 64))).toBe(expected);
+    }
+
+    // 1. Verify HEIC & HEIF magic bytes directly on disk
+    for (const name of ['sample-photo.heic', 'sample-photo.heif']) {
+      const bytes = new Uint8Array(fs.readFileSync(path.join(corpusDir, name)));
+      expect(isHeicBytes(bytes)).toBe(true);
+    }
+
+    // 2. Verify PDF & PDF-compatible .ai open cleanly in pdfjs-dist with exact page counts
+    const pdfjs = await import('pdfjs-dist');
+    const pdfExpectations: Array<[string, number]> = [
+      ['sample-single-page.pdf', 1],
+      ['sample-coloring-book-3pages.pdf', 3],
+      ['sample-illustrator-compatible.ai', 1],
+    ];
+    for (const [name, expectedPages] of pdfExpectations) {
+      const bytes = new Uint8Array(fs.readFileSync(path.join(corpusDir, name)));
+      expect(isPdfBytes(bytes)).toBe(true);
+      const task = pdfjs.getDocument({ data: bytes, disableFontFace: true });
+      const doc = await task.promise;
+      expect(doc.numPages).toBe(expectedPages);
+      await doc.cleanup();
+      await task.destroy();
+    }
+
+    // 3. Verify .procreate, .kra, and .ora extract real PNG previews and are guarded from backup-ZIP routing
+    const archiveCases: Array<[string, 'procreate' | 'kra' | 'ora']> = [
+      ['sample-procreate-sketch.procreate', 'procreate'],
+      ['sample-krita-painting.kra', 'kra'],
+      ['sample-openraster-layers.ora', 'ora'],
+    ];
+    for (const [name, fmt] of archiveCases) {
+      const bytes = new Uint8Array(fs.readFileSync(path.join(corpusDir, name)));
+      expect(isZipBytes(bytes)).toBe(true);
+      expect(isArtArchiveFile({ name, type: '' })).toBe(true);
+      const preview = await extractArtArchivePreviewBlob(bytes, fmt);
+      expect(preview.type).toBe('image/png');
+      const pngBytes = new Uint8Array(await preview.arrayBuffer());
+      expect(isPngBytes(pngBytes)).toBe(true);
+      expect(pngBytes.byteLength).toBeGreaterThan(20_000);
+    }
+
+    // 4. Verify colored SVG converts cleanly to outline SVG with extracted palette
+    const rawSvg = fs.readFileSync(path.join(corpusDir, 'sample-colored-vector.svg'), 'utf8');
+    const convertedSvg = convertColoredSvgToLineArt(rawSvg);
+    expect(convertedSvg.svg).toContain('<svg');
+    expect(convertedSvg.suggestedColors.length).toBeGreaterThanOrEqual(3);
+
+    // 5. Verify both real PSD fixtures decode cleanly via ag-psd without leaking the hidden red X
+    const { readPsd } = await import('ag-psd');
+    const compBytes = new Uint8Array(
+      fs.readFileSync(path.join(corpusDir, 'sample-photoshop-composite.psd')),
+    );
+    expect(isPsdBytes(compBytes)).toBe(true);
+    const compPsd = readPsd(compBytes, { useImageData: true, skipThumbnail: true });
+    expect(compPsd.width).toBe(452);
+    expect(compPsd.height).toBe(640);
+    expect(compPsd.imageData?.data.byteLength).toBe(452 * 640 * 4);
+
+    const layersBytes = new Uint8Array(
+      fs.readFileSync(path.join(corpusDir, 'sample-photoshop-layers-only.psd')),
+    );
+    expect(isPsdBytes(layersBytes)).toBe(true);
+    const layersPsd = readPsd(layersBytes, { useImageData: true, skipThumbnail: true });
+    expect(layersPsd.width).toBe(512);
+    expect(layersPsd.height).toBe(512);
+    expect(layersPsd.children?.map((c) => [c.name, Boolean(c.hidden)])).toEqual([
+      ['Sky Wash', false],
+      ['Mountain Ink', false],
+      ['Hidden Guide X', true],
+    ]);
+  });
+
+  it('isolates batch import errors, streams sheets race-free, filters ZIP entries, and maps native drop MIMEs', async () => {
+    // 1. Filtered ZIP extraction ignores unrelated sibling entries
+    const pngData = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4]);
+    const bigArchive = createZipArchive([
+      { name: 'layers/chunk-001.bin', data: new Uint8Array(2048).fill(0xaa) },
+      { name: 'QuickLook/Thumbnail.png', data: pngData },
+      { name: 'layers/chunk-002.bin', data: new Uint8Array(2048).fill(0xbb) },
+    ]);
+    const filteredOnly = await extractZipArchive(bigArchive, (n) => n.endsWith('.png'));
+    expect(filteredOnly.map((e) => e.name)).toEqual(['QuickLook/Thumbnail.png']);
+    expect(filteredOnly[0].data).toEqual(pngData);
+
+    // 2. Race-free streaming merge preserves concurrent deletes/renames and avoids duplicates
+    const existingOld1 = { id: 'old-1', title: 'Old One', difficulty: 'easy' as const, svgUrl: '' };
+    const existingOld2 = { id: 'old-2', title: 'Old Two', difficulty: 'easy' as const, svgUrl: '' };
+    const initialCat = {
+      id: CUSTOM_TEMPLATES_CATEGORY_ID,
+      label: CUSTOM_TEMPLATES_CATEGORY_LABEL,
+      createdAtMs: 1000,
+      updatedAtMs: 1000,
+      sheets: [existingOld1, existingOld2],
+    };
+    const batch1 = { id: 'new-1', title: 'Book (Page 1)', difficulty: 'medium' as const, svgUrl: '' };
+    const batch2 = { id: 'new-2', title: 'Book (Page 2)', difficulty: 'medium' as const, svgUrl: '' };
+
+    const afterFirst = mergeStreamedBatchIntoCustomCategory([initialCat], initialCat, [batch1], 2000);
+    expect(afterFirst.sheets.map((s) => s.id)).toEqual(['new-1', 'old-1', 'old-2']);
+
+    // Simulate user deleting old-1 and renaming old-2 while page 2 is still vectorizing
+    const liveAfterUserEdit = {
+      ...afterFirst,
+      sheets: [batch1, { ...existingOld2, title: 'Renamed Two' }],
+    };
+    const afterSecond = mergeStreamedBatchIntoCustomCategory(
+      [liveAfterUserEdit],
+      initialCat,
+      [batch1, batch2],
+      3000,
+    );
+    expect(afterSecond.sheets.map((s) => [s.id, s.title])).toEqual([
+      ['new-1', 'Book (Page 1)'],
+      ['new-2', 'Book (Page 2)'],
+      ['old-2', 'Renamed Two'],
+    ]);
+
+    // 3. Batch error isolation keeps valid files and reports failed file via onFileError
+    const validSvgA = new File(
+      ['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="40" fill="none" stroke="#000" stroke-width="4"/></svg>'],
+      'good-a.svg',
+      { type: 'image/svg+xml' },
+    );
+    const badProcreate = new File([new Uint8Array([1, 2, 3, 4, 5])], 'corrupt.procreate', {
+      type: 'application/octet-stream',
+    });
+    const validSvgB = new File(
+      ['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect x="10" y="10" width="80" height="80" fill="none" stroke="#000" stroke-width="4"/></svg>'],
+      'good-b.svg',
+      { type: 'image/svg+xml' },
+    );
+    const streamedTitles: string[] = [];
+    const erroredNames: string[] = [];
+    const sheets = await buildTemplateSheetsFromFiles(
+      CUSTOM_TEMPLATES_CATEGORY_ID,
+      [validSvgA, badProcreate, validSvgB],
+      undefined,
+      undefined,
+      {
+        onSheetReady: (sheet) => {
+          streamedTitles.push(sheet.title);
+        },
+        onFileError: (file) => {
+          erroredNames.push(file.name);
+        },
+      },
+    );
+    expect(sheets.map((s) => s.title)).toEqual(['Good A', 'Good B']);
+    expect(streamedTitles).toEqual(['Good A', 'Good B']);
+    expect(erroredNames).toEqual(['corrupt.procreate']);
+
+    // When ALL files fail, buildTemplateSheetsFromFiles rejects with the failure
+    await expect(
+      buildTemplateSheetsFromFiles(CUSTOM_TEMPLATES_CATEGORY_ID, [badProcreate]),
+    ).rejects.toThrow(/valid archive/i);
+
+    // 4. Native drop payloads without filenames resolve extensions for new art/document MIMEs
+    const b64 = Buffer.from('%PDF-1.4\n').toString('base64');
+    expect(fileFromNativeDropPayload({ mimeType: 'application/pdf', base64: b64 })?.name).toBe(
+      'dropped-image.pdf',
+    );
+    expect(
+      fileFromNativeDropPayload({ mimeType: 'image/vnd.adobe.photoshop', base64: b64 })?.name,
+    ).toBe('dropped-image.psd');
+    expect(fileFromNativeDropPayload({ mimeType: 'image/heic', base64: b64 })?.name).toBe(
+      'dropped-image.heic',
+    );
+    expect(fileFromNativeDropPayload({ mimeType: 'application/x-krita', base64: b64 })?.name).toBe(
+      'dropped-image.kra',
+    );
+    expect(fileFromNativeDropPayload({ mimeType: 'image/openraster', base64: b64 })?.name).toBe(
+      'dropped-image.ora',
+    );
   });
 });

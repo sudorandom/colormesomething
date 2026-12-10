@@ -38,8 +38,8 @@ import {
   type NativeStorageLocation,
   type PopoverAnchor,
 } from '../lib/nativeBridge';
+import { TEMPLATE_IMPORT_ACCEPT } from '../lib/importFormats';
 import {
-  appendTemplatesToCustomCategory,
   buildSheetsFromFiles,
   buildTemplateSheetsFromFiles,
   CUSTOM_TEMPLATES_CATEGORY_ID,
@@ -49,12 +49,14 @@ import {
   formatTemplateImportProgressLabel,
   humanizeFilename,
   isImportAbortError,
+  mergeStreamedBatchIntoCustomCategory,
   removeSheetFromCustomCategory,
   resolveEditableTemplateTargetCategory,
   SAMPLE_GITHUB_PACK_PRESETS,
   slugifyCategoryId,
   updateSheetInCustomCategory,
   type CustomCategory,
+  type CustomCategorySheet,
   type TemplateImportProgress,
 } from '../lib/customPacks';
 import { convertUploadedFileToLineArt, prepareLineArt } from '../lib/lineArt';
@@ -495,7 +497,7 @@ interface GalleryModalProps {
   onRenameSaved: (id: string, nextTitle: string) => Promise<void>;
   onDeleteSaved: (id: string) => void;
   onUploadCustomSheet: (title: string, svg: string) => void;
-  onSaveCustomCategory: (category: CustomCategory, toastMessage?: string) => Promise<void>;
+  onSaveCustomCategory: (category: CustomCategory, toastMessage?: string | null) => Promise<void>;
   onDeleteCustomCategory: (id: string) => Promise<void>;
   onExportArchive: (anchor?: PopoverAnchor) => void;
   onImportArchive: (file: File) => void;
@@ -509,6 +511,8 @@ interface GalleryModalProps {
   storageBusy?: boolean;
   externalImportProgress?: TemplateImportProgress | null;
   onCancelExternalImport?: () => void;
+  externalImportError?: string | null;
+  onDismissExternalImportError?: () => void;
   onPickStorageFolder?: (anchor?: PopoverAnchor) => void;
   onResetStorageFolder?: () => void;
   onCopyPreviousFolder?: () => void;
@@ -1406,6 +1410,8 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
   storageBusy = false,
   externalImportProgress = null,
   onCancelExternalImport,
+  externalImportError = null,
+  onDismissExternalImportError,
   onPickStorageFolder,
   onResetStorageFolder,
   onCopyPreviousFolder,
@@ -1442,7 +1448,10 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
   const [importProgress, setImportProgress] = useState<TemplateImportProgress | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
   const importAbortRef = useRef<AbortController | null>(null);
+  const customCategoriesRef = useRef(customCategories);
+  customCategoriesRef.current = customCategories;
   const activeImportProgress = importProgress ?? externalImportProgress ?? null;
+  const activeImportError = importError ?? externalImportError ?? null;
   const handleCancelActiveImport = useCallback(() => {
     if (importAbortRef.current) {
       importAbortRef.current.abort();
@@ -2034,7 +2043,11 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
     const controller = new AbortController();
     importAbortRef.current = controller;
     setImportError(null);
+    onDismissExternalImportError?.();
     setUploading(true);
+    if (category !== targetCustom.id) {
+      setCategory(targetCustom.id);
+    }
     setImportProgress({
       completed: 0,
       total: picked.length,
@@ -2045,31 +2058,58 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
     });
     // Yield one frame so iOS/iPadOS paints the loading placeholders and banner immediately after the picker closes
     await new Promise<void>((resolve) => window.setTimeout(resolve, 24));
+    const batchSheets: CustomCategorySheet[] = [];
+    const failedFiles: Array<{ name: string; detail: string }> = [];
     try {
       const addedSheets = await buildTemplateSheetsFromFiles(
         targetCustom.id,
         picked,
         (progress) => setImportProgress(progress),
         controller.signal,
+        {
+          onSheetReady: async (sheet) => {
+            batchSheets.push(sheet);
+            const updated = mergeStreamedBatchIntoCustomCategory(
+              customCategoriesRef.current,
+              targetCustom,
+              batchSheets,
+            );
+            await onSaveCustomCategory(updated, null);
+          },
+          onFileError: (file, err) => {
+            const detail = err instanceof Error && err.message ? err.message : 'Unsupported or unreadable file';
+            failedFiles.push({ name: file.name || 'file', detail });
+            reportAppError('Template Import', err);
+          },
+        },
       );
       if (controller.signal.aborted) return;
       if (addedSheets.length === 0) {
-        setImportError('Could not create a coloring page from that image.');
+        setImportError('Could not create a coloring page from those files.');
         return;
       }
-      const updated = appendTemplatesToCustomCategory(targetCustom, addedSheets);
+      const updated = mergeStreamedBatchIntoCustomCategory(
+        customCategoriesRef.current,
+        targetCustom,
+        addedSheets,
+      );
       const toastMsg =
         addedSheets.length === 1
           ? `Added "${addedSheets[0].title}" to ${updated.label}`
           : `Added ${addedSheets.length} templates to ${updated.label}`;
       await onSaveCustomCategory(updated, toastMsg);
-      if (category !== updated.id) {
-        setCategory(updated.id);
+      if (failedFiles.length > 0) {
+        const first = failedFiles[0];
+        setImportError(
+          failedFiles.length === 1
+            ? `Skipped "${first.name}": ${first.detail}`
+            : `Skipped ${failedFiles.length} files (first: "${first.name}" - ${first.detail})`,
+        );
       }
     } catch (err) {
       if (isImportAbortError(err)) return;
-      const detail = err instanceof Error && err.message ? err.message : 'Could not read that image file.';
-      setImportError(`Could not import image: ${detail}`);
+      const detail = err instanceof Error && err.message ? err.message : 'Could not read that file.';
+      setImportError(`Could not import file: ${detail}`);
       reportAppError('Template Import', err);
     } finally {
       if (importAbortRef.current === controller) {
@@ -2112,12 +2152,20 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
         targetCategoryId: id,
       });
       await new Promise<void>((resolve) => window.setTimeout(resolve, 24));
+      const failedFiles: Array<{ name: string; detail: string }> = [];
       try {
         const sheets = await buildSheetsFromFiles(
           id,
           selectedFiles,
           (progress) => setImportProgress(progress),
           controller.signal,
+          {
+            onFileError: (file, err) => {
+              const detail = err instanceof Error && err.message ? err.message : 'Unsupported or unreadable file';
+              failedFiles.push({ name: file.name || 'file', detail });
+              reportAppError('Category Import', err);
+            },
+          },
         );
         if (controller.signal.aborted) return;
         const now = Date.now();
@@ -2131,9 +2179,19 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
         await onSaveCustomCategory(created);
         setCategory(created.id);
         resetCreator();
+        if (failedFiles.length > 0) {
+          const first = failedFiles[0];
+          setImportError(
+            failedFiles.length === 1
+              ? `Skipped "${first.name}": ${first.detail}`
+              : `Skipped ${failedFiles.length} files (first: "${first.name}" - ${first.detail})`,
+          );
+        }
       } catch (err) {
         if (isImportAbortError(err)) return;
-        setPackError('Could not read one or more of those image files.');
+        const detail = err instanceof Error && err.message ? err.message : 'Could not read those files.';
+        setPackError(`Could not import files: ${detail}`);
+        reportAppError('Category Import', err);
       } finally {
         if (importAbortRef.current === controller) {
           importAbortRef.current = null;
@@ -2169,10 +2227,12 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
       inputEl.value = '';
       return;
     }
+    const targetCategory = activeCustomCategory;
     const pendingTitles = files.map((f) => humanizeFilename(f.name) || 'Custom Page');
     const controller = new AbortController();
     importAbortRef.current = controller;
     setImportError(null);
+    onDismissExternalImportError?.();
     setPackBusy(true);
     setImportProgress({
       completed: 0,
@@ -2180,27 +2240,61 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
       currentTitle: pendingTitles[0],
       stage: 'analyzing',
       pendingTitles,
-      targetCategoryId: activeCustomCategory.id,
+      targetCategoryId: targetCategory.id,
     });
     await new Promise<void>((resolve) => window.setTimeout(resolve, 24));
+    const batchSheets: CustomCategorySheet[] = [];
+    const failedFiles: Array<{ name: string; detail: string }> = [];
     try {
       const added = await buildTemplateSheetsFromFiles(
-        activeCustomCategory.id,
+        targetCategory.id,
         files,
         (progress) => setImportProgress(progress),
         controller.signal,
+        {
+          onSheetReady: async (sheet) => {
+            batchSheets.push(sheet);
+            const updated = mergeStreamedBatchIntoCustomCategory(
+              customCategoriesRef.current,
+              targetCategory,
+              batchSheets,
+            );
+            await onSaveCustomCategory(updated, null);
+          },
+          onFileError: (file, err) => {
+            const detail = err instanceof Error && err.message ? err.message : 'Unsupported or unreadable file';
+            failedFiles.push({ name: file.name || 'file', detail });
+            reportAppError('Template Import', err);
+          },
+        },
       );
       if (controller.signal.aborted) return;
       if (added.length === 0) {
-        setImportError('Could not create a coloring page from those images.');
+        setImportError('Could not create a coloring page from those files.');
         return;
       }
-      const updated = appendTemplatesToCustomCategory(activeCustomCategory, added);
-      await onSaveCustomCategory(updated);
+      const updated = mergeStreamedBatchIntoCustomCategory(
+        customCategoriesRef.current,
+        targetCategory,
+        added,
+      );
+      const toastMsg =
+        added.length === 1
+          ? `Added "${added[0].title}" to ${updated.label}`
+          : `Added ${added.length} templates to ${updated.label}`;
+      await onSaveCustomCategory(updated, toastMsg);
+      if (failedFiles.length > 0) {
+        const first = failedFiles[0];
+        setImportError(
+          failedFiles.length === 1
+            ? `Skipped "${first.name}": ${first.detail}`
+            : `Skipped ${failedFiles.length} files (first: "${first.name}" - ${first.detail})`,
+        );
+      }
     } catch (err) {
       if (isImportAbortError(err)) return;
-      const detail = err instanceof Error && err.message ? err.message : 'Could not read those images.';
-      setImportError(`Could not import image: ${detail}`);
+      const detail = err instanceof Error && err.message ? err.message : 'Could not read those files.';
+      setImportError(`Could not import file: ${detail}`);
       reportAppError('Template Import', err);
     } finally {
       if (importAbortRef.current === controller) {
@@ -2533,7 +2627,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                   ref={sheetFileRef}
                   type="file"
                   multiple
-                  accept="image/*,.svg"
+                  accept={TEMPLATE_IMPORT_ACCEPT}
                   style={{ display: 'none' }}
                   onChange={handleSheetUpload}
                 />
@@ -2684,7 +2778,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                         ref={appendCatFilesRef}
                         type="file"
                         multiple
-                        accept="image/*,.svg"
+                        accept={TEMPLATE_IMPORT_ACCEPT}
                         style={{ display: 'none' }}
                         onChange={handleAppendLocalFiles}
                       />
@@ -2775,15 +2869,18 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
             </div>
           )}
 
-          {importError && !activeImportProgress && (
+          {activeImportError && !activeImportProgress && (
             <div className="gallery-import-banner is-error" role="alert">
               <div className="gallery-import-banner-row">
                 <AlertTriangle size={16} />
-                <span className="gallery-import-banner-text">{importError}</span>
+                <span className="gallery-import-banner-text">{activeImportError}</span>
                 <button
                   type="button"
                   className="gallery-import-dismiss-btn"
-                  onClick={() => setImportError(null)}
+                  onClick={() => {
+                    setImportError(null);
+                    onDismissExternalImportError?.();
+                  }}
                   aria-label="Dismiss import error"
                 >
                   <X size={14} />
@@ -2816,9 +2913,9 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                   category === activeImportProgress.targetCategoryId;
                 const pendingImportTitles =
                   activeImportProgress && !replacingSheetImage && isViewingImportTarget
-                    ? activeImportProgress.pendingTitles && activeImportProgress.pendingTitles.length > 0
-                      ? activeImportProgress.pendingTitles
-                      : [activeImportProgress.currentTitle || 'Importing Page']
+                    ? activeImportProgress.pendingTitles ?? [
+                        activeImportProgress.currentTitle || 'Importing Page',
+                      ]
                     : [];
                 const activeStageLabel =
                   activeImportProgress?.stage === 'tracing'
@@ -3445,7 +3542,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
       <input
         ref={editTemplateFileRef}
         type="file"
-        accept="image/*,.svg"
+        accept={TEMPLATE_IMPORT_ACCEPT}
         style={{ display: 'none' }}
         onChange={handleReplaceTemplateFile}
       />
@@ -3554,7 +3651,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                     ref={localCatFilesRef}
                     type="file"
                     multiple
-                    accept="image/*,.svg"
+                    accept={TEMPLATE_IMPORT_ACCEPT}
                     style={{ display: 'none' }}
                     onChange={handlePickLocalFiles}
                   />
@@ -3566,12 +3663,12 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                     <Upload size={16} />
                     <span>
                       {selectedFiles.length > 0
-                        ? `${selectedFiles.length} image${selectedFiles.length === 1 ? '' : 's'} chosen · Change`
-                        : 'Choose Images'}
+                        ? `${selectedFiles.length} file${selectedFiles.length === 1 ? '' : 's'} chosen · Change`
+                        : 'Choose Files'}
                     </span>
                   </button>
                   <span className="custom-pack-hint">
-                    Pick one or more images from your device.
+                    Supports images, SVG, PDF, PSD, Procreate, Krita, OpenRaster, and HEIC.
                   </span>
                 </div>
               ) : (

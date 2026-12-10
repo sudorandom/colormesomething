@@ -1359,6 +1359,13 @@ final class NativeInboundFileBridge {
         if lower.hasSuffix(".webp") { return "image/webp" }
         if lower.hasSuffix(".svg") { return "image/svg+xml" }
         if lower.hasSuffix(".gif") { return "image/gif" }
+        if lower.hasSuffix(".heic") { return "image/heic" }
+        if lower.hasSuffix(".heif") { return "image/heif" }
+        if lower.hasSuffix(".pdf") { return "application/pdf" }
+        if lower.hasSuffix(".ai") { return "application/illustrator" }
+        if lower.hasSuffix(".psd") { return "image/vnd.adobe.photoshop" }
+        if lower.hasSuffix(".kra") { return "application/x-krita" }
+        if lower.hasSuffix(".ora") { return "image/openraster" }
         if lower.hasSuffix(".zip") { return "application/zip" }
         if lower.hasSuffix(".gz") { return "application/gzip" }
         if lower.hasSuffix(".json") { return "application/json" }
@@ -1367,19 +1374,31 @@ final class NativeInboundFileBridge {
 }
 
 private final class NativeDropInteractionDelegate: NSObject, UIDropInteractionDelegate {
-    private static let rawPreservedTypes: [(type: UTType, mime: String, ext: String)] = [
-        (.png, "image/png", "png"),
-        (.svg, "image/svg+xml", "svg"),
-        (.zip, "application/zip", "zip"),
-        (.gzip, "application/gzip", "gz"),
-        (.json, "application/json", "json"),
-        (.jpeg, "image/jpeg", "jpg"),
-        (.webP, "image/webp", "webp"),
+    private static let rawPreservedTypes: [(typeId: String, mime: String, ext: String)] = [
+        (UTType.png.identifier, "image/png", "png"),
+        (UTType.svg.identifier, "image/svg+xml", "svg"),
+        (UTType.pdf.identifier, "application/pdf", "pdf"),
+        ("com.adobe.photoshop-image", "image/vnd.adobe.photoshop", "psd"),
+        ("com.adobe.illustrator.ai-image", "application/illustrator", "ai"),
+        ("si.savage.procreate", "application/octet-stream", "procreate"),
+        ("org.krita.kra", "application/x-krita", "kra"),
+        ("org.openraster.ora", "image/openraster", "ora"),
+        (UTType.zip.identifier, "application/zip", "zip"),
+        (UTType.gzip.identifier, "application/gzip", "gz"),
+        (UTType.json.identifier, "application/json", "json"),
+        (UTType.jpeg.identifier, "image/jpeg", "jpg"),
+        (UTType.webP.identifier, "image/webp", "webp"),
     ]
 
     private static let supportedTypeIdentifiers: [String] = [
         UTType.png.identifier,
         UTType.svg.identifier,
+        UTType.pdf.identifier,
+        "com.adobe.photoshop-image",
+        "com.adobe.illustrator.ai-image",
+        "si.savage.procreate",
+        "org.krita.kra",
+        "org.openraster.ora",
         UTType.jpeg.identifier,
         UTType.webP.identifier,
         UTType.heic.identifier,
@@ -1416,13 +1435,28 @@ private final class NativeDropInteractionDelegate: NSObject, UIDropInteractionDe
 
     func dropInteraction(_ interaction: UIDropInteraction, performDrop session: UIDropSession) {
         NativeInboundFileBridge.shared.dispatchNativeDrag(active: false)
-        guard let provider = session.items.first?.itemProvider else { return }
+        for item in session.items {
+            handleDroppedProvider(item.itemProvider)
+        }
+    }
 
-        // 1. Preserve exact raw bytes for PNG (keeps embedded stroke data), SVG, ZIP, GZIP, JSON, JPEG, WebP
+    private func handleDroppedProvider(_ provider: NSItemProvider) {
+        // 0. For ZIP-backed containers (.zip, .procreate, .kra, .ora) dragged from Files, load the
+        // file URL first so the real extension from url.lastPathComponent is always preserved.
+        if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier),
+           (provider.hasItemConformingToTypeIdentifier(UTType.zip.identifier) ||
+            provider.hasItemConformingToTypeIdentifier("si.savage.procreate") ||
+            provider.hasItemConformingToTypeIdentifier("org.krita.kra") ||
+            provider.hasItemConformingToTypeIdentifier("org.openraster.ora")) {
+            loadDroppedFileURL(provider)
+            return
+        }
+
+        // 1. Preserve exact raw bytes for PNG (keeps embedded stroke data), SVG, PDF, PSD, AI, Procreate, Krita, ORA, ZIP, GZIP, JSON, JPEG, WebP
         for entry in Self.rawPreservedTypes {
-            if provider.hasItemConformingToTypeIdentifier(entry.type.identifier) {
+            if provider.hasItemConformingToTypeIdentifier(entry.typeId) {
                 let suggested = Self.buildFilename(provider.suggestedName, fallbackExt: entry.ext)
-                provider.loadDataRepresentation(forTypeIdentifier: entry.type.identifier) { [weak self] data, _ in
+                provider.loadDataRepresentation(forTypeIdentifier: entry.typeId) { [weak self] data, _ in
                     if let data, !data.isEmpty {
                         NativeInboundFileBridge.shared.enqueueOrDispatch(
                             data: data,
@@ -1443,18 +1477,22 @@ private final class NativeDropInteractionDelegate: NSObject, UIDropInteractionDe
             return
         }
 
-        // 3. Fallback for generic file URLs (.pb / .bin backups from Files app)
+        // 3. Fallback for generic file URLs (.pb / .bin backups and custom art files from Files app)
         if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
-            provider.loadFileRepresentation(forTypeIdentifier: UTType.fileURL.identifier) { url, _ in
-                guard let url, let data = try? Data(contentsOf: url), !data.isEmpty else { return }
-                let filename = url.lastPathComponent.isEmpty ? "dropped-file.bin" : url.lastPathComponent
-                let mime = NativeInboundFileBridge.inferMime(for: filename)
-                NativeInboundFileBridge.shared.enqueueOrDispatch(
-                    data: data,
-                    filename: filename,
-                    mimeType: mime
-                )
-            }
+            loadDroppedFileURL(provider)
+        }
+    }
+
+    private func loadDroppedFileURL(_ provider: NSItemProvider) {
+        provider.loadFileRepresentation(forTypeIdentifier: UTType.fileURL.identifier) { url, _ in
+            guard let url, let data = try? Data(contentsOf: url), !data.isEmpty else { return }
+            let filename = url.lastPathComponent.isEmpty ? "dropped-file.bin" : url.lastPathComponent
+            let mime = NativeInboundFileBridge.inferMime(for: filename)
+            NativeInboundFileBridge.shared.enqueueOrDispatch(
+                data: data,
+                filename: filename,
+                mimeType: mime
+            )
         }
     }
 

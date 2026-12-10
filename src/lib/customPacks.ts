@@ -1,4 +1,12 @@
 import {
+  detectImportFormat,
+  forEachRenderedPdfPage,
+  formatPdfPageSheetTitle,
+  isImportableArtOrDocumentFile,
+  readFileHeaderBytes,
+} from './importFormats';
+import {
+  convertCanvasToLineArt,
   convertUploadedFileToLineArt,
   createImportAbortError,
   isImportAbortError,
@@ -578,76 +586,26 @@ export async function fetchRemoteCategoryPack(
 
 /**
  * Converts uploaded local files into CustomCategorySheet entries stored offline.
+ * Expands multi-page PDFs into individual sheets and preserves embedded Color Me Something SVGs.
  */
 export async function buildSheetsFromFiles(
   categoryId: string,
   files: FileList | File[],
   onProgress?: (progress: TemplateImportProgress) => void,
   signal?: AbortSignal,
+  options?: BuildTemplateSheetsOptions,
 ): Promise<CustomCategorySheet[]> {
-  const arr = Array.from(files);
-  const total = arr.length;
-  const titles = arr.map((file) => humanizeFilename(file.name));
-  const out: CustomCategorySheet[] = [];
-  for (let i = 0; i < total; i++) {
-    if (signal?.aborted) throw createImportAbortError();
-    const file = arr[i];
-    const title = titles[i];
-    const pendingTitles = titles.slice(i);
-    onProgress?.({
-      completed: i,
-      total,
-      currentTitle: title,
-      stage: 'analyzing',
-      pendingTitles,
-      targetCategoryId: categoryId,
-    });
-    const { svg, suggestedColors } = await convertUploadedFileToLineArt(file, {
-      onStage: (stage) => {
-        onProgress?.({
-          completed: i,
-          total,
-          currentTitle: title,
-          stage,
-          pendingTitles,
-          targetCategoryId: categoryId,
-        });
-      },
-      signal,
-    });
-    if (signal?.aborted) throw createImportAbortError();
-    out.push({
-      id: `${categoryId}:local-${Date.now().toString(36)}-${i}`,
-      title,
-      difficulty: 'medium',
-      svgUrl: '',
-      inlineSvg: svg,
-      suggestedColors: suggestedColors.length >= 2 ? suggestedColors : [...FALLBACK_QUICK_COLORS],
-    });
-    onProgress?.({
-      completed: i + 1,
-      total,
-      currentTitle: title,
-      stage: 'vectorizing',
-      pendingTitles: titles.slice(i + 1),
-      targetCategoryId: categoryId,
-    });
-  }
-  return out;
+  return buildTemplateSheetsFromFiles(categoryId, Array.from(files), onProgress, signal, options);
 }
 
 export const CUSTOM_TEMPLATES_CATEGORY_ID = 'custom-my-pages';
 export const CUSTOM_TEMPLATES_CATEGORY_LABEL = 'My Pages';
 
 /**
- * Returns true when an incoming file is an image suitable for creating a coloring page template.
+ * Returns true when an incoming file is an image, art file, or PDF suitable for creating a coloring page template.
  */
 export function isImportableTemplateImageFile(file: Pick<File, 'name' | 'type'>): boolean {
-  const lower = (file.name || '').toLowerCase();
-  return (
-    file.type.startsWith('image/') ||
-    /\.(png|jpe?g|webp|svg|gif|heic|heif)$/i.test(lower)
-  );
+  return isImportableArtOrDocumentFile(file);
 }
 
 /**
@@ -703,28 +661,63 @@ export function appendTemplatesToCustomCategory(
 }
 
 /**
- * Converts uploaded or dropped image files into reusable CustomCategorySheet templates.
+ * Race-free progressive merge for streaming template imports: merges `batchSheets` into the
+ * latest live category snapshot from `latestCategories` (preserving any concurrent deletes or
+ * renames on older sheets) without duplicating already-inserted sheets from the current batch.
+ */
+export function mergeStreamedBatchIntoCustomCategory(
+  latestCategories: readonly CustomCategory[],
+  fallbackTarget: CustomCategory,
+  batchSheets: readonly CustomCategorySheet[],
+  nowMs: number = Date.now(),
+): CustomCategory {
+  const latest =
+    latestCategories.find((cat) => cat.id === fallbackTarget.id) ?? fallbackTarget;
+  const batchIds = new Set(batchSheets.map((s) => s.id));
+  const preservedExisting = latest.sheets.filter((s) => !batchIds.has(s.id));
+  return {
+    ...latest,
+    createdAtMs: latest.createdAtMs || nowMs,
+    updatedAtMs: nowMs,
+    sheets: [...batchSheets, ...preservedExisting],
+  };
+}
+
+export interface BuildTemplateSheetsOptions {
+  /** Called immediately as each sheet finishes so the UI can replace its placeholder in place */
+  onSheetReady?: (sheet: CustomCategorySheet) => Promise<void> | void;
+  /** Called when an individual file fails in a multi-file batch without aborting remaining files */
+  onFileError?: (file: File, error: unknown) => void;
+}
+
+/**
+ * Converts uploaded or dropped image/art/PDF files into reusable CustomCategorySheet templates.
  * Exported Color Me Something PNGs with embedded line-art SVG reuse that SVG directly;
- * regular photos, drawings, and SVGs run through the line-art vectorization pipeline.
+ * multi-page PDFs expand into one template per page; regular photos, drawings, PSD, Procreate,
+ * Krita, OpenRaster, HEIC, and SVGs run through the line-art vectorization pipeline.
  */
 export async function buildTemplateSheetsFromFiles(
   categoryId: string,
   files: readonly File[],
   onProgress?: (progress: TemplateImportProgress) => void,
   signal?: AbortSignal,
+  options?: BuildTemplateSheetsOptions,
 ): Promise<CustomCategorySheet[]> {
-  const total = files.length;
+  let total = files.length;
+  let completed = 0;
   const titles = files.map((file) => humanizeFilename(file.name) || 'Custom Page');
   const addedSheets: CustomCategorySheet[] = [];
+  let firstError: unknown = null;
   const stamp = Date.now().toString(36);
 
-  for (let i = 0; i < total; i += 1) {
+  for (let i = 0; i < files.length; i += 1) {
     if (signal?.aborted) throw createImportAbortError();
     const file = files[i];
     const fallbackTitle = titles[i];
-    const pendingTitles = titles.slice(i);
+    const remainingFileTitles = titles.slice(i + 1);
+    const pendingTitles = [fallbackTitle, ...remainingFileTitles];
     onProgress?.({
-      completed: i,
+      completed,
       total,
       currentTitle: fallbackTitle,
       stage: 'analyzing',
@@ -732,22 +725,110 @@ export async function buildTemplateSheetsFromFiles(
       targetCategoryId: categoryId,
     });
 
-    let handledEmbedded = false;
-    const maybePng =
-      file.type === 'image/png' ||
-      file.name.toLowerCase().endsWith('.png') ||
-      !file.type;
-    if (maybePng) {
-      try {
-        const header = new Uint8Array(await file.slice(0, 8).arrayBuffer());
+    try {
+      const header = await readFileHeaderBytes(file, 64);
+      if (signal?.aborted) throw createImportAbortError();
+      const format = detectImportFormat(file, header);
+
+      if (format === 'pdf') {
+        const bytes = new Uint8Array(await file.arrayBuffer());
         if (signal?.aborted) throw createImportAbortError();
-        if (isPngBytes(header)) {
+        let expandedPages = 0;
+        await forEachRenderedPdfPage(
+          bytes,
+          async ({ pageNumber, totalPages, canvas }) => {
+            const pageTitle = formatPdfPageSheetTitle(fallbackTitle, pageNumber, totalPages);
+            const remainingPageTitles = Array.from(
+              { length: totalPages - pageNumber + 1 },
+              (_, offset) => formatPdfPageSheetTitle(fallbackTitle, pageNumber + offset, totalPages),
+            );
+            const pagePendingTitles = [...remainingPageTitles, ...remainingFileTitles];
+            const { svg, suggestedColors } = await convertCanvasToLineArt(canvas, {
+              onStage: (stage) => {
+                onProgress?.({
+                  completed,
+                  total,
+                  currentTitle: pageTitle,
+                  stage,
+                  pendingTitles: pagePendingTitles,
+                  targetCategoryId: categoryId,
+                });
+              },
+              signal,
+            });
+            if (signal?.aborted) throw createImportAbortError();
+            const sheet: CustomCategorySheet = {
+              id: `${categoryId}:pdf-${stamp}-${i}-p${pageNumber}`,
+              title: pageTitle,
+              difficulty: 'medium',
+              svgUrl: '',
+              inlineSvg: svg,
+              suggestedColors:
+                suggestedColors.length >= 2 ? suggestedColors : [...FALLBACK_QUICK_COLORS],
+            };
+            addedSheets.push(sheet);
+            await options?.onSheetReady?.(sheet);
+            completed += 1;
+            onProgress?.({
+              completed,
+              total,
+              currentTitle: pageTitle,
+              stage: 'vectorizing',
+              pendingTitles: [...remainingPageTitles.slice(1), ...remainingFileTitles],
+              targetCategoryId: categoryId,
+            });
+          },
+          {
+            signal,
+            onDocumentReady: (pageCount) => {
+              expandedPages = pageCount;
+              if (pageCount > 1) {
+                total += pageCount - 1;
+              }
+            },
+            onPageStart: (pageNumber, totalPages) => {
+              const pageTitle = formatPdfPageSheetTitle(fallbackTitle, pageNumber, totalPages);
+              const remainingPageTitles = Array.from(
+                { length: totalPages - pageNumber + 1 },
+                (_, offset) => formatPdfPageSheetTitle(fallbackTitle, pageNumber + offset, totalPages),
+              );
+              onProgress?.({
+                completed,
+                total,
+                currentTitle: pageTitle,
+                stage: 'analyzing',
+                pendingTitles: [...remainingPageTitles, ...remainingFileTitles],
+                targetCategoryId: categoryId,
+              });
+            },
+          },
+        );
+        if (expandedPages === 0) {
+          completed += 1;
+          onProgress?.({
+            completed,
+            total,
+            currentTitle: fallbackTitle,
+            stage: 'vectorizing',
+            pendingTitles: remainingFileTitles,
+            targetCategoryId: categoryId,
+          });
+        }
+        continue;
+      }
+
+      let createdSheet: CustomCategorySheet | null = null;
+      const maybePng =
+        format === 'raster' &&
+        (file.type === 'image/png' || file.name.toLowerCase().endsWith('.png') || !file.type);
+      if (maybePng && isPngBytes(header)) {
+        try {
           const bytes = new Uint8Array(await file.arrayBuffer());
           if (signal?.aborted) throw createImportAbortError();
           const embedded = await extractArtworkFromPng(bytes);
           if (embedded?.customSheetSvg) {
             const title = embedded.sheetTitle?.trim() || fallbackTitle;
-            addedSheets.push({
+            createdSheet = {
               id: `${categoryId}:tpl-${stamp}-${i}`,
               title,
               difficulty: 'medium',
@@ -757,50 +838,70 @@ export async function buildTemplateSheetsFromFiles(
                 embedded.paletteColors.length >= 2
                   ? [...embedded.paletteColors].slice(0, 6)
                   : undefined,
-            });
-            handledEmbedded = true;
+            };
           }
+        } catch (err) {
+          if (isImportAbortError(err)) throw err;
+          // Fall back to standard image conversion
         }
-      } catch (err) {
-        if (isImportAbortError(err)) throw err;
-        // Fall back to standard image conversion
       }
-    }
 
-    if (!handledEmbedded) {
-      const { svg, suggestedColors } = await convertUploadedFileToLineArt(file, {
-        onStage: (stage) => {
-          onProgress?.({
-            completed: i,
-            total,
-            currentTitle: fallbackTitle,
-            stage,
-            pendingTitles,
-            targetCategoryId: categoryId,
-          });
-        },
-        signal,
+      if (!createdSheet) {
+        const { svg, suggestedColors } = await convertUploadedFileToLineArt(file, {
+          onStage: (stage) => {
+            onProgress?.({
+              completed,
+              total,
+              currentTitle: fallbackTitle,
+              stage,
+              pendingTitles,
+              targetCategoryId: categoryId,
+            });
+          },
+          signal,
+        });
+        if (signal?.aborted) throw createImportAbortError();
+        createdSheet = {
+          id: `${categoryId}:local-${stamp}-${i}`,
+          title: fallbackTitle,
+          difficulty: 'medium',
+          svgUrl: '',
+          inlineSvg: svg,
+          suggestedColors:
+            suggestedColors.length >= 2 ? suggestedColors : [...FALLBACK_QUICK_COLORS],
+        };
+      }
+
+      addedSheets.push(createdSheet);
+      await options?.onSheetReady?.(createdSheet);
+
+      completed += 1;
+      onProgress?.({
+        completed,
+        total,
+        currentTitle: fallbackTitle,
+        stage: 'vectorizing',
+        pendingTitles: remainingFileTitles,
+        targetCategoryId: categoryId,
       });
-      if (signal?.aborted) throw createImportAbortError();
-      addedSheets.push({
-        id: `${categoryId}:local-${stamp}-${i}`,
-        title: fallbackTitle,
-        difficulty: 'medium',
-        svgUrl: '',
-        inlineSvg: svg,
-        suggestedColors:
-          suggestedColors.length >= 2 ? suggestedColors : [...FALLBACK_QUICK_COLORS],
+    } catch (err) {
+      if (isImportAbortError(err)) throw err;
+      if (firstError === null) firstError = err;
+      options?.onFileError?.(file, err);
+      completed += 1;
+      onProgress?.({
+        completed,
+        total,
+        currentTitle: fallbackTitle,
+        stage: 'vectorizing',
+        pendingTitles: remainingFileTitles,
+        targetCategoryId: categoryId,
       });
     }
+  }
 
-    onProgress?.({
-      completed: i + 1,
-      total,
-      currentTitle: fallbackTitle,
-      stage: 'vectorizing',
-      pendingTitles: titles.slice(i + 1),
-      targetCategoryId: categoryId,
-    });
+  if (addedSheets.length === 0 && firstError !== null) {
+    throw firstError;
   }
 
   return addedSheets;

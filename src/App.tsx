@@ -95,6 +95,15 @@ import {
   type NativeDropPayload,
 } from './lib/clipboardImport';
 import {
+  ALL_APP_IMPORT_ACCEPT,
+  detectImportFormat,
+  forEachRenderedPdfPage,
+  formatPdfPageSheetTitle,
+  isArtArchiveFile,
+  isImportableArtOrDocumentFile,
+} from './lib/importFormats';
+import {
+  convertCanvasToLineArt,
   convertUploadedFileToSvg,
   fetchRemoteSheetAsLineArt,
   getCachedLineArt,
@@ -121,6 +130,7 @@ import {
   isImportAbortError,
   isImportableTemplateImageFile,
   listCustomCategories,
+  mergeStreamedBatchIntoCustomCategory,
   resolveEditableTemplateTargetCategory,
   saveCustomCategory,
   shouldDropCreateTemplate,
@@ -413,6 +423,7 @@ export function App() {
   const [storageBusy, setStorageBusy] = useState<boolean>(false);
   const [templateImportProgress, setTemplateImportProgress] =
     useState<TemplateImportProgress | null>(null);
+  const [templateImportError, setTemplateImportError] = useState<string | null>(null);
   const templateImportAbortRef = useRef<AbortController | null>(null);
   const migrationInFlightRef = useRef<boolean>(false);
   const cloudPollAttemptsRef = useRef<number>(0);
@@ -2439,14 +2450,16 @@ export function App() {
   }, [flushPendingSave, closeAllPopovers]);
 
   const handleSaveCustomCategory = useCallback(
-    async (category: CustomCategory, toastMessage?: string) => {
+    async (category: CustomCategory, toastMessage?: string | null) => {
       await saveCustomCategory(category);
       const all = await listCustomCategories();
       setCustomCategories(all);
-      showToast(
-        toastMessage ??
-          `Saved "${category.label}" (${category.sheets.length} ${category.sheets.length === 1 ? 'page' : 'pages'})`,
-      );
+      if (toastMessage !== null) {
+        showToast(
+          toastMessage ??
+            `Saved "${category.label}" (${category.sheets.length} ${category.sheets.length === 1 ? 'page' : 'pages'})`,
+        );
+      }
     },
     [showToast],
   );
@@ -3420,7 +3433,7 @@ export function App() {
     async (file: File) => {
       try {
         const bytes = new Uint8Array(await file.arrayBuffer());
-        if (isZipBytes(bytes)) {
+        if (isZipBytes(bytes) && !isArtArchiveFile(file)) {
           const entries = await extractZipArchive(bytes);
           const imported: Array<{ artwork: SavedArtwork; pngBytes?: Uint8Array }> = [];
           for (const entry of entries) {
@@ -3511,7 +3524,7 @@ export function App() {
   const importBatchFileToMyBook = useCallback(
     async (file: File, source: 'drop' | 'paste', index: number): Promise<SavedArtwork[]> => {
       const bytes = new Uint8Array(await file.arrayBuffer());
-      if (isZipBytes(bytes)) {
+      if (isZipBytes(bytes) && !isArtArchiveFile(file)) {
         const entries = await extractZipArchive(bytes);
         const saved: SavedArtwork[] = [];
         for (const entry of entries) {
@@ -3574,13 +3587,38 @@ export function App() {
         return saved;
       }
 
-      if (
-        file.type.startsWith('image/') ||
-        /\.(png|jpe?g|webp|svg|gif|heic|heif)$/i.test(lower)
-      ) {
-        const svg = await convertUploadedFileToSvg(file);
+      if (isImportableArtOrDocumentFile(file)) {
         const cleanName = resolveImportedSheetTitle(file.name, source);
         const customPalette = getDefaultPaletteForSheet('custom');
+        const format = detectImportFormat(file, bytes);
+
+        if (format === 'pdf') {
+          const savedPages: SavedArtwork[] = [];
+          await forEachRenderedPdfPage(bytes, async ({ pageNumber, totalPages, canvas }) => {
+            const { svg } = await convertCanvasToLineArt(canvas);
+            const pageTitle = formatPdfPageSheetTitle(cleanName, pageNumber, totalPages);
+            const fresh = stampArtworkWrite(
+              createNewArtwork({
+                sheetId: `custom-${Date.now()}-${index}-p${pageNumber}`,
+                sheetTitle: pageTitle,
+                customSheetSvg: svg,
+                traceMode,
+                paletteColors: customPalette,
+              }),
+            );
+            try {
+              const { artwork: enriched, pngBytes } = await renderArtworkToEmbeddedPngBytes(fresh);
+              await saveArtworkPngFile(enriched, pngBytes);
+              savedPages.push(enriched);
+            } catch {
+              await saveArtwork(fresh, { skipWriteStamp: true });
+              savedPages.push(fresh);
+            }
+          });
+          return savedPages;
+        }
+
+        const svg = await convertUploadedFileToSvg(file);
         const fresh = stampArtworkWrite(
           createNewArtwork({
             sheetId: `custom-${Date.now()}-${index}`,
@@ -3630,6 +3668,15 @@ export function App() {
       setCreditsOpen(false);
       setAboutOpen(false);
       closeAllPopovers();
+      setTemplateImportError(null);
+      if (galleryViewRef.current.category !== targetCategory.id) {
+        updateGalleryView({
+          tab: 'sheets',
+          category: targetCategory.id,
+          searchQuery: '',
+          scrollTop: 0,
+        });
+      }
       setTemplateImportProgress({
         completed: 0,
         total: imageFiles.length,
@@ -3640,32 +3687,62 @@ export function App() {
       });
       await new Promise<void>((resolve) => window.setTimeout(resolve, 24));
 
+      const batchSheets: CustomCategorySheet[] = [];
+      const failedFiles: Array<{ name: string; detail: string }> = [];
       try {
         const addedSheets = await buildTemplateSheetsFromFiles(
           targetCategory.id,
           imageFiles,
           (progress) => setTemplateImportProgress(progress),
           controller.signal,
+          {
+            onSheetReady: async (sheet) => {
+              batchSheets.push(sheet);
+              const updated = mergeStreamedBatchIntoCustomCategory(
+                customCategoriesRef.current,
+                targetCategory,
+                batchSheets,
+              );
+              await handleSaveCustomCategory(updated, null);
+            },
+            onFileError: (file, err) => {
+              const detail = err instanceof Error && err.message ? err.message : 'Unsupported or unreadable file';
+              failedFiles.push({ name: file.name || 'file', detail });
+              reportAppError('Template Import', err);
+            },
+          },
         );
         if (controller.signal.aborted) return true;
         if (addedSheets.length === 0) {
-          showToast('Could not create a template from that image');
+          const msg = 'Could not create a template from those files.';
+          setTemplateImportError(msg);
+          showToast(msg);
           return true;
         }
-        const updated = appendTemplatesToCustomCategory(targetCategory, addedSheets);
         const toastMsg =
           addedSheets.length === 1
-            ? `Added "${addedSheets[0].title}" to ${updated.label}`
-            : `Added ${addedSheets.length} templates to ${updated.label}`;
-        await handleSaveCustomCategory(updated, toastMsg);
-        if (galleryViewRef.current.category !== updated.id) {
-          updateGalleryView({ tab: 'sheets', category: updated.id, searchQuery: '', scrollTop: 0 });
+            ? `Added "${addedSheets[0].title}" to ${targetCategory.label}`
+            : `Added ${addedSheets.length} templates to ${targetCategory.label}`;
+        showToast(toastMsg);
+        if (failedFiles.length > 0) {
+          const first = failedFiles[0];
+          setTemplateImportError(
+            failedFiles.length === 1
+              ? `Skipped "${first.name}": ${first.detail}`
+              : `Skipped ${failedFiles.length} files (first: "${first.name}" - ${first.detail})`,
+          );
         }
       } catch (err) {
         if (isImportAbortError(err)) {
-          showToast('Import cancelled');
+          showToast(
+            batchSheets.length > 0
+              ? `Import cancelled (kept ${batchSheets.length} ${batchSheets.length === 1 ? 'template' : 'templates'})`
+              : 'Import cancelled',
+          );
         } else {
-          showToast('Could not read that image file');
+          const detail = err instanceof Error && err.message ? err.message : 'Could not read that file.';
+          setTemplateImportError(`Could not import file: ${detail}`);
+          reportAppError('Template Import', err);
         }
       } finally {
         if (templateImportAbortRef.current === controller) {
@@ -3698,7 +3775,7 @@ export function App() {
 
       try {
         const bytes = new Uint8Array(await file.arrayBuffer());
-        if (isZipBytes(bytes)) {
+        if (isZipBytes(bytes) && !isArtArchiveFile(file)) {
           setCreditsOpen(false);
           setAboutOpen(false);
           closeAllPopovers();
@@ -3737,10 +3814,26 @@ export function App() {
           return;
         }
 
-        if (
-          file.type.startsWith('image/') ||
-          /\.(png|jpe?g|webp|svg|gif|heic|heif)$/i.test(lower)
-        ) {
+        if (isImportableArtOrDocumentFile(file)) {
+          const format = detectImportFormat(file, bytes);
+          if (format === 'pdf' && galleryOpenRef.current && galleryViewRef.current.tab === 'saved') {
+            showToast('Importing PDF pages to My Book...');
+            const savedPages = await importBatchFileToMyBook(file, source, 0);
+            if (savedPages.length > 0) {
+              await refreshSavedList();
+              setCreditsOpen(false);
+              setAboutOpen(false);
+              closeAllPopovers();
+              if (savedPages.length === 1) {
+                handleSelectSaved(savedPages[0]);
+                showToast(`Opened "${savedPages[0].sheetTitle}"`);
+              } else {
+                openGallery('saved');
+                showToast(`Saved ${savedPages.length} PDF pages to My Book`);
+              }
+              return;
+            }
+          }
           showToast('Tracing coloring page...');
           const svg = await convertUploadedFileToSvg(file);
           const cleanName = resolveImportedSheetTitle(file.name, source);
@@ -3754,7 +3847,7 @@ export function App() {
         showToast(
           source === 'paste'
             ? 'Copy an image or saved PNG to paste it onto a page'
-            : 'Drop a saved PNG, backup file, or image to open it',
+            : 'Drop a saved PNG, backup file, image, PDF, PSD, or art file to open it',
         );
       } catch {
         showToast(
@@ -3766,10 +3859,12 @@ export function App() {
     },
     [
       handleDropTemplatesOnPages,
+      importBatchFileToMyBook,
       refreshSavedList,
       handleSelectSaved,
       handleImportArchive,
       handleUploadCustomSheet,
+      openGallery,
       attachBaseSvgForPersistence,
       closeAllPopovers,
       showToast,
@@ -5117,6 +5212,8 @@ export function App() {
           storageBusy={storageBusy}
           externalImportProgress={templateImportProgress}
           onCancelExternalImport={() => templateImportAbortRef.current?.abort()}
+          externalImportError={templateImportError}
+          onDismissExternalImportError={() => setTemplateImportError(null)}
           onPickStorageFolder={handlePickStorageFolder}
           onResetStorageFolder={handleResetStorageFolder}
           onCopyPreviousFolder={handleCopyPreviousFolder}
@@ -5167,7 +5264,7 @@ export function App() {
         ref={menuImportRef}
         type="file"
         multiple
-        accept=".png,.jpg,.jpeg,.webp,.svg,.zip,.json,.gz,.json.gz,.pb,.bin,image/*,application/zip,application/json,application/gzip"
+        accept={ALL_APP_IMPORT_ACCEPT}
         style={{ display: 'none' }}
         onChange={(e) => {
           const picked = Array.from(e.target.files ?? []);

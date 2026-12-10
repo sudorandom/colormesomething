@@ -131,8 +131,13 @@ async function inflateRawBytes(bytes: Uint8Array): Promise<Uint8Array> {
 /**
  * Extracts file entries from a ZIP archive (supports both STORE method 0 and DEFLATE method 8).
  * Skips directories and macOS Finder metadata files (`__MACOSX/`, `._*`).
+ * Pass an optional `filter` predicate to avoid decompressing unrelated large entries
+ * (for example when pulling only `QuickLook/Thumbnail.png` out of a 150 MB `.procreate` archive).
  */
-export async function extractZipArchive(zipBytes: Uint8Array): Promise<ZipEntry[]> {
+export async function extractZipArchive(
+  zipBytes: Uint8Array,
+  filter?: (entryName: string) => boolean,
+): Promise<ZipEntry[]> {
   if (!isZipBytes(zipBytes) || zipBytes.length < 22) {
     throw new Error('Not a valid ZIP archive');
   }
@@ -178,6 +183,9 @@ export async function extractZipArchive(zipBytes: Uint8Array): Promise<ZipEntry[
     if (name.endsWith('/') || name.startsWith('__MACOSX/') || /(^|\/)\._/.test(name)) {
       continue;
     }
+    if (filter && !filter(name)) {
+      continue;
+    }
 
     if (localHeaderOffset + 30 > zipBytes.length) continue;
     if (view.getUint32(localHeaderOffset, true) !== LOCAL_FILE_HEADER_SIG) continue;
@@ -193,8 +201,12 @@ export async function extractZipArchive(zipBytes: Uint8Array): Promise<ZipEntry[
       copy.set(rawSlice);
       results.push({ name, data: copy });
     } else if (method === 8) {
-      const inflated = await inflateRawBytes(rawSlice);
-      results.push({ name, data: inflated });
+      try {
+        const inflated = await inflateRawBytes(rawSlice);
+        results.push({ name, data: inflated });
+      } catch {
+        // Skip corrupt deflated entries rather than aborting extraction of valid sibling entries
+      }
     }
   }
 

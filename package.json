@@ -2,7 +2,7 @@
   "name": "color-me-something",
   "private": true,
   "version": "1.0.1",
-  "buildNumber": 595,
+  "buildNumber": 596,
   "description": "No ads, no upsells, no accounts. Fill, draw, trace, and replay every stroke across 1,000+ pages.",
   "author": "Color Me Something <hello@colormesomething.com>",
   "type": "module",
@@ -14,6 +14,7 @@
     "fetch-catalogs": "node scripts/fetch-catalogs.mjs --refresh",
     "import:sheets": "jiti scripts/import-sheets.ts",
     "generate:icons": "node scripts/generate-app-icons.mjs",
+    "generate:import-testdata": "node scripts/generate-import-format-testdata.mjs",
     "generate:thumbs": "node scripts/generate-sheet-thumbs.mjs",
     "generate:vectorization-testdata": "jiti scripts/generate-vectorization-testdata.mjs",
     "generate:screenshots": "pnpm run build:mobile && node scripts/generate-store-assets.mjs",
@@ -27,7 +28,10 @@
   "dependencies": {
     "@bufbuild/protobuf": "^2.2.5",
     "@capacitor/core": "^9.0.0",
+    "ag-psd": "^34.2.5",
+    "heic-to": "^1.6.7",
     "lucide-react": "^0.468.0",
+    "pdfjs-dist": "^6.5.438",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
   },

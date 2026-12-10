@@ -190,6 +190,15 @@ export default defineConfig(({ mode }) => {
             if (id.includes('virtual:external-catalogs') || id.includes('/src/data/sheets.json')) {
               return 'catalog-data';
             }
+            if (id.includes('node_modules/pdfjs-dist') || id.includes('/pdfjs-dist/')) {
+              return 'decoder-pdf';
+            }
+            if (id.includes('node_modules/ag-psd') || id.includes('/ag-psd/')) {
+              return 'decoder-psd';
+            }
+            if (id.includes('node_modules/heic-to') || id.includes('/heic-to/')) {
+              return 'decoder-heic';
+            }
             if (id.includes('node_modules')) {
               return 'vendor';
             }

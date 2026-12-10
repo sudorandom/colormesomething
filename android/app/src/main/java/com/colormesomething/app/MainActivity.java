@@ -142,6 +142,10 @@ public class MainActivity extends BridgeActivity {
             if ("image/jpeg".equalsIgnoreCase(mimeType)) ext = "jpg";
             else if ("image/webp".equalsIgnoreCase(mimeType)) ext = "webp";
             else if ("image/svg+xml".equalsIgnoreCase(mimeType)) ext = "svg";
+            else if ("image/heic".equalsIgnoreCase(mimeType)) ext = "heic";
+            else if ("image/heif".equalsIgnoreCase(mimeType)) ext = "heif";
+            else if ("image/vnd.adobe.photoshop".equalsIgnoreCase(mimeType)) ext = "psd";
+            else if ("application/pdf".equalsIgnoreCase(mimeType)) ext = "pdf";
             else if ("application/zip".equalsIgnoreCase(mimeType)) ext = "zip";
             return "shared-image." + ext;
         }

@@ -99,3 +99,28 @@ pnpm run generate:vectorization-testdata
 | `illustration-botanical-poster` | Illustration | Perceptual Lab | Vintage natural history plate with mushrooms, ferns, beetles, and labels |
 | `render-plush-dinosaur` | 3D Render | Perceptual Lab | Ultra-low-contrast pastel sage plush toy on pale gray cyclorama |
 | `render-lego-spaceship` | 3D Render | Perceptual Lab | Glossy interlocking plastic brick spaceship with repeating studs |
+
+## Import Format Corpus (`testdata/import-formats/`)
+
+12 real, spec-compliant fixtures covering every non-backup format accepted by **Pages -> Import**, **New Category -> From Files**, drag-and-drop, and clipboard/file import. Drag any file directly onto the **Pages** tab to create reusable templates, or onto the canvas / **My Book** to open it.
+
+Regenerate all fixtures deterministically with:
+
+```bash
+pnpm run generate:import-testdata
+```
+
+| File | Format | Size | What it tests |
+| --- | --- | ---: | --- |
+| `sample-single-page.pdf` | PDF 1.4 (1 page) | 2.3 KB | Single-page vector coloring sheet (house, sun, cloud, tree) via lazy `pdfjs-dist` |
+| `sample-coloring-book-3pages.pdf` | PDF 1.4 (3 pages) | 5.7 KB | Multi-page coloring book (Rocket, Sailboat, Butterfly) expanding into `(Page 1)`, `(Page 2)`, `(Page 3)` |
+| `sample-illustrator-compatible.ai` | Adobe Illustrator (PDF-compatible) | 2.3 KB | `.ai` file routing through the PDF pipeline (night owl vector illustration) |
+| `sample-photoshop-composite.psd` | Photoshop PSD (composite) | 291.3 KB | Flattened composite PSD fast path onto white paper backing (`452x640`) |
+| `sample-photoshop-layers-only.psd` | Photoshop PSD (layers only) | 114.4 KB | No-composite PSD fallback compositing visible `Sky Wash` + `Mountain Ink` layers while skipping the `hidden: true` red X guide layer |
+| `sample-procreate-sketch.procreate` | Procreate archive | 448.5 KB | ZIP-backed `.procreate` archive (`QuickLook/Thumbnail.png`) verifying backup-ZIP guard and preview extraction |
+| `sample-krita-painting.kra` | Krita archive | 734.8 KB | ZIP-backed `.kra` archive verifying preference for full-res `mergedimage.png` over smaller `preview.png` |
+| `sample-openraster-layers.ora` | OpenRaster archive | 948.2 KB | ZIP-backed `.ora` archive with `mimetype`, `stack.xml`, `mergedimage.png`, and `Thumbnails/thumbnail.png` |
+| `sample-photo.heic` | HEIC (HEVC) | 78.0 KB | Apple HEIC photo testing native decode on Safari/iOS/iPadOS and lazy `heic-to` fallback on Chrome/Firefox |
+| `sample-photo.heif` | HEIF (HEVC) | 60.0 KB | `.heif` extension + ISO BMFF `ftyp` magic-byte detection |
+| `sample-colored-vector.svg` | Colored SVG | 0.8 KB | Colored SVG vector house converted directly to outlines + suggested palette |
+| `sample-photo.webp` | WebP | 66.8 KB | Standard WebP raster photo import |
