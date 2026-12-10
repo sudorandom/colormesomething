@@ -101,6 +101,7 @@ import {
   formatPdfPageSheetTitle,
   isArtArchiveFile,
   isImportableArtOrDocumentFile,
+  readBlobBytes,
 } from './lib/importFormats';
 import {
   convertCanvasToLineArt,
@@ -3432,7 +3433,7 @@ export function App() {
   const handleImportArchive = useCallback(
     async (file: File) => {
       try {
-        const bytes = new Uint8Array(await file.arrayBuffer());
+        const bytes = await readBlobBytes(file);
         if (isZipBytes(bytes) && !isArtArchiveFile(file)) {
           const entries = await extractZipArchive(bytes);
           const imported: Array<{ artwork: SavedArtwork; pngBytes?: Uint8Array }> = [];
@@ -3523,7 +3524,7 @@ export function App() {
 
   const importBatchFileToMyBook = useCallback(
     async (file: File, source: 'drop' | 'paste', index: number): Promise<SavedArtwork[]> => {
-      const bytes = new Uint8Array(await file.arrayBuffer());
+      const bytes = await readBlobBytes(file);
       if (isZipBytes(bytes) && !isArtArchiveFile(file)) {
         const entries = await extractZipArchive(bytes);
         const saved: SavedArtwork[] = [];
@@ -3774,7 +3775,7 @@ export function App() {
       lastImportedDropRef.current = { signature, at: now };
 
       try {
-        const bytes = new Uint8Array(await file.arrayBuffer());
+        const bytes = await readBlobBytes(file);
         if (isZipBytes(bytes) && !isArtArchiveFile(file)) {
           setCreditsOpen(false);
           setAboutOpen(false);

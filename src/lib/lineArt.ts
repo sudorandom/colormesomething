@@ -4,8 +4,9 @@ import {
   decodePsdToCanvas,
   detectImportFormat,
   extractArtArchivePreviewBlob,
+  inferRasterMimeFromBytes,
   isHeicBytes,
-  readFileHeaderBytes,
+  readBlobBytes,
   renderPdfPagesToCanvases,
 } from './importFormats';
 import {
@@ -180,7 +181,9 @@ function parseSvgAspectRatio(svgMarkup: string): { w: number; h: number } {
 async function loadImage(
   src: string,
   timeoutMs = IMAGE_LOAD_TIMEOUT_MS,
+  signal?: AbortSignal,
 ): Promise<HTMLImageElement> {
+  if (signal?.aborted) throw createImportAbortError();
   const img = await new Promise<HTMLImageElement>((resolve, reject) => {
     const el = new Image();
     let settled = false;
@@ -188,9 +191,16 @@ async function loadImage(
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      if (signal) signal.removeEventListener('abort', onAbort);
       el.onload = null;
       el.onerror = null;
       cb();
+    };
+    const onAbort = () => {
+      finish(() => {
+        el.src = '';
+        reject(createImportAbortError());
+      });
     };
     const timer = setTimeout(() => {
       finish(() => {
@@ -198,6 +208,7 @@ async function loadImage(
         reject(new Error('Timed out decoding coloring sheet image'));
       });
     }, timeoutMs);
+    signal?.addEventListener('abort', onAbort, { once: true });
 
     // Avoid setting crossOrigin on blob:/data: URLs, which can fail on some iOS Safari versions
     if (src.startsWith('http://') || src.startsWith('https://')) {
@@ -1914,7 +1925,7 @@ async function decodeBlobToImage(blob: Blob, signal?: AbortSignal): Promise<HTML
   if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
     const objectUrl = URL.createObjectURL(blob);
     try {
-      const img = await loadImage(objectUrl);
+      const img = await loadImage(objectUrl, IMAGE_LOAD_TIMEOUT_MS, signal);
       if (signal?.aborted) throw createImportAbortError();
       return img;
     } catch (err) {
@@ -1928,28 +1939,37 @@ async function decodeBlobToImage(blob: Blob, signal?: AbortSignal): Promise<HTML
   if (signal?.aborted) throw createImportAbortError();
   const dataUrl = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
-    const onAbort = () => {
+    let settled = false;
+    const finish = (cb: () => void) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (signal) signal.removeEventListener('abort', onAbort);
+      cb();
+    };
+    const abortReader = () => {
       try {
         reader.abort();
       } catch {
         // Ignore abort errors
       }
-      reject(createImportAbortError());
     };
+    const onAbort = () => {
+      abortReader();
+      finish(() => reject(createImportAbortError()));
+    };
+    const timer = setTimeout(() => {
+      abortReader();
+      finish(() => reject(new Error('Timed out reading image data')));
+    }, IMAGE_LOAD_TIMEOUT_MS);
     signal?.addEventListener('abort', onAbort, { once: true });
-    reader.onload = () => {
-      signal?.removeEventListener('abort', onAbort);
-      resolve(String(reader.result));
-    };
-    reader.onerror = () => {
-      signal?.removeEventListener('abort', onAbort);
-      reject(new Error('Could not read file'));
-    };
+    reader.onload = () => finish(() => resolve(String(reader.result)));
+    reader.onerror = () => finish(() => reject(new Error('Could not read file')));
     reader.readAsDataURL(blob);
   });
 
   if (signal?.aborted) throw createImportAbortError();
-  return loadImage(dataUrl);
+  return loadImage(dataUrl, IMAGE_LOAD_TIMEOUT_MS, signal);
 }
 
 /**
@@ -1959,29 +1979,29 @@ async function decodeBlobToImage(blob: Blob, signal?: AbortSignal): Promise<HTML
  */
 export async function convertUploadedFileToLineArt(
   file: File,
-  options?: { onStage?: (stage: VectorizeStage) => void; signal?: AbortSignal },
+  options?: { onStage?: (stage: VectorizeStage) => void; signal?: AbortSignal; bytes?: Uint8Array },
 ): Promise<{
   svg: string;
   suggestedColors: string[];
 }> {
   if (options?.signal?.aborted) throw createImportAbortError();
-  const header = await readFileHeaderBytes(file, 64);
+  options?.onStage?.('analyzing');
+  // Read the file ONCE into memory with timeout + abort so iOS/iPadOS cloud File Providers
+  // (Google Drive, Dropbox, iCloud) are never re-opened or stalled indefinitely.
+  const bytes = options?.bytes ?? (await readBlobBytes(file, { signal: options?.signal }));
   if (options?.signal?.aborted) throw createImportAbortError();
+  const header = bytes.subarray(0, Math.min(bytes.byteLength, 64));
   const format = detectImportFormat(file, header);
 
   if (format === 'svg') {
     options?.onStage?.('vectorizing');
-    const rawSvg = await file.text();
+    const rawSvg = new TextDecoder('utf-8').decode(bytes);
     if (options?.signal?.aborted) throw createImportAbortError();
     const { svg, suggestedColors } = convertColoredSvgToLineArt(rawSvg);
     return { svg, suggestedColors };
   }
 
-  options?.onStage?.('analyzing');
-
   if (format === 'procreate' || format === 'kra' || format === 'ora') {
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    if (options?.signal?.aborted) throw createImportAbortError();
     const previewBlob = await extractArtArchivePreviewBlob(bytes, format);
     if (options?.signal?.aborted) throw createImportAbortError();
     const img = await decodeBlobToImage(previewBlob, options?.signal);
@@ -1989,8 +2009,6 @@ export async function convertUploadedFileToLineArt(
   }
 
   if (format === 'psd') {
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    if (options?.signal?.aborted) throw createImportAbortError();
     const canvas = await decodePsdToCanvas(bytes);
     try {
       if (options?.signal?.aborted) throw createImportAbortError();
@@ -2002,8 +2020,6 @@ export async function convertUploadedFileToLineArt(
   }
 
   if (format === 'pdf') {
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    if (options?.signal?.aborted) throw createImportAbortError();
     const pages = await renderPdfPagesToCanvases(bytes, {
       maxPages: 1,
       signal: options?.signal,
@@ -2026,9 +2042,15 @@ export async function convertUploadedFileToLineArt(
     }
   }
 
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  const localBlob = new Blob([copy], {
+    type: inferRasterMimeFromBytes(bytes, file.name, file.type),
+  });
+
   if (format === 'heic') {
     try {
-      const nativeImg = await decodeBlobToImage(file, options?.signal);
+      const nativeImg = await decodeBlobToImage(localBlob, options?.signal);
       return await convertRasterImageToLineArtSvg(
         nativeImg,
         undefined,
@@ -2037,7 +2059,7 @@ export async function convertUploadedFileToLineArt(
       );
     } catch (err) {
       if (isImportAbortError(err)) throw err;
-      const pngBlob = await decodeHeicToPngBlob(file);
+      const pngBlob = await decodeHeicToPngBlob(localBlob, options?.signal);
       if (options?.signal?.aborted) throw createImportAbortError();
       const decodedImg = await decodeBlobToImage(pngBlob, options?.signal);
       return await convertRasterImageToLineArtSvg(
@@ -2050,12 +2072,12 @@ export async function convertUploadedFileToLineArt(
   }
 
   try {
-    const img = await decodeBlobToImage(file, options?.signal);
+    const img = await decodeBlobToImage(localBlob, options?.signal);
     return await convertRasterImageToLineArtSvg(img, undefined, options?.onStage, options?.signal);
   } catch (err) {
     if (isImportAbortError(err)) throw err;
     if (isHeicBytes(header)) {
-      const pngBlob = await decodeHeicToPngBlob(file);
+      const pngBlob = await decodeHeicToPngBlob(localBlob, options?.signal);
       if (options?.signal?.aborted) throw createImportAbortError();
       const decodedImg = await decodeBlobToImage(pngBlob, options?.signal);
       return await convertRasterImageToLineArtSvg(

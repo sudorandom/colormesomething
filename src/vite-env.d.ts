@@ -14,3 +14,7 @@ declare module 'virtual:external-catalogs' {
   export const pokemonSheets: ColoringSheet[];
   export const legacyCardSheets: ColoringSheet[];
 }
+
+declare module 'pdfjs-dist/legacy/build/pdf.worker.min.mjs' {
+  export const WorkerMessageHandler: unknown;
+}

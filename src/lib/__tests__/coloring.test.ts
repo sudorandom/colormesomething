@@ -84,11 +84,14 @@ import {
   detectImportFormat,
   extractArtArchivePreviewBlob,
   formatPdfPageSheetTitle,
+  inferRasterMimeFromBytes,
   isArtArchiveFile,
   isHeicBytes,
   isImportableArtOrDocumentFile,
   isPdfBytes,
   isPsdBytes,
+  raceWithTimeoutAndAbort,
+  readBlobBytes,
   TEMPLATE_IMPORT_ACCEPT,
 } from '../importFormats';
 import {
@@ -7126,5 +7129,72 @@ describe('Broad import formats: PDF, AI, PSD, Procreate, Krita, OpenRaster, HEIC
     expect(fileFromNativeDropPayload({ mimeType: 'image/openraster', base64: b64 })?.name).toBe(
       'dropped-image.ora',
     );
+  });
+
+  it('bounds stalled cloud file reads with hard timeouts, instant AbortSignal cancellation, and magic-byte MIME inference', async () => {
+    // 1. raceWithTimeoutAndAbort rejects immediately on abort and invokes cleanup
+    const neverResolves = new Promise<string>(() => {});
+    const ac = new AbortController();
+    let cleanedUp = false;
+    const abortedPromise = raceWithTimeoutAndAbort(
+      neverResolves,
+      5000,
+      'Timed out',
+      ac.signal,
+      () => {
+        cleanedUp = true;
+      },
+    );
+    ac.abort();
+    await expect(abortedPromise).rejects.toMatchObject({ name: 'AbortError' });
+    expect(cleanedUp).toBe(true);
+
+    // 2. raceWithTimeoutAndAbort rejects cleanly on timeout
+    let timedOutCleanup = false;
+    await expect(
+      raceWithTimeoutAndAbort(neverResolves, 25, 'Cloud read timed out', undefined, () => {
+        timedOutCleanup = true;
+      }),
+    ).rejects.toThrow('Cloud read timed out');
+    expect(timedOutCleanup).toBe(true);
+
+    // 3. readBlobBytes unblocks stalled cloud File Provider handles on timeout and on Cancel
+    const hangingFile = {
+      size: 1024,
+      arrayBuffer: () => new Promise<ArrayBuffer>(() => {}),
+    } as unknown as Blob;
+    await expect(readBlobBytes(hangingFile, { timeoutMs: 25 })).rejects.toThrow(/Timed out/i);
+
+    const cancelController = new AbortController();
+    const cancelRead = readBlobBytes(hangingFile, {
+      timeoutMs: 5000,
+      signal: cancelController.signal,
+    });
+    cancelController.abort();
+    await expect(cancelRead).rejects.toMatchObject({ name: 'AbortError' });
+
+    // Normal Blob reads cleanly
+    const okBytes = await readBlobBytes(new Blob([new Uint8Array([1, 2, 3, 4])]));
+    expect(Array.from(okBytes)).toEqual([1, 2, 3, 4]);
+
+    // 4. Magic-byte MIME inference recovers missing file.type from cloud providers
+    expect(inferRasterMimeFromBytes(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))).toBe(
+      'image/png',
+    );
+    expect(inferRasterMimeFromBytes(new Uint8Array([0xff, 0xd8, 0xff, 0xe0]))).toBe('image/jpeg');
+    expect(
+      inferRasterMimeFromBytes(
+        new Uint8Array([0, 0, 0, 24, 0x66, 0x74, 0x79, 0x70, 0x68, 0x65, 0x69, 0x63]),
+      ),
+    ).toBe('image/heic');
+    expect(inferRasterMimeFromBytes(new Uint8Array([0, 0]), 'photo.webp', '')).toBe('image/webp');
+    expect(
+      formatTemplateImportProgressLabel({
+        completed: 0,
+        total: 3,
+        currentTitle: 'Photo 1',
+        stage: 'reading',
+      }),
+    ).toBe('Reading file (1 of 3)');
   });
 });

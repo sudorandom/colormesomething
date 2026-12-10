@@ -3,7 +3,7 @@ import {
   forEachRenderedPdfPage,
   formatPdfPageSheetTitle,
   isImportableArtOrDocumentFile,
-  readFileHeaderBytes,
+  readBlobBytes,
 } from './importFormats';
 import {
   convertCanvasToLineArt,
@@ -23,11 +23,13 @@ import {
 
 export { isImportAbortError };
 
+export type TemplateImportStage = 'reading' | VectorizeStage;
+
 export interface TemplateImportProgress {
   completed: number;
   total: number;
   currentTitle?: string;
-  stage?: VectorizeStage;
+  stage?: TemplateImportStage;
   /** Remaining titles (active first, then queued) so the Pages grid can show matching loading cards */
   pendingTitles?: string[];
   targetCategoryId?: string;
@@ -35,11 +37,13 @@ export interface TemplateImportProgress {
 
 export function formatTemplateImportProgressLabel(progress: TemplateImportProgress): string {
   const stageLabel =
-    progress.stage === 'tracing'
-      ? 'Tracing outlines'
-      : progress.stage === 'vectorizing'
-        ? 'Vectorizing paths'
-        : 'Preparing image';
+    progress.stage === 'reading'
+      ? 'Reading file'
+      : progress.stage === 'tracing'
+        ? 'Tracing outlines'
+        : progress.stage === 'vectorizing'
+          ? 'Vectorizing paths'
+          : 'Preparing image';
   const currentIndex = Math.min(progress.total, progress.completed + 1);
   if (progress.total > 1) {
     return `${stageLabel} (${currentIndex} of ${progress.total})`;
@@ -122,43 +126,56 @@ function openPacksDb(): Promise<IDBDatabase> {
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error ?? new Error('Failed to open custom categories DB'));
+    req.onblocked = () => reject(new Error('Custom categories DB is blocked by another tab'));
   });
 }
 
 export async function listCustomCategories(): Promise<CustomCategory[]> {
   if (typeof indexedDB === 'undefined') return [];
   const db = await openPacksDb();
-  const records = await new Promise<CustomCategory[]>((resolve, reject) => {
-    const tx = db.transaction(PACKS_STORE_NAME, 'readonly');
-    const req = tx.objectStore(PACKS_STORE_NAME).getAll();
-    req.onsuccess = () => resolve((req.result as CustomCategory[]) ?? []);
-    req.onerror = () => reject(req.error ?? new Error('Failed to list custom categories'));
-  });
-  db.close();
-  records.sort((a, b) => a.createdAtMs - b.createdAtMs);
-  return records;
+  try {
+    const records = await new Promise<CustomCategory[]>((resolve, reject) => {
+      const tx = db.transaction(PACKS_STORE_NAME, 'readonly');
+      const req = tx.objectStore(PACKS_STORE_NAME).getAll();
+      req.onsuccess = () => resolve((req.result as CustomCategory[]) ?? []);
+      req.onerror = () => reject(req.error ?? new Error('Failed to list custom categories'));
+      tx.onabort = () => reject(tx.error ?? new Error('Custom categories read was aborted'));
+    });
+    records.sort((a, b) => a.createdAtMs - b.createdAtMs);
+    return records;
+  } finally {
+    db.close();
+  }
 }
 
 export async function saveCustomCategory(category: CustomCategory): Promise<void> {
   const db = await openPacksDb();
-  await new Promise<void>((resolve, reject) => {
-    const tx = db.transaction(PACKS_STORE_NAME, 'readwrite');
-    tx.objectStore(PACKS_STORE_NAME).put(category);
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error ?? new Error('Failed to save custom category'));
-  });
-  db.close();
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(PACKS_STORE_NAME, 'readwrite');
+      tx.objectStore(PACKS_STORE_NAME).put(category);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error ?? new Error('Failed to save custom category'));
+      tx.onabort = () => reject(tx.error ?? new Error('Failed to save custom category (aborted)'));
+    });
+  } finally {
+    db.close();
+  }
 }
 
 export async function deleteCustomCategory(id: string): Promise<void> {
   const db = await openPacksDb();
-  await new Promise<void>((resolve, reject) => {
-    const tx = db.transaction(PACKS_STORE_NAME, 'readwrite');
-    tx.objectStore(PACKS_STORE_NAME).delete(id);
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error ?? new Error('Failed to delete custom category'));
-  });
-  db.close();
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(PACKS_STORE_NAME, 'readwrite');
+      tx.objectStore(PACKS_STORE_NAME).delete(id);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error ?? new Error('Failed to delete custom category'));
+      tx.onabort = () => reject(tx.error ?? new Error('Failed to delete custom category (aborted)'));
+    });
+  } finally {
+    db.close();
+  }
 }
 
 export function slugifyCategoryId(name: string): string {
@@ -710,6 +727,28 @@ export async function buildTemplateSheetsFromFiles(
   let firstError: unknown = null;
   const stamp = Date.now().toString(36);
 
+  // On iOS/iPadOS WKWebView, multi-select files from cloud File Providers (Google Drive, iCloud,
+  // Dropbox) can lose their temporary security-scoped handles if left unread while earlier files
+  // spend seconds vectorizing. Eagerly start reading small/normal batches into memory right away
+  // within a bounded 32 MB RAM budget.
+  const MAX_PREFETCH_BYTES = 32 * 1024 * 1024;
+  const prefetchedPromises = new Map<number, Promise<Uint8Array>>();
+  if (files.length > 1) {
+    let budgetedBytes = 0;
+    for (let idx = 0; idx < files.length; idx += 1) {
+      const f = files[idx];
+      const estSize = Math.max(0, f.size || 0);
+      if (estSize > 0 && budgetedBytes + estSize > MAX_PREFETCH_BYTES) {
+        continue;
+      }
+      budgetedBytes += estSize;
+      const p = readBlobBytes(f, { signal });
+      // Attach no-op rejection handler so an unused/aborted prefetch never triggers unhandledrejection
+      p.catch(() => {});
+      prefetchedPromises.set(idx, p);
+    }
+  }
+
   for (let i = 0; i < files.length; i += 1) {
     if (signal?.aborted) throw createImportAbortError();
     const file = files[i];
@@ -720,19 +759,30 @@ export async function buildTemplateSheetsFromFiles(
       completed,
       total,
       currentTitle: fallbackTitle,
-      stage: 'analyzing',
+      stage: 'reading',
       pendingTitles,
       targetCategoryId: categoryId,
     });
 
     try {
-      const header = await readFileHeaderBytes(file, 64);
+      // Read the entire File ONCE with timeout + AbortSignal so iOS/iPadOS cloud File Providers
+      // (Google Drive, Dropbox, iCloud) are never re-opened or allowed to hang indefinitely.
+      const prefetched = prefetchedPromises.get(i);
+      prefetchedPromises.delete(i);
+      const bytes = prefetched ? await prefetched : await readBlobBytes(file, { signal });
       if (signal?.aborted) throw createImportAbortError();
+      onProgress?.({
+        completed,
+        total,
+        currentTitle: fallbackTitle,
+        stage: 'analyzing',
+        pendingTitles,
+        targetCategoryId: categoryId,
+      });
+      const header = bytes.subarray(0, Math.min(bytes.byteLength, 64));
       const format = detectImportFormat(file, header);
 
       if (format === 'pdf') {
-        const bytes = new Uint8Array(await file.arrayBuffer());
-        if (signal?.aborted) throw createImportAbortError();
         let expandedPages = 0;
         await forEachRenderedPdfPage(
           bytes,
@@ -823,8 +873,6 @@ export async function buildTemplateSheetsFromFiles(
         (file.type === 'image/png' || file.name.toLowerCase().endsWith('.png') || !file.type);
       if (maybePng && isPngBytes(header)) {
         try {
-          const bytes = new Uint8Array(await file.arrayBuffer());
-          if (signal?.aborted) throw createImportAbortError();
           const embedded = await extractArtworkFromPng(bytes);
           if (embedded?.customSheetSvg) {
             const title = embedded.sheetTitle?.trim() || fallbackTitle;
@@ -848,6 +896,7 @@ export async function buildTemplateSheetsFromFiles(
 
       if (!createdSheet) {
         const { svg, suggestedColors } = await convertUploadedFileToLineArt(file, {
+          bytes,
           onStage: (stage) => {
             onProgress?.({
               completed,

@@ -190,6 +190,12 @@ export default defineConfig(({ mode }) => {
             if (id.includes('virtual:external-catalogs') || id.includes('/src/data/sheets.json')) {
               return 'catalog-data';
             }
+            if (
+              (id.includes('node_modules/pdfjs-dist') || id.includes('/pdfjs-dist/')) &&
+              id.includes('pdf.worker')
+            ) {
+              return 'decoder-pdf-worker';
+            }
             if (id.includes('node_modules/pdfjs-dist') || id.includes('/pdfjs-dist/')) {
               return 'decoder-pdf';
             }

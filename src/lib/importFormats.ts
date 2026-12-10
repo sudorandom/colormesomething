@@ -19,6 +19,117 @@ export const ALL_APP_IMPORT_ACCEPT =
 export const MAX_PDF_IMPORT_PAGES = 40;
 const PDF_TARGET_MAX_DIM_PX = 1600;
 const PSD_TARGET_MAX_DIM_PX = 1600;
+const FILE_READ_TIMEOUT_MS = 30_000;
+const PDF_OPEN_TIMEOUT_MS = 25_000;
+const PDF_PAGE_TIMEOUT_MS = 25_000;
+const HEIC_DECODE_TIMEOUT_MS = 30_000;
+
+function makeAbortError(): Error {
+  const err = new Error('Import cancelled');
+  err.name = 'AbortError';
+  return err;
+}
+
+/**
+ * Races an async operation against both an AbortSignal (for immediate Cancel responsiveness)
+ * and a hard timeout so stalled cloud file providers or WebKit workers can never hang forever.
+ */
+export function raceWithTimeoutAndAbort<T>(
+  promise: Promise<T>,
+  timeoutMs: number,
+  timeoutMessage: string,
+  signal?: AbortSignal,
+  onTimeoutOrAbort?: () => void,
+): Promise<T> {
+  if (signal?.aborted) {
+    onTimeoutOrAbort?.();
+    return Promise.reject(makeAbortError());
+  }
+  return new Promise<T>((resolve, reject) => {
+    let settled = false;
+    const finish = (cb: () => void) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (signal && onAbort) {
+        signal.removeEventListener('abort', onAbort);
+      }
+      cb();
+    };
+    const onAbort = () => {
+      onTimeoutOrAbort?.();
+      finish(() => reject(makeAbortError()));
+    };
+    const timer = setTimeout(() => {
+      onTimeoutOrAbort?.();
+      finish(() => reject(new Error(timeoutMessage)));
+    }, timeoutMs);
+    signal?.addEventListener('abort', onAbort, { once: true });
+
+    promise.then(
+      (value) => finish(() => resolve(value)),
+      (err) => finish(() => reject(err)),
+    );
+  });
+}
+
+/**
+ * Infers a concrete raster MIME type from leading magic bytes or filename so in-memory Blobs
+ * built from cloud File Providers (which often omit `file.type` on iOS/iPadOS) decode reliably.
+ */
+export function inferRasterMimeFromBytes(
+  bytes: Uint8Array,
+  filename?: string,
+  fallbackType?: string,
+): string {
+  if (
+    bytes.length >= 8 &&
+    bytes[0] === 0x89 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x4e &&
+    bytes[3] === 0x47
+  ) {
+    return 'image/png';
+  }
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+    return 'image/jpeg';
+  }
+  if (
+    bytes.length >= 12 &&
+    bytes[0] === 0x52 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x46 &&
+    bytes[8] === 0x57 &&
+    bytes[9] === 0x45 &&
+    bytes[10] === 0x42 &&
+    bytes[11] === 0x50
+  ) {
+    return 'image/webp';
+  }
+  if (bytes.length >= 4 && bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46) {
+    return 'image/gif';
+  }
+  if (bytes.length >= 2 && bytes[0] === 0x42 && bytes[1] === 0x4d) {
+    return 'image/bmp';
+  }
+  if (isHeicBytes(bytes)) {
+    return 'image/heic';
+  }
+  if (fallbackType && fallbackType.startsWith('image/')) {
+    return fallbackType;
+  }
+  const lower = (filename || '').toLowerCase();
+  if (lower.endsWith('.png')) return 'image/png';
+  if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
+  if (lower.endsWith('.webp')) return 'image/webp';
+  if (lower.endsWith('.gif')) return 'image/gif';
+  if (lower.endsWith('.bmp')) return 'image/bmp';
+  if (lower.endsWith('.avif')) return 'image/avif';
+  if (lower.endsWith('.heic')) return 'image/heic';
+  if (lower.endsWith('.heif')) return 'image/heif';
+  return 'image/png';
+}
 
 const PDF_MAGIC = [0x25, 0x50, 0x44, 0x46, 0x2d] as const; // %PDF-
 const PSD_MAGIC = [0x38, 0x42, 0x50, 0x53] as const; // 8BPS
@@ -395,16 +506,39 @@ export async function decodePsdToCanvas(bytes: Uint8Array): Promise<HTMLCanvasEl
 
 let pdfWorkerConfigured = false;
 
+function shouldUseInProcessPdfWorker(): boolean {
+  if (typeof window === 'undefined' || typeof Worker === 'undefined') {
+    return true;
+  }
+  const proto = window.location?.protocol ?? '';
+  // Capacitor iOS/Android WebViews (capacitor://, app://, file://) stall on ES module Workers
+  return proto !== 'http:' && proto !== 'https:';
+}
+
 async function loadPdfJs() {
   const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
   if (!pdfWorkerConfigured) {
-    try {
-      const workerUrlMod = await import('pdfjs-dist/legacy/build/pdf.worker.min.mjs?url');
-      if (workerUrlMod.default) {
-        pdfjs.GlobalWorkerOptions.workerSrc = workerUrlMod.default;
+    if (shouldUseInProcessPdfWorker()) {
+      try {
+        const workerMod = await import('pdfjs-dist/legacy/build/pdf.worker.min.mjs');
+        (globalThis as unknown as { pdfjsWorker?: unknown }).pdfjsWorker = workerMod;
+      } catch {
+        // Fall through to workerSrc fallback below
       }
-    } catch {
-      // Fallback: pdfjs will run on its built-in fake worker if worker URL resolution fails
+    } else {
+      try {
+        const workerUrlMod = await import('pdfjs-dist/legacy/build/pdf.worker.min.mjs?url');
+        if (workerUrlMod.default) {
+          pdfjs.GlobalWorkerOptions.workerSrc = workerUrlMod.default;
+        }
+      } catch {
+        try {
+          const workerMod = await import('pdfjs-dist/legacy/build/pdf.worker.min.mjs');
+          (globalThis as unknown as { pdfjsWorker?: unknown }).pdfjsWorker = workerMod;
+        } catch {
+          // Ignore fallback load failure
+        }
+      }
     }
     pdfWorkerConfigured = true;
   }
@@ -441,9 +575,14 @@ export async function forEachRenderedPdfPage(
   },
 ): Promise<number> {
   if (options?.signal?.aborted) {
-    throw new DOMException('Import cancelled', 'AbortError');
+    throw makeAbortError();
   }
-  const pdfjs = await loadPdfJs();
+  const pdfjs = await raceWithTimeoutAndAbort(
+    loadPdfJs(),
+    PDF_OPEN_TIMEOUT_MS,
+    'Timed out loading PDF reader.',
+    options?.signal,
+  );
   const dataCopy = new Uint8Array(bytes.byteLength);
   dataCopy.set(bytes);
 
@@ -452,12 +591,15 @@ export async function forEachRenderedPdfPage(
     useSystemFonts: true,
   });
 
-  const onAbort = () => {
-    void loadingTask.destroy().catch(() => {});
-  };
-  options?.signal?.addEventListener('abort', onAbort, { once: true });
-
-  const doc = await loadingTask.promise;
+  const doc = await raceWithTimeoutAndAbort(
+    loadingTask.promise,
+    PDF_OPEN_TIMEOUT_MS,
+    'Timed out opening PDF document.',
+    options?.signal,
+    () => {
+      void loadingTask.destroy().catch(() => {});
+    },
+  );
   try {
     const maxPages = Math.max(1, options?.maxPages ?? MAX_PDF_IMPORT_PAGES);
     const pageCount = Math.min(doc.numPages, maxPages);
@@ -465,10 +607,15 @@ export async function forEachRenderedPdfPage(
 
     for (let pageNumber = 1; pageNumber <= pageCount; pageNumber++) {
       if (options?.signal?.aborted) {
-        throw new DOMException('Import cancelled', 'AbortError');
+        throw makeAbortError();
       }
       options?.onPageStart?.(pageNumber, pageCount);
-      const page = await doc.getPage(pageNumber);
+      const page = await raceWithTimeoutAndAbort(
+        doc.getPage(pageNumber),
+        PDF_PAGE_TIMEOUT_MS,
+        `Timed out reading PDF page ${pageNumber}.`,
+        options?.signal,
+      );
       const canvas = document.createElement('canvas');
       try {
         const baseViewport = page.getViewport({ scale: 1 });
@@ -485,9 +632,21 @@ export async function forEachRenderedPdfPage(
         ctx.fillRect(0, 0, canvas.width, canvas.height);
 
         const renderTask = page.render({ canvas, canvasContext: ctx, viewport });
-        await renderTask.promise;
+        await raceWithTimeoutAndAbort(
+          renderTask.promise,
+          PDF_PAGE_TIMEOUT_MS,
+          `Timed out rendering PDF page ${pageNumber}.`,
+          options?.signal,
+          () => {
+            try {
+              renderTask.cancel();
+            } catch {
+              // Ignore cancel errors
+            }
+          },
+        );
         if (options?.signal?.aborted) {
-          throw new DOMException('Import cancelled', 'AbortError');
+          throw makeAbortError();
         }
         await onPage({ pageNumber, totalPages: pageCount, canvas });
       } finally {
@@ -499,7 +658,6 @@ export async function forEachRenderedPdfPage(
 
     return pageCount;
   } finally {
-    options?.signal?.removeEventListener('abort', onAbort);
     await doc.cleanup().catch(() => {});
     await loadingTask.destroy().catch(() => {});
   }
@@ -518,9 +676,14 @@ export async function renderPdfPagesToCanvases(
   },
 ): Promise<RenderedPdfPage[]> {
   if (options?.signal?.aborted) {
-    throw new DOMException('Import cancelled', 'AbortError');
+    throw makeAbortError();
   }
-  const pdfjs = await loadPdfJs();
+  const pdfjs = await raceWithTimeoutAndAbort(
+    loadPdfJs(),
+    PDF_OPEN_TIMEOUT_MS,
+    'Timed out loading PDF reader.',
+    options?.signal,
+  );
   const dataCopy = new Uint8Array(bytes.byteLength);
   dataCopy.set(bytes);
 
@@ -529,12 +692,15 @@ export async function renderPdfPagesToCanvases(
     useSystemFonts: true,
   });
 
-  const onAbort = () => {
-    void loadingTask.destroy().catch(() => {});
-  };
-  options?.signal?.addEventListener('abort', onAbort, { once: true });
-
-  const doc = await loadingTask.promise;
+  const doc = await raceWithTimeoutAndAbort(
+    loadingTask.promise,
+    PDF_OPEN_TIMEOUT_MS,
+    'Timed out opening PDF document.',
+    options?.signal,
+    () => {
+      void loadingTask.destroy().catch(() => {});
+    },
+  );
   try {
     const maxPages = Math.max(1, options?.maxPages ?? MAX_PDF_IMPORT_PAGES);
     const pageCount = Math.min(doc.numPages, maxPages);
@@ -542,10 +708,15 @@ export async function renderPdfPagesToCanvases(
 
     for (let pageNumber = 1; pageNumber <= pageCount; pageNumber++) {
       if (options?.signal?.aborted) {
-        throw new DOMException('Import cancelled', 'AbortError');
+        throw makeAbortError();
       }
       options?.onPageStart?.(pageNumber, pageCount);
-      const page = await doc.getPage(pageNumber);
+      const page = await raceWithTimeoutAndAbort(
+        doc.getPage(pageNumber),
+        PDF_PAGE_TIMEOUT_MS,
+        `Timed out reading PDF page ${pageNumber}.`,
+        options?.signal,
+      );
       try {
         const baseViewport = page.getViewport({ scale: 1 });
         const maxSide = Math.max(1, baseViewport.width, baseViewport.height);
@@ -562,7 +733,19 @@ export async function renderPdfPagesToCanvases(
         ctx.fillRect(0, 0, canvas.width, canvas.height);
 
         const renderTask = page.render({ canvas, canvasContext: ctx, viewport });
-        await renderTask.promise;
+        await raceWithTimeoutAndAbort(
+          renderTask.promise,
+          PDF_PAGE_TIMEOUT_MS,
+          `Timed out rendering PDF page ${pageNumber}.`,
+          options?.signal,
+          () => {
+            try {
+              renderTask.cancel();
+            } catch {
+              // Ignore cancel errors
+            }
+          },
+        );
         rendered.push({ pageNumber, totalPages: pageCount, canvas });
       } finally {
         page.cleanup();
@@ -571,7 +754,6 @@ export async function renderPdfPagesToCanvases(
 
     return rendered;
   } finally {
-    options?.signal?.removeEventListener('abort', onAbort);
     await doc.cleanup().catch(() => {});
     await loadingTask.destroy().catch(() => {});
   }
@@ -581,19 +763,120 @@ export async function renderPdfPagesToCanvases(
  * Decodes a HEIC/HEIF photo into a PNG Blob on browsers without native HEIC support
  * (e.g. desktop Chrome/Firefox) using `heic-to` (loaded lazily on demand).
  */
-export async function decodeHeicToPngBlob(file: Blob): Promise<Blob> {
-  const { heicTo } = await import('heic-to');
-  const blob = await heicTo({ blob: file, type: 'image/png' });
+export async function decodeHeicToPngBlob(
+  file: Blob,
+  signal?: AbortSignal,
+): Promise<Blob> {
+  if (signal?.aborted) throw makeAbortError();
+  const { heicTo } = await raceWithTimeoutAndAbort(
+    import('heic-to'),
+    HEIC_DECODE_TIMEOUT_MS,
+    'Timed out loading HEIC decoder.',
+    signal,
+  );
+  const blob = await raceWithTimeoutAndAbort(
+    heicTo({ blob: file, type: 'image/png' }),
+    HEIC_DECODE_TIMEOUT_MS,
+    'Timed out decoding HEIC image.',
+    signal,
+  );
   if (!blob || blob.size === 0) {
     throw new Error('Could not decode this HEIC image.');
   }
   return blob;
 }
 
+function readBlobWithFileReader(
+  blob: Blob,
+  timeoutMs: number,
+  signal?: AbortSignal,
+): Promise<Uint8Array> {
+  if (signal?.aborted) return Promise.reject(makeAbortError());
+  return new Promise<Uint8Array>((resolve, reject) => {
+    const reader = new FileReader();
+    let settled = false;
+    const finish = (cb: () => void) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (signal) signal.removeEventListener('abort', onAbort);
+      cb();
+    };
+    const cancelReader = () => {
+      try {
+        reader.abort();
+      } catch {
+        // Ignore abort errors
+      }
+    };
+    const onAbort = () => {
+      cancelReader();
+      finish(() => reject(makeAbortError()));
+    };
+    const timer = setTimeout(() => {
+      cancelReader();
+      finish(() => reject(new Error('Timed out reading file from storage. Check your connection and try again.')));
+    }, timeoutMs);
+    signal?.addEventListener('abort', onAbort, { once: true });
+    reader.onload = () => {
+      const result = reader.result;
+      if (result instanceof ArrayBuffer) {
+        finish(() => resolve(new Uint8Array(result)));
+      } else {
+        finish(() => reject(new Error('Could not read file bytes.')));
+      }
+    };
+    reader.onerror = () => {
+      finish(() => reject(new Error('Could not read file from storage.')));
+    };
+    reader.readAsArrayBuffer(blob);
+  });
+}
+
+/**
+ * Reads a File/Blob into an in-memory Uint8Array ONCE with a hard timeout and immediate
+ * AbortSignal cancellation. Crucial on iOS/iPadOS WKWebView where cloud File Providers
+ * (Google Drive, Dropbox, OneDrive) can stall indefinitely or drop handles on repeated reads.
+ */
+export async function readBlobBytes(
+  file: Blob,
+  options?: { timeoutMs?: number; signal?: AbortSignal },
+): Promise<Uint8Array> {
+  const timeoutMs = options?.timeoutMs ?? FILE_READ_TIMEOUT_MS;
+  const signal = options?.signal;
+  if (signal?.aborted) throw makeAbortError();
+
+  if (typeof file.arrayBuffer === 'function') {
+    try {
+      const ab = await raceWithTimeoutAndAbort(
+        file.arrayBuffer(),
+        timeoutMs,
+        'Timed out reading file from storage. Check your connection and try again.',
+        signal,
+      );
+      return new Uint8Array(ab);
+    } catch (err) {
+      if (err instanceof Error && (err.name === 'AbortError' || err.message.startsWith('Timed out'))) {
+        throw err;
+      }
+      if (typeof FileReader !== 'undefined') {
+        return readBlobWithFileReader(file, timeoutMs, signal);
+      }
+      throw err;
+    }
+  }
+
+  return readBlobWithFileReader(file, timeoutMs, signal);
+}
+
 /**
  * Reads the first `maxBytes` of a File/Blob safely for magic-byte sniffing.
  */
-export async function readFileHeaderBytes(file: Blob, maxBytes = 64): Promise<Uint8Array> {
+export async function readFileHeaderBytes(
+  file: Blob,
+  maxBytes = 64,
+  signal?: AbortSignal,
+): Promise<Uint8Array> {
   const slice = file.slice(0, Math.min(file.size, maxBytes));
-  return new Uint8Array(await slice.arrayBuffer());
+  return readBlobBytes(slice, { timeoutMs: FILE_READ_TIMEOUT_MS, signal });
 }

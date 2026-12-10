@@ -2918,11 +2918,13 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                       ]
                     : [];
                 const activeStageLabel =
-                  activeImportProgress?.stage === 'tracing'
-                    ? 'Tracing outlines...'
-                    : activeImportProgress?.stage === 'vectorizing'
-                      ? 'Vectorizing paths...'
-                      : 'Preparing image...';
+                  activeImportProgress?.stage === 'reading'
+                    ? 'Reading file...'
+                    : activeImportProgress?.stage === 'tracing'
+                      ? 'Tracing outlines...'
+                      : activeImportProgress?.stage === 'vectorizing'
+                        ? 'Vectorizing paths...'
+                        : 'Preparing image...';
 
                 if (filteredSheets.length === 0 && !showBlankCard && pendingImportTitles.length === 0) {
                   return (
