@@ -56,7 +56,11 @@ import { extractArtworkFromPng, isPngBytes } from '../lib/pngArtwork';
 import {
   decodeAndCacheSheetThumb,
   getCachedSheetThumbSrc,
+  MAX_CONCURRENT_PRECOMPUTED_DECODES,
+  readPersistentThumbBlob,
+  resolvePrecomputedSheetThumbUrl,
   ThumbLoadScheduler,
+  writePersistentThumbBlob,
 } from '../lib/sheetThumbCache';
 import { ArtworkInfoPopover } from './ArtworkInfoPopover';
 import {
@@ -928,25 +932,38 @@ function setCachedTrimmedThumb(src: string, entry: TrimmedThumbEntry): void {
   }
 }
 
-async function canvasToThumbEntry(canvas: HTMLCanvasElement, fallbackSrc: string): Promise<TrimmedThumbEntry> {
+async function canvasToThumbEntry(
+  canvas: HTMLCanvasElement,
+  fallbackSrc: string,
+): Promise<{ entry: TrimmedThumbEntry; blob: Blob | null }> {
   if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
     const blob = await new Promise<Blob | null>((resolve) => {
       canvas.toBlob((b) => resolve(b), 'image/jpeg', 0.86);
     });
     if (blob && blob.size > 0) {
-      return { url: URL.createObjectURL(blob), isObjectUrl: true };
+      return { entry: { url: URL.createObjectURL(blob), isObjectUrl: true }, blob };
     }
   }
   try {
-    return { url: canvas.toDataURL('image/jpeg', 0.86), isObjectUrl: false };
+    return { entry: { url: canvas.toDataURL('image/jpeg', 0.86), isObjectUrl: false }, blob: null };
   } catch {
-    return { url: fallbackSrc, isObjectUrl: false };
+    return { entry: { url: fallbackSrc, isObjectUrl: false }, blob: null };
   }
 }
 
-function trimImageDataUrl(src: string): Promise<string | null> {
+async function trimImageDataUrl(src: string): Promise<string | null> {
   const cached = getCachedTrimmedThumb(src);
-  if (cached) return Promise.resolve(cached);
+  if (cached) return cached;
+
+  // Check persistent Cache Storage first so previously trimmed My Book cards load instantly across sessions
+  if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+    const persisted = await readPersistentThumbBlob('book', src);
+    if (persisted) {
+      const blobUrl = URL.createObjectURL(persisted);
+      setCachedTrimmedThumb(src, { url: blobUrl, isObjectUrl: true });
+      return blobUrl;
+    }
+  }
 
   return new Promise((resolve) => {
     const img = new Image();
@@ -982,6 +999,7 @@ function trimImageDataUrl(src: string): Promise<string | null> {
           const pixels = scanCtx.getImageData(0, 0, w, h).data;
           const rect = computeTrimmedArtworkRect(pixels, w, h);
           let entry: TrimmedThumbEntry = { url: src, isObjectUrl: false };
+          let persistBlob: Blob | null = null;
           if (rect) {
             const outCanvas = document.createElement('canvas');
             outCanvas.width = rect.sw;
@@ -1001,17 +1019,24 @@ function trimImageDataUrl(src: string): Promise<string | null> {
                 rect.sw,
                 rect.sh,
               );
-              entry = await canvasToThumbEntry(outCanvas, src);
+              const res = await canvasToThumbEntry(outCanvas, src);
+              entry = res.entry;
+              persistBlob = res.blob;
             }
             outCanvas.width = 0;
             outCanvas.height = 0;
           } else if (Math.max(natW, natH) > MAX_TRIM_SCAN_DIM) {
             // Even without cropping, keep the compact 360px JPEG thumbnail for fast GPU scrolling
-            entry = await canvasToThumbEntry(scanCanvas, src);
+            const res = await canvasToThumbEntry(scanCanvas, src);
+            entry = res.entry;
+            persistBlob = res.blob;
           }
           scanCanvas.width = 0;
           scanCanvas.height = 0;
           setCachedTrimmedThumb(src, entry);
+          if (persistBlob) {
+            void writePersistentThumbBlob('book', src, persistBlob);
+          }
           resolve(entry.url);
         } catch {
           resolve(src);
@@ -1646,14 +1671,19 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
     setSheetsBodyEl(el);
   }, []);
 
+  const fastThumbScheduler = useMemo(
+    () => new ThumbLoadScheduler({ maxConcurrent: MAX_CONCURRENT_PRECOMPUTED_DECODES }),
+    [],
+  );
   const thumbScheduler = useMemo(() => new ThumbLoadScheduler(), []);
-  const savedThumbScheduler = useMemo(() => new ThumbLoadScheduler(), []);
+  const savedThumbScheduler = useMemo(() => new ThumbLoadScheduler({ maxConcurrent: 4 }), []);
   useEffect(() => {
     return () => {
+      fastThumbScheduler.dispose();
       thumbScheduler.dispose();
       savedThumbScheduler.dispose();
     };
-  }, [thumbScheduler, savedThumbScheduler]);
+  }, [fastThumbScheduler, thumbScheduler, savedThumbScheduler]);
 
   const observeSheetVisibility = useViewportLoader(sheetsBodyEl, {
     continuous: true,
@@ -2501,8 +2531,10 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
             tabIndex={-1}
             onScroll={(e) => {
               const nextTop = e.currentTarget.scrollTop;
+              const ts = e.timeStamp || performance.now();
               latestScrollTopRef.current = nextTop;
-              thumbScheduler.notifyScroll(nextTop, e.timeStamp || performance.now());
+              fastThumbScheduler.notifyScroll(nextTop, ts);
+              thumbScheduler.notifyScroll(nextTop, ts);
               if (sheetInfoMenu && !sheetInfoMenu.pinned) {
                 clearInfoTimers();
                 setSheetInfoMenu(null);
@@ -2582,7 +2614,11 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                       isDownloading={downloadingId === sheet.id}
                       isSheetInfoOpen={sheetInfoMenu?.sheet.id === sheet.id}
                       observeVisibility={observeSheetVisibility}
-                      scheduler={thumbScheduler}
+                      scheduler={
+                        resolvePrecomputedSheetThumbUrl(sheet.svgUrl)
+                          ? fastThumbScheduler
+                          : thumbScheduler
+                      }
                       onSelectSheet={onSelectSheet}
                       onDeleteCustomSheet={handleCardDeleteCustomSheet}
                       onEditCustomSheet={handleStartEditCustomSheet}

@@ -579,6 +579,13 @@ function runImportMode(
       `total ${(totalRaw / 1048576).toFixed(2)} MB raw, ${(totalGz / 1048576).toFixed(2)} MB gzip | ` +
       `catalog total: ${merged.length} sheets`,
   );
+  try {
+    execFileSync(process.execPath, [path.join(ROOT, 'scripts', 'generate-sheet-thumbs.mjs')], {
+      stdio: 'inherit',
+    });
+  } catch (err) {
+    console.warn('Warning: could not refresh precomputed sheet thumbnails:', err);
+  }
 }
 
 function main(): void {

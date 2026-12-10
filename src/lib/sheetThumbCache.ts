@@ -1,20 +1,21 @@
 /**
- * Scroll-aware thumbnail decode scheduler and rasterized LRU cache for the Pages gallery.
+ * Scroll-aware thumbnail decode scheduler, precomputed WebP lookup, and two-tier
+ * (in-memory LRU + persistent Cache Storage) raster thumbnail cache.
  *
- * Complex coloring-sheet SVGs (150-476 KB of Bezier paths) are parsed and rasterized on
- * the main thread in WebKit/WKWebView. This module solves scroll stutter in three ways:
- * 1. Pauses new decodes while the user is flick-scrolling fast and cancels cards that
- *    scroll back out of the viewport before they start decoding.
- * 2. Caps concurrent decodes to 2 and yields between jobs so frames stay free for 120Hz scroll.
- * 3. Rasterizes each same-origin SVG once onto a compact 320px JPEG blob URL (cached in an
- *    in-memory LRU), turning repeated scroll passes into sub-millisecond GPU bitmap composites.
+ * - Bundled `/sheets/<name>.svg` pages resolve directly to precomputed `/sheet-thumbs/<name>.webp`
+ *   assets (~5-12 KB each) that WebKit decodes off the main thread in < 0.5ms.
+ * - External catalog SVGs, custom sheets, and My Book cards rasterize once to compact
+ *   thumbnails and persist in Cache Storage (`color-me-thumb-cache-v1`) so subsequent
+ *   sessions load directly from disk without re-parsing SVGs or scanning PNG pixels.
  */
 
-export const MAX_RASTER_THUMB_CACHE = 260;
+export const MAX_RASTER_THUMB_CACHE = 320;
 export const FAST_SCROLL_VELOCITY_PX_PER_MS = 0.9;
-export const SCROLL_SETTLE_DELAY_MS = 110;
+export const SCROLL_SETTLE_DELAY_MS = 90;
 export const MAX_CONCURRENT_THUMB_DECODES = 2;
-const RASTER_THUMB_SIZE_PX = 320;
+export const MAX_CONCURRENT_PRECOMPUTED_DECODES = 6;
+export const PERSISTENT_THUMB_CACHE_NAME = 'color-me-thumb-cache-v1';
+const RASTER_THUMB_SIZE_PX = 280;
 
 interface CacheEntry {
   url: string;
@@ -26,6 +27,18 @@ const inFlightLoads = new Map<string, Promise<string>>();
 
 let scratchCanvas: HTMLCanvasElement | null = null;
 let scratchCtx: CanvasRenderingContext2D | null = null;
+
+/**
+ * Maps a bundled `/sheets/<name>.svg` URL to its precomputed `/sheet-thumbs/<name>.webp` URL.
+ * Returns `null` for external URLs, data URIs, or non-sheet paths.
+ */
+export function resolvePrecomputedSheetThumbUrl(src: string): string | null {
+  if (!src || src.startsWith('data:') || /^https?:\/\//i.test(src)) return null;
+  const match = src.match(/^(?:\.\/|\/)?sheets\/([^/?#]+)\.svg(?:[?#].*)?$/i);
+  if (!match) return null;
+  const prefix = src.startsWith('./') ? './sheet-thumbs/' : '/sheet-thumbs/';
+  return `${prefix}${match[1]}.webp`;
+}
 
 export function getCachedSheetThumbSrc(src: string): string | null {
   const hit = thumbCache.get(src);
@@ -66,6 +79,53 @@ export function clearSheetThumbCacheForTests(): void {
   inFlightLoads.clear();
 }
 
+function buildPersistentCacheKey(namespace: 'sheet' | 'book', key: string): string {
+  // Hash long data URLs into a compact deterministic synthetic HTTPS cache key
+  let h1 = 0x811c9dc5;
+  let h2 = 0x1000193;
+  for (let i = 0; i < key.length; i += 1) {
+    const c = key.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 0x01000193) >>> 0;
+    h2 = Math.imul(h2 ^ (c + i), 0x85ebca6b) >>> 0;
+  }
+  return `https://thumb-cache.local/${namespace}/${h1.toString(16)}-${h2.toString(16)}-${key.length}`;
+}
+
+export async function readPersistentThumbBlob(
+  namespace: 'sheet' | 'book',
+  key: string,
+): Promise<Blob | null> {
+  if (typeof caches === 'undefined') return null;
+  try {
+    const cache = await caches.open(PERSISTENT_THUMB_CACHE_NAME);
+    const match = await cache.match(buildPersistentCacheKey(namespace, key));
+    if (!match) return null;
+    const blob = await match.blob();
+    return blob.size > 0 ? blob : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function writePersistentThumbBlob(
+  namespace: 'sheet' | 'book',
+  key: string,
+  blob: Blob,
+): Promise<void> {
+  if (typeof caches === 'undefined' || !blob || blob.size === 0) return;
+  try {
+    const cache = await caches.open(PERSISTENT_THUMB_CACHE_NAME);
+    await cache.put(
+      buildPersistentCacheKey(namespace, key),
+      new Response(blob, {
+        headers: { 'Content-Type': blob.type || 'image/jpeg' },
+      }),
+    );
+  } catch {
+    // Ignore storage quota or private-mode Cache API errors gracefully
+  }
+}
+
 function isLikelySvgSrc(src: string): boolean {
   if (src.startsWith('data:image/svg+xml')) return true;
   const clean = src.split(/[?#]/, 1)[0].toLowerCase();
@@ -84,13 +144,20 @@ function getScratchCanvas(): { canvas: HTMLCanvasElement; ctx: CanvasRenderingCo
   return { canvas: scratchCanvas, ctx: scratchCtx };
 }
 
-async function rasterizeImageToThumbUrl(img: HTMLImageElement, originalSrc: string): Promise<CacheEntry> {
-  if (!isLikelySvgSrc(originalSrc) || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') {
-    return { url: originalSrc, isObjectUrl: false };
+async function rasterizeImageToThumbUrl(
+  img: HTMLImageElement,
+  originalSrc: string,
+): Promise<{ entry: CacheEntry; blob: Blob | null }> {
+  if (
+    !isLikelySvgSrc(originalSrc) ||
+    typeof URL === 'undefined' ||
+    typeof URL.createObjectURL !== 'function'
+  ) {
+    return { entry: { url: originalSrc, isObjectUrl: false }, blob: null };
   }
   const scratch = getScratchCanvas();
   if (!scratch) {
-    return { url: originalSrc, isObjectUrl: false };
+    return { entry: { url: originalSrc, isObjectUrl: false }, blob: null };
   }
 
   const natW = img.naturalWidth || RASTER_THUMB_SIZE_PX;
@@ -110,15 +177,45 @@ async function rasterizeImageToThumbUrl(img: HTMLImageElement, originalSrc: stri
   try {
     ctx.drawImage(img, 0, 0, drawW, drawH);
     const blob = await new Promise<Blob | null>((resolve) => {
-      canvas.toBlob((b) => resolve(b), 'image/jpeg', 0.86);
+      canvas.toBlob((b) => resolve(b), 'image/jpeg', 0.84);
     });
     if (blob && blob.size > 0) {
-      return { url: URL.createObjectURL(blob), isObjectUrl: true };
+      return {
+        entry: { url: URL.createObjectURL(blob), isObjectUrl: true },
+        blob,
+      };
     }
   } catch {
     // Tainted cross-origin SVG or canvas restriction: fall back to direct src
   }
-  return { url: originalSrc, isObjectUrl: false };
+  return { entry: { url: originalSrc, isObjectUrl: false }, blob: null };
+}
+
+function decodeImageElement(url: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.decoding = 'async';
+    img.onload = () => {
+      img.onload = null;
+      img.onerror = null;
+      if (typeof img.decode === 'function') {
+        void img
+          .decode()
+          .catch(() => {
+            // Some browsers reject decode() on SVG even when onload succeeded
+          })
+          .finally(() => resolve(img));
+      } else {
+        resolve(img);
+      }
+    };
+    img.onerror = () => {
+      img.onload = null;
+      img.onerror = null;
+      reject(new Error(`Failed to load thumbnail: ${url}`));
+    };
+    img.src = url;
+  });
 }
 
 export function decodeAndCacheSheetThumb(src: string): Promise<string> {
@@ -128,43 +225,50 @@ export function decodeAndCacheSheetThumb(src: string): Promise<string> {
   const existing = inFlightLoads.get(src);
   if (existing) return existing;
 
+  const precomputedUrl = resolvePrecomputedSheetThumbUrl(src);
+
   if (typeof Image === 'undefined') {
-    setCachedSheetThumbSrc(src, src, false);
-    return Promise.resolve(src);
+    const target = precomputedUrl ?? src;
+    setCachedSheetThumbSrc(src, target, false);
+    return Promise.resolve(target);
   }
 
-  const promise = new Promise<string>((resolve, reject) => {
-    const img = new Image();
-    img.decoding = 'async';
-
-    const finishSuccess = async () => {
+  const promise = (async () => {
+    // Fast path 1: precomputed static WebP thumbnail (decodes natively off main thread)
+    if (precomputedUrl) {
       try {
-        if (typeof img.decode === 'function') {
-          await img.decode().catch(() => {
-            // Decode promise can reject on some SVG edge cases even after onload succeeds
-          });
-        }
-        const entry = await rasterizeImageToThumbUrl(img, src);
-        setCachedSheetThumbSrc(src, entry.url, entry.isObjectUrl);
-        resolve(entry.url);
-      } catch (err) {
-        reject(err);
-      } finally {
-        img.onload = null;
-        img.onerror = null;
+        await decodeImageElement(precomputedUrl);
+        setCachedSheetThumbSrc(src, precomputedUrl, false);
+        return precomputedUrl;
+      } catch {
+        // Fallback to SVG if a new sheet was added in dev before running generate:thumbs
       }
-    };
+    }
 
-    img.onload = () => {
-      void finishSuccess();
-    };
-    img.onerror = () => {
-      img.onload = null;
-      img.onerror = null;
-      reject(new Error(`Failed to load thumbnail: ${src}`));
-    };
-    img.src = src;
-  }).finally(() => {
+    // Fast path 2: persistent on-device Cache Storage hit for external/custom SVGs
+    if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+      const persistedBlob = await readPersistentThumbBlob('sheet', src);
+      if (persistedBlob) {
+        const blobUrl = URL.createObjectURL(persistedBlob);
+        try {
+          await decodeImageElement(blobUrl);
+          setCachedSheetThumbSrc(src, blobUrl, true);
+          return blobUrl;
+        } catch {
+          URL.revokeObjectURL(blobUrl);
+        }
+      }
+    }
+
+    // Fallback: decode original SVG/image once, rasterize to 280px JPEG, and persist
+    const img = await decodeImageElement(src);
+    const { entry, blob } = await rasterizeImageToThumbUrl(img, src);
+    setCachedSheetThumbSrc(src, entry.url, entry.isObjectUrl);
+    if (blob) {
+      void writePersistentThumbBlob('sheet', src, blob);
+    }
+    return entry.url;
+  })().finally(() => {
     inFlightLoads.delete(src);
   });
 
@@ -179,7 +283,7 @@ export interface ThumbQueueJob {
 
 /**
  * Concurrency-limited, scroll-velocity-aware job scheduler for gallery thumbnails.
- * Jobs are LIFO/viewport-ordered and cancellable when a card scrolls back out of view.
+ * Jobs are viewport-ordered and cancellable when a card scrolls back out of view.
  */
 export class ThumbLoadScheduler {
   private readonly maxConcurrent: number;
@@ -237,7 +341,6 @@ export class ThumbLoadScheduler {
 
   enqueue(job: ThumbQueueJob): void {
     if (this.disposed) return;
-    // Move to most-recently-requested end so visible items start promptly
     this.queue.delete(job.key);
     this.queue.set(job.key, job);
     this.schedulePump();

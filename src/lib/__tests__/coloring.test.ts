@@ -129,6 +129,7 @@ import {
   clearSheetThumbCacheForTests,
   getCachedSheetThumbSrc,
   MAX_RASTER_THUMB_CACHE,
+  resolvePrecomputedSheetThumbUrl,
   setCachedSheetThumbSrc,
   ThumbLoadScheduler,
 } from '../sheetThumbCache';
@@ -4977,5 +4978,26 @@ describe('Compact stroke compression, delta packing, and legacy PNG compatibilit
     );
     expect(pagesHtml).toContain('thumb-placeholder');
     expect(pagesHtml).toContain('thumb-placeholder-icon');
+
+    // 4. Precomputed WebP thumbnail resolution maps bundled SVGs only and covers all local sheets
+    expect(resolvePrecomputedSheetThumbUrl('/sheets/alien-planet.svg')).toBe(
+      '/sheet-thumbs/alien-planet.webp',
+    );
+    expect(resolvePrecomputedSheetThumbUrl('./sheets/cat.svg?v=1')).toBe(
+      './sheet-thumbs/cat.webp',
+    );
+    expect(resolvePrecomputedSheetThumbUrl('https://example.com/sheets/cat.svg')).toBeNull();
+    expect(resolvePrecomputedSheetThumbUrl('data:image/svg+xml;utf8,<svg/>')).toBeNull();
+
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const sheetsDir = path.resolve(process.cwd(), 'public', 'sheets');
+    const thumbsDir = path.resolve(process.cwd(), 'public', 'sheet-thumbs');
+    const svgFiles = fs.readdirSync(sheetsDir).filter((f: string) => f.endsWith('.svg'));
+    const missing = svgFiles.filter((f: string) => {
+      const thumbPath = path.join(thumbsDir, f.replace(/\.svg$/i, '.webp'));
+      return !fs.existsSync(thumbPath) || fs.statSync(thumbPath).size === 0;
+    });
+    expect(missing).toEqual([]);
   });
 });

@@ -14,6 +14,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { generateSheetThumbs } from './generate-sheet-thumbs.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -3936,6 +3937,7 @@ async function main() {
   }
   console.log(`Done! Saved ${manifest.length} coloring sheets to public/sheets/ and src/data/sheets.json.`);
   console.log('Category counts:', counts);
+  await generateSheetThumbs();
 }
 
 main().catch((err) => {
