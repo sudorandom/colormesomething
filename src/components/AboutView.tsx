@@ -5,9 +5,11 @@ import {
   Heart,
   Palette,
   ShieldCheck,
+  Smartphone,
   Sparkles,
   Trash2,
 } from 'lucide-react';
+import { detectVisitorMobilePlatform } from '../lib/betaLinks';
 import { formatAppVersionDisplay } from '../lib/appVersion';
 import { reportAppError } from '../lib/errorReporter';
 import {
@@ -15,11 +17,13 @@ import {
   getStaticSitePageUrl,
   isWebBrowserRuntime,
 } from '../lib/webDataReset';
+import { BetaStoreBadges } from './BetaStoreBadges';
 
 interface AboutViewProps {
   savedCount?: number;
   onBeforeClearWebData?: () => void;
   onOpenCredits: () => void;
+  onOpenBeta?: () => void;
   onClose: () => void;
 }
 
@@ -27,10 +31,12 @@ export const AboutView: React.FC<AboutViewProps> = ({
   savedCount = 0,
   onBeforeClearWebData,
   onOpenCredits,
+  onOpenBeta,
   onClose,
 }) => {
   const bodyRef = useRef<HTMLDivElement>(null);
   const isWeb = isWebBrowserRuntime();
+  const visitorPlatform = detectVisitorMobilePlatform();
   const versionInfo = formatAppVersionDisplay();
   const [confirmingReset, setConfirmingReset] = useState(false);
   const [resetAcknowledged, setResetAcknowledged] = useState(false);
@@ -146,6 +152,27 @@ export const AboutView: React.FC<AboutViewProps> = ({
               </p>
             </div>
           </section>
+
+          {isWeb && (
+            <section className="about-card about-beta-card" aria-label="Download beta apps">
+              <h3 className="about-section-title">
+                <Smartphone size={16} aria-hidden="true" />
+                <span>Try the Offline Beta Apps</span>
+              </h3>
+              <p>
+                Color offline in airplane mode with native Apple Pencil support on iPad, iPhone,
+                and Android. Free, ad-free, and no account required.
+              </p>
+              <BetaStoreBadges size="compact" highlightPlatform={visitorPlatform} />
+              {onOpenBeta && (
+                <div className="about-links">
+                  <button type="button" className="about-link-pill" onClick={onOpenBeta}>
+                    <span>How to join the beta</span>
+                  </button>
+                </div>
+              )}
+            </section>
+          )}
 
           <section className="about-card">
             <h3 className="about-section-title">

@@ -9,6 +9,7 @@ import {
   Play,
   Printer,
   RotateCcw,
+  Smartphone,
   Sparkles,
   Trash2,
   Volume2,
@@ -33,6 +34,7 @@ export interface AppOverflowMenuProps {
   onToggleSound: () => void;
   onOpenAbout: () => void;
   onOpenCredits: () => void;
+  onOpenBeta?: () => void;
   onClearPage: () => void;
   onDeletePage: () => void;
 }
@@ -54,6 +56,7 @@ export const AppOverflowMenu: React.FC<AppOverflowMenuProps> = ({
   onToggleSound,
   onOpenAbout,
   onOpenCredits,
+  onOpenBeta,
   onClearPage,
   onDeletePage,
 }) => {
@@ -159,6 +162,19 @@ export const AppOverflowMenu: React.FC<AppOverflowMenuProps> = ({
       </button>
 
       <div className="menu-divider" />
+
+      {onOpenBeta && (
+        <button
+          type="button"
+          className="menu-item menu-beta-item"
+          role="menuitem"
+          onClick={onOpenBeta}
+        >
+          <Smartphone size={17} />
+          <span className="menu-item-label">Get the App</span>
+          <span className="menu-beta-tag">Beta</span>
+        </button>
+      )}
 
       <div className="menu-footer-row">
         <button

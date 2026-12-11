@@ -56,6 +56,12 @@ import {
 } from '../color';
 import { formatAppRouteUrl, parseAppRoute } from '../appRoutes';
 import {
+  ANDROID_BETA_URL,
+  detectVisitorMobilePlatform,
+  IOS_BETA_URL,
+} from '../betaLinks';
+import { BetaInstallView } from '../../components/BetaInstallView';
+import {
   computeLineArtSourceFingerprint,
   computePaintSnapshotFingerprint,
   packBinaryMask,
@@ -8606,5 +8612,56 @@ describe('QuickShape recognition and live adjustment', () => {
       resetRenderCacheDb();
       (globalThis as unknown as { indexedDB: unknown }).indexedDB = prevIdb;
     }
+  });
+
+  it('routes /beta and /install to the beta landing view with store badges and platform detection', () => {
+    expect(parseAppRoute('/beta')).toEqual({ view: 'beta' });
+    expect(parseAppRoute('/beta/')).toEqual({ view: 'beta' });
+    expect(parseAppRoute('/install')).toEqual({ view: 'beta' });
+    expect(parseAppRoute('/install/')).toEqual({ view: 'beta' });
+    expect(formatAppRouteUrl({ view: 'beta' })).toBe('/beta');
+
+    expect(
+      detectVisitorMobilePlatform(
+        'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)',
+        'iPhone',
+        5,
+      ),
+    ).toBe('ios');
+    expect(
+      detectVisitorMobilePlatform(
+        'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15',
+        'MacIntel',
+        5,
+      ),
+    ).toBe('ios');
+    expect(
+      detectVisitorMobilePlatform(
+        'Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36',
+        'Linux armv8l',
+        5,
+      ),
+    ).toBe('android');
+    expect(
+      detectVisitorMobilePlatform(
+        'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36',
+        'MacIntel',
+        0,
+      ),
+    ).toBe('desktop');
+
+    const html = renderToStaticMarkup(
+      React.createElement(BetaInstallView, {
+        onOpenAbout: () => {},
+        onClose: () => {},
+      }),
+    );
+    expect(html).toContain(IOS_BETA_URL);
+    expect(html).toContain(ANDROID_BETA_URL);
+    expect(html).toContain('App Store');
+    expect(html).toContain('Google Play');
+    expect(html).toContain('store-beta-tag');
+    expect(html).toContain('/beta-preview-light.webp');
+    expect(html).toContain('/beta-preview-dark.webp');
   });
 });

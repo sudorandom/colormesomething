@@ -8,6 +8,7 @@ import {
   MoreHorizontal,
   Redo2,
   Share,
+  Smartphone,
   Undo2,
   X,
 } from 'lucide-react';
@@ -18,6 +19,8 @@ import {
   type SavedArtwork,
 } from './gen/coloring/v1/artwork_pb';
 import { AboutView } from './components/AboutView';
+import { BetaInstallView } from './components/BetaInstallView';
+import { isWebBrowserRuntime } from './lib/webDataReset';
 import { trackActiveSheetUsage } from './lib/analytics';
 import { ColoringCanvas, type ColoringCanvasHandle } from './components/ColoringCanvas';
 import { ColorPickerPopover } from './components/ColorPickerPopover';
@@ -337,15 +340,24 @@ export function App() {
       typeof window !== 'undefined' &&
       parseAppRoute(window.location.pathname, window.location.search).view === 'about',
   );
+  const [betaOpen, setBetaOpen] = useState(
+    () =>
+      typeof window !== 'undefined' &&
+      parseAppRoute(window.location.pathname, window.location.search).view === 'beta',
+  );
+  const isWeb = isWebBrowserRuntime();
   const galleryOpenRef = useRef(galleryOpen);
   galleryOpenRef.current = galleryOpen;
   const creditsOpenRef = useRef(creditsOpen);
   creditsOpenRef.current = creditsOpen;
   const aboutOpenRef = useRef(aboutOpen);
   aboutOpenRef.current = aboutOpen;
+  const betaOpenRef = useRef(betaOpen);
+  betaOpenRef.current = betaOpen;
   const galleryPushedFromCanvasRef = useRef(false);
   const creditsPushedFromCanvasRef = useRef(false);
   const aboutPushedFromCanvasRef = useRef(false);
+  const betaPushedFromCanvasRef = useRef(false);
   const artworkRef = useRef(artwork);
   artworkRef.current = artwork;
   const userInteractedRef = useRef(false);
@@ -1037,7 +1049,8 @@ export function App() {
         if (
           initialRoute.view !== 'pages' &&
           initialRoute.view !== 'credits' &&
-          initialRoute.view !== 'about'
+          initialRoute.view !== 'about' &&
+          initialRoute.view !== 'beta'
         ) {
           pushAppRoute(route, 'replace');
         }
@@ -1330,6 +1343,8 @@ export function App() {
       if (
         !galleryOpenRef.current &&
         !creditsOpenRef.current &&
+        !aboutOpenRef.current &&
+        !betaOpenRef.current &&
         (typeof window === 'undefined' || window.location.pathname !== targetPath)
       ) {
         pushAppRoute({ view: 'drawing', artworkId: enrichedNext.id }, 'replace');
@@ -1655,7 +1670,12 @@ export function App() {
 
       if (prev.operations.length === 0) {
         writeLastOpened({ kind: 'sheet', sheetId: prev.sheetId, traceMode: wantsTrace });
-        if (!galleryOpenRef.current && !creditsOpenRef.current && !aboutOpenRef.current) {
+        if (
+          !galleryOpenRef.current &&
+          !creditsOpenRef.current &&
+          !aboutOpenRef.current &&
+          !betaOpenRef.current
+        ) {
           pushAppRoute({ view: 'sheet', sheetId: prev.sheetId, traceMode: wantsTrace }, 'replace');
         }
       }
@@ -1831,8 +1851,10 @@ export function App() {
       }
       setCreditsOpen(false);
       setAboutOpen(false);
+      setBetaOpen(false);
       creditsPushedFromCanvasRef.current = false;
       aboutPushedFromCanvasRef.current = false;
+      betaPushedFromCanvasRef.current = false;
       if (!galleryOpenRef.current) {
         galleryPushedFromCanvasRef.current = true;
         pushAppRoute({ view: 'pages', tab: targetTab }, 'push');
@@ -1875,8 +1897,10 @@ export function App() {
     setMenuOpen(false);
     setGalleryOpen(false);
     setAboutOpen(false);
+    setBetaOpen(false);
     galleryPushedFromCanvasRef.current = false;
     aboutPushedFromCanvasRef.current = false;
+    betaPushedFromCanvasRef.current = false;
     if (!creditsOpenRef.current) {
       creditsPushedFromCanvasRef.current = true;
       pushAppRoute({ view: 'credits' }, 'push');
@@ -1913,8 +1937,10 @@ export function App() {
     setMenuOpen(false);
     setGalleryOpen(false);
     setCreditsOpen(false);
+    setBetaOpen(false);
     galleryPushedFromCanvasRef.current = false;
     creditsPushedFromCanvasRef.current = false;
+    betaPushedFromCanvasRef.current = false;
     if (!aboutOpenRef.current) {
       aboutPushedFromCanvasRef.current = true;
       pushAppRoute({ view: 'about' }, 'push');
@@ -1946,6 +1972,46 @@ export function App() {
     );
   }, []);
 
+  const openBeta = useCallback(() => {
+    canvasRef.current?.stopReplay();
+    setMenuOpen(false);
+    setGalleryOpen(false);
+    setCreditsOpen(false);
+    setAboutOpen(false);
+    galleryPushedFromCanvasRef.current = false;
+    creditsPushedFromCanvasRef.current = false;
+    aboutPushedFromCanvasRef.current = false;
+    if (!betaOpenRef.current) {
+      betaPushedFromCanvasRef.current = true;
+      pushAppRoute({ view: 'beta' }, 'push');
+    } else {
+      pushAppRoute({ view: 'beta' }, 'replace');
+    }
+    setBetaOpen(true);
+  }, []);
+
+  const closeBeta = useCallback(() => {
+    if (!betaOpenRef.current) return;
+    if (
+      betaPushedFromCanvasRef.current &&
+      parseAppRoute(window.location.pathname, window.location.search).view === 'beta'
+    ) {
+      betaPushedFromCanvasRef.current = false;
+      window.history.back();
+      return;
+    }
+    betaPushedFromCanvasRef.current = false;
+    setBetaOpen(false);
+    const curr = artworkRef.current;
+    const isSaved = curr.operations.length > 0 || Boolean(curr.customSheetSvg);
+    pushAppRoute(
+      isSaved
+        ? { view: 'drawing', artworkId: curr.id }
+        : { view: 'sheet', sheetId: curr.sheetId, traceMode: curr.traceMode },
+      'push',
+    );
+  }, []);
+
   useEffect(() => {
     let active = true;
     const onPopState = () => {
@@ -1959,8 +2025,10 @@ export function App() {
         galleryPushedFromCanvasRef.current = false;
         creditsPushedFromCanvasRef.current = false;
         aboutPushedFromCanvasRef.current = false;
+        betaPushedFromCanvasRef.current = false;
         setGalleryOpen(false);
         setAboutOpen(false);
+        setBetaOpen(false);
         setCreditsOpen(true);
         return;
       }
@@ -1969,9 +2037,23 @@ export function App() {
         galleryPushedFromCanvasRef.current = false;
         creditsPushedFromCanvasRef.current = false;
         aboutPushedFromCanvasRef.current = false;
+        betaPushedFromCanvasRef.current = false;
         setGalleryOpen(false);
         setCreditsOpen(false);
+        setBetaOpen(false);
         setAboutOpen(true);
+        return;
+      }
+
+      if (route.view === 'beta') {
+        galleryPushedFromCanvasRef.current = false;
+        creditsPushedFromCanvasRef.current = false;
+        aboutPushedFromCanvasRef.current = false;
+        betaPushedFromCanvasRef.current = false;
+        setGalleryOpen(false);
+        setCreditsOpen(false);
+        setAboutOpen(false);
+        setBetaOpen(true);
         return;
       }
 
@@ -1979,8 +2061,10 @@ export function App() {
         galleryPushedFromCanvasRef.current = false;
         creditsPushedFromCanvasRef.current = false;
         aboutPushedFromCanvasRef.current = false;
+        betaPushedFromCanvasRef.current = false;
         setCreditsOpen(false);
         setAboutOpen(false);
+        setBetaOpen(false);
         setGalleryView((prev) => ({ ...prev, tab: route.tab }));
         setGalleryOpen(true);
         window.setTimeout(() => {
@@ -1992,9 +2076,11 @@ export function App() {
       galleryPushedFromCanvasRef.current = false;
       creditsPushedFromCanvasRef.current = false;
       aboutPushedFromCanvasRef.current = false;
+      betaPushedFromCanvasRef.current = false;
       setGalleryOpen(false);
       setCreditsOpen(false);
       setAboutOpen(false);
+      setBetaOpen(false);
 
       if (route.view === 'drawing') {
         if (artworkRef.current.id === route.artworkId) return;
@@ -2128,7 +2214,7 @@ export function App() {
         return;
       }
       const mod = e.metaKey || e.ctrlKey;
-      const modalBlocking = galleryOpen || creditsOpen || aboutOpen;
+      const modalBlocking = galleryOpen || creditsOpen || aboutOpen || betaOpen;
       if (mod && e.key.toLowerCase() === 'z') {
         if (modalBlocking || isReplaying) return;
         e.preventDefault();
@@ -2161,7 +2247,9 @@ export function App() {
         if (k === 'escape') {
           closeAllPopovers();
           setEyedropperActive(false);
-          if (aboutOpenRef.current) {
+          if (betaOpenRef.current) {
+            closeBeta();
+          } else if (aboutOpenRef.current) {
             closeAbout();
           } else if (creditsOpenRef.current) {
             closeCredits();
@@ -2235,9 +2323,11 @@ export function App() {
     closeGallery,
     closeCredits,
     closeAbout,
+    closeBeta,
     galleryOpen,
     creditsOpen,
     aboutOpen,
+    betaOpen,
     isReplaying,
     activePalette,
     selectColor,
@@ -3439,7 +3529,13 @@ export function App() {
     };
 
     const onPencilAction = (e: Event) => {
-      if (galleryOpenRef.current || creditsOpenRef.current || aboutOpenRef.current || isReplaying) {
+      if (
+        galleryOpenRef.current ||
+        creditsOpenRef.current ||
+        aboutOpenRef.current ||
+        betaOpenRef.current ||
+        isReplaying
+      ) {
         return;
       }
       const detail = (
@@ -3927,6 +4023,21 @@ export function App() {
             </button>
           </div>
 
+          {isWeb && (
+            <button
+              type="button"
+              className="notes-beta-pill hide-on-phone"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={openBeta}
+              aria-label="Get the iPad, iPhone, and Android beta app"
+              title="Get the offline iOS, iPadOS & Android beta app"
+            >
+              <Smartphone size={14} strokeWidth={2.1} aria-hidden="true" />
+              <span>Get App</span>
+              <span className="notes-beta-tag">Beta</span>
+            </button>
+          )}
+
           <button
             type="button"
             className={`notes-circle-btn hide-on-phone ${exportMenuAnchor ? 'active' : ''}`}
@@ -3978,7 +4089,7 @@ export function App() {
           controlsOpen={
             colorPickerOpen || toolOptionsOpen || sheetModeOpen || menuOpen || Boolean(exportMenuAnchor)
           }
-          suspended={galleryOpen || creditsOpen || aboutOpen}
+          suspended={galleryOpen || creditsOpen || aboutOpen || betaOpen}
           onCommitOperation={handleCommitOperation}
           onPickColor={handleEyedropperPick}
           onUndoGesture={() => {
@@ -4168,6 +4279,7 @@ export function App() {
           onToggleSound={toggleSoundEnabled}
           onOpenAbout={openAbout}
           onOpenCredits={openCredits}
+          onOpenBeta={isWeb ? openBeta : undefined}
           onClearPage={handleClearPage}
           onDeletePage={() => {
             setMenuOpen(false);
@@ -4224,6 +4336,7 @@ export function App() {
           onCopyPreviousFolder={handleCopyPreviousFolder}
           onDismissFolderMigration={handleDismissFolderMigration}
           onRefreshStorage={handleRefreshStorage}
+          onOpenBeta={isWeb ? openBeta : undefined}
           onClose={closeGallery}
         />
       )}
@@ -4237,7 +4350,16 @@ export function App() {
           savedCount={savedArtworksLoaded ? savedArtworks.length : (savedCountHint ?? 0)}
           onBeforeClearWebData={cancelPendingSaves}
           onOpenCredits={openCredits}
+          onOpenBeta={isWeb ? openBeta : undefined}
           onClose={closeAbout}
+        />
+      )}
+
+      {/* Standalone Beta App Landing View (/beta and /install) */}
+      {betaOpen && (
+        <BetaInstallView
+          onOpenAbout={openAbout}
+          onClose={closeBeta}
         />
       )}
 

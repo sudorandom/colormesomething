@@ -5,6 +5,7 @@ export type AppRoute =
   | { view: 'pages'; tab: GalleryTab }
   | { view: 'credits' }
   | { view: 'about' }
+  | { view: 'beta' }
   | { view: 'sheet'; sheetId: string; traceMode?: boolean }
   | { view: 'drawing'; artworkId: string };
 
@@ -17,6 +18,9 @@ export function formatAppRouteUrl(route: AppRoute): string {
   }
   if (route.view === 'about') {
     return '/about';
+  }
+  if (route.view === 'beta') {
+    return '/beta';
   }
   if (route.view === 'drawing') {
     return `/drawing/${encodeURIComponent(route.artworkId)}`;
@@ -38,6 +42,10 @@ export function parseAppRoute(pathname: string, search = ''): AppRoute {
 
   if (cleanPath === '/about') {
     return { view: 'about' };
+  }
+
+  if (cleanPath === '/beta' || cleanPath === '/install') {
+    return { view: 'beta' };
   }
 
   if (cleanPath === '/saved') {

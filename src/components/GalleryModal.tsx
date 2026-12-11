@@ -11,10 +11,18 @@ import {
   Plus,
   RefreshCw,
   Search,
+  Smartphone,
   Trash2,
   Upload,
   X,
 } from 'lucide-react';
+import {
+  detectVisitorMobilePlatform,
+  dismissWebBetaBanner,
+  isWebBetaBannerDismissed,
+} from '../lib/betaLinks';
+import { isWebBrowserRuntime } from '../lib/webDataReset';
+import { BetaStoreBadges } from './BetaStoreBadges';
 import type { SavedArtwork } from '../gen/coloring/v1/artwork_pb';
 import {
   getElementAnchor,
@@ -167,6 +175,7 @@ interface GalleryModalProps {
   onCopyPreviousFolder?: () => void;
   onDismissFolderMigration?: () => void;
   onRefreshStorage?: () => void;
+  onOpenBeta?: () => void;
   onClose: () => void;
 }
 
@@ -321,8 +330,14 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
   onCopyPreviousFolder,
   onDismissFolderMigration,
   onRefreshStorage,
+  onOpenBeta,
   onClose,
 }) => {
+  const isWeb = isWebBrowserRuntime();
+  const visitorPlatform = useMemo(() => detectVisitorMobilePlatform(), []);
+  const [betaBannerDismissed, setBetaBannerDismissed] = useState<boolean>(() =>
+    isWebBetaBannerDismissed(),
+  );
   const { tab, category, searchQuery } = viewState;
   const savedLayout: SavedBookLayout = viewState.savedLayout === 'collage' ? 'collage' : 'grid';
   const setTab = useCallback(
@@ -1690,6 +1705,41 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                     onDismissExternalImportError?.();
                   }}
                   aria-label="Dismiss import error"
+                >
+                  <X size={14} />
+                </button>
+              </div>
+            </div>
+          )}
+
+          {isWeb && !betaBannerDismissed && !activeImportProgress && (
+            <div className="gallery-beta-banner" role="region" aria-label="Beta mobile apps">
+              <div className="gallery-beta-banner-copy">
+                <Smartphone size={16} aria-hidden="true" className="gallery-beta-banner-icon" />
+                <span>
+                  <strong>Try the offline beta app</strong> on iPad, iPhone, and Android.
+                </span>
+                {onOpenBeta && (
+                  <button
+                    type="button"
+                    className="gallery-beta-more-btn"
+                    onClick={onOpenBeta}
+                  >
+                    Learn more
+                  </button>
+                )}
+              </div>
+              <div className="gallery-beta-banner-actions">
+                <BetaStoreBadges size="compact" highlightPlatform={visitorPlatform} />
+                <button
+                  type="button"
+                  className="gallery-beta-dismiss-btn"
+                  onClick={() => {
+                    dismissWebBetaBanner();
+                    setBetaBannerDismissed(true);
+                  }}
+                  aria-label="Dismiss beta app banner"
+                  title="Dismiss"
                 >
                   <X size={14} />
                 </button>
