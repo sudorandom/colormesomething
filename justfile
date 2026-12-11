@@ -28,9 +28,14 @@ build-app-web:
 icons:
     node scripts/generate-app-icons.mjs
 
-# Capture live app screenshots for social OG images (public/), App Store / Google Play (store-assets/), and README (docs/screenshots/)
+# Capture live app screenshots for social OG images (public/), App Store / Google Play (store-assets/), README (docs/screenshots/), and visual guide (public/guide/)
 screenshots: build-app-web
     node scripts/generate-store-assets.mjs
+    node scripts/generate-guide-assets.mjs
+
+# Capture only the visual guide screenshots and animated WebP clips (public/guide/)
+guide-assets: build-app-web
+    node scripts/generate-guide-assets.mjs
 
 # Re-compose social and store images from cached live captures without re-running Chrome capture
 screenshots-recompose:

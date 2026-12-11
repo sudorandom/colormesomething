@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   BookmarkPlus,
+  BookOpen,
   Download,
   FilePlus2,
   ImagePlus,
@@ -10,7 +11,6 @@ import {
   Printer,
   RotateCcw,
   Smartphone,
-  Sparkles,
   Trash2,
   Volume2,
   VolumeX,
@@ -32,8 +32,8 @@ export interface AppOverflowMenuProps {
   onSaveAsTemplate: () => void;
   onTogglePencilOnly: () => void;
   onToggleSound: () => void;
+  onOpenGuide: () => void;
   onOpenAbout: () => void;
-  onOpenCredits: () => void;
   onOpenBeta?: () => void;
   onClearPage: () => void;
   onDeletePage: () => void;
@@ -54,8 +54,8 @@ export const AppOverflowMenu: React.FC<AppOverflowMenuProps> = ({
   onSaveAsTemplate,
   onTogglePencilOnly,
   onToggleSound,
+  onOpenGuide,
   onOpenAbout,
-  onOpenCredits,
   onOpenBeta,
   onClearPage,
   onDeletePage,
@@ -181,19 +181,19 @@ export const AppOverflowMenu: React.FC<AppOverflowMenuProps> = ({
           type="button"
           className="menu-footer-btn"
           role="menuitem"
-          onClick={onOpenAbout}
+          onClick={onOpenGuide}
         >
-          <Info size={15} />
-          <span>About</span>
+          <BookOpen size={15} />
+          <span>Guide</span>
         </button>
         <button
           type="button"
           className="menu-footer-btn"
           role="menuitem"
-          onClick={onOpenCredits}
+          onClick={onOpenAbout}
         >
-          <Sparkles size={15} />
-          <span>Credits</span>
+          <Info size={15} />
+          <span>About</span>
         </button>
       </div>
 

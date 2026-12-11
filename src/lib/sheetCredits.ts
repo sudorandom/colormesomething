@@ -10,6 +10,7 @@ export interface CreditCollectionGroup {
   sourceLabel: string;
   sourceUrl: string;
   note?: string;
+  copyrightNotice?: string;
   /** Optional individual sheets for collections with per-work CC-BY-SA attribution */
   expandableSheets?: readonly ColoringSheet[];
 }
@@ -122,25 +123,29 @@ export function groupSheetCredits(sheets: readonly ColoringSheet[]): CreditColle
     } else if (id === 'pokeapi') {
       groups.push({
         id,
-        name: 'PokéAPI Dream World',
+        name: 'Pokémon Artwork (via PokéAPI)',
         count: list.length,
-        authors: ['PokeAPI / Creatures Inc.'],
+        authors: ['Nintendo, Creatures Inc., and GAME FREAK inc.'],
         license: 'Fan / Non-Commercial',
         licenseUrl: 'https://github.com/PokeAPI/sprites',
         sourceLabel: 'PokeAPI/sprites',
         sourceUrl: 'https://github.com/PokeAPI/sprites',
-        note: 'Vector sprites adapted on-device into line art for personal, non-commercial coloring.',
+        copyrightNotice:
+          'Pokémon and Pokémon character names and artwork are trademarks and copyright of Nintendo, Creatures Inc., and GAME FREAK inc. Color Me Something is unofficial and is not affiliated with or endorsed by them.',
+        note: 'Vector sprites sourced via PokéAPI and adapted on-device into line art for personal, non-commercial coloring.',
       });
     } else if (id === 'pokemon-tcg') {
       groups.push({
         id,
         name: 'Pokémon TCG Card Art',
         count: list.length,
-        authors: ['Pokémon TCG'],
+        authors: ['Nintendo, Creatures Inc., and GAME FREAK inc.'],
         license: 'Fan / Non-Commercial',
         licenseUrl: 'https://github.com/PokemonTCG/pokemon-tcg-data',
         sourceLabel: 'PokemonTCG/pokemon-tcg-data',
         sourceUrl: 'https://github.com/PokemonTCG/pokemon-tcg-data',
+        copyrightNotice:
+          'Pokémon and Pokémon character names and artwork are trademarks and copyright of Nintendo, Creatures Inc., and GAME FREAK inc. Color Me Something is unofficial and is not affiliated with or endorsed by them.',
         note: 'Trading card illustrations adapted into line art for personal, non-commercial coloring.',
       });
     } else {

@@ -16,11 +16,13 @@ import { getStaticSitePageUrl } from '../lib/webDataReset';
 import { BetaStoreBadges } from './BetaStoreBadges';
 
 interface BetaInstallViewProps {
+  onOpenGuide?: () => void;
   onOpenAbout: () => void;
   onClose: () => void;
 }
 
 export const BetaInstallView: React.FC<BetaInstallViewProps> = ({
+  onOpenGuide,
   onOpenAbout,
   onClose,
 }) => {
@@ -110,12 +112,13 @@ export const BetaInstallView: React.FC<BetaInstallViewProps> = ({
           <section className="beta-hero">
             <div className="beta-hero-copy">
               <h1 className="beta-hero-title">
-                Color offline on iPad, iPhone, and Android.
+                Get the beta on iPad, iPhone, and Android.
               </h1>
               <p className="beta-hero-lead">
-                The native beta brings 1,000+ coloring pages, trace guides, custom photo import,
-                and expressive brushes straight to your tablet or phone. Color offline with native
-                Apple Pencil pressure, tilt, and editable PNG saves.
+                The web version works fine, though a real app is a lot nicer on a tablet.
+                Everything gets bundled so it works with no internet connection, Apple Pencil
+                behaves properly, and drawings save straight to a folder on your device. It&apos;s
+                free.
               </p>
 
               <BetaStoreBadges
@@ -125,7 +128,7 @@ export const BetaInstallView: React.FC<BetaInstallViewProps> = ({
               />
 
               <button type="button" className="beta-web-fallback-link" onClick={onClose}>
-                <span>Or keep drawing in your browser</span>
+                <span>Keep using the web app</span>
                 <ArrowRight size={15} aria-hidden="true" />
               </button>
             </div>
@@ -153,7 +156,7 @@ export const BetaInstallView: React.FC<BetaInstallViewProps> = ({
           {/* How to Join */}
           <section className="beta-join-section" aria-labelledby="beta-join-heading">
             <h2 id="beta-join-heading" className="beta-section-heading">
-              How to join the beta
+              How to get it
             </h2>
             <div className="beta-join-columns">
               <div className="beta-join-block">
@@ -162,7 +165,7 @@ export const BetaInstallView: React.FC<BetaInstallViewProps> = ({
                   <span className="beta-join-tag">Apple TestFlight</span>
                 </div>
                 <ol className="beta-step-list">
-                  <li>Install Apple&apos;s free TestFlight app from the App Store.</li>
+                  <li>Apple requires TestFlight for betas, so install that from the App Store first.</li>
                   <li>
                     Open the{' '}
                     <a
@@ -173,9 +176,9 @@ export const BetaInstallView: React.FC<BetaInstallViewProps> = ({
                     >
                       TestFlight invite link
                     </a>{' '}
-                    on your iPad or iPhone and tap <strong>Accept</strong>.
+                    on your iPad or iPhone and accept the invite.
                   </li>
-                  <li>Updates arrive automatically while we polish the release.</li>
+                  <li>TestFlight handles updates from there whenever I ship a fix.</li>
                 </ol>
               </div>
 
@@ -186,7 +189,7 @@ export const BetaInstallView: React.FC<BetaInstallViewProps> = ({
                 </div>
                 <ol className="beta-step-list">
                   <li>
-                    Open the{' '}
+                    Google makes closed betas jump through an extra hoop: join the{' '}
                     <a
                       href={ANDROID_BETA_URL}
                       target="_blank"
@@ -195,11 +198,10 @@ export const BetaInstallView: React.FC<BetaInstallViewProps> = ({
                     >
                       testers Google Group
                     </a>{' '}
-                    and tap <strong>Join group</strong> with your Google Play account.
+                    with the same account you use for the Play Store.
                   </li>
                   <li>
-                    Follow the Google Play opt-in link in that post to install the beta straight
-                    from the Play Store.
+                    Follow the opt-in link inside that post to install the app from Google Play.
                   </li>
                 </ol>
               </div>
@@ -209,50 +211,54 @@ export const BetaInstallView: React.FC<BetaInstallViewProps> = ({
           {/* Clean Editorial Benefits List */}
           <section className="beta-benefits-section" aria-labelledby="beta-benefits-heading">
             <h2 id="beta-benefits-heading" className="beta-section-heading">
-              What changes in the native app
+              What&apos;s better in the app
             </h2>
             <dl className="beta-benefits-list">
               <div className="beta-benefit-row">
                 <dt>
                   <WifiOff size={18} aria-hidden="true" />
-                  <span>Full offline mode</span>
+                  <span>Works offline</span>
                 </dt>
                 <dd>
-                  Hand an iPad or phone to a kid on a flight or road trip. Pages, brushes, and
-                  saved artwork work with Wi-Fi turned off.
+                  All the coloring pages and brushes live inside the app bundle. Hand an iPad to a
+                  kid in airplane mode and everything still opens right away.
                 </dd>
               </div>
 
               <div className="beta-benefit-row">
                 <dt>
                   <PenTool size={18} aria-hidden="true" />
-                  <span>Native stylus feel</span>
+                  <span>Better Apple Pencil support</span>
                 </dt>
                 <dd>
-                  Pressure, tilt, palm rejection, QuickShape snapping, and Apple Pencil squeeze
-                  and double-tap shortcuts work out of the box.
+                  Drawing inside Safari on iPad gets annoying pretty fast. Pages bounce, palms
+                  trigger stray zooms, and Apple Pencil shortcuts never reach the browser. The
+                  native app gets around most of that mess and hooks up Pencil squeeze and
+                  double-tap directly.
                 </dd>
               </div>
 
               <div className="beta-benefit-row">
                 <dt>
                   <FolderCheck size={18} aria-hidden="true" />
-                  <span>Editable PNG files on your device</span>
+                  <span>Real files in a folder you pick</span>
                 </dt>
                 <dd>
-                  Pick a folder in Files or iCloud Drive. Every saved PNG embeds its full stroke
-                  history so any drawing can be reopened and edited later.
+                  Point it at a folder in Files or iCloud Drive and your drawings live there as
+                  regular PNG files. The stroke history is stored right inside the PNG metadata, so
+                  reopening an old file lets you keep coloring or undo strokes from months ago.
                 </dd>
               </div>
 
               <div className="beta-benefit-row">
                 <dt>
                   <ShieldCheck size={18} aria-hidden="true" />
-                  <span>Quiet and private</span>
+                  <span>Local imports, no accounts</span>
                 </dt>
                 <dd>
-                  No ads, no subscriptions, no trackers, and no sign-in walls. Import photos,
-                  PDFs, PSDs, or Procreate files directly on-device.
+                  Drop in photos, PDFs, PSDs, or Procreate files to trace them into coloring pages.
+                  All of that runs on your device, not on some remote server. And I don&apos;t run
+                  ads or ask for an account.
                 </dd>
               </div>
             </dl>
@@ -260,7 +266,7 @@ export const BetaInstallView: React.FC<BetaInstallViewProps> = ({
 
           <footer className="beta-footer">
             <p className="beta-footer-note">
-              Spotted a bug or rough edge in the beta? Send feedback via{' '}
+              Bugs happen in a beta. You can file them on{' '}
               <a
                 href="https://github.com/sudorandom/colormesomething/issues"
                 target="_blank"
@@ -268,8 +274,8 @@ export const BetaInstallView: React.FC<BetaInstallViewProps> = ({
                 className="credit-link"
               >
                 GitHub Issues
-              </a>{' '}
-              or{' '}
+              </a>
+              , or just ping me over at{' '}
               <a
                 href="https://kmcd.dev"
                 target="_blank"
@@ -284,6 +290,11 @@ export const BetaInstallView: React.FC<BetaInstallViewProps> = ({
               <button type="button" className="about-link-pill" onClick={onClose}>
                 <span>Open Web App</span>
               </button>
+              {onOpenGuide && (
+                <button type="button" className="about-link-pill" onClick={onOpenGuide}>
+                  <span>Guide</span>
+                </button>
+              )}
               <button type="button" className="about-link-pill" onClick={onOpenAbout}>
                 <span>About</span>
               </button>

@@ -11,6 +11,7 @@ export const CANONICAL_ORIGIN = 'https://colormesomething.com';
 const STATIC_ROUTES = [
   { path: '/', changefreq: 'weekly', priority: '1.0' },
   { path: '/pages', changefreq: 'weekly', priority: '0.9' },
+  { path: '/guide', changefreq: 'monthly', priority: '0.8' },
   { path: '/beta', changefreq: 'weekly', priority: '0.8' },
   { path: '/sheet/blank-page', changefreq: 'monthly', priority: '0.7' },
   { path: '/about', changefreq: 'monthly', priority: '0.7' },

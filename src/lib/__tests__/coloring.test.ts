@@ -60,8 +60,11 @@ import {
   detectVisitorMobilePlatform,
   IOS_BETA_URL,
 } from '../betaLinks';
+import { AboutView } from '../../components/AboutView';
+import { AppOverflowMenu } from '../../components/AppOverflowMenu';
 import { BetaInstallView } from '../../components/BetaInstallView';
 import { CanvasInfoDetails } from '../../components/CanvasInfoDetails';
+import { GuideView } from '../../components/GuideView';
 import {
   clearRenderCacheMemoryForTests,
   computeLineArtSourceFingerprint,
@@ -4472,6 +4475,19 @@ describe('Compact stroke compression, delta packing, and legacy PNG compatibilit
         adapted: true,
       },
       {
+        id: 'poke-1',
+        title: 'Bulbasaur',
+        category: 'pokemon',
+        difficulty: 'medium',
+        svgUrl: '/sheets/poke-1.svg',
+        sourceName: 'PokéAPI Dream World',
+        author: 'PokeAPI',
+        license: 'Fan / Non-Commercial',
+        licenseUrl: 'https://github.com/PokeAPI/sprites',
+        sourceUrl: 'https://github.com/PokeAPI/sprites',
+        adapted: true,
+      },
+      {
         id: 'tcg-1',
         title: 'Pikachu',
         category: 'pokemon',
@@ -4490,11 +4506,17 @@ describe('Compact stroke compression, delta packing, and legacy PNG compatibilit
       ['originals', 2],
       ['pastelki', 1],
       ['open-archive', 2],
+      ['pokeapi', 1],
       ['pokemon-tcg', 1],
     ]);
     expect(groups[0].note).toContain('1 hand-drawn fan-art sheet');
     expect(groups[2].authors).toEqual(['Lena London']);
     expect(groups[2].expandableSheets?.map((s) => s.title)).toEqual(['Dragon', 'Owl']);
+    for (const pokeGroup of [groups[3], groups[4]]) {
+      expect(pokeGroup.copyrightNotice).toContain('Nintendo, Creatures Inc., and GAME FREAK inc.');
+      expect(pokeGroup.copyrightNotice).toContain('unofficial');
+      expect(pokeGroup.copyrightNotice).toContain('not affiliated with or endorsed by them');
+    }
   });
 
   it('maps Apple Pencil pressure, tilt azimuth, Squeeze hover anchoring, and QuickShape straight-line snap', () => {
@@ -9171,5 +9193,99 @@ describe('QuickShape recognition and live adjustment', () => {
     } finally {
       clearArtworkOpenedRecordsForTests();
     }
+  });
+
+  it('routes /guide and /help to the visual guide, embeds credits in About, and links Guide in the overflow menu', async () => {
+    expect(parseAppRoute('/guide')).toEqual({ view: 'guide' });
+    expect(parseAppRoute('/guide/')).toEqual({ view: 'guide' });
+    expect(parseAppRoute('/help')).toEqual({ view: 'guide' });
+    expect(parseAppRoute('/help/')).toEqual({ view: 'guide' });
+    expect(formatAppRouteUrl({ view: 'guide' })).toBe('/guide');
+
+    const guideHtml = renderToStaticMarkup(
+      React.createElement(GuideView, {
+        onOpenAbout: () => {},
+        onOpenBeta: () => {},
+        onClose: () => {},
+      }),
+    );
+    expect(guideHtml).toContain('id="guide-pages"');
+    expect(guideHtml).toContain('id="guide-tools"');
+    expect(guideHtml).toContain('id="guide-colors"');
+    expect(guideHtml).toContain('id="guide-modes"');
+    expect(guideHtml).toContain('id="guide-quickshape"');
+    for (const shape of ['Line', 'Arc', 'Circle', 'Oval', 'Square', 'Rectangle', 'Triangle']) {
+      expect(guideHtml).toContain(`<strong>${shape}</strong>`);
+    }
+    expect(guideHtml).toContain('id="guide-gestures"');
+    expect(guideHtml).toContain('id="guide-replay"');
+    expect(guideHtml).toContain('id="guide-import"');
+    expect(guideHtml).toContain('Pause animation');
+
+    // Verify every guide screenshot and animated WebP (plus static reduced-motion posters) exists on disk
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const guideDir = path.resolve(process.cwd(), 'public', 'guide');
+    const referencedAssets = Array.from(guideHtml.matchAll(/src="\/guide\/([^"]+\.webp)"/g)).map(
+      (m) => m[1],
+    );
+    expect(referencedAssets.length).toBeGreaterThanOrEqual(11);
+    for (const file of referencedAssets) {
+      expect(fs.existsSync(path.join(guideDir, file)), `missing public/guide/${file}`).toBe(true);
+    }
+    for (const animated of [
+      'dock-move',
+      'color-eyedropper',
+      'modes-demo',
+      'quickshape-demo',
+      'gestures-undo',
+      'replay-demo',
+    ]) {
+      expect(fs.existsSync(path.join(guideDir, `${animated}.webp`))).toBe(true);
+      expect(fs.existsSync(path.join(guideDir, `${animated}-static.webp`))).toBe(true);
+    }
+
+    // Verify Sheet Credits & Licenses live inside AboutView alongside a link to the Visual Guide
+    const aboutHtml = renderToStaticMarkup(
+      React.createElement(AboutView, {
+        initialSection: 'credits',
+        onOpenGuide: () => {},
+        onClose: () => {},
+      }),
+    );
+    expect(aboutHtml).toContain('id="about-credits"');
+    expect(aboutHtml).toContain('Sheet Credits &amp; Licenses');
+    expect(aboutHtml).toContain('Color Me Something Originals');
+    expect(aboutHtml).toContain('Pastelki Assets');
+    expect(aboutHtml).toContain('Nintendo, Creatures Inc., and GAME FREAK inc.');
+    expect(aboutHtml).toContain('not affiliated with or endorsed by them');
+    expect(aboutHtml).toContain('Visual Guide');
+
+    // Verify the overflow menu footer links Guide next to About instead of Credits
+    const menuHtml = renderToStaticMarkup(
+      React.createElement(AppOverflowMenu, {
+        saveButtonBindProps: {},
+        totalSteps: 4,
+        isReplaying: false,
+        savingTemplate: false,
+        pencilOnly: false,
+        soundEnabled: true,
+        canDeletePage: false,
+        onPrint: () => {},
+        onImportImage: () => {},
+        onNewBlankPage: () => {},
+        onToggleReplay: () => {},
+        onSaveAsTemplate: () => {},
+        onTogglePencilOnly: () => {},
+        onToggleSound: () => {},
+        onOpenAbout: () => {},
+        onOpenGuide: () => {},
+        onClearPage: () => {},
+        onDeletePage: () => {},
+      }),
+    );
+    expect(menuHtml).toContain('>Guide<');
+    expect(menuHtml).toContain('>About<');
+    expect(menuHtml).not.toContain('>Credits<');
   });
 });

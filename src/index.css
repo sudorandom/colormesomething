@@ -7344,6 +7344,555 @@ a.about-version-badge:hover {
   }
 }
 
+/* Embedded Sheet Credits & Licenses inside AboutView (flat hairline rows, no nested card clutter) */
+.about-credits-section {
+  scroll-margin-top: 20px;
+}
+
+.about-credits-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  margin-top: 12px;
+  border-top: 0.5px solid var(--border);
+}
+
+.about-credits-list .credit-group-card {
+  padding: 14px 0;
+  border-radius: 0;
+  background: transparent;
+  border: none;
+  border-bottom: 0.5px solid var(--border);
+  box-shadow: none;
+}
+
+.about-credits-list .credit-group-card:last-child {
+  border-bottom: none;
+  padding-bottom: 2px;
+}
+
+/* Standalone Visual Guide View (/guide and /help) */
+.guide-view,
+.guide-view .guide-body,
+.guide-view .guide-page-inner {
+  user-select: text;
+  -webkit-user-select: text;
+  -webkit-touch-callout: default;
+}
+
+.guide-view {
+  background: var(--desk-bg);
+}
+
+.guide-header-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.guide-header-icon {
+  color: var(--notes-gold-text);
+  flex-shrink: 0;
+}
+
+.guide-jump-bar {
+  flex-shrink: 0;
+  background: var(--surface);
+  border-bottom: 0.5px solid var(--border);
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.guide-jump-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.guide-jump-inner {
+  width: 100%;
+  max-width: 1040px;
+  margin: 0 auto;
+  padding: 10px calc(24px + var(--safe-right)) 10px calc(24px + var(--safe-left));
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.guide-jump-pill {
+  flex-shrink: 0;
+  height: 32px;
+  padding: 0 13px;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--ink-muted);
+  font-size: 0.85rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.guide-jump-pill:hover {
+  background: var(--control-fill);
+  color: var(--ink);
+}
+
+.guide-jump-pill.active {
+  background: var(--ink);
+  color: var(--ink-on-solid);
+}
+
+.guide-jump-pill:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.guide-body {
+  padding: 28px calc(24px + var(--safe-right)) calc(56px + var(--safe-bottom))
+    calc(24px + var(--safe-left));
+}
+
+.guide-page-inner {
+  width: 100%;
+  max-width: 1040px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 48px;
+}
+
+.guide-intro {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 4px;
+}
+
+.guide-hero-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: clamp(1.9rem, 3.4vw, 2.65rem);
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -0.025em;
+  color: var(--ink);
+  text-wrap: balance;
+}
+
+.guide-hero-lead {
+  margin: 0;
+  max-width: 68ch;
+  font-size: 1.02rem;
+  line-height: 1.62;
+  color: var(--ink-muted);
+}
+
+.guide-chapter {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  padding-top: 32px;
+  border-top: 0.5px solid var(--border);
+  scroll-margin-top: 20px;
+}
+
+.guide-chapter-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 72ch;
+}
+
+.guide-chapter-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: clamp(1.3rem, 2.2vw, 1.58rem);
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+
+.guide-chapter-copy p {
+  margin: 0;
+  font-size: 0.96rem;
+  line-height: 1.64;
+  color: var(--ink-muted);
+}
+
+.guide-chapter-copy strong {
+  color: var(--ink);
+  font-weight: 650;
+}
+
+.guide-chapter-copy code {
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--control-fill);
+  color: var(--ink);
+  font-size: 0.86em;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.guide-media-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+  align-items: start;
+}
+
+.guide-figure {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.guide-figure.is-featured {
+  max-width: 780px;
+}
+
+.guide-media-frame {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  border-radius: 16px;
+  overflow: hidden;
+  background: #161618;
+  border: 0.5px solid var(--border);
+  box-shadow: 0 12px 30px rgba(15, 23, 42, 0.12);
+}
+
+:root[data-theme='dark'] .guide-media-frame {
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+}
+
+.guide-media-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.guide-media-toggle {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: var(--radius-pill);
+  background: rgba(24, 24, 27, 0.82);
+  color: #ffffff;
+  border: 0.5px solid rgba(255, 255, 255, 0.2);
+  font-size: 0.78rem;
+  font-weight: 600;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  transition: background 0.14s ease, transform 0.12s ease;
+}
+
+.guide-media-toggle:hover {
+  background: rgba(24, 24, 27, 0.95);
+}
+
+.guide-media-toggle:active {
+  transform: scale(0.96);
+}
+
+.guide-media-toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.guide-figcaption {
+  margin: 0;
+  font-size: 0.86rem;
+  line-height: 1.5;
+  color: var(--ink-muted);
+  max-width: 60ch;
+}
+
+/* Under / Inside / Over / Trace definition list */
+.guide-def-list {
+  margin: 6px 0 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 28px;
+}
+
+.guide-def-item {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding-top: 10px;
+  border-top: 0.5px solid var(--border);
+}
+
+.guide-def-item dt {
+  font-size: 0.94rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.guide-def-item dd {
+  margin: 0;
+  font-size: 0.9rem;
+  line-height: 1.55;
+  color: var(--ink-muted);
+}
+
+/* Split layout for QuickShape & Gestures */
+.guide-feature-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  gap: 24px 32px;
+  align-items: start;
+}
+
+.guide-steps-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: guide-step;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.guide-steps-list li {
+  counter-increment: guide-step;
+  position: relative;
+  padding-left: 38px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.guide-steps-list li::before {
+  content: counter(guide-step);
+  position: absolute;
+  left: 0;
+  top: 1px;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--notes-gold-soft);
+  border: 0.5px solid var(--notes-gold-border);
+  color: var(--notes-gold-text);
+  font-size: 0.82rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.guide-steps-list li strong {
+  font-size: 0.96rem;
+  line-height: 1.35;
+  color: var(--ink);
+}
+
+.guide-steps-list li span {
+  font-size: 0.9rem;
+  line-height: 1.56;
+  color: var(--ink-muted);
+}
+
+/* QuickShape supported shapes enumeration */
+.guide-shapes-block {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.guide-subheading {
+  margin: 0;
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.guide-shapes-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 0 24px;
+  border-top: 0.5px solid var(--border);
+}
+
+.guide-shape-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 0.5px solid var(--border);
+}
+
+.guide-shape-glyph {
+  width: 36px;
+  height: 28px;
+  flex-shrink: 0;
+  fill: none;
+  stroke: var(--notes-gold-text);
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.guide-shape-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.guide-shape-text strong {
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.guide-shape-text span {
+  font-size: 0.82rem;
+  line-height: 1.4;
+  color: var(--ink-muted);
+}
+
+/* Gestures & Keyboard Reference Table */
+.guide-shortcuts-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  min-width: 0;
+}
+
+.guide-shortcut-group h4 {
+  margin: 0 0 8px;
+  font-size: 0.88rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  color: var(--ink);
+}
+
+.guide-shortcut-table {
+  margin: 0;
+  border-top: 0.5px solid var(--border);
+}
+
+.guide-shortcut-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0;
+  border-bottom: 0.5px solid var(--border);
+}
+
+.guide-shortcut-row dt {
+  font-size: 0.84rem;
+  font-weight: 650;
+  color: var(--ink);
+  flex-shrink: 0;
+}
+
+.guide-shortcut-row dd {
+  margin: 0;
+  font-size: 0.84rem;
+  line-height: 1.45;
+  color: var(--ink-muted);
+  text-align: right;
+}
+
+.guide-shortcut-table kbd {
+  display: inline-block;
+  min-width: 20px;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--surface);
+  border: 0.5px solid var(--border);
+  box-shadow: 0 1px 0 var(--border);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--ink);
+  text-align: center;
+}
+
+.guide-footer {
+  padding-top: 24px;
+  border-top: 0.5px solid var(--border);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px 20px;
+}
+
+.guide-footer-note {
+  margin: 0;
+  font-size: 0.92rem;
+  color: var(--ink-muted);
+}
+
+.guide-footer-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+@media (max-width: 880px) {
+  .guide-media-grid,
+  .guide-feature-split {
+    grid-template-columns: 1fr;
+    gap: 20px;
+  }
+
+  .guide-figure.is-featured {
+    max-width: none;
+  }
+}
+
+@media (max-width: 680px) {
+  .guide-jump-inner {
+    padding: 8px 16px;
+  }
+
+  .guide-body {
+    padding: 18px 16px calc(40px + var(--safe-bottom));
+  }
+
+  .guide-page-inner {
+    gap: 36px;
+  }
+
+  .guide-chapter {
+    padding-top: 24px;
+    gap: 16px;
+  }
+
+  .guide-def-list {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+
+  .guide-shortcut-row {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+  }
+
+  .guide-shortcut-row dd {
+    text-align: left;
+  }
+}
+
 @page {
   margin: 0.4in;
 }

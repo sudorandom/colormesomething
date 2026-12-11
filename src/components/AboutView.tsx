@@ -1,6 +1,7 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  BookOpen,
   ExternalLink,
   Heart,
   Palette,
@@ -9,6 +10,8 @@ import {
   Sparkles,
   Trash2,
 } from 'lucide-react';
+import { COLORING_SHEETS } from '../types/sheets';
+import { groupSheetCredits } from '../lib/sheetCredits';
 import { detectVisitorMobilePlatform } from '../lib/betaLinks';
 import { formatAppVersionDisplay } from '../lib/appVersion';
 import { reportAppError } from '../lib/errorReporter';
@@ -21,20 +24,24 @@ import { BetaStoreBadges } from './BetaStoreBadges';
 
 interface AboutViewProps {
   savedCount?: number;
+  initialSection?: 'credits';
   onBeforeClearWebData?: () => void;
-  onOpenCredits: () => void;
+  onOpenGuide?: () => void;
   onOpenBeta?: () => void;
   onClose: () => void;
 }
 
 export const AboutView: React.FC<AboutViewProps> = ({
   savedCount = 0,
+  initialSection,
   onBeforeClearWebData,
-  onOpenCredits,
+  onOpenGuide,
   onOpenBeta,
   onClose,
 }) => {
   const bodyRef = useRef<HTMLDivElement>(null);
+  const creditsSectionRef = useRef<HTMLElement>(null);
+  const creditGroups = useMemo(() => groupSheetCredits(COLORING_SHEETS), []);
   const isWeb = isWebBrowserRuntime();
   const visitorPlatform = detectVisitorMobilePlatform();
   const versionInfo = formatAppVersionDisplay();
@@ -57,6 +64,14 @@ export const AboutView: React.FC<AboutViewProps> = ({
       setClearingData(false);
     }
   };
+
+  useEffect(() => {
+    if (initialSection === 'credits' && creditsSectionRef.current) {
+      requestAnimationFrame(() => {
+        creditsSectionRef.current?.scrollIntoView({ behavior: 'auto', block: 'start' });
+      });
+    }
+  }, [initialSection]);
 
   useEffect(() => {
     const el = bodyRef.current;
@@ -160,8 +175,8 @@ export const AboutView: React.FC<AboutViewProps> = ({
                 <span>Try the Offline Beta Apps</span>
               </h3>
               <p>
-                Color offline in airplane mode with native Apple Pencil support on iPad, iPhone,
-                and Android. Free, ad-free, and no account required.
+                Works offline in airplane mode with proper Apple Pencil support on iPad, iPhone,
+                and Android. Free, with no ads or accounts.
               </p>
               <BetaStoreBadges size="compact" highlightPlatform={visitorPlatform} />
               {onOpenBeta && (
@@ -259,8 +274,20 @@ export const AboutView: React.FC<AboutViewProps> = ({
                 <span>Visit kmcd.dev</span>
                 <ExternalLink size={14} aria-hidden="true" />
               </a>
-              <button type="button" className="about-link-pill" onClick={onOpenCredits}>
-                <span>Sheet Credits &amp; Licenses</span>
+              {onOpenGuide && (
+                <button type="button" className="about-link-pill" onClick={onOpenGuide}>
+                  <BookOpen size={14} aria-hidden="true" />
+                  <span>Visual Guide</span>
+                </button>
+              )}
+              <button
+                type="button"
+                className="about-link-pill"
+                onClick={() =>
+                  creditsSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                }
+              >
+                <span>Credits &amp; Licenses</span>
               </button>
               <a
                 href={getStaticSitePageUrl('/privacy/')}
@@ -289,6 +316,110 @@ export const AboutView: React.FC<AboutViewProps> = ({
                 <span>Source on GitHub</span>
                 <ExternalLink size={13} aria-hidden="true" />
               </a>
+            </div>
+          </section>
+
+          <section
+            id="about-credits"
+            ref={creditsSectionRef}
+            className="about-card about-credits-section"
+            aria-labelledby="about-credits-heading"
+          >
+            <h3 id="about-credits-heading" className="about-section-title">
+              <Sparkles size={16} aria-hidden="true" />
+              <span>Sheet Credits &amp; Licenses</span>
+            </h3>
+            <p>
+              Coloring pages come from the collections below. Individual page details and source
+              links also show up in each sheet&apos;s info panel on the canvas.
+            </p>
+            <div className="credits-list about-credits-list">
+              {creditGroups.map((group) => (
+                <div key={group.id} className="credit-group-card">
+                  <div className="credit-group-header">
+                    <div className="credit-group-title-wrap">
+                      <h4 className="credit-group-title">{group.name}</h4>
+                      <span className="credit-group-count">
+                        {group.count} {group.count === 1 ? 'page' : 'pages'}
+                      </span>
+                    </div>
+                    {group.licenseUrl ? (
+                      <a
+                        href={group.licenseUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="credit-license-badge"
+                      >
+                        {group.license}
+                      </a>
+                    ) : (
+                      <span className="credit-license-badge">{group.license}</span>
+                    )}
+                  </div>
+
+                  {group.copyrightNotice && (
+                    <p className="credit-group-note">
+                      <strong>Copyright &amp; Trademarks:</strong> {group.copyrightNotice}
+                    </p>
+                  )}
+
+                  {group.note && <p className="credit-group-note">{group.note}</p>}
+
+                  <div className="credit-group-meta">
+                    <span>
+                      Source:{' '}
+                      {group.sourceUrl ? (
+                        <a
+                          href={group.sourceUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="credit-link"
+                        >
+                          {group.sourceLabel}
+                        </a>
+                      ) : (
+                        group.sourceLabel
+                      )}
+                    </span>
+                  </div>
+
+                  {group.authors.length > 1 && (
+                    <p className="credit-group-authors">
+                      <strong>Contributors:</strong> {group.authors.join(', ')}
+                    </p>
+                  )}
+
+                  {group.expandableSheets && group.expandableSheets.length > 0 && (
+                    <details className="credit-group-details">
+                      <summary>
+                        View individual page attributions ({group.expandableSheets.length})
+                      </summary>
+                      <ul className="credit-sublist">
+                        {group.expandableSheets.map((sheet) => (
+                          <li key={sheet.id}>
+                            {sheet.sourceUrl ? (
+                              <a
+                                href={sheet.sourceUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="credit-link"
+                              >
+                                {sheet.title}
+                              </a>
+                            ) : (
+                              <span>{sheet.title}</span>
+                            )}
+                            <span className="credit-meta">
+                              {' '}
+                              by {sheet.author} ({sheet.license})
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    </details>
+                  )}
+                </div>
+              ))}
             </div>
           </section>
 

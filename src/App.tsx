@@ -26,7 +26,7 @@ import { ColoringCanvas, type ColoringCanvasHandle } from './components/Coloring
 import { ColorPickerPopover } from './components/ColorPickerPopover';
 import { AppOverflowMenu } from './components/AppOverflowMenu';
 import { CanvasInfoPanel } from './components/CanvasInfoPanel';
-import { CreditsView } from './components/CreditsView';
+import { GuideView } from './components/GuideView';
 import { EyedropperFlight, type EyedropperFlightEvent } from './components/EyedropperFlight';
 import { GalleryModal, type GalleryTab, type GalleryViewState } from './components/GalleryModal';
 import { PencilKitDock, type DockToolId } from './components/PencilKitDock';
@@ -337,15 +337,21 @@ export function App() {
       typeof window !== 'undefined' &&
       parseAppRoute(window.location.pathname, window.location.search).view === 'pages',
   );
-  const [creditsOpen, setCreditsOpen] = useState(
+  const [guideOpen, setGuideOpen] = useState(
     () =>
       typeof window !== 'undefined' &&
-      parseAppRoute(window.location.pathname, window.location.search).view === 'credits',
+      parseAppRoute(window.location.pathname, window.location.search).view === 'guide',
   );
-  const [aboutOpen, setAboutOpen] = useState(
-    () =>
-      typeof window !== 'undefined' &&
-      parseAppRoute(window.location.pathname, window.location.search).view === 'about',
+  const [aboutOpen, setAboutOpen] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    const view = parseAppRoute(window.location.pathname, window.location.search).view;
+    return view === 'about' || view === 'credits';
+  });
+  const [aboutInitialSection, setAboutInitialSection] = useState<'credits' | undefined>(() =>
+    typeof window !== 'undefined' &&
+    parseAppRoute(window.location.pathname, window.location.search).view === 'credits'
+      ? 'credits'
+      : undefined,
   );
   const [betaOpen, setBetaOpen] = useState(
     () =>
@@ -355,14 +361,14 @@ export function App() {
   const isWeb = isWebBrowserRuntime();
   const galleryOpenRef = useRef(galleryOpen);
   galleryOpenRef.current = galleryOpen;
-  const creditsOpenRef = useRef(creditsOpen);
-  creditsOpenRef.current = creditsOpen;
+  const guideOpenRef = useRef(guideOpen);
+  guideOpenRef.current = guideOpen;
   const aboutOpenRef = useRef(aboutOpen);
   aboutOpenRef.current = aboutOpen;
   const betaOpenRef = useRef(betaOpen);
   betaOpenRef.current = betaOpen;
   const galleryPushedFromCanvasRef = useRef(false);
-  const creditsPushedFromCanvasRef = useRef(false);
+  const guidePushedFromCanvasRef = useRef(false);
   const aboutPushedFromCanvasRef = useRef(false);
   const betaPushedFromCanvasRef = useRef(false);
   const artworkRef = useRef(artwork);
@@ -1065,6 +1071,7 @@ export function App() {
       const restoreRouteIfNotOverlay = (route: AppRoute) => {
         if (
           initialRoute.view !== 'pages' &&
+          initialRoute.view !== 'guide' &&
           initialRoute.view !== 'credits' &&
           initialRoute.view !== 'about' &&
           initialRoute.view !== 'beta'
@@ -1077,11 +1084,16 @@ export function App() {
         galleryPushedFromCanvasRef.current = false;
         setGalleryView((prev) => ({ ...prev, tab: initialRoute.tab }));
         setGalleryOpen(true);
+      } else if (initialRoute.view === 'guide') {
+        guidePushedFromCanvasRef.current = false;
+        setGuideOpen(true);
       } else if (initialRoute.view === 'credits') {
-        creditsPushedFromCanvasRef.current = false;
-        setCreditsOpen(true);
+        aboutPushedFromCanvasRef.current = false;
+        setAboutInitialSection('credits');
+        setAboutOpen(true);
       } else if (initialRoute.view === 'about') {
         aboutPushedFromCanvasRef.current = false;
+        setAboutInitialSection(undefined);
         setAboutOpen(true);
       }
 
@@ -1427,7 +1439,7 @@ export function App() {
       const targetPath = `/drawing/${encodeURIComponent(enrichedNext.id)}`;
       if (
         !galleryOpenRef.current &&
-        !creditsOpenRef.current &&
+        !guideOpenRef.current &&
         !aboutOpenRef.current &&
         !betaOpenRef.current &&
         (typeof window === 'undefined' || window.location.pathname !== targetPath)
@@ -1757,7 +1769,7 @@ export function App() {
         writeLastOpened({ kind: 'sheet', sheetId: prev.sheetId, traceMode: wantsTrace });
         if (
           !galleryOpenRef.current &&
-          !creditsOpenRef.current &&
+          !guideOpenRef.current &&
           !aboutOpenRef.current &&
           !betaOpenRef.current
         ) {
@@ -1934,10 +1946,10 @@ export function App() {
       if (tabOverride && tabOverride !== galleryView.tab) {
         updateGalleryView({ tab: tabOverride });
       }
-      setCreditsOpen(false);
+      setGuideOpen(false);
       setAboutOpen(false);
       setBetaOpen(false);
-      creditsPushedFromCanvasRef.current = false;
+      guidePushedFromCanvasRef.current = false;
       aboutPushedFromCanvasRef.current = false;
       betaPushedFromCanvasRef.current = false;
       if (!galleryOpenRef.current) {
@@ -1977,7 +1989,7 @@ export function App() {
     );
   }, []);
 
-  const openCredits = useCallback(() => {
+  const openGuide = useCallback(() => {
     canvasRef.current?.stopReplay();
     setMenuOpen(false);
     setGalleryOpen(false);
@@ -1986,27 +1998,27 @@ export function App() {
     galleryPushedFromCanvasRef.current = false;
     aboutPushedFromCanvasRef.current = false;
     betaPushedFromCanvasRef.current = false;
-    if (!creditsOpenRef.current) {
-      creditsPushedFromCanvasRef.current = true;
-      pushAppRoute({ view: 'credits' }, 'push');
+    if (!guideOpenRef.current) {
+      guidePushedFromCanvasRef.current = true;
+      pushAppRoute({ view: 'guide' }, 'push');
     } else {
-      pushAppRoute({ view: 'credits' }, 'replace');
+      pushAppRoute({ view: 'guide' }, 'replace');
     }
-    setCreditsOpen(true);
+    setGuideOpen(true);
   }, []);
 
-  const closeCredits = useCallback(() => {
-    if (!creditsOpenRef.current) return;
+  const closeGuide = useCallback(() => {
+    if (!guideOpenRef.current) return;
     if (
-      creditsPushedFromCanvasRef.current &&
-      parseAppRoute(window.location.pathname, window.location.search).view === 'credits'
+      guidePushedFromCanvasRef.current &&
+      parseAppRoute(window.location.pathname, window.location.search).view === 'guide'
     ) {
-      creditsPushedFromCanvasRef.current = false;
+      guidePushedFromCanvasRef.current = false;
       window.history.back();
       return;
     }
-    creditsPushedFromCanvasRef.current = false;
-    setCreditsOpen(false);
+    guidePushedFromCanvasRef.current = false;
+    setGuideOpen(false);
     const curr = artworkRef.current;
     const isSaved = curr.operations.length > 0 || Boolean(curr.customSheetSvg);
     pushAppRoute(
@@ -2021,10 +2033,11 @@ export function App() {
     canvasRef.current?.stopReplay();
     setMenuOpen(false);
     setGalleryOpen(false);
-    setCreditsOpen(false);
+    setGuideOpen(false);
     setBetaOpen(false);
+    setAboutInitialSection(undefined);
     galleryPushedFromCanvasRef.current = false;
-    creditsPushedFromCanvasRef.current = false;
+    guidePushedFromCanvasRef.current = false;
     betaPushedFromCanvasRef.current = false;
     if (!aboutOpenRef.current) {
       aboutPushedFromCanvasRef.current = true;
@@ -2037,15 +2050,17 @@ export function App() {
 
   const closeAbout = useCallback(() => {
     if (!aboutOpenRef.current) return;
+    const currentView = parseAppRoute(window.location.pathname, window.location.search).view;
     if (
       aboutPushedFromCanvasRef.current &&
-      parseAppRoute(window.location.pathname, window.location.search).view === 'about'
+      (currentView === 'about' || currentView === 'credits')
     ) {
       aboutPushedFromCanvasRef.current = false;
       window.history.back();
       return;
     }
     aboutPushedFromCanvasRef.current = false;
+    setAboutInitialSection(undefined);
     setAboutOpen(false);
     const curr = artworkRef.current;
     const isSaved = curr.operations.length > 0 || Boolean(curr.customSheetSvg);
@@ -2061,10 +2076,10 @@ export function App() {
     canvasRef.current?.stopReplay();
     setMenuOpen(false);
     setGalleryOpen(false);
-    setCreditsOpen(false);
+    setGuideOpen(false);
     setAboutOpen(false);
     galleryPushedFromCanvasRef.current = false;
-    creditsPushedFromCanvasRef.current = false;
+    guidePushedFromCanvasRef.current = false;
     aboutPushedFromCanvasRef.current = false;
     if (!betaOpenRef.current) {
       betaPushedFromCanvasRef.current = true;
@@ -2106,37 +2121,38 @@ export function App() {
       void flushPendingSave({ includePng: true });
 
       const route = parseAppRoute(window.location.pathname, window.location.search);
-      if (route.view === 'credits') {
+      if (route.view === 'guide') {
         galleryPushedFromCanvasRef.current = false;
-        creditsPushedFromCanvasRef.current = false;
+        guidePushedFromCanvasRef.current = false;
         aboutPushedFromCanvasRef.current = false;
         betaPushedFromCanvasRef.current = false;
         setGalleryOpen(false);
         setAboutOpen(false);
         setBetaOpen(false);
-        setCreditsOpen(true);
+        setGuideOpen(true);
         return;
       }
 
-      if (route.view === 'about') {
+      if (route.view === 'credits' || route.view === 'about') {
         galleryPushedFromCanvasRef.current = false;
-        creditsPushedFromCanvasRef.current = false;
+        guidePushedFromCanvasRef.current = false;
         aboutPushedFromCanvasRef.current = false;
         betaPushedFromCanvasRef.current = false;
         setGalleryOpen(false);
-        setCreditsOpen(false);
+        setGuideOpen(false);
         setBetaOpen(false);
+        setAboutInitialSection(route.view === 'credits' ? 'credits' : undefined);
         setAboutOpen(true);
         return;
       }
 
       if (route.view === 'beta') {
         galleryPushedFromCanvasRef.current = false;
-        creditsPushedFromCanvasRef.current = false;
+        guidePushedFromCanvasRef.current = false;
         aboutPushedFromCanvasRef.current = false;
         betaPushedFromCanvasRef.current = false;
         setGalleryOpen(false);
-        setCreditsOpen(false);
+        setGuideOpen(false);
         setAboutOpen(false);
         setBetaOpen(true);
         return;
@@ -2144,10 +2160,10 @@ export function App() {
 
       if (route.view === 'pages') {
         galleryPushedFromCanvasRef.current = false;
-        creditsPushedFromCanvasRef.current = false;
+        guidePushedFromCanvasRef.current = false;
         aboutPushedFromCanvasRef.current = false;
         betaPushedFromCanvasRef.current = false;
-        setCreditsOpen(false);
+        setGuideOpen(false);
         setAboutOpen(false);
         setBetaOpen(false);
         setGalleryView((prev) => ({ ...prev, tab: route.tab }));
@@ -2159,11 +2175,11 @@ export function App() {
       }
 
       galleryPushedFromCanvasRef.current = false;
-      creditsPushedFromCanvasRef.current = false;
+      guidePushedFromCanvasRef.current = false;
       aboutPushedFromCanvasRef.current = false;
       betaPushedFromCanvasRef.current = false;
       setGalleryOpen(false);
-      setCreditsOpen(false);
+      setGuideOpen(false);
       setAboutOpen(false);
       setBetaOpen(false);
 
@@ -2301,7 +2317,7 @@ export function App() {
         return;
       }
       const mod = e.metaKey || e.ctrlKey;
-      const modalBlocking = galleryOpen || creditsOpen || aboutOpen || betaOpen;
+      const modalBlocking = galleryOpen || guideOpen || aboutOpen || betaOpen;
       if (mod && e.key.toLowerCase() === 'z') {
         if (modalBlocking || isReplaying) return;
         e.preventDefault();
@@ -2338,8 +2354,8 @@ export function App() {
             closeBeta();
           } else if (aboutOpenRef.current) {
             closeAbout();
-          } else if (creditsOpenRef.current) {
-            closeCredits();
+          } else if (guideOpenRef.current) {
+            closeGuide();
           } else if (galleryOpenRef.current) {
             closeGallery();
           }
@@ -2408,11 +2424,11 @@ export function App() {
     isBlankPage,
     closeAllPopovers,
     closeGallery,
-    closeCredits,
+    closeGuide,
     closeAbout,
     closeBeta,
     galleryOpen,
-    creditsOpen,
+    guideOpen,
     aboutOpen,
     betaOpen,
     isReplaying,
@@ -3184,7 +3200,7 @@ export function App() {
       templateImportAbortRef.current?.abort();
       templateImportAbortRef.current = controller;
 
-      setCreditsOpen(false);
+      setGuideOpen(false);
       setAboutOpen(false);
       closeAllPopovers();
       setTemplateImportError(null);
@@ -3291,7 +3307,7 @@ export function App() {
       try {
         const bytes = await readBlobBytes(file);
         if (isZipBytes(bytes) && !isArtArchiveFile(file)) {
-          setCreditsOpen(false);
+          setGuideOpen(false);
           setAboutOpen(false);
           closeAllPopovers();
           await handleImportArchive(file);
@@ -3305,7 +3321,7 @@ export function App() {
               attachBaseSvgForPersistence,
             );
             await refreshSavedList();
-            setCreditsOpen(false);
+            setGuideOpen(false);
             setAboutOpen(false);
             closeAllPopovers();
             handleSelectSaved(stamped);
@@ -3322,7 +3338,7 @@ export function App() {
           lower.endsWith('.pb') ||
           lower.endsWith('.bin')
         ) {
-          setCreditsOpen(false);
+          setGuideOpen(false);
           setAboutOpen(false);
           closeAllPopovers();
           await handleImportArchive(file);
@@ -3336,7 +3352,7 @@ export function App() {
             const savedPages = await importBatchFileToMyBook(file, source, 0);
             if (savedPages.length > 0) {
               await refreshSavedList();
-              setCreditsOpen(false);
+              setGuideOpen(false);
               setAboutOpen(false);
               closeAllPopovers();
               if (savedPages.length === 1) {
@@ -3352,7 +3368,7 @@ export function App() {
           showToast('Tracing coloring page...');
           const svg = await convertUploadedFileToSvg(file);
           const cleanName = resolveImportedSheetTitle(file.name, source);
-          setCreditsOpen(false);
+          setGuideOpen(false);
           setAboutOpen(false);
           closeAllPopovers();
           handleUploadCustomSheet(cleanName, svg);
@@ -3409,7 +3425,7 @@ export function App() {
       }
       lastImportedDropRef.current = { signature, at: now };
 
-      setCreditsOpen(false);
+      setGuideOpen(false);
       setAboutOpen(false);
       closeAllPopovers();
       showToast(`Saving ${files.length} files to My Book...`);
@@ -3473,7 +3489,7 @@ export function App() {
           rawName = '';
         }
         const title = resolveImportedSheetTitle(rawName, 'drop');
-        setCreditsOpen(false);
+        setGuideOpen(false);
         setAboutOpen(false);
         closeAllPopovers();
         if (shouldDropCreateTemplate(galleryOpenRef.current, galleryViewRef.current.tab)) {
@@ -3642,7 +3658,7 @@ export function App() {
     const onPencilAction = (e: Event) => {
       if (
         galleryOpenRef.current ||
-        creditsOpenRef.current ||
+        guideOpenRef.current ||
         aboutOpenRef.current ||
         betaOpenRef.current ||
         isReplaying
@@ -4200,7 +4216,7 @@ export function App() {
           controlsOpen={
             colorPickerOpen || toolOptionsOpen || sheetModeOpen || menuOpen || Boolean(exportMenuAnchor)
           }
-          suspended={galleryOpen || creditsOpen || aboutOpen || betaOpen}
+          suspended={galleryOpen || guideOpen || aboutOpen || betaOpen}
           onCommitOperation={handleCommitOperation}
           onPickColor={handleEyedropperPick}
           onUndoGesture={() => {
@@ -4392,7 +4408,7 @@ export function App() {
           }}
           onToggleSound={toggleSoundEnabled}
           onOpenAbout={openAbout}
-          onOpenCredits={openCredits}
+          onOpenGuide={openGuide}
           onOpenBeta={isWeb ? openBeta : undefined}
           onClearPage={handleClearPage}
           onDeletePage={() => {
@@ -4456,15 +4472,22 @@ export function App() {
         />
       )}
 
-      {/* Standalone Sheet Credits & Licenses View (/credits) */}
-      {creditsOpen && <CreditsView onClose={closeCredits} />}
+      {/* Standalone Visual Guide View (/guide and /help) */}
+      {guideOpen && (
+        <GuideView
+          onOpenAbout={openAbout}
+          onOpenBeta={isWeb ? openBeta : undefined}
+          onClose={closeGuide}
+        />
+      )}
 
-      {/* Standalone About View (/about) */}
+      {/* Standalone About & Sheet Credits View (/about and /credits) */}
       {aboutOpen && (
         <AboutView
           savedCount={savedArtworksLoaded ? savedArtworks.length : (savedCountHint ?? 0)}
+          initialSection={aboutInitialSection}
           onBeforeClearWebData={() => cancelPendingSaves()}
-          onOpenCredits={openCredits}
+          onOpenGuide={openGuide}
           onOpenBeta={isWeb ? openBeta : undefined}
           onClose={closeAbout}
         />
@@ -4473,6 +4496,7 @@ export function App() {
       {/* Standalone Beta App Landing View (/beta and /install) */}
       {betaOpen && (
         <BetaInstallView
+          onOpenGuide={openGuide}
           onOpenAbout={openAbout}
           onClose={closeBeta}
         />
