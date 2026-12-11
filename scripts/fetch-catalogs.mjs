@@ -43,6 +43,40 @@ const SPECIAL_POKEMON_NAMES = {
   'landorus-incarnate': 'Landorus',
   'keldeo-ordinary': 'Keldeo',
   'meloetta-aria': 'Meloetta',
+  'meowstic-male': 'Meowstic',
+  'aegislash-shield': 'Aegislash',
+  'pumpkaboo-average': 'Pumpkaboo',
+  'gourgeist-average': 'Gourgeist',
+  'zygarde-50': 'Zygarde',
+  'oricorio-baile': 'Oricorio',
+  'lycanroc-midday': 'Lycanroc',
+  'wishiwashi-solo': 'Wishiwashi',
+  'minior-red-meteor': 'Minior',
+  'mimikyu-disguised': 'Mimikyu',
+  'type-null': 'Type: Null',
+  'jangmo-o': 'Jangmo-o',
+  'hakamo-o': 'Hakamo-o',
+  'kommo-o': 'Kommo-o',
+  'flabebe': 'Flabébé',
+  'sirfetchd': "Sirfetch'd",
+  'mr-rime': 'Mr. Rime',
+  'toxtricity-amped': 'Toxtricity',
+  'eiscue-ice': 'Eiscue',
+  'indeedee-male': 'Indeedee',
+  'morpeko-full-belly': 'Morpeko',
+  'urshifu-single-strike': 'Urshifu',
+  'basculegion-male': 'Basculegion',
+  'enamorus-incarnate': 'Enamorus',
+  'oinkologne-male': 'Oinkologne',
+  'maushold-family-of-four': 'Maushold',
+  'squawkabilly-green-plumage': 'Squawkabilly',
+  'palafin-zero': 'Palafin',
+  'tatsugiri-curly': 'Tatsugiri',
+  'dudunsparce-two-segment': 'Dudunsparce',
+  'wo-chien': 'Wo-Chien',
+  'chien-pao': 'Chien-Pao',
+  'ting-lu': 'Ting-Lu',
+  'chi-yu': 'Chi-Yu',
 };
 
 const OPEN_ARCHIVE_SKIP = new Set([
@@ -61,10 +95,39 @@ function formatTitleFromSlug(slug) {
 
 function formatPokemonName(slug) {
   if (SPECIAL_POKEMON_NAMES[slug]) return SPECIAL_POKEMON_NAMES[slug];
-  return slug
-    .split('-')
-    .map((part) => (part ? part[0].toUpperCase() + part.slice(1) : ''))
-    .join(' ');
+  const titleWords = (s) =>
+    s
+      .split('-')
+      .map((part) => (part ? part[0].toUpperCase() + part.slice(1) : ''))
+      .join(' ');
+
+  const regionalPrefixes = [
+    ['-alola', 'Alolan'],
+    ['-galar', 'Galarian'],
+    ['-hisui', 'Hisuian'],
+    ['-paldea', 'Paldean'],
+  ];
+  for (const [suffix, prefix] of regionalPrefixes) {
+    if (slug.endsWith(suffix)) {
+      const baseSlug = slug.slice(0, -suffix.length);
+      const base = SPECIAL_POKEMON_NAMES[baseSlug] ?? titleWords(baseSlug);
+      return `${prefix} ${base}`;
+    }
+  }
+  if (slug.endsWith('-mega')) {
+    const baseSlug = slug.slice(0, -5);
+    return `Mega ${SPECIAL_POKEMON_NAMES[baseSlug] ?? titleWords(baseSlug)}`;
+  }
+  if (slug.endsWith('-mega-x') || slug.endsWith('-mega-y')) {
+    const variant = slug.slice(-1).toUpperCase();
+    const baseSlug = slug.slice(0, -7);
+    return `Mega ${SPECIAL_POKEMON_NAMES[baseSlug] ?? titleWords(baseSlug)} ${variant}`;
+  }
+  if (slug.endsWith('-gmax')) {
+    const baseSlug = slug.slice(0, -5);
+    return `Gigantamax ${SPECIAL_POKEMON_NAMES[baseSlug] ?? titleWords(baseSlug)}`;
+  }
+  return titleWords(slug);
 }
 
 function isCacheFresh(filePath, forceRefresh) {
@@ -112,44 +175,89 @@ async function fetchJsonCached(cacheFilename, url, { forceRefresh = false } = {}
 }
 
 async function buildPokemonDreamWorldSheets(options) {
-  const speciesData = await fetchJsonCached(
-    'pokeapi-species.json',
-    'https://pokeapi.co/api/v2/pokemon-species?limit=649',
+  // Fetch all Pokémon entries (1..1025 standard + 10001+ regional/alternate forms)
+  const pokemonListData = await fetchJsonCached(
+    'pokeapi-pokemon.json',
+    'https://pokeapi.co/api/v2/pokemon?limit=2000',
     options,
   );
-  const dwContents = await fetchJsonCached(
-    'dreamworld-contents.json',
-    'https://api.github.com/repos/PokeAPI/sprites/contents/sprites/pokemon/other/dream-world?ref=master',
+  // Use GitHub Git Trees API on the dream-world subtree to avoid the 1,000-item /contents/ cap
+  const otherDirEntries = await fetchJsonCached(
+    'dreamworld-parent.json',
+    'https://api.github.com/repos/PokeAPI/sprites/contents/sprites/pokemon/other?ref=master',
     options,
   );
+  const dwDirSha = Array.isArray(otherDirEntries)
+    ? otherDirEntries.find((entry) => entry?.name === 'dream-world')?.sha
+    : null;
+  const dwTree = dwDirSha
+    ? await fetchJsonCached(
+        'dreamworld-tree.json',
+        `https://api.github.com/repos/PokeAPI/sprites/git/trees/${dwDirSha}`,
+        options,
+      )
+    : null;
 
   const availableIds = new Set();
-  if (Array.isArray(dwContents)) {
-    for (const entry of dwContents) {
-      const m = typeof entry?.name === 'string' && entry.name.match(/^(\d+)\.svg$/);
+  if (Array.isArray(dwTree?.tree)) {
+    for (const entry of dwTree.tree) {
+      const m = typeof entry?.path === 'string' && entry.path.match(/^(\d+)\.svg$/);
       if (m) {
         const id = Number(m[1]);
-        if (id >= 1 && id <= 649) availableIds.add(id);
+        if (id >= 1) availableIds.add(id);
       }
     }
   }
-  // Fallback if GitHub API was unavailable in CI: Pokédex #1..#649 all have Dream World SVGs
+  // Fallback to legacy cached contents if Git Trees API was unavailable
+  if (availableIds.size === 0) {
+    const dwContents = await fetchJsonCached(
+      'dreamworld-contents.json',
+      'https://api.github.com/repos/PokeAPI/sprites/contents/sprites/pokemon/other/dream-world?ref=master',
+      options,
+    );
+    if (Array.isArray(dwContents)) {
+      for (const entry of dwContents) {
+        const m = typeof entry?.name === 'string' && entry.name.match(/^(\d+)\.svg$/);
+        if (m) {
+          const id = Number(m[1]);
+          if (id >= 1) availableIds.add(id);
+        }
+      }
+    }
+  }
+  // Offline fallback: Pokédex #1..#649 all have Dream World SVGs
   if (availableIds.size === 0) {
     for (let id = 1; id <= 649; id++) availableIds.add(id);
   }
 
-  const speciesNames = new Map();
-  if (Array.isArray(speciesData?.results)) {
-    speciesData.results.forEach((item, index) => {
-      if (typeof item?.name === 'string') {
-        speciesNames.set(index + 1, formatPokemonName(item.name));
+  const pokemonNames = new Map();
+  if (Array.isArray(pokemonListData?.results)) {
+    for (const item of pokemonListData.results) {
+      if (typeof item?.name !== 'string' || typeof item?.url !== 'string') continue;
+      const idMatch = item.url.match(/\/pokemon\/(\d+)\/?$/);
+      if (idMatch) {
+        pokemonNames.set(Number(idMatch[1]), formatPokemonName(item.name));
       }
-    });
+    }
+  }
+  // Offline fallback to legacy species cache if pokeapi-pokemon.json wasn't fetched
+  if (pokemonNames.size === 0) {
+    const legacySpeciesPath = path.join(CACHE_DIR, 'pokeapi-species.json');
+    if (fs.existsSync(legacySpeciesPath)) {
+      const speciesData = JSON.parse(fs.readFileSync(legacySpeciesPath, 'utf8'));
+      if (Array.isArray(speciesData?.results)) {
+        speciesData.results.forEach((item, index) => {
+          if (typeof item?.name === 'string') {
+            pokemonNames.set(index + 1, formatPokemonName(item.name));
+          }
+        });
+      }
+    }
   }
 
   const sortedIds = Array.from(availableIds).sort((a, b) => a - b);
   return sortedIds.map((dexId) => {
-    const title = speciesNames.get(dexId) ?? `Pokémon #${dexId}`;
+    const title = pokemonNames.get(dexId) ?? `Pokémon #${dexId}`;
     return {
       id: `pokemon-dw-${dexId}`,
       title,

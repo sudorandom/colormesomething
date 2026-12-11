@@ -615,27 +615,144 @@ export function convertColoredSvgToLineArt(svgText: string): {
     };
   }
 
+  const stripExistingStrokeAttrs = (attrText: string): string =>
+    attrText
+      .replace(/\s*\bstroke(?:-(?:width|linejoin|linecap))?\s*=\s*["'][^"']*["']/gi, '')
+      .replace(/\bstroke(?:-(?:width|linejoin|linecap))?\s*:\s*[^;"']*;?/gi, '');
+
+  const extractDirectFill = (attrs: string, classFillMap: Map<string, string>): string | null => {
+    const direct =
+      attrs.match(/\bfill\s*=\s*["']([^"']+)["']/i)?.[1] ||
+      attrs.match(/\bfill\s*:\s*([^;"'\s}]+)/i)?.[1];
+    if (direct) return direct.trim();
+    if (classFillMap.size > 0) {
+      const clsAttr = attrs.match(/\bclass\s*=\s*["']([^"']+)["']/i)?.[1];
+      if (clsAttr) {
+        for (const cls of clsAttr.trim().split(/\s+/)) {
+          const mapped = classFillMap.get(cls);
+          if (mapped) return mapped.trim();
+        }
+      }
+    }
+    return null;
+  };
+
+  const extractDirectOpacity = (attrs: string): number | null => {
+    const raw =
+      attrs.match(/\bfill-opacity\s*=\s*["']([0-9.]+)["']/i)?.[1] ||
+      attrs.match(/\bfill-opacity\s*:\s*([0-9.]+)/i)?.[1] ||
+      attrs.match(/\bopacity\s*=\s*["']([0-9.]+)["']/i)?.[1] ||
+      attrs.match(/(?:^|[;\s])opacity\s*:\s*([0-9.]+)/i)?.[1];
+    if (raw == null) return null;
+    const n = parseFloat(raw);
+    return Number.isFinite(n) ? n : null;
+  };
+
+  // Parse CSS class fill rules from any <style> blocks (e.g. Adobe Illustrator exports)
+  const cssClassFill = new Map<string, string>();
+  const styleBlockScan = /<style\b[^>]*>([\s\S]*?)<\/style>/gi;
+  let sm: RegExpExecArray | null;
+  while ((sm = styleBlockScan.exec(svgText)) !== null) {
+    const css = sm[1];
+    const ruleScan = /([^{}]+)\{([^{}]+)\}/g;
+    let rm: RegExpExecArray | null;
+    while ((rm = ruleScan.exec(css)) !== null) {
+      const selectors = rm[1];
+      const body = rm[2];
+      const fillMatch = body.match(/(?:^|;)\s*fill\s*:\s*([^;!\s]+)/i);
+      if (!fillMatch) continue;
+      const fillVal = fillMatch[1].trim();
+      const clsScan = /\.([a-zA-Z0-9_-]+)/g;
+      let cm: RegExpExecArray | null;
+      while ((cm = clsScan.exec(selectors)) !== null) {
+        cssClassFill.set(cm[1], fillVal);
+      }
+    }
+  }
+
+  // Walk SVG tags with <g> fill/opacity inheritance so implicit default black fills
+  // (e.g. Inkscape-exported Dream World SVGs like 10103.svg) and group-level fills are seen.
+  const walkShapes = (
+    markup: string,
+    onShape: (info: {
+      tag: string;
+      attrs: string;
+      effectiveFill: string;
+      effectiveOpacity: number;
+    }) => void,
+  ) => {
+    const tokenRe =
+      /<(\/?)(defs|clipPath|mask|pattern|marker|symbol|g|path|ellipse|circle|rect|polygon|polyline)\b([^>]*?)(\/?)>/gi;
+    let tm: RegExpExecArray | null;
+    let skippedDepth = 0;
+    const gStack: Array<{ fill: string | null; opacity: number }> = [];
+    while ((tm = tokenRe.exec(markup)) !== null) {
+      const isClose = tm[1] === '/';
+      const tagLower = tm[2].toLowerCase();
+      const attrs = tm[3];
+      const isSelfClose = tm[4] === '/';
+      if (
+        tagLower === 'defs' ||
+        tagLower === 'clippath' ||
+        tagLower === 'mask' ||
+        tagLower === 'pattern' ||
+        tagLower === 'marker' ||
+        tagLower === 'symbol'
+      ) {
+        if (isClose) skippedDepth = Math.max(0, skippedDepth - 1);
+        else if (!isSelfClose) skippedDepth++;
+        continue;
+      }
+      if (skippedDepth > 0) continue;
+      if (tagLower === 'g') {
+        if (isClose) {
+          gStack.pop();
+        } else if (!isSelfClose) {
+          const parentFill = gStack.length > 0 ? gStack[gStack.length - 1].fill : null;
+          const parentOp = gStack.length > 0 ? gStack[gStack.length - 1].opacity : 1;
+          const ownFill = extractDirectFill(attrs, cssClassFill);
+          const ownOp = extractDirectOpacity(attrs);
+          gStack.push({
+            fill: ownFill ?? parentFill,
+            opacity: parentOp * (ownOp ?? 1),
+          });
+        }
+        continue;
+      }
+      if (isClose) continue;
+      const parentFill = gStack.length > 0 ? gStack[gStack.length - 1].fill : null;
+      const parentOp = gStack.length > 0 ? gStack[gStack.length - 1].opacity : 1;
+      const ownFill = extractDirectFill(attrs, cssClassFill);
+      const ownOp = extractDirectOpacity(attrs);
+      const effectiveFill = ownFill ?? parentFill ?? '#000000';
+      const effectiveOpacity = parentOp * (ownOp ?? 1);
+      onShape({ tag: tagLower, attrs, effectiveFill, effectiveOpacity });
+    }
+  };
+
   // Inspect whether this SVG contains non-trivial colored fills or gradients
   let chromaticFillCount = 0;
   let darkInkCount = 0;
-  const fillScan = /(?:fill\s*=\s*["']([^"']+)["']|fill\s*:\s*([^;"'\s}]+))/gi;
-  let m: RegExpExecArray | null;
-  while ((m = fillScan.exec(svgText)) !== null) {
-    const raw = (m[1] || m[2] || '').trim().toLowerCase();
+  walkShapes(svgText, ({ effectiveFill, effectiveOpacity }) => {
+    const raw = effectiveFill.trim().toLowerCase();
+    if (raw === 'none' || raw === 'transparent') return;
     if (raw.startsWith('url(')) {
       chromaticFillCount++;
-      continue;
+      return;
     }
     const rgb = parseColorStringToRgb(raw);
-    if (!rgb) continue;
+    if (!rgb) return;
     const lum = rgbLuminance(rgb[0], rgb[1], rgb[2]);
     const sat = rgbSaturation(rgb[0], rgb[1], rgb[2]);
     if (isDarkInkRgb(rgb[0], rgb[1], rgb[2])) {
-      darkInkCount++;
+      if (effectiveOpacity >= 0.65) {
+        darkInkCount++;
+      }
     } else if (lum < 238 && (sat >= 0.12 || lum < 215)) {
       chromaticFillCount++;
     }
-  }
+  });
+  let m: RegExpExecArray | null;
 
   let out = svgText;
 
@@ -675,70 +792,31 @@ export function convertColoredSvgToLineArt(svgText: string): {
     }
   }
 
-  // Parse CSS class fill rules from any <style> blocks (e.g. Adobe Illustrator exports)
-  const cssClassFill = new Map<string, string>();
-  const styleBlockScan = /<style\b[^>]*>([\s\S]*?)<\/style>/gi;
-  let sm: RegExpExecArray | null;
-  while ((sm = styleBlockScan.exec(out)) !== null) {
-    const css = sm[1];
-    const ruleScan = /([^{}]+)\{([^{}]+)\}/g;
-    let rm: RegExpExecArray | null;
-    while ((rm = ruleScan.exec(css)) !== null) {
-      const selectors = rm[1];
-      const body = rm[2];
-      const fillMatch = body.match(/(?:^|;)\s*fill\s*:\s*([^;!\s]+)/i);
-      if (!fillMatch) continue;
-      const fillVal = fillMatch[1].trim();
-      const clsScan = /\.([a-zA-Z0-9_-]+)/g;
-      let cm: RegExpExecArray | null;
-      while ((cm = clsScan.exec(selectors)) !== null) {
-        cssClassFill.set(cm[1], fillVal);
-      }
-    }
-  }
-
   // Distinguish full filled-ink outline illustrations (e.g. Dream World Pokémon, hand-inked doodles)
   // from flat-color illustrations that merely contain small black eyes/pupils (e.g. Noto Emoji)
   let darkInkArea = 0;
   let chromaticArea = 0;
   if (darkInkCount > 0 && darkStrokeCount === 0) {
-    const areaShapeScan = /<(path|ellipse|circle|rect|polygon|polyline)\b([^>]*?)>/gi;
-    while ((m = areaShapeScan.exec(out)) !== null) {
-      const tag = m[1];
-      const attrs = m[2];
-      let fillVal =
-        attrs.match(/\bfill\s*=\s*["']([^"']+)["']/i)?.[1] ||
-        attrs.match(/\bfill\s*:\s*([^;"'\s}]+)/i)?.[1];
-      if (!fillVal && cssClassFill.size > 0) {
-        const clsAttr = attrs.match(/\bclass\s*=\s*["']([^"']+)["']/i)?.[1];
-        if (clsAttr) {
-          for (const cls of clsAttr.trim().split(/\s+/)) {
-            const mapped = cssClassFill.get(cls);
-            if (mapped) {
-              fillVal = mapped;
-              break;
-            }
-          }
-        }
-      }
-      if (!fillVal) continue;
-      const low = fillVal.trim().toLowerCase();
-      if (low === 'none' || low === 'transparent') continue;
+    walkShapes(out, ({ tag, attrs, effectiveFill, effectiveOpacity }) => {
+      const low = effectiveFill.trim().toLowerCase();
+      if (low === 'none' || low === 'transparent') return;
       const area = estimateSvgShapeArea(tag, attrs);
       if (low.startsWith('url(')) {
         chromaticArea += area;
-        continue;
+        return;
       }
       const rgb = parseColorStringToRgb(low);
-      if (!rgb) continue;
+      if (!rgb) return;
       const lum = rgbLuminance(rgb[0], rgb[1], rgb[2]);
       const sat = rgbSaturation(rgb[0], rgb[1], rgb[2]);
       if (isDarkInkRgb(rgb[0], rgb[1], rgb[2])) {
-        darkInkArea += area;
+        if (effectiveOpacity >= 0.65) {
+          darkInkArea += area;
+        }
       } else if (lum < 238 && (sat >= 0.12 || lum < 215)) {
         chromaticArea += area;
       }
-    }
+    });
   }
 
   const maxDim = Math.max(1, Math.max(rawW, rawH));
@@ -775,23 +853,16 @@ export function convertColoredSvgToLineArt(svgText: string): {
   if (isFilledInkIllustration) {
     const colorArea = new Map<string, { rgb: [number, number, number]; area: number }>();
     let hasWhiteFill = false;
-    const shapeScan = /<(path|ellipse|circle|rect|polygon|polyline)\b([^>]*?)>/gi;
-    while ((m = shapeScan.exec(out)) !== null) {
-      const tag = m[1];
-      const attrs = m[2];
-      const fillVal =
-        attrs.match(/\bfill\s*=\s*["']([^"']+)["']/i)?.[1] ||
-        attrs.match(/\bfill\s*:\s*([^;"'\s}]+)/i)?.[1];
-      if (!fillVal) continue;
-      const rgb = parseColorStringToRgb(fillVal);
-      if (!rgb) continue;
+    walkShapes(out, ({ tag, attrs, effectiveFill }) => {
+      const rgb = parseColorStringToRgb(effectiveFill);
+      if (!rgb) return;
       const lum = rgbLuminance(rgb[0], rgb[1], rgb[2]);
       const sat = rgbSaturation(rgb[0], rgb[1], rgb[2]);
       if (lum > 245 && sat < 0.06) {
         hasWhiteFill = true;
-        continue;
+        return;
       }
-      if (isDarkInkRgb(rgb[0], rgb[1], rgb[2])) continue;
+      if (isDarkInkRgb(rgb[0], rgb[1], rgb[2])) return;
       const hex = rgbToHex(rgb[0], rgb[1], rgb[2]);
       const area = estimateSvgShapeArea(tag, attrs);
       const prev = colorArea.get(hex);
@@ -800,7 +871,7 @@ export function convertColoredSvgToLineArt(svgText: string): {
       } else {
         colorArea.set(hex, { rgb, area });
       }
-    }
+    });
 
     const paletteEntries = Array.from(colorArea.entries()).map(([hex, info]) => ({
       hex,
@@ -934,16 +1005,68 @@ export function convertColoredSvgToLineArt(svgText: string): {
     return `<style${sAttrs}>${nextCss}</style>`;
   });
 
-  // Rewrite fill/stroke attributes and inline style declarations across vector elements
+  // Rewrite fill/stroke attributes and inline style declarations across vector elements,
+  // tracking inherited <g> fill/opacity so Inkscape-style group fills and implicit black
+  // fills are handled cleanly without emitting duplicate stroke-width attributes.
+  let rewriteSkippedDepth = 0;
+  const rewriteGroupStack: Array<{ fill: string | null; opacity: number }> = [];
   out = out.replace(
-    /<(g|path|ellipse|circle|rect|polygon|polyline)\b([^>]*?)(\/?)>/gi,
-    (_full, tag: string, attrs: string, selfClose: string) => {
+    /<(\/?)(defs|clipPath|mask|pattern|marker|symbol|g|path|ellipse|circle|rect|polygon|polyline)\b([^>]*?)(\/?)>/gi,
+    (_full, slash: string, tag: string, attrs: string, selfClose: string) => {
+      const isClose = slash === '/';
+      const lowerTag = tag.toLowerCase();
+
+      if (
+        lowerTag === 'defs' ||
+        lowerTag === 'clippath' ||
+        lowerTag === 'mask' ||
+        lowerTag === 'pattern' ||
+        lowerTag === 'marker' ||
+        lowerTag === 'symbol'
+      ) {
+        if (isClose) rewriteSkippedDepth = Math.max(0, rewriteSkippedDepth - 1);
+        else if (!selfClose) rewriteSkippedDepth++;
+        return _full;
+      }
+      if (rewriteSkippedDepth > 0) return _full;
+
+      if (lowerTag === 'g') {
+        if (isClose) {
+          rewriteGroupStack.pop();
+          return _full;
+        }
+        const parentFill =
+          rewriteGroupStack.length > 0 ? rewriteGroupStack[rewriteGroupStack.length - 1].fill : null;
+        const parentOp =
+          rewriteGroupStack.length > 0 ? rewriteGroupStack[rewriteGroupStack.length - 1].opacity : 1;
+        const ownFill = extractDirectFill(attrs, cssClassFill);
+        const ownOp = extractDirectOpacity(attrs);
+        if (!selfClose) {
+          rewriteGroupStack.push({
+            fill: ownFill ?? parentFill,
+            opacity: parentOp * (ownOp ?? 1),
+          });
+        }
+      } else if (isClose) {
+        return _full;
+      }
+
+      const parentFill =
+        rewriteGroupStack.length > 0 ? rewriteGroupStack[rewriteGroupStack.length - 1].fill : null;
+      const parentOp =
+        rewriteGroupStack.length > 0 ? rewriteGroupStack[rewriteGroupStack.length - 1].opacity : 1;
+      const ownDirectFill = extractDirectFill(attrs, cssClassFill);
+      const ownDirectOp = extractDirectOpacity(attrs);
+      const effectiveOp = parentOp * (ownDirectOp ?? 1);
+
       let updated = attrs;
       let hadColoredFill = false;
       let needsAccentOutline = false;
       let resolvedColorKey: string | null = null;
+      let hadExplicitFillAttr = false;
 
       updated = updated.replace(/\bfill\s*=\s*["']([^"']+)["']/gi, (_m, val: string) => {
+        hadExplicitFillAttr = true;
         const { next, accentOutline, colorKey } = normalizeFillColor(val);
         if (
           next === '#FFFFFF' &&
@@ -964,6 +1087,7 @@ export function convertColoredSvgToLineArt(svgText: string): {
       updated = updated.replace(/\bstyle\s*=\s*["']([^"']+)["']/gi, (_m, styleText: string) => {
         const nextStyle = styleText
           .replace(/(\bfill\s*:\s*)([^;]+)/gi, (_sm, prefix: string, val: string) => {
+            hadExplicitFillAttr = true;
             const { next, accentOutline, colorKey } = normalizeFillColor(val);
             if (next === '#FFFFFF') hadColoredFill = true;
             if (accentOutline) needsAccentOutline = true;
@@ -976,18 +1100,50 @@ export function convertColoredSvgToLineArt(svgText: string): {
         return `style="${nextStyle}"`;
       });
 
-      const lowerTag = tag.toLowerCase();
       const isShape = lowerTag !== 'g';
+
+      // When a shape inherits its fill from a parent <g> (or relies on SVG's implicit
+      // default #000000 black fill), resolve its color metadata from the effective fill.
+      if (isShape && !hadExplicitFillAttr) {
+        const inherited = ownDirectFill ?? parentFill ?? '#000000';
+        const { next, accentOutline, colorKey } = normalizeFillColor(inherited);
+        if (
+          next === '#FFFFFF' &&
+          inherited.trim().toLowerCase() !== '#ffffff' &&
+          inherited.trim().toLowerCase() !== '#fff'
+        ) {
+          hadColoredFill = true;
+        }
+        if (accentOutline) needsAccentOutline = true;
+        if (colorKey) resolvedColorKey = colorKey;
+        if (resolvedColorKey === '__INK__' && effectiveOp < 0.65) {
+          // Drop translucent black cel-shadow overlays (e.g. opacity="0.33" shadow blobs)
+          const cleanedShadow = stripExistingStrokeAttrs(updated).replace(
+            /\s*\b(?:fill-)?opacity\s*=\s*["'][^"']*["']/gi,
+            '',
+          );
+          return `<${tag}${cleanedShadow} fill="none" opacity="0"${selfClose}>`;
+        }
+        if (resolvedColorKey === '__INK__' && !ownDirectFill && !parentFill) {
+          updated += ' fill="#18181B"';
+        }
+      } else if (isShape && resolvedColorKey === '__INK__' && effectiveOp < 0.65) {
+        const cleanedShadow = stripExistingStrokeAttrs(updated)
+          .replace(/\s*\bfill\s*=\s*["'][^"']*["']/gi, '')
+          .replace(/\s*\b(?:fill-)?opacity\s*=\s*["'][^"']*["']/gi, '');
+        return `<${tag}${cleanedShadow} fill="none" opacity="0"${selfClose}>`;
+      }
+
       const hasStrokeAttr =
         /\bstroke\s*=\s*["'](?!none\b|transparent\b)/i.test(updated) ||
         /\bstroke\s*:\s*(?!none\b|transparent\b)/i.test(updated);
       if (isShape && !hasStrokeAttr) {
         if (!hasExistingOutlines && hadColoredFill) {
           // Pure flat-color SVG with no outlines at all: outline each converted colored shape
-          updated = updated.replace(/\bstroke\s*:\s*(?:none|transparent)\s*;?/gi, '');
+          updated = stripExistingStrokeAttrs(updated);
           updated += ` stroke="#18181B" stroke-width="${fallbackStrokeWidth}" stroke-linejoin="round" stroke-linecap="round"`;
         } else if (canUseSameColorMasks && resolvedColorKey) {
-          const geomOnly = updated
+          const geomOnly = stripExistingStrokeAttrs(updated)
             .replace(/\s*\bfill\s*=\s*["'][^"']*["']/gi, '')
             .replace(/\s*\bstyle\s*=\s*["'][^"']*["']/gi, '')
             .replace(/\s*\bid\s*=\s*["'][^"']*["']/gi, '')
@@ -1009,7 +1165,8 @@ export function convertColoredSvgToLineArt(svgText: string): {
             if (!hasEarlierDiffColor) {
               resultTag = `<${tag}${updated}${selfClose}>`;
             } else if (firstSameIdx === -1) {
-              resultTag = `<${tag}${updated} stroke="#18181B" stroke-width="${accentStrokeWidth}" stroke-linejoin="round" stroke-linecap="round"${selfClose}>`;
+              const cleaned = stripExistingStrokeAttrs(updated);
+              resultTag = `<${tag}${cleaned} stroke="#18181B" stroke-width="${accentStrokeWidth}" stroke-linejoin="round" stroke-linecap="round"${selfClose}>`;
             } else {
               const maskId = `cm-m-${++maskCounter}`;
               const maskShapes = paintedHistory
@@ -1032,6 +1189,7 @@ export function convertColoredSvgToLineArt(svgText: string): {
           }
         } else if (needsAccentOutline) {
           // Unstroked accent marking in a filled-ink SVG with group transforms
+          updated = stripExistingStrokeAttrs(updated);
           updated += ` stroke="#18181B" stroke-width="${accentStrokeWidth}" stroke-linejoin="round" stroke-linecap="round"`;
         }
       }

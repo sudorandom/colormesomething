@@ -1536,6 +1536,31 @@ describe('Color and deterministic RNG helpers', () => {
     expect(logoConv.svg).not.toContain('filter="url(#crayonDrop)"');
     expect(logoConv.svg).toContain('fill="#FFFFFF"');
     expect(COLORING_SHEETS.some((s) => s.id === 'color-me-something-logo')).toBe(true);
+
+    // Inkscape Dream World SVGs (e.g. 10103 Alolan Vulpix & 10106 Alolan Dugtrio) use implicit
+    // default black fill on outline groups, group-level fills, stray stroke-width attributes on
+    // unstroked filled paths, and translucent black shadow shapes. Conversion must never emit
+    // duplicate stroke-width XML attributes, must preserve implicit ink outlines, and must drop
+    // translucent black shadow blobs.
+    const inkscapePokemonSvg = `<svg viewBox="0 0 338 362" xmlns="http://www.w3.org/2000/svg">
+      <path d="M10 10 L300 10 L300 300 L10 300 Z" fill="#fff" stroke-width="24.713"/>
+      <g fill="#5794c1" stroke-width="24.713">
+        <path d="M40 40 L120 40 L120 120 L40 120 Z"/>
+      </g>
+      <path d="M150 150 L220 150 L220 220 L150 220 Z" fill="#a0d8e5" stroke-width="1.7813"/>
+      <path d="M60 220 L110 220 L110 260 L60 260 Z" opacity=".33448" stroke-width="1.7813"/>
+      <g stroke-width="24.713">
+        <path d="M10 10 L300 10 L300 300 L10 300 Z M20 20 L290 20 L290 290 L20 290 Z"/>
+      </g>
+    </svg>`;
+    const inkscapeConv = convertColoredSvgToLineArt(inkscapePokemonSvg);
+    expect(inkscapeConv.converted).toBe(true);
+    expect(inkscapeConv.svg).toContain('data-cm-hollow-thick="1"');
+    expect(inkscapeConv.svg).not.toMatch(/<[^>]+stroke-width=[^>]+stroke-width=/i);
+    // Implicit black outline path in the final <g> must stay dark ink
+    expect(inkscapeConv.svg).toContain('fill="#18181B"');
+    // Translucent black shadow blob must be hidden rather than rendered as gray mud
+    expect(inkscapeConv.svg).toContain('fill="none" opacity="0"');
   });
 
   it('hollows thick solid-black regions into colorable outlines while leaving thin strokes intact', () => {
@@ -1642,6 +1667,10 @@ describe('Color and deterministic RNG helpers', () => {
       const pikachu = getSheetById('pokemon-dw-25');
       expect(pikachu?.title).toBe('Pikachu');
       expect(pikachu?.svgUrl).toContain('PokeAPI/sprites/master/sprites/pokemon/other/dream-world/25.svg');
+      const alolanVulpix = getSheetById('pokemon-dw-10103');
+      const alolanDugtrio = getSheetById('pokemon-dw-10106');
+      expect(alolanVulpix?.title).toBe('Alolan Vulpix');
+      expect(alolanDugtrio?.title).toBe('Alolan Dugtrio');
       // Legacy saved Pokémon & TCG card IDs resolve seamlessly
       expect(getSheetById('pokemon-pikachu')?.svgUrl).toContain('dream-world/25.svg');
       expect(getSheetById('pokemon-glaceon')?.svgUrl).toContain('dream-world/471.svg');
