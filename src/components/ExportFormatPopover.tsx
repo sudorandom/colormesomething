@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { FileDown, Image, Layers, Spline, X } from 'lucide-react';
 import { readViewportRect } from '../lib/dockLayout';
@@ -39,84 +39,92 @@ export function useHoldExportMenu<T = undefined>(options: {
   onTap: (target: T, anchor: PopoverAnchor) => void;
   onHoldOrMenu: (target: T, anchor: PopoverAnchor) => void;
 }) {
+  const optionsRef = useRef(options);
+  optionsRef.current = options;
   const timerRef = useRef<number | null>(null);
   const pointerIdRef = useRef<number | null>(null);
   const startRef = useRef<{ x: number; y: number } | null>(null);
   const triggeredRef = useRef(false);
 
-  const clearTimer = () => {
+  const clearTimer = useCallback(() => {
     if (timerRef.current !== null) {
       window.clearTimeout(timerRef.current);
       timerRef.current = null;
     }
     pointerIdRef.current = null;
     startRef.current = null;
-  };
+  }, []);
 
-  useEffect(() => clearTimer, []);
+  useEffect(() => clearTimer, [clearTimer]);
 
-  return (target: T) => ({
-    onPointerDown: (e: React.PointerEvent<HTMLButtonElement>) => {
-      e.stopPropagation();
-      if (e.pointerType === 'mouse' && e.button !== 0) return;
-      if (
-        shouldIgnoreControlTouch({
-          pencilOnly: Boolean(options.pencilOnly),
-          pointerType: e.pointerType,
-          width: e.width,
-          height: e.height,
-          penActive: penInteraction.isPenActive(),
-          lastPenUpAt: penInteraction.getLastPenUpAt(),
-          now: performance.now(),
-        })
-      ) {
-        return;
-      }
-      clearTimer();
-      triggeredRef.current = false;
-      pointerIdRef.current = e.pointerId;
-      startRef.current = { x: e.clientX, y: e.clientY };
-      const anchor = anchorFromPointerOrElement(e.clientX, e.clientY, e.currentTarget);
-      timerRef.current = window.setTimeout(() => {
-        triggeredRef.current = true;
+  return useCallback(
+    (target: T) => ({
+      onPointerDown: (e: React.PointerEvent<HTMLButtonElement>) => {
+        e.stopPropagation();
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+        if (
+          shouldIgnoreControlTouch({
+            pencilOnly: Boolean(optionsRef.current.pencilOnly),
+            pointerType: e.pointerType,
+            width: e.width,
+            height: e.height,
+            penActive: penInteraction.isPenActive(),
+            lastPenUpAt: penInteraction.getLastPenUpAt(),
+            now: performance.now(),
+          })
+        ) {
+          return;
+        }
         clearTimer();
-        options.onHoldOrMenu(target, anchor);
-      }, HOLD_DELAY_MS);
-    },
-    onPointerMove: (e: React.PointerEvent<HTMLButtonElement>) => {
-      if (pointerIdRef.current !== e.pointerId || !startRef.current) return;
-      if (
-        Math.hypot(e.clientX - startRef.current.x, e.clientY - startRef.current.y) >
-        HOLD_MOVE_CANCEL_PX
-      ) {
-        clearTimer();
-      }
-    },
-    onPointerUp: (e: React.PointerEvent<HTMLButtonElement>) => {
-      if (pointerIdRef.current === e.pointerId) clearTimer();
-    },
-    onPointerLeave: (e: React.PointerEvent<HTMLButtonElement>) => {
-      if (pointerIdRef.current === e.pointerId) clearTimer();
-    },
-    onPointerCancel: (e: React.PointerEvent<HTMLButtonElement>) => {
-      if (pointerIdRef.current === e.pointerId) clearTimer();
-    },
-    onContextMenu: (e: React.MouseEvent<HTMLButtonElement>) => {
-      e.preventDefault();
-      e.stopPropagation();
-      clearTimer();
-      options.onHoldOrMenu(target, anchorFromPointerOrElement(e.clientX, e.clientY, e.currentTarget));
-    },
-    onClick: (e: React.MouseEvent<HTMLButtonElement>) => {
-      e.stopPropagation();
-      if (triggeredRef.current) {
         triggeredRef.current = false;
-        return;
-      }
-      clearTimer();
-      options.onTap(target, anchorFromElement(e.currentTarget));
-    },
-  });
+        pointerIdRef.current = e.pointerId;
+        startRef.current = { x: e.clientX, y: e.clientY };
+        const anchor = anchorFromPointerOrElement(e.clientX, e.clientY, e.currentTarget);
+        timerRef.current = window.setTimeout(() => {
+          triggeredRef.current = true;
+          clearTimer();
+          optionsRef.current.onHoldOrMenu(target, anchor);
+        }, HOLD_DELAY_MS);
+      },
+      onPointerMove: (e: React.PointerEvent<HTMLButtonElement>) => {
+        if (pointerIdRef.current !== e.pointerId || !startRef.current) return;
+        if (
+          Math.hypot(e.clientX - startRef.current.x, e.clientY - startRef.current.y) >
+          HOLD_MOVE_CANCEL_PX
+        ) {
+          clearTimer();
+        }
+      },
+      onPointerUp: (e: React.PointerEvent<HTMLButtonElement>) => {
+        if (pointerIdRef.current === e.pointerId) clearTimer();
+      },
+      onPointerLeave: (e: React.PointerEvent<HTMLButtonElement>) => {
+        if (pointerIdRef.current === e.pointerId) clearTimer();
+      },
+      onPointerCancel: (e: React.PointerEvent<HTMLButtonElement>) => {
+        if (pointerIdRef.current === e.pointerId) clearTimer();
+      },
+      onContextMenu: (e: React.MouseEvent<HTMLButtonElement>) => {
+        e.preventDefault();
+        e.stopPropagation();
+        clearTimer();
+        optionsRef.current.onHoldOrMenu(
+          target,
+          anchorFromPointerOrElement(e.clientX, e.clientY, e.currentTarget),
+        );
+      },
+      onClick: (e: React.MouseEvent<HTMLButtonElement>) => {
+        e.stopPropagation();
+        if (triggeredRef.current) {
+          triggeredRef.current = false;
+          return;
+        }
+        clearTimer();
+        optionsRef.current.onTap(target, anchorFromElement(e.currentTarget));
+      },
+    }),
+    [clearTimer],
+  );
 }
 
 interface FormatOption<T extends string> {

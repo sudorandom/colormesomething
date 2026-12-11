@@ -203,6 +203,7 @@ import {
   computeCollagePagePose,
   computeFridgeCollageLayout,
   computeTrimmedArtworkRect,
+  computeVirtualGridWindow,
   GalleryModal,
 } from '../../components/GalleryModal';
 import { SheetInfoPopover } from '../../components/SheetInfoPopover';
@@ -5118,6 +5119,42 @@ describe('Compact stroke compression, delta packing, and legacy PNG compatibilit
     expect(prioOrder).toEqual(['visible-first', 'prefetch-2', 'prefetch-1']);
     prioScheduler.dispose();
 
+    // Mid-scroll loading: fast-path scheduler keeps high-priority visible cards decoding during
+    // fast flicks while holding low-priority lookahead, and unpauses as soon as velocity eases.
+    const liveStarted: string[] = [];
+    const liveScheduler = new ThumbLoadScheduler({
+      maxConcurrent: 2,
+      fastVelocityThreshold: 2.0,
+      settleDelayMs: 500,
+      pauseHighOnFastScroll: false,
+    });
+    liveScheduler.notifyScroll(0, 1000);
+    liveScheduler.notifyScroll(120, 1020); // 6.0 px/ms -> fast flick
+    expect(liveScheduler.isPaused()).toBe(true);
+    liveScheduler.enqueue({
+      key: 'low-lookahead',
+      priority: 'low',
+      run: async () => {
+        liveStarted.push('low-lookahead');
+      },
+    });
+    liveScheduler.enqueue({
+      key: 'high-visible',
+      priority: 'high',
+      run: async () => {
+        liveStarted.push('high-visible');
+      },
+    });
+    await new Promise((r) => setTimeout(r, 10));
+    expect(liveStarted).toEqual(['high-visible']);
+
+    // Slow down mid-scroll (0.2 px/ms < 2.0 * 0.6) -> unpauses immediately without waiting 500ms
+    liveScheduler.notifyScroll(124, 1040);
+    expect(liveScheduler.isPaused()).toBe(false);
+    await new Promise((r) => setTimeout(r, 10));
+    expect(liveStarted).toEqual(['high-visible', 'low-lookahead']);
+    liveScheduler.dispose();
+
     // 3. Pages gallery renders placeholder icons immediately for unloaded cards
     clearSheetThumbCacheForTests();
     const noop = () => {};
@@ -8211,5 +8248,64 @@ describe('QuickShape recognition and live adjustment', () => {
       instrumentSound.playQuickShapeAdjustTick(420, false);
       instrumentSound.playQuickShapeCommitSound();
     }).not.toThrow();
+  });
+
+  it('keeps Pages virtual grid scrollHeight invariant across scroll positions and bounds mounted cards', () => {
+    const top = computeVirtualGridWindow({
+      totalItems: 1166,
+      containerWidth: 960,
+      viewportHeight: 800,
+      scrollTop: 0,
+    });
+    const mid = computeVirtualGridWindow({
+      totalItems: 1166,
+      containerWidth: 960,
+      viewportHeight: 800,
+      scrollTop: 14_500,
+    });
+    const bottom = computeVirtualGridWindow({
+      totalItems: 1166,
+      containerWidth: 960,
+      viewportHeight: 800,
+      scrollTop: 999_999,
+    });
+
+    expect(top.columns).toBe(5);
+    expect(top.gap).toBe(12);
+    expect(top.totalHeight).toBeGreaterThan(40_000);
+    expect(mid.totalHeight).toBe(top.totalHeight);
+    expect(bottom.totalHeight).toBe(top.totalHeight);
+
+    expect(top.startRow).toBe(0);
+    expect(top.offsetY).toBe(0);
+    expect(top.endIndex - top.startIndex).toBeLessThan(80);
+    expect(mid.startRow).toBeGreaterThan(0);
+    expect(mid.offsetY).toBe(mid.startRow * mid.rowStride);
+    expect(mid.endIndex - mid.startIndex).toBeLessThan(90);
+    expect(bottom.endIndex).toBe(1166);
+    expect(bottom.endRow).toBe(bottom.totalRows);
+
+    const compact = computeVirtualGridWindow({
+      totalItems: 1166,
+      containerWidth: 366,
+      viewportHeight: 700,
+      scrollTop: 600,
+      isCompact: true,
+    });
+    expect(compact.columns).toBe(2);
+    expect(compact.gap).toBe(10);
+    expect(compact.totalRows).toBe(Math.ceil(1166 / 2));
+
+    const empty = computeVirtualGridWindow({
+      totalItems: 0,
+      containerWidth: 960,
+      viewportHeight: 800,
+      scrollTop: 200,
+    });
+    expect(empty.totalRows).toBe(0);
+    expect(empty.totalHeight).toBe(0);
+    expect(empty.startIndex).toBe(0);
+    expect(empty.endIndex).toBe(0);
+    expect(empty.offsetY).toBe(0);
   });
 });

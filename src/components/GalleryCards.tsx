@@ -7,6 +7,7 @@ import {
   decodeAndCacheSheetThumb,
   getCachedSheetThumbSrc,
   readPersistentThumbBlob,
+  resolvePrecomputedSheetThumbUrl,
   writePersistentThumbBlob,
   type ThumbLoadScheduler,
   type ThumbPriority,
@@ -219,6 +220,7 @@ export const SheetThumbImg: React.FC<{
             if (!cancelled) {
               done = true;
               setResolvedSrc(readyUrl);
+              setImgReady(true);
             }
           } catch {
             if (!cancelled) {
@@ -229,6 +231,13 @@ export const SheetThumbImg: React.FC<{
         },
       });
     };
+
+    // Virtualized grid cards are already scoped to the viewport + overscan band, so
+    // precomputed WebP thumbnails can begin lookahead decoding right on mount without
+    // waiting for an IntersectionObserver tick during active scrolling.
+    if (resolvePrecomputedSheetThumbUrl(src)) {
+      startDecode('low');
+    }
 
     const unobserve = observeVisibility(el, (state) => {
       if (done) {

@@ -1,4 +1,4 @@
-import React, { startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   BookOpen,
@@ -170,6 +170,112 @@ interface GalleryModalProps {
   onClose: () => void;
 }
 
+
+export interface VirtualGridWindow {
+  columns: number;
+  gap: number;
+  cardWidth: number;
+  rowHeight: number;
+  rowStride: number;
+  totalRows: number;
+  totalHeight: number;
+  startRow: number;
+  endRow: number;
+  startIndex: number;
+  endIndex: number;
+  offsetY: number;
+}
+
+const SHEET_CARD_INFO_HEIGHT_PX = 39; // 38px fixed info footer + 1px card border
+const VIRTUAL_OVERSCAN_ABOVE_ROWS = 3;
+const VIRTUAL_OVERSCAN_BELOW_ROWS = 7;
+
+/**
+ * Pure fixed-height virtual grid layout calculator for the Pages browser.
+ * Keeping `totalHeight` invariant across scroll positions prevents DOM-growth momentum
+ * interruptions on iPadOS/Safari and desktop while keeping upcoming rows mounted for preloading.
+ */
+export function computeVirtualGridWindow(params: {
+  totalItems: number;
+  containerWidth: number;
+  viewportHeight: number;
+  scrollTop: number;
+  isCompact?: boolean;
+  overscanAbove?: number;
+  overscanBelow?: number;
+}): VirtualGridWindow {
+  const safeWidth = Math.max(240, params.containerWidth);
+  const safeViewport = Math.max(320, params.viewportHeight);
+  const gap = params.isCompact ? 10 : 12;
+  const columns = params.isCompact
+    ? 2
+    : Math.max(2, Math.floor((safeWidth + gap) / (172 + gap)));
+  const cardWidth = Math.max(110, (safeWidth - gap * (columns - 1)) / columns);
+  const rowHeight = Math.round(cardWidth) + SHEET_CARD_INFO_HEIGHT_PX;
+  const rowStride = rowHeight + gap;
+  const totalRows = Math.ceil(Math.max(0, params.totalItems) / columns);
+  const totalHeight = totalRows > 0 ? totalRows * rowStride - gap : 0;
+
+  if (totalRows === 0) {
+    return {
+      columns,
+      gap,
+      cardWidth,
+      rowHeight,
+      rowStride,
+      totalRows: 0,
+      totalHeight: 0,
+      startRow: 0,
+      endRow: 0,
+      startIndex: 0,
+      endIndex: 0,
+      offsetY: 0,
+    };
+  }
+
+  const overscanAbove = params.overscanAbove ?? VIRTUAL_OVERSCAN_ABOVE_ROWS;
+  const overscanBelow = params.overscanBelow ?? VIRTUAL_OVERSCAN_BELOW_ROWS;
+  const maxScroll = Math.max(0, totalHeight - safeViewport);
+  const clampedScroll = Math.max(0, Math.min(params.scrollTop, maxScroll));
+  const firstVisibleRow = Math.floor(clampedScroll / rowStride);
+  const lastVisibleRow = Math.ceil((clampedScroll + safeViewport) / rowStride);
+  const startRow = Math.max(0, firstVisibleRow - overscanAbove);
+  const endRow = Math.min(totalRows, lastVisibleRow + overscanBelow);
+  const startIndex = startRow * columns;
+  const endIndex = Math.min(params.totalItems, endRow * columns);
+  const offsetY = startRow * rowStride;
+
+  return {
+    columns,
+    gap,
+    cardWidth,
+    rowHeight,
+    rowStride,
+    totalRows,
+    totalHeight,
+    startRow,
+    endRow,
+    startIndex,
+    endIndex,
+    offsetY,
+  };
+}
+
+function estimateInitialSheetsLayout(): { width: number; height: number; isCompact: boolean } {
+  if (typeof window === 'undefined') {
+    return { width: 1024, height: 800, isCompact: false };
+  }
+  const vw = window.innerWidth || 1024;
+  const vh = window.innerHeight || 800;
+  const isCompact = vw <= 640;
+  const sidebarAndPadding = isCompact ? 24 : 218 + 36;
+  const width = Math.min(1240, Math.max(240, vw - sidebarAndPadding));
+  return {
+    width,
+    height: Math.max(360, vh - 88),
+    isCompact,
+  };
+}
 
 const BLANK_SEARCH_KEYWORDS = [
   'blank',
@@ -356,10 +462,12 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
 
   const handleSheetInfoHoverStart = useCallback(
     (sheet: ColoringSheet, el: HTMLElement, clientX: number, clientY: number) => {
+      if (performance.now() - lastSheetsScrollAtRef.current < 260) return;
       clearInfoTimers();
       const anchor = anchorFromEventOrEl(clientX, clientY, el);
       infoOpenTimerRef.current = window.setTimeout(() => {
         infoOpenTimerRef.current = null;
+        if (performance.now() - lastSheetsScrollAtRef.current < 260) return;
         setSheetInfoMenu((prev) => {
           if (prev?.pinned) return prev;
           return { sheet, anchor, pinned: false };
@@ -464,13 +572,23 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
     },
   });
   const [sheetsBodyEl, setSheetsBodyEl] = useState<HTMLDivElement | null>(null);
+  const [sheetsInnerEl, setSheetsInnerEl] = useState<HTMLDivElement | null>(null);
   const [savedBodyEl, setSavedBodyEl] = useState<HTMLDivElement | null>(null);
-  const sheetsSentinelRef = useRef<HTMLDivElement>(null);
   const restoredScrollRef = useRef(false);
   const initialScrollTopRef = useRef(viewState.scrollTop);
-  const [visibleSheetCount, setVisibleSheetCount] = useState(() =>
-    Math.max(72, Math.ceil(viewState.scrollTop / 180) * 6 + 72),
-  );
+  const lastSheetsScrollAtRef = useRef(0);
+  const [sheetsLayout, setSheetsLayout] = useState(estimateInitialSheetsLayout);
+  const [virtualScrollTop, setVirtualScrollTop] = useState(() => Math.max(0, viewState.scrollTop));
+  const pendingVirtualScrollTopRef = useRef(Math.max(0, viewState.scrollTop));
+  const virtualScrollRafRef = useRef<number | null>(null);
+  const virtualGridMetaRef = useRef({
+    totalItems: 0,
+    width: sheetsLayout.width,
+    height: sheetsLayout.height,
+    isCompact: sheetsLayout.isCompact,
+    startRow: 0,
+    endRow: 0,
+  });
 
   const attachSheetsBody = useCallback((el: HTMLDivElement | null) => {
     if (el && !restoredScrollRef.current && initialScrollTopRef.current > 0) {
@@ -480,12 +598,84 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
     setSheetsBodyEl(el);
   }, []);
 
+  useEffect(() => {
+    if (tab !== 'sheets' || !sheetsBodyEl || !sheetsInnerEl) return;
+    const measure = () => {
+      const width = sheetsInnerEl.clientWidth || sheetsBodyEl.clientWidth;
+      const height = sheetsBodyEl.clientHeight;
+      const isCompact = typeof window !== 'undefined' ? window.innerWidth <= 640 : false;
+      if (width <= 0 || height <= 0) return;
+      setSheetsLayout((prev) =>
+        Math.abs(prev.width - width) < 1 &&
+        Math.abs(prev.height - height) < 1 &&
+        prev.isCompact === isCompact
+          ? prev
+          : { width, height, isCompact },
+      );
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(sheetsInnerEl);
+    ro.observe(sheetsBodyEl);
+    return () => ro.disconnect();
+  }, [tab, sheetsBodyEl, sheetsInnerEl]);
+
+  useEffect(
+    () => () => {
+      if (virtualScrollRafRef.current !== null && typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(virtualScrollRafRef.current);
+        virtualScrollRafRef.current = null;
+      }
+    },
+    [],
+  );
+
+  const scheduleVirtualWindowSync = useCallback((nextScrollTop: number) => {
+    pendingVirtualScrollTopRef.current = nextScrollTop;
+    if (virtualScrollRafRef.current !== null) return;
+    const run = () => {
+      virtualScrollRafRef.current = null;
+      const meta = virtualGridMetaRef.current;
+      const nextWin = computeVirtualGridWindow({
+        totalItems: meta.totalItems,
+        containerWidth: meta.width,
+        viewportHeight: meta.height,
+        scrollTop: pendingVirtualScrollTopRef.current,
+        isCompact: meta.isCompact,
+      });
+      if (nextWin.startRow !== meta.startRow || nextWin.endRow !== meta.endRow) {
+        setVirtualScrollTop(pendingVirtualScrollTopRef.current);
+      }
+    };
+    if (typeof requestAnimationFrame === 'function') {
+      virtualScrollRafRef.current = requestAnimationFrame(run);
+    } else {
+      run();
+    }
+  }, []);
+
   const fastThumbScheduler = useMemo(
-    () => new ThumbLoadScheduler({ maxConcurrent: MAX_CONCURRENT_PRECOMPUTED_DECODES }),
+    () =>
+      new ThumbLoadScheduler({
+        maxConcurrent: MAX_CONCURRENT_PRECOMPUTED_DECODES,
+        pauseHighOnFastScroll: false,
+        fastVelocityThreshold: 4.0,
+        settleDelayMs: 60,
+      }),
     [],
   );
   const thumbScheduler = useMemo(() => new ThumbLoadScheduler(), []);
-  const savedThumbScheduler = useMemo(() => new ThumbLoadScheduler({ maxConcurrent: 4 }), []);
+  const savedThumbScheduler = useMemo(
+    () =>
+      new ThumbLoadScheduler({
+        maxConcurrent: 4,
+        pauseHighOnFastScroll: false,
+        fastVelocityThreshold: 3.0,
+        settleDelayMs: 60,
+      }),
+    [],
+  );
   useEffect(() => {
     fastThumbScheduler.activate();
     thumbScheduler.activate();
@@ -499,8 +689,8 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
 
   const observeSheetVisibility = useViewportLoader(sheetsBodyEl, {
     continuous: true,
-    rootMargin: '160px 0px 320px 0px',
-    prefetchRootMargin: '480px 0px 1600px 0px',
+    rootMargin: '200px 0px 420px 0px',
+    prefetchRootMargin: '720px 0px 1900px 0px',
   });
   const observeSavedVisibility = useViewportLoader(savedBodyEl, {
     continuous: true,
@@ -518,13 +708,14 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
     }
   }, [category, customCategories, onChangeViewState]);
 
-  // Reset scroll to top & visible window when switching categories or search query inside the open modal
+  // Reset scroll to top & virtual window when switching categories or search query inside the open modal
   const prevFilterKeyRef = useRef(`${category}::${searchQuery}`);
   useEffect(() => {
     const key = `${category}::${searchQuery}`;
     if (prevFilterKeyRef.current !== key) {
       prevFilterKeyRef.current = key;
-      setVisibleSheetCount(72);
+      pendingVirtualScrollTopRef.current = 0;
+      setVirtualScrollTop(0);
       if (sheetsBodyEl) sheetsBodyEl.scrollTop = 0;
     }
   }, [category, searchQuery, sheetsBodyEl]);
@@ -671,37 +862,46 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
     });
   }, [allSheets, categoryOrderedSheets, category, categoryLabelMap, normalizedQuery]);
 
-  const visibleFilteredSheets = useMemo(
-    () => filteredSheets.slice(0, visibleSheetCount),
-    [filteredSheets, visibleSheetCount],
+  const isViewingImportTarget =
+    !activeImportProgress?.targetCategoryId ||
+    category === 'all' ||
+    category === activeImportProgress.targetCategoryId;
+  const pendingImportTitles = useMemo(
+    () =>
+      activeImportProgress && !replacingSheetImage && isViewingImportTarget
+        ? activeImportProgress.pendingTitles ?? [
+            activeImportProgress.currentTitle || 'Importing Page',
+          ]
+        : [],
+    [activeImportProgress, replacingSheetImage, isViewingImportTarget],
   );
-
-  // Progressively append more sheet cards as the user scrolls near the bottom
-  useEffect(() => {
-    if (tab !== 'sheets') return;
-    const root = sheetsBodyEl;
-    const sentinel = sheetsSentinelRef.current;
-    if (!root || !sentinel || visibleSheetCount >= filteredSheets.length) return;
-    if (typeof IntersectionObserver === 'undefined') {
-      setVisibleSheetCount(filteredSheets.length);
-      return;
-    }
-    const obs = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          startTransition(() => {
-            setVisibleSheetCount((prev) => Math.min(filteredSheets.length, prev + 48));
-          });
-        }
-      },
-      { root, rootMargin: '0px 0px 1800px 0px' },
-    );
-    obs.observe(sentinel);
-    return () => obs.disconnect();
-  }, [tab, sheetsBodyEl, visibleSheetCount, filteredSheets.length]);
-
-  const filteredSheetsLengthRef = useRef(filteredSheets.length);
-  filteredSheetsLengthRef.current = filteredSheets.length;
+  const totalVirtualSheetItems =
+    (showBlankCard ? 1 : 0) + pendingImportTitles.length + filteredSheets.length;
+  const virtualGrid = useMemo(
+    () =>
+      computeVirtualGridWindow({
+        totalItems: totalVirtualSheetItems,
+        containerWidth: sheetsLayout.width,
+        viewportHeight: sheetsLayout.height,
+        scrollTop: virtualScrollTop,
+        isCompact: sheetsLayout.isCompact,
+      }),
+    [
+      totalVirtualSheetItems,
+      sheetsLayout.width,
+      sheetsLayout.height,
+      sheetsLayout.isCompact,
+      virtualScrollTop,
+    ],
+  );
+  virtualGridMetaRef.current = {
+    totalItems: totalVirtualSheetItems,
+    width: sheetsLayout.width,
+    height: sheetsLayout.height,
+    isCompact: sheetsLayout.isCompact,
+    startRow: virtualGrid.startRow,
+    endRow: virtualGrid.endRow,
+  };
 
   // Focus the active scroll body when opening or switching tabs (never steal focus from text inputs)
   useEffect(() => {
@@ -758,12 +958,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
         scroller.scrollTo({ top: 0, behavior: 'smooth' });
       } else if (e.key === 'End') {
         e.preventDefault();
-        if (tab === 'sheets') {
-          setVisibleSheetCount(filteredSheetsLengthRef.current);
-        }
-        requestAnimationFrame(() => {
-          scroller.scrollTo({ top: scroller.scrollHeight, behavior: 'smooth' });
-        });
+        scroller.scrollTo({ top: scroller.scrollHeight, behavior: 'smooth' });
       }
     };
 
@@ -1510,26 +1705,18 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
               const nextTop = e.currentTarget.scrollTop;
               const ts = e.timeStamp || performance.now();
               latestScrollTopRef.current = nextTop;
+              lastSheetsScrollAtRef.current = performance.now();
               fastThumbScheduler.notifyScroll(nextTop, ts);
               thumbScheduler.notifyScroll(nextTop, ts);
+              scheduleVirtualWindowSync(nextTop);
               if (sheetInfoMenu && !sheetInfoMenu.pinned) {
                 clearInfoTimers();
                 setSheetInfoMenu(null);
               }
             }}
           >
-            <div className="gallery-inner">
+            <div ref={setSheetsInnerEl} className="gallery-inner">
               {(() => {
-                const isViewingImportTarget =
-                  !activeImportProgress?.targetCategoryId ||
-                  category === 'all' ||
-                  category === activeImportProgress.targetCategoryId;
-                const pendingImportTitles =
-                  activeImportProgress && !replacingSheetImage && isViewingImportTarget
-                    ? activeImportProgress.pendingTitles ?? [
-                        activeImportProgress.currentTitle || 'Importing Page',
-                      ]
-                    : [];
                 const activeStageLabel =
                   activeImportProgress?.stage === 'reading'
                     ? 'Reading file...'
@@ -1539,7 +1726,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                         ? 'Vectorizing paths...'
                         : 'Preparing image...';
 
-                if (filteredSheets.length === 0 && !showBlankCard && pendingImportTitles.length === 0) {
+                if (totalVirtualSheetItems === 0) {
                   return (
                     <div className="empty-state">
                       <h3>
@@ -1586,10 +1773,14 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                   );
                 }
 
-                return (
-                  <div className="sheets-grid">
-                    {showBlankCard && (
+                const blankOffset = showBlankCard ? 1 : 0;
+                const sheetsOffset = blankOffset + pendingImportTitles.length;
+                const renderedItems: React.ReactNode[] = [];
+                for (let idx = virtualGrid.startIndex; idx < virtualGrid.endIndex; idx += 1) {
+                  if (showBlankCard && idx === 0) {
+                    renderedItems.push(
                       <button
+                        key="__blank-page__"
                         type="button"
                         className="sheet-card blank-sheet-card"
                         onClick={onStartBlankPage}
@@ -1605,11 +1796,14 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                         <div className="sheet-card-info">
                           <span className="sheet-card-name">Blank Page</span>
                         </div>
-                      </button>
-                    )}
-                    {pendingImportTitles.map((title, idx) => (
+                      </button>,
+                    );
+                  } else if (idx < sheetsOffset) {
+                    const importIdx = idx - blankOffset;
+                    const title = pendingImportTitles[importIdx];
+                    renderedItems.push(
                       <div
-                        key={`importing-placeholder-${idx}-${title}`}
+                        key={`importing-placeholder-${importIdx}-${title}`}
                         className="sheet-card-wrap sheet-card-importing"
                         aria-busy="true"
                       >
@@ -1618,9 +1812,9 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                             <div className="sheet-card-importing-body">
                               <Loader2 size={24} className="gallery-btn-spin" />
                               <span className="sheet-card-importing-status">
-                                {idx === 0 ? activeStageLabel : 'Waiting...'}
+                                {importIdx === 0 ? activeStageLabel : 'Waiting...'}
                               </span>
-                              {idx === 0 && (
+                              {importIdx === 0 && (
                                 <button
                                   type="button"
                                   className="sheet-card-importing-cancel"
@@ -1635,35 +1829,54 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                             <span className="sheet-card-name">{title}</span>
                           </div>
                         </div>
-                      </div>
-                    ))}
-                  {visibleFilteredSheets.map((sheet) => (
-                    <SheetCardItem
-                      key={sheet.id}
-                      sheet={sheet}
-                      canEditSheet={deletableCustomCategoryIds.has(sheet.category)}
-                      isDownloading={downloadingId === sheet.id}
-                      isSheetInfoOpen={sheetInfoMenu?.sheet.id === sheet.id}
-                      observeVisibility={observeSheetVisibility}
-                      scheduler={
-                        resolvePrecomputedSheetThumbUrl(sheet.svgUrl)
-                          ? fastThumbScheduler
-                          : thumbScheduler
-                      }
-                      onSelectSheet={handleSelectSheetWithRecency}
-                      onDeleteCustomSheet={handleCardDeleteCustomSheet}
-                      bindDownloadHold={bindSheetDownloadHold}
-                      onInfoHoverStart={handleSheetInfoHoverStart}
-                      onInfoHoverEnd={scheduleInfoClose}
-                      onInfoToggle={handleToggleSheetInfoPinned}
-                    />
-                    ))}
+                      </div>,
+                    );
+                  } else {
+                    const sheet = filteredSheets[idx - sheetsOffset];
+                    if (!sheet) continue;
+                    renderedItems.push(
+                      <SheetCardItem
+                        key={sheet.id}
+                        sheet={sheet}
+                        canEditSheet={deletableCustomCategoryIds.has(sheet.category)}
+                        isDownloading={downloadingId === sheet.id}
+                        isSheetInfoOpen={sheetInfoMenu?.sheet.id === sheet.id}
+                        observeVisibility={observeSheetVisibility}
+                        scheduler={
+                          resolvePrecomputedSheetThumbUrl(sheet.svgUrl)
+                            ? fastThumbScheduler
+                            : thumbScheduler
+                        }
+                        onSelectSheet={handleSelectSheetWithRecency}
+                        onDeleteCustomSheet={handleCardDeleteCustomSheet}
+                        bindDownloadHold={bindSheetDownloadHold}
+                        onInfoHoverStart={handleSheetInfoHoverStart}
+                        onInfoHoverEnd={scheduleInfoClose}
+                        onInfoToggle={handleToggleSheetInfoPinned}
+                      />,
+                    );
+                  }
+                }
+
+                return (
+                  <div
+                    className="sheets-grid-virtual-spacer"
+                    style={{ height: virtualGrid.totalHeight }}
+                  >
+                    <div
+                      className="sheets-grid sheets-grid-virtual-window"
+                      style={{
+                        top: virtualGrid.offsetY,
+                        gridTemplateColumns: `repeat(${virtualGrid.columns}, minmax(0, 1fr))`,
+                        gridAutoRows: `${virtualGrid.rowHeight}px`,
+                        gap: `${virtualGrid.gap}px`,
+                      }}
+                    >
+                      {renderedItems}
+                    </div>
                   </div>
                 );
               })()}
-              {visibleSheetCount < filteredSheets.length && (
-                <div ref={sheetsSentinelRef} style={{ height: 32 }} aria-hidden="true" />
-              )}
             </div>
           </div>
           </div>

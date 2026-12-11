@@ -9,11 +9,11 @@
  *   sessions load directly from disk without re-parsing SVGs or scanning PNG pixels.
  */
 
-export const MAX_RASTER_THUMB_CACHE = 480;
-export const FAST_SCROLL_VELOCITY_PX_PER_MS = 0.9;
-export const SCROLL_SETTLE_DELAY_MS = 90;
+export const MAX_RASTER_THUMB_CACHE = 1500;
+export const FAST_SCROLL_VELOCITY_PX_PER_MS = 2.8;
+export const SCROLL_SETTLE_DELAY_MS = 70;
 export const MAX_CONCURRENT_THUMB_DECODES = 3;
-export const MAX_CONCURRENT_PRECOMPUTED_DECODES = 8;
+export const MAX_CONCURRENT_PRECOMPUTED_DECODES = 12;
 export const PERSISTENT_THUMB_CACHE_NAME = 'color-me-thumb-cache-v2';
 const LEGACY_PERSISTENT_THUMB_CACHE_NAMES = ['color-me-thumb-cache-v1'] as const;
 const RASTER_THUMB_SIZE_PX = 480;
@@ -304,6 +304,7 @@ export class ThumbLoadScheduler {
   private readonly maxConcurrent: number;
   private readonly fastVelocityThreshold: number;
   private readonly settleDelayMs: number;
+  private readonly pauseHighOnFastScroll: boolean;
   private readonly highQueue = new Map<string, ThumbQueueJob>();
   private readonly lowQueue = new Map<string, ThumbQueueJob>();
   private activeCount = 0;
@@ -318,11 +319,13 @@ export class ThumbLoadScheduler {
     maxConcurrent?: number;
     fastVelocityThreshold?: number;
     settleDelayMs?: number;
+    pauseHighOnFastScroll?: boolean;
   }) {
     this.maxConcurrent = options?.maxConcurrent ?? MAX_CONCURRENT_THUMB_DECODES;
     this.fastVelocityThreshold =
       options?.fastVelocityThreshold ?? FAST_SCROLL_VELOCITY_PX_PER_MS;
     this.settleDelayMs = options?.settleDelayMs ?? SCROLL_SETTLE_DELAY_MS;
+    this.pauseHighOnFastScroll = options?.pauseHighOnFastScroll ?? true;
   }
 
   isPaused(): boolean {
@@ -340,6 +343,10 @@ export class ThumbLoadScheduler {
       const velocity = Math.abs(scrollTop - this.lastScrollTop) / dt;
       if (velocity >= this.fastVelocityThreshold) {
         this.pausedForFastScroll = true;
+      } else if (this.pausedForFastScroll && velocity < this.fastVelocityThreshold * 0.6) {
+        // Resume mid-scroll as soon as momentum decelerates instead of waiting for a full stop
+        this.pausedForFastScroll = false;
+        this.schedulePump();
       }
     }
     this.lastScrollTop = scrollTop;
@@ -392,9 +399,16 @@ export class ThumbLoadScheduler {
     }
   }
 
+  private hasRunnableJobs(): boolean {
+    if (this.pausedForFastScroll) {
+      return !this.pauseHighOnFastScroll && this.highQueue.size > 0;
+    }
+    return this.pendingCount() > 0;
+  }
+
   private schedulePump(): void {
-    if (this.disposed || this.pausedForFastScroll || this.pumpScheduled) return;
-    if (this.activeCount >= this.maxConcurrent || this.pendingCount() === 0) return;
+    if (this.disposed || this.pumpScheduled) return;
+    if (this.activeCount >= this.maxConcurrent || !this.hasRunnableJobs()) return;
     this.pumpScheduled = true;
 
     const trigger = () => {
@@ -402,17 +416,23 @@ export class ThumbLoadScheduler {
       this.pump();
     };
 
-    if (typeof requestAnimationFrame === 'function') {
-      requestAnimationFrame(trigger);
+    if (typeof queueMicrotask === 'function') {
+      queueMicrotask(trigger);
     } else {
-      setTimeout(trigger, 0);
+      void Promise.resolve().then(trigger);
     }
   }
 
   private pump(): void {
-    if (this.disposed || this.pausedForFastScroll) return;
-    while (this.activeCount < this.maxConcurrent && this.pendingCount() > 0) {
-      const targetQueue = this.highQueue.size > 0 ? this.highQueue : this.lowQueue;
+    if (this.disposed) return;
+    while (this.activeCount < this.maxConcurrent && this.hasRunnableJobs()) {
+      const targetQueue =
+        this.highQueue.size > 0
+          ? this.highQueue
+          : this.pausedForFastScroll
+            ? null
+            : this.lowQueue;
+      if (!targetQueue) break;
       const firstKey = targetQueue.keys().next().value as string | undefined;
       if (!firstKey) break;
       const job = targetQueue.get(firstKey);

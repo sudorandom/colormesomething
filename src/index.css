@@ -3874,6 +3874,7 @@ button:disabled {
   flex: 0 0 218px;
   min-height: 0;
   overflow-y: auto;
+  overflow-anchor: none;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior-y: contain;
   border-right: 0.5px solid var(--border);
@@ -4836,6 +4837,7 @@ button:disabled {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
+  overflow-anchor: none;
   -webkit-overflow-scrolling: touch;
   touch-action: pan-y;
   overscroll-behavior-y: contain;
@@ -4850,6 +4852,35 @@ button:disabled {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(172px, 1fr));
   gap: 12px;
+}
+
+.sheets-grid-virtual-spacer {
+  position: relative;
+  width: 100%;
+}
+
+.sheets-grid-virtual-window {
+  position: absolute;
+  left: 0;
+  right: 0;
+}
+
+.sheets-grid-virtual-window .sheet-card-wrap,
+.sheets-grid-virtual-window .sheet-card {
+  height: 100%;
+}
+
+.sheets-grid-virtual-window .sheet-card-thumb {
+  flex: 1 1 auto;
+  min-height: 0;
+  aspect-ratio: auto;
+}
+
+.sheets-grid-virtual-window .sheet-card-info {
+  height: 38px;
+  flex: 0 0 38px;
+  padding: 0 11px;
+  justify-content: center;
 }
 
 .gallery-body-collage {
@@ -5051,6 +5082,7 @@ button:disabled {
   display: flex;
   min-width: 0;
   contain: layout style paint;
+  touch-action: pan-y;
 }
 
 .sheet-card-corner-actions {
@@ -5075,6 +5107,7 @@ button:disabled {
   color: #ffffff;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2);
   transition: background 0.14s ease, transform 0.12s ease;
+  touch-action: pan-y;
 }
 
 .sheet-card-wrap > .sheet-card-delete-btn {
@@ -5183,7 +5216,6 @@ button:disabled {
   height: 44px;
   opacity: 0.7;
   animation: thumbPulse 1.6s ease-in-out infinite;
-  will-change: opacity;
 }
 
 @keyframes thumbPulse {
