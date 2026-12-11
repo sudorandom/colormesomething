@@ -18,23 +18,17 @@ import { TEMPLATE_IMPORT_ACCEPT } from '../lib/importFormats';
 
 export interface CategoryCreatorModalProps {
   open: boolean;
-  activeImportProgress: TemplateImportProgress | null;
-  importAbortRef: React.MutableRefObject<AbortController | null>;
   onClose: () => void;
   onSaveCustomCategory: (cat: CustomCategory) => Promise<void> | void;
   onCategoryCreated: (categoryId: string) => void;
-  onImportProgressChange: (progress: TemplateImportProgress | null) => void;
   onSkippedFilesMessage: (message: string) => void;
 }
 
 export const CategoryCreatorModal: React.FC<CategoryCreatorModalProps> = ({
   open,
-  activeImportProgress,
-  importAbortRef,
   onClose,
   onSaveCustomCategory,
   onCategoryCreated,
-  onImportProgressChange,
   onSkippedFilesMessage,
 }) => {
   const [creatorMode, setCreatorMode] = useState<'local' | 'url'>('local');
@@ -43,23 +37,29 @@ export const CategoryCreatorModal: React.FC<CategoryCreatorModalProps> = ({
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [busy, setBusy] = useState(false);
   const [packError, setPackError] = useState<string | null>(null);
+  const [localImportProgress, setLocalImportProgress] = useState<TemplateImportProgress | null>(null);
   const localCatFilesRef = useRef<HTMLInputElement>(null);
+  const localAbortRef = useRef<AbortController | null>(null);
+  const requestIdRef = useRef(0);
 
   const resetAndClose = useCallback(() => {
-    if (importAbortRef.current) {
-      importAbortRef.current.abort();
-      importAbortRef.current = null;
+    requestIdRef.current += 1;
+    if (localAbortRef.current) {
+      localAbortRef.current.abort();
+      localAbortRef.current = null;
     }
     if (localCatFilesRef.current) {
       localCatFilesRef.current.value = '';
     }
+    setBusy(false);
+    setLocalImportProgress(null);
     setCreatorMode('local');
     setPackName('');
     setPackUrl('');
     setSelectedFiles([]);
     setPackError(null);
     onClose();
-  }, [importAbortRef, onClose]);
+  }, [onClose]);
 
   useEffect(() => {
     if (!open) return;
@@ -96,11 +96,15 @@ export const CategoryCreatorModal: React.FC<CategoryCreatorModalProps> = ({
       const label = packName.trim() || 'My Category';
       const id = slugifyCategoryId(label);
       const pendingTitles = selectedFiles.map((f) => humanizeFilename(f.name) || 'Custom Page');
+      const reqId = ++requestIdRef.current;
       const controller = new AbortController();
-      importAbortRef.current = controller;
+      if (localAbortRef.current) {
+        localAbortRef.current.abort();
+      }
+      localAbortRef.current = controller;
       setBusy(true);
       setPackError(null);
-      onImportProgressChange({
+      setLocalImportProgress({
         completed: 0,
         total: selectedFiles.length,
         currentTitle: pendingTitles[0],
@@ -109,12 +113,17 @@ export const CategoryCreatorModal: React.FC<CategoryCreatorModalProps> = ({
         targetCategoryId: id,
       });
       await new Promise<void>((resolve) => window.setTimeout(resolve, 24));
+      if (requestIdRef.current !== reqId || controller.signal.aborted) return;
       const failedFiles: SkippedImportFile[] = [];
       try {
         const sheets = await buildSheetsFromFiles(
           id,
           selectedFiles,
-          (progress) => onImportProgressChange(progress),
+          (progress) => {
+            if (requestIdRef.current === reqId) {
+              setLocalImportProgress(progress);
+            }
+          },
           controller.signal,
           {
             onFileError: (file, err) => {
@@ -125,7 +134,7 @@ export const CategoryCreatorModal: React.FC<CategoryCreatorModalProps> = ({
             },
           },
         );
-        if (controller.signal.aborted) return;
+        if (requestIdRef.current !== reqId || controller.signal.aborted) return;
         const now = Date.now();
         const created: CustomCategory = {
           id,
@@ -135,22 +144,25 @@ export const CategoryCreatorModal: React.FC<CategoryCreatorModalProps> = ({
           sheets,
         };
         await onSaveCustomCategory(created);
+        if (requestIdRef.current !== reqId || controller.signal.aborted) return;
         onCategoryCreated(created.id);
         resetAndClose();
         const skippedMsg = formatSkippedImportFilesMessage(failedFiles);
         if (skippedMsg) onSkippedFilesMessage(skippedMsg);
       } catch (err) {
-        if (isImportAbortError(err)) return;
+        if (isImportAbortError(err) || requestIdRef.current !== reqId) return;
         const detail =
           err instanceof Error && err.message ? err.message : 'Could not read those files.';
         setPackError(`Could not import files: ${detail}`);
         reportAppError('Category Import', err);
       } finally {
-        if (importAbortRef.current === controller) {
-          importAbortRef.current = null;
+        if (localAbortRef.current === controller) {
+          localAbortRef.current = null;
         }
-        setBusy(false);
-        onImportProgressChange(null);
+        if (requestIdRef.current === reqId) {
+          setBusy(false);
+          setLocalImportProgress(null);
+        }
       }
       return;
     }
@@ -159,17 +171,23 @@ export const CategoryCreatorModal: React.FC<CategoryCreatorModalProps> = ({
       setPackError('Paste a link to a folder of images.');
       return;
     }
+    const reqId = ++requestIdRef.current;
     setBusy(true);
     setPackError(null);
     try {
       const created = await fetchRemoteCategoryPack(packUrl, packName);
+      if (requestIdRef.current !== reqId) return;
       await onSaveCustomCategory(created);
+      if (requestIdRef.current !== reqId) return;
       onCategoryCreated(created.id);
       resetAndClose();
     } catch (err) {
+      if (requestIdRef.current !== reqId) return;
       setPackError(err instanceof Error ? err.message : 'Could not load images from that link.');
     } finally {
-      setBusy(false);
+      if (requestIdRef.current === reqId) {
+        setBusy(false);
+      }
     }
   };
 
@@ -324,8 +342,8 @@ export const CategoryCreatorModal: React.FC<CategoryCreatorModalProps> = ({
             {busy && <Loader2 size={14} className="gallery-btn-spin" />}
             <span>
               {busy
-                ? activeImportProgress
-                  ? formatTemplateImportProgressLabel(activeImportProgress)
+                ? localImportProgress
+                  ? formatTemplateImportProgressLabel(localImportProgress)
                   : 'Adding...'
                 : 'Add Category'}
             </span>

@@ -174,15 +174,16 @@ function getOrCreateWorker(): Worker | null {
       }
     };
     const handleWorkerCrash = () => {
-      workerFailed = true;
       try {
         worker.terminate();
       } catch {
         // Ignore terminate errors
       }
-      if (sharedWorker === worker) {
-        sharedWorker = null;
+      if (sharedWorker !== worker) {
+        return;
       }
+      workerFailed = true;
+      sharedWorker = null;
       fallbackAllPending();
     };
     worker.onerror = handleWorkerCrash;
@@ -264,10 +265,10 @@ export async function vectorizeRasterOffMainThread(
 
     job.timer = setTimeout(() => {
       if (!pendingJobs.has(jobId)) return;
-      pendingJobs.delete(jobId);
-      workerFailed = true;
+      // Terminate the hung worker and fall back ALL pending jobs so siblings are never stranded.
+      // Do not permanently poison workerFailed for future smaller photos on a single timeout.
       terminateSharedWorker();
-      runFallbackForJob(job);
+      fallbackAllPending();
     }, WORKER_JOB_TIMEOUT_MS);
 
     pendingJobs.set(jobId, job);
@@ -282,10 +283,9 @@ export async function vectorizeRasterOffMainThread(
     try {
       worker.postMessage(req, [transferBuffer]);
     } catch {
-      pendingJobs.delete(jobId);
       workerFailed = true;
       terminateSharedWorker();
-      runFallbackForJob(job);
+      fallbackAllPending();
     }
   });
 }

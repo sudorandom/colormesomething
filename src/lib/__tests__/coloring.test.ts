@@ -61,10 +61,12 @@ import {
   IOS_BETA_URL,
 } from '../betaLinks';
 import { BetaInstallView } from '../../components/BetaInstallView';
+import { CanvasInfoDetails } from '../../components/CanvasInfoDetails';
 import {
   clearRenderCacheMemoryForTests,
   computeLineArtSourceFingerprint,
   computePaintSnapshotFingerprint,
+  deletePaintSnapshot,
   packBinaryMask,
   readPaintSnapshot,
   RENDER_CACHE_DB_NAME,
@@ -121,6 +123,7 @@ import {
   hollowThickDarkRegions,
   isShadedOrColoredRaster,
   prepareSvgForImageLoad,
+  resolveLineArtCacheSpec,
 } from '../lineArt';
 import {
   formatAppError,
@@ -158,17 +161,21 @@ import {
 } from '../strokeCompression';
 import {
   buildCanonicalPngFilename,
+  bumpArtworkDeleteEpoch,
   clearKnownPngFilenameIndex,
   copyPreviousStorageFolderPngs,
   deleteStoredPngById,
   didLastNativeListFail,
   disambiguateDuplicateArtworkIds,
+  getArtworkDeleteEpoch,
   getLastPendingCloudDownloads,
   getNativeStorageLocation,
   listStoredPngArtworks,
   normalizeNativeStorageLocation,
   pickNativeStorageFolder,
   resetNativeStorageFolder,
+  resetPngStoreCachesForTests,
+  withArtworkPngLock,
   writeStoredPngArtwork,
 } from '../pngStore';
 import { createZipArchive, extractZipArchive, isZipBytes } from '../zipArchive';
@@ -8679,5 +8686,420 @@ describe('QuickShape recognition and live adjustment', () => {
     expect(html).toContain('store-beta-tag');
     expect(html).toContain('/beta-preview-light.webp');
     expect(html).toContain('/beta-preview-dark.webp');
+  });
+
+  it('unifies line-art cache keys across callers and keeps catalog fingerprints stable after SVG backfill', () => {
+    const catalogBefore = resolveLineArtCacheSpec({
+      sheetId: 'shapes-octagon',
+      sheetSvgUrl: '/sheets/shapes-octagon.svg',
+    });
+    const catalogAfterBackfill = resolveLineArtCacheSpec({
+      sheetId: 'shapes-octagon',
+      sheetSvgUrl: '/sheets/shapes-octagon.svg',
+      customSheetSvg: '<svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="40"/></svg>',
+    });
+    expect(catalogBefore.cacheKey).toBe('sheet:shapes-octagon');
+    expect(catalogAfterBackfill.cacheKey).toBe('sheet:shapes-octagon');
+    expect(computeLineArtSourceFingerprint(catalogBefore.source)).toBe(
+      computeLineArtSourceFingerprint(catalogAfterBackfill.source),
+    );
+
+    const customSpecA = resolveLineArtCacheSpec({
+      sheetId: 'custom-1',
+      customSheetSvg: '<svg viewBox="0 0 10 10"><rect width="10" height="10"/></svg>',
+    });
+    const customSpecB = resolveLineArtCacheSpec({
+      sheetId: 'custom-2',
+      sheetInlineSvg: '<svg viewBox="0 0 10 10"><rect width="10" height="10"/></svg>',
+    });
+    expect(customSpecA.cacheKey).toBe(customSpecB.cacheKey);
+    expect(customSpecA.cacheKey.startsWith('custom:')).toBe(true);
+
+    const blankSpec = resolveLineArtCacheSpec({ sheetId: BLANK_SHEET_ID });
+    expect(blankSpec.isBlankPage).toBe(true);
+    expect(blankSpec.cacheKey).toBe('sheet:blank');
+  });
+
+  it('prevents in-flight paint snapshot writes from resurrecting deleted snapshots and serializes per-artwork PNG locks', async () => {
+    const prevIdb = (globalThis as unknown as { indexedDB?: unknown }).indexedDB;
+    const storeMap = new Map<string, unknown>();
+
+    const makeFakeDb = () => ({
+      objectStoreNames: { contains: () => true },
+      createObjectStore: () => ({ createIndex: () => {} }),
+      close: () => {},
+      transaction: () => {
+        const tx: {
+          oncomplete: (() => void) | null;
+          onerror: (() => void) | null;
+          onabort: (() => void) | null;
+          objectStore: () => unknown;
+        } = {
+          oncomplete: null,
+          onerror: null,
+          onabort: null,
+          objectStore: () => ({
+            get: (key: string) => {
+              const req: { result: unknown; onsuccess: (() => void) | null } = {
+                result: undefined,
+                onsuccess: null,
+              };
+              queueMicrotask(() => {
+                req.result = storeMap.get(key);
+                req.onsuccess?.();
+              });
+              return req;
+            },
+            put: (val: { artworkId: string }) => {
+              storeMap.set(val.artworkId, val);
+              queueMicrotask(() => tx.oncomplete?.());
+            },
+            delete: (key: string) => {
+              storeMap.delete(key);
+              queueMicrotask(() => tx.oncomplete?.());
+            },
+            count: () => {
+              const req: { result: number; onsuccess: (() => void) | null } = {
+                result: storeMap.size,
+                onsuccess: null,
+              };
+              queueMicrotask(() => {
+                req.onsuccess?.();
+                tx.oncomplete?.();
+              });
+              return req;
+            },
+          }),
+        };
+        return tx;
+      },
+    });
+
+    (globalThis as unknown as { indexedDB: unknown }).indexedDB = {
+      open: () => {
+        const req: { result: unknown; onsuccess: (() => void) | null } = {
+          result: makeFakeDb(),
+          onsuccess: null,
+        };
+        queueMicrotask(() => req.onsuccess?.());
+        return req;
+      },
+    };
+
+    try {
+      resetRenderCacheDb();
+      clearRenderCacheMemoryForTests();
+
+      // Simulate a slow blob.arrayBuffer() whose write gets superseded by deletePaintSnapshot
+      let resolveSlowBuf!: (buf: ArrayBuffer) => void;
+      const slowBlob = {
+        size: 4,
+        arrayBuffer: () =>
+          new Promise<ArrayBuffer>((resolve) => {
+            resolveSlowBuf = resolve;
+          }),
+      } as unknown as Blob;
+
+      const staleWrite = writePaintSnapshot({
+        artworkId: 'race-art-1',
+        fingerprint: 'fp-stale',
+        width: 100,
+        height: 100,
+        cursor: 10,
+        pngBlob: slowBlob,
+        updatedAtMs: Date.now(),
+      });
+      await deletePaintSnapshot('race-art-1');
+      resolveSlowBuf(new Uint8Array([1, 2, 3, 4]).buffer);
+      await staleWrite;
+
+      expect(storeMap.has('race-art-1')).toBe(false);
+      expect(await readPaintSnapshot('race-art-1', 'fp-stale')).toBeNull();
+
+      // Verify per-artwork PNG lock runs same-ID operations strictly in order
+      const events: string[] = [];
+      let releaseFirst!: () => void;
+      let markFirstStarted!: () => void;
+      const firstStarted = new Promise<void>((resolve) => {
+        markFirstStarted = resolve;
+      });
+      const first = withArtworkPngLock('art-lock-1', async () => {
+        events.push('start-1');
+        markFirstStarted();
+        await new Promise<void>((resolve) => {
+          releaseFirst = resolve;
+        });
+        events.push('end-1');
+      });
+      const second = withArtworkPngLock('art-lock-1', async () => {
+        events.push('start-2');
+        events.push('end-2');
+      });
+      await firstStarted;
+      await Promise.resolve();
+      expect(events).toEqual(['start-1']);
+      releaseFirst();
+      await Promise.all([first, second]);
+      expect(events).toEqual(['start-1', 'end-1', 'start-2', 'end-2']);
+
+      const epochBefore = getArtworkDeleteEpoch('art-lock-1');
+      expect(bumpArtworkDeleteEpoch('art-lock-1')).toBe(epochBefore + 1);
+      expect(getArtworkDeleteEpoch('art-lock-1')).toBe(epochBefore + 1);
+    } finally {
+      clearRenderCacheMemoryForTests();
+      resetRenderCacheDb();
+      (globalThis as unknown as { indexedDB: unknown }).indexedDB = prevIdb;
+    }
+  });
+
+  it('renders Re-render from scratch debug action in CanvasInfoDetails', () => {
+    const emptyArt = createNewArtwork({ sheetId: 'shapes-octagon', sheetTitle: 'Octagon' });
+    const emptyHtml = renderToStaticMarkup(
+      React.createElement(CanvasInfoDetails, {
+        artwork: emptyArt,
+        isBlankPage: false,
+        expanded: true,
+        onToggleExpanded: () => {},
+        onRegenerateCanvas: () => {},
+      }),
+    );
+    expect(emptyHtml).toContain('Re-render from scratch');
+    expect(emptyHtml).toContain('disabled=""');
+
+    const withStroke = create(SavedArtworkSchema, {
+      ...emptyArt,
+      operations: [
+        createStrokeOp({
+          tool: StrokeTool.PEN,
+          color: '#111111',
+          opacity: 1,
+          size: 0.02,
+          seed: 1,
+          points: [
+            { x: 0.2, y: 0.2, pressure: 0.5, tilt: 0 },
+            { x: 0.5, y: 0.5, pressure: 0.5, tilt: 0 },
+          ],
+        }),
+      ],
+      cursor: 1,
+    });
+    const activeHtml = renderToStaticMarkup(
+      React.createElement(CanvasInfoDetails, {
+        artwork: withStroke,
+        isBlankPage: false,
+        expanded: true,
+        onToggleExpanded: () => {},
+        onRegenerateCanvas: () => {},
+      }),
+    );
+    expect(activeHtml).toContain('Re-render from scratch');
+    expect(activeHtml).not.toContain('disabled=""');
+  });
+
+  it('preserves live blob URLs across OPFS + IDB fallback listings and matches OPFS lastModified on write', async () => {
+    const prevNav = (globalThis as unknown as { navigator?: unknown }).navigator;
+    const prevIdb = (globalThis as unknown as { indexedDB?: unknown }).indexedDB;
+    const prevFsHandle = (globalThis as unknown as { FileSystemFileHandle?: unknown })
+      .FileSystemFileHandle;
+    const prevCreateObjectUrl = URL.createObjectURL;
+    const prevRevokeObjectUrl = URL.revokeObjectURL;
+
+    const opfsFiles = new Map<string, { bytes: Uint8Array; lastModified: number }>();
+    const idbRecords = new Map<
+      string,
+      { filename: string; artworkId: string; byteSize: number; modifiedAtMs: number; pngBytes: Uint8Array }
+    >();
+    let nextBlobSeq = 1;
+    const liveBlobUrls = new Set<string>();
+    const revokedBlobUrls: string[] = [];
+
+    const makeOpfsFileHandle = (name: string) => ({
+      kind: 'file' as const,
+      name,
+      async getFile() {
+        const rec = opfsFiles.get(name);
+        if (!rec) throw new DOMException('Not found', 'NotFoundError');
+        const copy = new Uint8Array(rec.bytes.byteLength);
+        copy.set(rec.bytes);
+        return {
+          size: copy.byteLength,
+          lastModified: rec.lastModified,
+          async arrayBuffer() {
+            return copy.buffer;
+          },
+          slice(start?: number, end?: number) {
+            const sub = copy.slice(start, end);
+            return new Blob([sub]);
+          },
+        };
+      },
+      async createWritable() {
+        let written = new Uint8Array(0);
+        return {
+          async write(data: Uint8Array) {
+            written = new Uint8Array(data.byteLength);
+            written.set(data);
+          },
+          async close() {
+            // Simulate a distinct filesystem mtime different from Date.now()
+            opfsFiles.set(name, { bytes: written, lastModified: 1700000123456 });
+          },
+        };
+      },
+    });
+
+    const fakeArtworksDir = {
+      async getFileHandle(name: string, opts?: { create?: boolean }) {
+        if (!opfsFiles.has(name) && !opts?.create) {
+          throw new DOMException('Not found', 'NotFoundError');
+        }
+        return makeOpfsFileHandle(name);
+      },
+      async removeEntry(name: string) {
+        if (!opfsFiles.delete(name)) {
+          throw new DOMException('Not found', 'NotFoundError');
+        }
+      },
+      async *values() {
+        for (const name of opfsFiles.keys()) {
+          yield makeOpfsFileHandle(name);
+        }
+      },
+    };
+
+    const fakeRootDir = {
+      async getDirectoryHandle() {
+        return fakeArtworksDir;
+      },
+    };
+
+    const makeFakeIdb = () => ({
+      objectStoreNames: { contains: () => true },
+      createObjectStore: () => ({ createIndex: () => {} }),
+      close: () => {},
+      transaction: () => {
+        const tx: {
+          oncomplete: (() => void) | null;
+          onerror: (() => void) | null;
+          objectStore: () => unknown;
+        } = {
+          oncomplete: null,
+          onerror: null,
+          objectStore: () => ({
+            getAll: () => {
+              const req: { result: unknown; onsuccess: (() => void) | null } = {
+                result: undefined,
+                onsuccess: null,
+              };
+              queueMicrotask(() => {
+                req.result = Array.from(idbRecords.values());
+                req.onsuccess?.();
+              });
+              return req;
+            },
+            delete: (filename: string) => {
+              idbRecords.delete(filename);
+              queueMicrotask(() => tx.oncomplete?.());
+            },
+          }),
+        };
+        return tx;
+      },
+    });
+
+    const minimalPng = new Uint8Array([
+      137, 80, 78, 71, 13, 10, 26, 10,
+      0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 2, 0, 0, 0, 144, 119, 83, 222,
+      0, 0, 0, 12, 73, 68, 65, 84, 8, 215, 99, 248, 207, 192, 0, 0, 3, 1, 1, 0, 24, 221, 141, 176,
+      0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
+    ]);
+
+    try {
+      resetPngStoreCachesForTests();
+      URL.createObjectURL = () => {
+        const url = `blob:test://png-${nextBlobSeq++}`;
+        liveBlobUrls.add(url);
+        return url;
+      };
+      URL.revokeObjectURL = (url: string) => {
+        liveBlobUrls.delete(url);
+        revokedBlobUrls.push(url);
+      };
+      (globalThis as unknown as { FileSystemFileHandle?: unknown }).FileSystemFileHandle =
+        class FakeFileSystemFileHandle {
+          createWritable() {}
+        };
+      Object.defineProperty(globalThis, 'navigator', {
+        configurable: true,
+        value: {
+          storage: {
+            getDirectory: async () => fakeRootDir,
+          },
+        },
+      });
+      (globalThis as unknown as { indexedDB: unknown }).indexedDB = {
+        open: () => {
+          const req: { result: unknown; onsuccess: (() => void) | null } = {
+            result: makeFakeIdb(),
+            onsuccess: null,
+          };
+          queueMicrotask(() => req.onsuccess?.());
+          return req;
+        },
+      };
+
+      // 1. Write to OPFS: must stamp actual file.lastModified (1700000123456) and reuse its blob URL on list
+      const artOpfs = createNewArtwork({ sheetId: 'fox', sheetTitle: 'OPFS Fox' });
+      const opfsPngBytes = await embedArtworkInPng(minimalPng, artOpfs);
+      const written = await writeStoredPngArtwork(artOpfs, opfsPngBytes);
+      expect(written.modifiedAtMs).toBe(1700000123456);
+      expect(written.previewUrl).toBeTruthy();
+
+      // 2. Listing OPFS while IDB fallback is empty must NOT revoke the OPFS blob URL
+      const listed1 = await listStoredPngArtworks();
+      expect(listed1).toHaveLength(1);
+      expect(listed1[0].previewUrl).toBe(written.previewUrl);
+      expect(liveBlobUrls.has(written.previewUrl!)).toBe(true);
+      expect(revokedBlobUrls).toEqual([]);
+
+      // 3. Merging an IDB fallback PNG alongside OPFS keeps BOTH tiers' blob URLs alive
+      const artIdb = createNewArtwork({ sheetId: 'owl', sheetTitle: 'IDB Owl' });
+      const idbPngBytes = await embedArtworkInPng(minimalPng, artIdb);
+      idbRecords.set('idb-owl.png', {
+        filename: 'idb-owl.png',
+        artworkId: artIdb.id,
+        byteSize: idbPngBytes.byteLength,
+        modifiedAtMs: 1700000999000,
+        pngBytes: idbPngBytes,
+      });
+      const listed2 = await listStoredPngArtworks();
+      expect(listed2).toHaveLength(2);
+      const opfsEntry = listed2.find((e) => e.artwork.id === artOpfs.id);
+      const idbEntry = listed2.find((e) => e.artwork.id === artIdb.id);
+      expect(opfsEntry?.previewUrl).toBe(written.previewUrl);
+      expect(idbEntry?.previewUrl).toBeTruthy();
+      expect(liveBlobUrls.has(opfsEntry!.previewUrl!)).toBe(true);
+      expect(liveBlobUrls.has(idbEntry!.previewUrl!)).toBe(true);
+      expect(revokedBlobUrls).toEqual([]);
+
+      // 4. Removing the OPFS file and re-listing revokes ONLY the removed file's blob URL
+      opfsFiles.delete(written.filename);
+      const listed3 = await listStoredPngArtworks();
+      expect(listed3).toHaveLength(1);
+      expect(listed3[0].artwork.id).toBe(artIdb.id);
+      expect(revokedBlobUrls).toEqual([written.previewUrl!]);
+      expect(liveBlobUrls.has(idbEntry!.previewUrl!)).toBe(true);
+    } finally {
+      resetPngStoreCachesForTests();
+      URL.createObjectURL = prevCreateObjectUrl;
+      URL.revokeObjectURL = prevRevokeObjectUrl;
+      Object.defineProperty(globalThis, 'navigator', {
+        configurable: true,
+        value: prevNav,
+      });
+      (globalThis as unknown as { FileSystemFileHandle?: unknown }).FileSystemFileHandle =
+        prevFsHandle;
+      (globalThis as unknown as { indexedDB: unknown }).indexedDB = prevIdb;
+    }
   });
 });

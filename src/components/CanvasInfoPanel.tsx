@@ -16,6 +16,7 @@ export interface CanvasInfoPanelProps {
   eyedropperActive: boolean;
   onRenameArtwork: (artworkId: string, rawTitle: string) => void | Promise<void>;
   onPickColor: (hex: string, origin?: { x: number; y: number }) => void;
+  onRegenerateCanvas?: () => void;
   onToast: (message: string) => void;
   onClose: () => void;
 }
@@ -29,6 +30,7 @@ export const CanvasInfoPanel: React.FC<CanvasInfoPanelProps> = ({
   eyedropperActive,
   onRenameArtwork,
   onPickColor,
+  onRegenerateCanvas,
   onToast,
   onClose,
 }) => {
@@ -36,7 +38,7 @@ export const CanvasInfoPanel: React.FC<CanvasInfoPanelProps> = ({
   const [titleEditing, setTitleEditing] = useState(false);
   const [titleDraft, setTitleDraft] = useState(artwork.sheetTitle);
   const titleInputRef = useRef<HTMLInputElement | null>(null);
-  const [previewCorsFallback, setPreviewCorsFallback] = useState(false);
+  const [corsFallbackSrc, setCorsFallbackSrc] = useState<string | null>(null);
   const [loupe, setLoupe] = useState<CanvasLoupeState | null>(null);
   const previewImgRef = useRef<HTMLImageElement | null>(null);
   const sampleCacheRef = useRef<{
@@ -69,8 +71,9 @@ export const CanvasInfoPanel: React.FC<CanvasInfoPanelProps> = ({
     input.select();
   }, [titleEditing]);
 
+  const previewCorsFallback = Boolean(originalPreviewSrc && corsFallbackSrc === originalPreviewSrc);
+
   useEffect(() => {
-    setPreviewCorsFallback(false);
     sampleCacheRef.current = null;
     setLoupe(null);
     eyedropperPointerRef.current = null;
@@ -312,6 +315,7 @@ export const CanvasInfoPanel: React.FC<CanvasInfoPanelProps> = ({
         >
           {originalPreviewSrc ? (
             <img
+              key={`${originalPreviewSrc}:${previewCorsFallback ? 'nocors' : 'cors'}`}
               ref={previewImgRef}
               src={originalPreviewSrc}
               alt={artwork.sheetTitle}
@@ -322,7 +326,7 @@ export const CanvasInfoPanel: React.FC<CanvasInfoPanelProps> = ({
               }
               onError={() => {
                 if (!previewCorsFallback && /^https?:\/\//i.test(originalPreviewSrc)) {
-                  setPreviewCorsFallback(true);
+                  setCorsFallbackSrc(originalPreviewSrc);
                 }
               }}
               draggable={false}
@@ -342,6 +346,7 @@ export const CanvasInfoPanel: React.FC<CanvasInfoPanelProps> = ({
           isBlankPage={isBlankPage}
           expanded={detailsExpanded}
           onToggleExpanded={() => setDetailsExpanded((prev) => !prev)}
+          onRegenerateCanvas={onRegenerateCanvas}
         />
       </aside>
       {loupe && <CanvasEyedropperLoupe loupe={loupe} />}

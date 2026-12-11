@@ -1,4 +1,4 @@
-import type { CardCropPreset } from '../types/sheets';
+import { getSheetById, isBlankSheetId, type CardCropPreset } from '../types/sheets';
 import {
   decodeHeicToPngBlob,
   decodePsdToCanvas,
@@ -24,6 +24,7 @@ import {
   computeLineArtSourceFingerprint,
   decodePngBlobToDrawable,
   deleteCachedLineArtRecord,
+  fnv1a32,
   readCachedLineArt,
   writeCachedLineArt,
 } from './renderCache';
@@ -75,10 +76,81 @@ const IMAGE_LOAD_TIMEOUT_MS = 12_000;
 const IMAGE_DECODE_TIMEOUT_MS = 1500;
 const SVG_IMAGE_DECODE_TIMEOUT_MS = 120;
 const INLINE_DATA_URL_SVG_MAX_CHARS = 262_144;
-const preparedCache = new Map<string, Promise<PreparedLineArt>>();
-const resolvedCache = new Map<string, PreparedLineArt>();
+const preparedCache = new Map<
+  string,
+  { promise: Promise<PreparedLineArt>; sourceFingerprint: string }
+>();
+const resolvedCache = new Map<
+  string,
+  { art: PreparedLineArt; sourceFingerprint: string }
+>();
 const svgTextCache = new Map<string, string>();
 const materializedTraceGuides = new WeakMap<PreparedLineArt, HTMLCanvasElement>();
+
+export interface LineArtSourceSpec {
+  svgUrl?: string;
+  inlineSvg?: string;
+  fallbackInlineSvg?: string;
+  blank?: boolean;
+  cropPreset?: CardCropPreset;
+}
+
+/**
+ * Produces one canonical cache key and source descriptor shared by the live canvas,
+ * My Book thumbnails, background PNG migration, and SVG/PNG export.
+ */
+export function resolveLineArtCacheSpec(params: {
+  sheetId: string;
+  customSheetSvg?: string;
+  sheetSvgUrl?: string;
+  sheetInlineSvg?: string;
+  cropPreset?: CardCropPreset;
+}): {
+  cacheKey: string;
+  isBlankPage: boolean;
+  source: LineArtSourceSpec;
+} {
+  const isBlankPage =
+    !params.customSheetSvg && !params.sheetInlineSvg && isBlankSheetId(params.sheetId);
+  if (isBlankPage) {
+    return {
+      cacheKey: 'sheet:blank',
+      isBlankPage: true,
+      source: { blank: true },
+    };
+  }
+  const isKnownCatalogSheet = Boolean(params.sheetSvgUrl && getSheetById(params.sheetId));
+  if (isKnownCatalogSheet && params.sheetSvgUrl) {
+    return {
+      cacheKey: `sheet:${params.sheetId}`,
+      isBlankPage: false,
+      source: {
+        svgUrl: params.sheetSvgUrl,
+        fallbackInlineSvg: params.customSheetSvg || undefined,
+        cropPreset: params.cropPreset,
+      },
+    };
+  }
+  const inlineSvg = params.customSheetSvg || params.sheetInlineSvg;
+  if (inlineSvg) {
+    return {
+      cacheKey: `custom:${fnv1a32(inlineSvg)}:${inlineSvg.length}`,
+      isBlankPage: false,
+      source: {
+        inlineSvg,
+        cropPreset: params.cropPreset,
+      },
+    };
+  }
+  return {
+    cacheKey: `sheet:${params.sheetId}`,
+    isBlankPage: false,
+    source: {
+      svgUrl: params.sheetSvgUrl,
+      cropPreset: params.cropPreset,
+    },
+  };
+}
 
 function buildTraceGuideFromOverlay(
   lineOverlayCanvas: HTMLCanvasElement,
@@ -131,16 +203,8 @@ function createPreparedLineArt(params: {
   return art;
 }
 
-function releasePreparedLineArtCanvases(art: PreparedLineArt): void {
-  art.lineOverlayCanvas.width = 0;
-  art.lineOverlayCanvas.height = 0;
-  const guide = materializedTraceGuides.get(art);
-  if (guide) {
-    guide.width = 0;
-    guide.height = 0;
-    materializedTraceGuides.delete(art);
-  }
-}
+// Intentionally let GC reclaim detached canvases once callers release references rather than
+// zeroing `width`/`height` on LRU eviction while ColoringCanvas or ArtworkEngine still uses them.
 
 async function fetchWithTimeout(
   url: string,
@@ -196,23 +260,29 @@ export async function resolveSheetSvgText(
   return svgText;
 }
 
-export function getCachedLineArt(cacheKey: string): PreparedLineArt | undefined {
+export function getCachedLineArt(
+  cacheKey: string,
+  expectedSourceFingerprint?: string,
+): PreparedLineArt | undefined {
   const hit = resolvedCache.get(cacheKey);
-  if (hit) {
-    // Refresh LRU order
-    resolvedCache.delete(cacheKey);
-    resolvedCache.set(cacheKey, hit);
+  if (!hit) return undefined;
+  if (expectedSourceFingerprint && hit.sourceFingerprint !== expectedSourceFingerprint) {
+    return undefined;
   }
-  return hit;
+  if (hit.art.lineOverlayCanvas.width <= 0 || hit.art.lineOverlayCanvas.height <= 0) {
+    resolvedCache.delete(cacheKey);
+    preparedCache.delete(cacheKey);
+    return undefined;
+  }
+  // Refresh LRU order
+  resolvedCache.delete(cacheKey);
+  resolvedCache.set(cacheKey, hit);
+  return hit.art;
 }
 
 export function clearCachedLineArt(cacheKey: string): void {
   preparedCache.delete(cacheKey);
-  const evicted = resolvedCache.get(cacheKey);
   resolvedCache.delete(cacheKey);
-  if (evicted) {
-    releasePreparedLineArtCanvases(evicted);
-  }
   void deleteCachedLineArtRecord(cacheKey);
 }
 
@@ -226,19 +296,19 @@ export function prepareSvgForImageLoad(svgText: string, width: number, height: n
   });
 }
 
-function storeCachedLineArt(cacheKey: string, prepared: PreparedLineArt): void {
+function storeCachedLineArt(
+  cacheKey: string,
+  prepared: PreparedLineArt,
+  sourceFingerprint: string,
+): void {
   resolvedCache.delete(cacheKey);
-  resolvedCache.set(cacheKey, prepared);
-  // Keep GPU canvas memory bounded on iPadOS/iOS Safari
+  resolvedCache.set(cacheKey, { art: prepared, sourceFingerprint });
+  // Keep in-memory LRU bounded without mutating canvases still held by active engines
   while (resolvedCache.size > MAX_CACHED_SHEETS) {
     const oldestKey = resolvedCache.keys().next().value;
     if (!oldestKey) break;
-    const evicted = resolvedCache.get(oldestKey);
     resolvedCache.delete(oldestKey);
     preparedCache.delete(oldestKey);
-    if (evicted) {
-      releasePreparedLineArtCanvases(evicted);
-    }
   }
 }
 
@@ -533,28 +603,24 @@ export function createBlankLineArt(
  */
 export async function prepareLineArt(
   cacheKey: string,
-  source: {
-    svgUrl?: string;
-    inlineSvg?: string;
-    fallbackInlineSvg?: string;
-    blank?: boolean;
-    cropPreset?: CardCropPreset;
-  },
+  source: LineArtSourceSpec,
 ): Promise<PreparedLineArt> {
+  const sourceFingerprint = computeLineArtSourceFingerprint(source);
   const existing = preparedCache.get(cacheKey);
-  if (existing) return existing;
+  if (existing && existing.sourceFingerprint === sourceFingerprint) {
+    return existing.promise;
+  }
 
   if (source.blank) {
     const prepared = createBlankLineArt();
-    storeCachedLineArt(cacheKey, prepared);
+    storeCachedLineArt(cacheKey, prepared, sourceFingerprint);
     const resolved = Promise.resolve(prepared);
-    preparedCache.set(cacheKey, resolved);
+    preparedCache.set(cacheKey, { promise: resolved, sourceFingerprint });
     return resolved;
   }
 
-  const promise = (async () => {
-    const sourceFingerprint = computeLineArtSourceFingerprint(source);
-
+  let promise!: Promise<PreparedLineArt>;
+  promise = (async () => {
     // Fast path: hydrate pre-rasterized line art & packed boundary mask from IndexedDB cache
     if (typeof document !== 'undefined') {
       const cachedRecord = await readCachedLineArt(cacheKey, sourceFingerprint);
@@ -573,9 +639,12 @@ export async function prepareLineArt(
                 height: cachedRecord.height,
                 lineOverlayCanvas,
                 boundaryMask: cachedRecord.boundaryMask,
-                sourceSvg: source.inlineSvg,
+                sourceSvg:
+                  source.inlineSvg ?? cachedRecord.sourceSvg ?? source.fallbackInlineSvg,
               });
-              storeCachedLineArt(cacheKey, prepared);
+              if (preparedCache.get(cacheKey)?.promise === promise) {
+                storeCachedLineArt(cacheKey, prepared, sourceFingerprint);
+              }
               return prepared;
             }
           } finally {
@@ -664,9 +733,11 @@ export async function prepareLineArt(
       const hollowThickFills = /data-cm-hollow-thick=["']1["']/i.test(svgText);
       const prepared = extractLineArtFromRaster(rasterCanvas, width, height, { hollowThickFills });
       prepared.sourceSvg = svgText;
-      storeCachedLineArt(cacheKey, prepared);
+      if (preparedCache.get(cacheKey)?.promise === promise) {
+        storeCachedLineArt(cacheKey, prepared, sourceFingerprint);
+      }
 
-      // Persist rasterized overlay & packed boundary mask in IndexedDB in the background
+      // Persist rasterized overlay, packed boundary mask, and canonical source SVG in IndexedDB
       void canvasToPngBlob(prepared.lineOverlayCanvas).then((overlayPngBlob) => {
         if (!overlayPngBlob) return;
         return writeCachedLineArt({
@@ -676,6 +747,7 @@ export async function prepareLineArt(
           height: prepared.height,
           overlayPngBlob,
           boundaryMask: prepared.boundaryMask,
+          sourceSvg: svgText,
         });
       });
 
@@ -687,8 +759,12 @@ export async function prepareLineArt(
     }
   })();
 
-  preparedCache.set(cacheKey, promise);
-  promise.catch(() => preparedCache.delete(cacheKey));
+  preparedCache.set(cacheKey, { promise, sourceFingerprint });
+  promise.catch(() => {
+    if (preparedCache.get(cacheKey)?.promise === promise) {
+      preparedCache.delete(cacheKey);
+    }
+  });
   return promise;
 }
 
@@ -944,7 +1020,11 @@ export function fetchRemoteSheetAsLineArt(
     if (oldest) remoteSheetCache.delete(oldest);
   }
   remoteSheetCache.set(key, promise);
-  promise.catch(() => remoteSheetCache.delete(key));
+  promise.catch(() => {
+    if (remoteSheetCache.get(key) === promise) {
+      remoteSheetCache.delete(key);
+    }
+  });
   return promise;
 }
 

@@ -116,8 +116,10 @@ import {
   fetchRemoteSheetAsLineArt,
   getCachedLineArt,
   prepareLineArt,
+  resolveLineArtCacheSpec,
   resolveSheetSvgText,
 } from './lib/lineArt';
+import { getArtworkDeleteEpoch } from './lib/pngStore';
 import {
   dataUrlToUint8Array,
   embedArtworkInPng,
@@ -245,10 +247,14 @@ export function App() {
   const migrationInFlightRef = useRef<boolean>(false);
   const cloudPollAttemptsRef = useRef<number>(0);
   const [customCategories, setCustomCategories] = useState<CustomCategory[]>([]);
+  const [customCategoriesLoaded, setCustomCategoriesLoaded] = useState<boolean>(false);
+  const navigationSeqRef = useRef<number>(0);
 
   // Studio modes & Apple Notes per-tool memory
   // traceMode (Color vs Trace sheet view) is independent of activeDockTool so Fill works in both modes
   const [traceMode, setTraceMode] = useState<boolean>(initialStartup.traceMode);
+  const traceModeRef = useRef<boolean>(initialStartup.traceMode);
+  traceModeRef.current = traceMode;
   const [activeDockTool, setActiveDockTool] = useState<DockToolId>(initialStartup.dockTool);
   const [toolSizes, setToolSizes] = useState<Record<Exclude<DockToolId, 'fill'>, number>>(
     () => initialStartup.storedToolState?.toolSizes ?? DEFAULT_TOOL_SIZES,
@@ -708,7 +714,6 @@ export function App() {
       item: SavedArtwork,
       cats: CustomCategory[] = customCategoriesRef.current,
     ): Promise<{ artwork: SavedArtwork; pngBytes: Uint8Array }> => {
-      const isBlank = !item.customSheetSvg && isBlankSheetId(item.sheetId);
       let sheet = getSheetById(item.sheetId);
       if (!sheet) {
         for (const cat of cats) {
@@ -719,18 +724,20 @@ export function App() {
           }
         }
       }
-      const cacheKey = item.customSheetSvg
-        ? `export:${item.id}:${item.customSheetSvg.length}`
-        : isBlank
-          ? 'blank'
-          : `sheet:${item.sheetId}`;
-      const prepared = await prepareLineArt(cacheKey, {
-        svgUrl: item.customSheetSvg ? undefined : sheet?.svgUrl,
-        inlineSvg: item.customSheetSvg || sheet?.inlineSvg || undefined,
-        blank: isBlank,
+      const spec = resolveLineArtCacheSpec({
+        sheetId: item.sheetId,
+        customSheetSvg: item.customSheetSvg,
+        sheetSvgUrl: sheet?.svgUrl,
+        sheetInlineSvg: sheet?.inlineSvg,
         cropPreset: sheet?.cropPreset,
       });
-      const enriched = withEmbeddedBaseSvg(item, prepared.sourceSvg);
+      const prepared = await prepareLineArt(spec.cacheKey, spec.source);
+      const resolvedSvg =
+        prepared.sourceSvg ??
+        (!spec.isBlankPage && !item.customSheetSvg && sheet?.svgUrl
+          ? await resolveSheetSvgText(sheet.svgUrl, sheet.cropPreset).catch(() => undefined)
+          : undefined);
+      const enriched = withEmbeddedBaseSvg(item, resolvedSvg);
       const canvas = await renderArtworkPreviewCanvasAsync(
         prepared,
         enriched.operations,
@@ -738,7 +745,7 @@ export function App() {
         1600,
         enriched.traceMode,
         {
-          maskKey: cacheKey,
+          maskKey: spec.cacheKey,
         },
       );
       if (!canvas) {
@@ -1094,6 +1101,7 @@ export function App() {
         ]);
         if (!active) return;
         setCustomCategories(cats);
+        setCustomCategoriesLoaded(true);
         void backfillSavedArtworks(items, cats, () => active).then(() => {
           if (active) {
             void migratePendingArtworksToPng(items, cats, () => active);
@@ -1128,6 +1136,7 @@ export function App() {
       ]);
       if (!active) return;
       setCustomCategories(cats);
+      setCustomCategoriesLoaded(true);
       void backfillSavedArtworks(items, cats, () => active).then(() => {
         if (active) {
           void migratePendingArtworksToPng(items, cats, () => active);
@@ -1164,9 +1173,10 @@ export function App() {
             initialRoute.sheetId,
             Boolean(initialRoute.traceMode),
             cats,
-            () => active,
+            () => active && !userInteractedRef.current,
           )
         ) {
+          if (!active || userInteractedRef.current) return;
           pushAppRoute(initialRoute, 'replace');
           return;
         }
@@ -1186,9 +1196,10 @@ export function App() {
             lastOpened.sheetId,
             Boolean(lastOpened.traceMode),
             cats,
-            () => active,
+            () => active && !userInteractedRef.current,
           )
         ) {
+          if (!active || userInteractedRef.current) return;
           restoreRouteIfNotOverlay({
             view: 'sheet',
             sheetId: lastOpened.sheetId,
@@ -1211,7 +1222,10 @@ export function App() {
         reportAppError('Startup', err);
       })
       .finally(() => {
-        if (active) setStartupReady(true);
+        if (active) {
+          setCustomCategoriesLoaded(true);
+          setStartupReady(true);
+        }
       });
 
     return () => {
@@ -1227,14 +1241,28 @@ export function App() {
   ]);
 
   // Two-tier persistence:
-  // 1) Fast IndexedDB stroke journal (280ms debounce) so 120Hz Apple Pencil drawing never stalls
-  // 2) Canonical self-contained PNG file (1200ms idle debounce, page switch, gallery open, backgrounding)
+  // 1) Fast IndexedDB stroke journal (420ms debounce) so 120Hz Apple Pencil drawing never stalls
+  // 2) Canonical self-contained PNG file (2400ms idle debounce, page switch, gallery open, backgrounding)
+  // Per-artwork-ID maps ensure rapid page switches never clobber an unawaited flush for the previous page.
   const saveTimerRef = useRef<number | null>(null);
-  const pendingSaveRef = useRef<SavedArtwork | null>(null);
+  const pendingSavesRef = useRef<Map<string, SavedArtwork>>(new Map());
   const pngFlushTimerRef = useRef<number | null>(null);
-  const pendingPngRef = useRef<SavedArtwork | null>(null);
+  const pendingPngsRef = useRef<Map<string, SavedArtwork>>(new Map());
 
-  const cancelPendingSaves = useCallback(() => {
+  const cancelPendingSaves = useCallback((onlyArtworkId?: string) => {
+    if (onlyArtworkId) {
+      pendingSavesRef.current.delete(onlyArtworkId);
+      pendingPngsRef.current.delete(onlyArtworkId);
+      if (pendingSavesRef.current.size === 0 && saveTimerRef.current !== null) {
+        window.clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
+      if (pendingPngsRef.current.size === 0 && pngFlushTimerRef.current !== null) {
+        window.clearTimeout(pngFlushTimerRef.current);
+        pngFlushTimerRef.current = null;
+      }
+      return;
+    }
     if (saveTimerRef.current !== null) {
       window.clearTimeout(saveTimerRef.current);
       saveTimerRef.current = null;
@@ -1243,18 +1271,17 @@ export function App() {
       window.clearTimeout(pngFlushTimerRef.current);
       pngFlushTimerRef.current = null;
     }
-    pendingSaveRef.current = null;
-    pendingPngRef.current = null;
+    pendingSavesRef.current.clear();
+    pendingPngsRef.current.clear();
   }, []);
 
   const flushPendingPng = useCallback(
-    async (options?: { force?: boolean }) => {
+    async (options?: { force?: boolean; preCapturedLiveBlobs?: Map<string, Promise<Blob | null>> }) => {
       if (pngFlushTimerRef.current !== null) {
         window.clearTimeout(pngFlushTimerRef.current);
         pngFlushTimerRef.current = null;
       }
-      const target = pendingPngRef.current;
-      if (!target) return;
+      if (pendingPngsRef.current.size === 0) return;
       if (
         !options?.force &&
         (canvasRef.current?.isDrawingActive() || canvasRef.current?.isRenderActive())
@@ -1265,26 +1292,48 @@ export function App() {
         }, 1500);
         return;
       }
-      pendingPngRef.current = null;
-      try {
-        const toStore = await attachBaseSvgForPersistence(target);
-        const liveBlob = await canvasRef.current?.capturePngBlob(toStore.id, toStore.cursor, {
-          hideTraceGuide: toStore.traceMode,
-        });
-        if (liveBlob) {
-          const rawBytes = new Uint8Array(await liveBlob.arrayBuffer());
-          const embedded = await embedArtworkInPng(rawBytes, toStore);
-          await saveArtworkPngFile(toStore, embedded);
-        } else {
-          const { artwork: enriched, pngBytes } = await renderArtworkToEmbeddedPngBytes(toStore);
-          await saveArtworkPngFile(enriched, pngBytes);
-        }
-      } catch {
-        // Keep the fast IndexedDB journal intact so nothing is lost; migration retries later
-        if (isNativePngStorageAvailable()) {
-          void refreshStorageLocation();
-        }
-      }
+      const batch = Array.from(pendingPngsRef.current.values());
+      pendingPngsRef.current.clear();
+
+      // Start live canvas GPU capture synchronously before any await so switching artworks
+      // immediately after flushPendingSave still hits the fast live-canvas path.
+      const capturedEntries = batch.map((target) => {
+        const startDeleteEpoch = getArtworkDeleteEpoch(target.id);
+        const liveBlobPromise =
+          options?.preCapturedLiveBlobs?.get(target.id) ??
+          canvasRef.current?.capturePngBlob(target.id, target.cursor, {
+            hideTraceGuide: target.traceMode,
+          }) ??
+          Promise.resolve(null);
+        return { target, startDeleteEpoch, liveBlobPromise };
+      });
+
+      await Promise.all(
+        capturedEntries.map(async ({ target, startDeleteEpoch, liveBlobPromise }) => {
+          try {
+            const [toStore, liveBlob] = await Promise.all([
+              attachBaseSvgForPersistence(target),
+              liveBlobPromise,
+            ]);
+            if (getArtworkDeleteEpoch(target.id) !== startDeleteEpoch) return;
+            if (liveBlob) {
+              const rawBytes = new Uint8Array(await liveBlob.arrayBuffer());
+              const embedded = await embedArtworkInPng(rawBytes, toStore);
+              if (getArtworkDeleteEpoch(target.id) !== startDeleteEpoch) return;
+              await saveArtworkPngFile(toStore, embedded);
+            } else {
+              const { artwork: enriched, pngBytes } = await renderArtworkToEmbeddedPngBytes(toStore);
+              if (getArtworkDeleteEpoch(target.id) !== startDeleteEpoch) return;
+              await saveArtworkPngFile(enriched, pngBytes);
+            }
+          } catch {
+            // Keep the fast IndexedDB journal intact so nothing is lost; migration retries later
+            if (isNativePngStorageAvailable()) {
+              void refreshStorageLocation();
+            }
+          }
+        }),
+      );
     },
     [attachBaseSvgForPersistence, renderArtworkToEmbeddedPngBytes, refreshStorageLocation],
   );
@@ -1295,8 +1344,21 @@ export function App() {
         window.clearTimeout(saveTimerRef.current);
         saveTimerRef.current = null;
       }
-      const pending = pendingSaveRef.current;
-      if (pending) {
+      // Capture live PNG blobs BEFORE awaiting journal writes so rapid page switches
+      // still read pixels from the outgoing live canvas before setArtwork swaps it.
+      const preCapturedLiveBlobs = new Map<string, Promise<Blob | null>>();
+      if (options?.includePng && pendingPngsRef.current.size > 0) {
+        for (const target of pendingPngsRef.current.values()) {
+          const blobPromise = canvasRef.current?.capturePngBlob(target.id, target.cursor, {
+            hideTraceGuide: target.traceMode,
+          });
+          if (blobPromise) {
+            preCapturedLiveBlobs.set(target.id, blobPromise);
+          }
+        }
+      }
+
+      if (pendingSavesRef.current.size > 0) {
         if (!options?.includePng && canvasRef.current?.isDrawingActive()) {
           saveTimerRef.current = window.setTimeout(() => {
             saveTimerRef.current = null;
@@ -1304,31 +1366,43 @@ export function App() {
           }, 500);
           return;
         }
-        pendingSaveRef.current = null;
-        try {
-          // Only run synchronous JPEG GPU readback on explicit/background flushes, not mid-drawing
-          const thumbnailDataUrl = options?.includePng
+        const batch = Array.from(pendingSavesRef.current.values());
+        pendingSavesRef.current.clear();
+
+        // Capture synchronous thumbnails before awaiting async SVG backfill
+        const preparedBatch = batch.map((pending) => ({
+          pending,
+          startDeleteEpoch: getArtworkDeleteEpoch(pending.id),
+          thumbnailDataUrl: options?.includePng
             ? (canvasRef.current?.captureThumbnailDataUrl(pending.id, 720) ?? undefined)
-            : undefined;
-          const toStore = await attachBaseSvgForPersistence(pending);
-          await saveArtwork(toStore, { thumbnailDataUrl, skipWriteStamp: true });
-        } catch {
-          // Ignore private browsing quota errors gracefully
-        }
+            : undefined,
+        }));
+
+        await Promise.all(
+          preparedBatch.map(async ({ pending, startDeleteEpoch, thumbnailDataUrl }) => {
+            try {
+              const toStore = await attachBaseSvgForPersistence(pending);
+              if (getArtworkDeleteEpoch(pending.id) !== startDeleteEpoch) return;
+              await saveArtwork(toStore, { thumbnailDataUrl, skipWriteStamp: true });
+            } catch {
+              // Ignore private browsing quota errors gracefully
+            }
+          }),
+        );
       }
       if (options?.includePng) {
-        await flushPendingPng({ force: true });
+        await flushPendingPng({ force: true, preCapturedLiveBlobs });
       }
     },
     [attachBaseSvgForPersistence, flushPendingPng],
   );
 
-  const persistArtworkRef = useRef<((next: SavedArtwork, immediate?: boolean) => void) | null>(
+  const persistArtworkRef = useRef<((next: SavedArtwork, immediate?: boolean) => Promise<void>) | null>(
     null,
   );
 
   const persistArtwork = useCallback(
-    (next: SavedArtwork, immediate = false) => {
+    (next: SavedArtwork, immediate = false): Promise<void> => {
       const currentTool = currentToolStateRef.current;
       const enrichedNext = isProtoToolStateEqual(next.toolState, currentTool)
         ? next
@@ -1336,8 +1410,8 @@ export function App() {
             ...next,
             toolState: buildProtoToolState(currentTool),
           });
-      pendingSaveRef.current = enrichedNext;
-      pendingPngRef.current = enrichedNext;
+      pendingSavesRef.current.set(enrichedNext.id, enrichedNext);
+      pendingPngsRef.current.set(enrichedNext.id, enrichedNext);
       writeLastOpened({ kind: 'saved', artworkId: enrichedNext.id });
       const targetPath = `/drawing/${encodeURIComponent(enrichedNext.id)}`;
       if (
@@ -1360,17 +1434,17 @@ export function App() {
       }
 
       if (immediate) {
-        void flushPendingSave({ includePng: true });
-      } else {
-        saveTimerRef.current = window.setTimeout(() => {
-          saveTimerRef.current = null;
-          void flushPendingSave();
-        }, 420);
-        pngFlushTimerRef.current = window.setTimeout(() => {
-          pngFlushTimerRef.current = null;
-          void flushPendingPng();
-        }, 2400);
+        return flushPendingSave({ includePng: true });
       }
+      saveTimerRef.current = window.setTimeout(() => {
+        saveTimerRef.current = null;
+        void flushPendingSave();
+      }, 420);
+      pngFlushTimerRef.current = window.setTimeout(() => {
+        pngFlushTimerRef.current = null;
+        void flushPendingPng();
+      }, 2400);
+      return Promise.resolve();
     },
     [flushPendingSave, flushPendingPng],
   );
@@ -2082,10 +2156,11 @@ export function App() {
       setAboutOpen(false);
       setBetaOpen(false);
 
+      const navSeq = ++navigationSeqRef.current;
       if (route.view === 'drawing') {
         if (artworkRef.current.id === route.artworkId) return;
         void listArtworks().then((items) => {
-          if (!active) return;
+          if (!active || navigationSeqRef.current !== navSeq) return;
           setSavedArtworks(items);
           const match = items.find((item) => item.artwork.id === route.artworkId);
           if (match) {
@@ -2107,7 +2182,7 @@ export function App() {
           route.sheetId,
           Boolean(route.traceMode),
           customCategoriesRef.current,
-          () => active,
+          () => active && navigationSeqRef.current === navSeq,
         );
       }
     };
@@ -2127,6 +2202,7 @@ export function App() {
 
   const handleRestoreCursor = useCallback(
     (targetCursor: number) => {
+      navigationSeqRef.current += 1;
       void flushPendingSave({ includePng: true });
       const clamped = Math.max(0, Math.min(targetCursor, artwork.operations.length));
       const base = createNewArtwork({
@@ -2146,9 +2222,9 @@ export function App() {
       );
       galleryPushedFromCanvasRef.current = false;
       pushAppRoute({ view: 'drawing', artworkId: branched.id }, 'push');
+      artworkRef.current = branched;
       setArtwork(branched);
-      persistArtwork(branched, true);
-      void refreshSavedList();
+      void persistArtwork(branched, true).then(() => refreshSavedList());
       showToast(
         clamped === 0
           ? 'Created new blank copy (original kept in My Book)'
@@ -2348,6 +2424,7 @@ export function App() {
 
   const handleNewBlankPage = useCallback(() => {
     userInteractedRef.current = true;
+    navigationSeqRef.current += 1;
     instrumentSound.playPageFlipSound();
     canvasRef.current?.stopReplay();
     void flushPendingSave({ includePng: true });
@@ -2403,6 +2480,7 @@ export function App() {
   const handleSelectSheet = useCallback(
     (sheet: ColoringSheet) => {
       userInteractedRef.current = true;
+      navigationSeqRef.current += 1;
       if (isBlankSheetId(sheet.id)) {
         handleNewBlankPage();
         return;
@@ -2464,6 +2542,8 @@ export function App() {
           paletteColors: initialPalette,
         });
         const openingId = placeholder.id;
+        navigationSeqRef.current += 1;
+        artworkRef.current = placeholder;
         setArtwork(placeholder);
         writeLastOpened({ kind: 'sheet', sheetId: sheet.id, traceMode });
         galleryPushedFromCanvasRef.current = false;
@@ -2497,7 +2577,7 @@ export function App() {
                   })
                 : prev,
             );
-            if (!traceMode && nextPalette.length > 0) {
+            if (!traceModeRef.current && nextPalette.length > 0) {
               setColor(nextPalette[0]);
               setSelectedSwatchIndex(0);
               savedColorModePrefs.current = {
@@ -2523,8 +2603,11 @@ export function App() {
 
   const handleUploadCustomSheet = useCallback(
     (title: string, svg: string) => {
+      userInteractedRef.current = true;
+      navigationSeqRef.current += 1;
       instrumentSound.playPageFlipSound();
       canvasRef.current?.stopReplay();
+      void flushPendingSave({ includePng: true });
       const customPalette = getDefaultPaletteForSheet('custom');
       const fresh = stampArtworkWrite(
         createNewArtwork({
@@ -2537,8 +2620,9 @@ export function App() {
       );
       galleryPushedFromCanvasRef.current = false;
       pushAppRoute({ view: 'drawing', artworkId: fresh.id }, 'push');
+      artworkRef.current = fresh;
       setArtwork(fresh);
-      persistArtwork(fresh, true);
+      void persistArtwork(fresh, true);
       if (traceMode) {
         setGuideVisible(true);
         setGuideOpacity((prev) => (prev < 0.08 ? 0.28 : prev));
@@ -2549,12 +2633,13 @@ export function App() {
       setGalleryOpen(false);
       showToast(`Imported "${title}"`);
     },
-    [traceMode, persistArtwork, showToast],
+    [traceMode, flushPendingSave, persistArtwork, showToast],
   );
 
   const handleSelectSaved = useCallback(
     (saved: SavedArtwork) => {
       userInteractedRef.current = true;
+      navigationSeqRef.current += 1;
       instrumentSound.playBookOpenSound();
       canvasRef.current?.stopReplay();
       void flushPendingSave({ includePng: true });
@@ -2655,9 +2740,7 @@ export function App() {
       if (!window.confirm(`Delete "${label}" from your coloring book? This cannot be undone.`)) {
         return;
       }
-      if (id === artwork.id) {
-        cancelPendingSaves();
-      }
+      cancelPendingSaves(id);
       await deleteArtwork(id);
       deleteStoredStudioToolState(id);
       const remaining = await refreshSavedList();
@@ -2833,8 +2916,7 @@ export function App() {
           updatedAtMs: nowMs,
         });
         setArtwork(updated);
-        persistArtwork(updated, true);
-        void flushPendingSave({ includePng: true }).then(() => refreshSavedList());
+        void persistArtwork(updated, true).then(() => refreshSavedList());
         return;
       }
 
@@ -3119,7 +3201,11 @@ export function App() {
         const addedSheets = await buildTemplateSheetsFromFiles(
           targetCategory.id,
           imageFiles,
-          (progress) => setTemplateImportProgress(progress),
+          (progress) => {
+            if (templateImportAbortRef.current === controller) {
+              setTemplateImportProgress(progress);
+            }
+          },
           controller.signal,
           {
             onSheetReady: async (sheet) => {
@@ -3150,11 +3236,13 @@ export function App() {
         if (skippedMsg) setTemplateImportError(skippedMsg);
       } catch (err) {
         if (isImportAbortError(err)) {
-          showToast(
-            batchSheets.length > 0
-              ? `Import cancelled (kept ${batchSheets.length} ${batchSheets.length === 1 ? 'template' : 'templates'})`
-              : 'Import cancelled',
-          );
+          if (templateImportAbortRef.current === controller) {
+            showToast(
+              batchSheets.length > 0
+                ? `Import cancelled (kept ${batchSheets.length} ${batchSheets.length === 1 ? 'template' : 'templates'})`
+                : 'Import cancelled',
+            );
+          }
         } else {
           const detail = err instanceof Error && err.message ? err.message : 'Could not read that file.';
           setTemplateImportError(`Could not import file: ${detail}`);
@@ -3163,8 +3251,8 @@ export function App() {
       } finally {
         if (templateImportAbortRef.current === controller) {
           templateImportAbortRef.current = null;
+          setTemplateImportProgress(null);
         }
-        setTemplateImportProgress(null);
       }
       return true;
     },
@@ -3411,6 +3499,14 @@ export function App() {
     ],
   );
 
+  const handleFileDropRef = useRef(handleFileDrop);
+  handleFileDropRef.current = handleFileDrop;
+  const handleFilesDropRef = useRef(handleFilesDrop);
+  handleFilesDropRef.current = handleFilesDrop;
+  const showToastRef = useRef(showToast);
+  showToastRef.current = showToast;
+  const nativeDropHandshakeSentRef = useRef(false);
+
   // Keep drag overlay from sticking on iPadOS and receive native iOS/Android shared & dropped files
   useEffect(() => {
     const clearDragState = () => {
@@ -3427,9 +3523,9 @@ export function App() {
       clearDragState();
       const file = fileFromNativeDropPayload(payload);
       if (file) {
-        void handleFileDrop(file, 'drop');
+        void handleFileDropRef.current(file, 'drop');
       } else {
-        showToast('Could not read that dropped item');
+        showToastRef.current('Could not read that dropped item');
       }
     };
     const onNativeDrop = (e: Event) => {
@@ -3440,49 +3536,53 @@ export function App() {
     window.addEventListener('colormesomething:nativedrag', onNativeDrag);
     window.addEventListener('colormesomething:nativedrop', onNativeDrop);
 
-    if (startupReady) {
-      const win = window as unknown as {
-        __colorMeNativeDropReady?: boolean;
-        __colorMePendingNativeDrops?: NativeDropPayload[];
-        webkit?: {
-          messageHandlers?: {
-            colorMeNative?: { postMessage?: (msg: unknown) => void };
-          };
-        };
-        colorMeAndroidInbound?: { ready?: () => void };
-      };
-      win.__colorMeNativeDropReady = true;
-      if (Array.isArray(win.__colorMePendingNativeDrops) && win.__colorMePendingNativeDrops.length > 0) {
-        const queued = win.__colorMePendingNativeDrops.splice(0);
-        const queuedFiles = queued
-          .map((item) => fileFromNativeDropPayload(item))
-          .filter((f): f is File => f !== null);
-        if (queuedFiles.length > 0) {
-          clearDragState();
-          void handleFilesDrop(queuedFiles, 'drop');
-        }
-      }
-      try {
-        win.webkit?.messageHandlers?.colorMeNative?.postMessage?.({
-          action: 'readyForIncomingFiles',
-        });
-      } catch {
-        // Ignore non-iOS environments
-      }
-      try {
-        win.colorMeAndroidInbound?.ready?.();
-      } catch {
-        // Ignore non-Android environments
-      }
-    }
-
     return () => {
       window.removeEventListener('dragend', clearDragState);
       window.removeEventListener('blur', clearDragState);
       window.removeEventListener('colormesomething:nativedrag', onNativeDrag);
       window.removeEventListener('colormesomething:nativedrop', onNativeDrop);
     };
-  }, [startupReady, handleFileDrop, handleFilesDrop, showToast]);
+  }, []);
+
+  // Signal native iOS/Android hosts exactly once when startup completes
+  useEffect(() => {
+    if (!startupReady || nativeDropHandshakeSentRef.current) return;
+    nativeDropHandshakeSentRef.current = true;
+    const win = window as unknown as {
+      __colorMeNativeDropReady?: boolean;
+      __colorMePendingNativeDrops?: NativeDropPayload[];
+      webkit?: {
+        messageHandlers?: {
+          colorMeNative?: { postMessage?: (msg: unknown) => void };
+        };
+      };
+      colorMeAndroidInbound?: { ready?: () => void };
+    };
+    win.__colorMeNativeDropReady = true;
+    if (Array.isArray(win.__colorMePendingNativeDrops) && win.__colorMePendingNativeDrops.length > 0) {
+      const queued = win.__colorMePendingNativeDrops.splice(0);
+      const queuedFiles = queued
+        .map((item) => fileFromNativeDropPayload(item))
+        .filter((f): f is File => f !== null);
+      if (queuedFiles.length > 0) {
+        dragDepthRef.current = 0;
+        setIsDraggingFile(false);
+        void handleFilesDropRef.current(queuedFiles, 'drop');
+      }
+    }
+    try {
+      win.webkit?.messageHandlers?.colorMeNative?.postMessage?.({
+        action: 'readyForIncomingFiles',
+      });
+    } catch {
+      // Ignore non-iOS environments
+    }
+    try {
+      win.colorMeAndroidInbound?.ready?.();
+    } catch {
+      // Ignore non-Android environments
+    }
+  }, [startupReady]);
 
   // Global clipboard paste (Cmd+V / Ctrl+V / Edit > Paste) works just like drag-and-drop
   useEffect(() => {
@@ -4134,6 +4234,9 @@ export function App() {
           eyedropperActive={eyedropperActive}
           onRenameArtwork={handleRenameArtwork}
           onPickColor={handleEyedropperPick}
+          onRegenerateCanvas={() => {
+            canvasRef.current?.regenerateFromScratch();
+          }}
           onToast={showToast}
           onClose={() => setInfoPanelOpen(false)}
         />
@@ -4310,6 +4413,7 @@ export function App() {
           savedArtworksLoaded={savedArtworksLoaded}
           savedCountHint={savedCountHint}
           customCategories={customCategories}
+          customCategoriesLoaded={customCategoriesLoaded}
           activeArtworkId={artwork.id}
           onSelectSheet={handleSelectSheet}
           onDownloadSheet={handleDownloadSheet}
@@ -4348,7 +4452,7 @@ export function App() {
       {aboutOpen && (
         <AboutView
           savedCount={savedArtworksLoaded ? savedArtworks.length : (savedCountHint ?? 0)}
-          onBeforeClearWebData={cancelPendingSaves}
+          onBeforeClearWebData={() => cancelPendingSaves()}
           onOpenCredits={openCredits}
           onOpenBeta={isWeb ? openBeta : undefined}
           onClose={closeAbout}

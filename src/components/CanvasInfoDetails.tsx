@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ChevronDown, ExternalLink } from 'lucide-react';
+import { ChevronDown, ExternalLink, RotateCcw } from 'lucide-react';
 import type { SavedArtwork } from '../gen/coloring/v1/artwork_pb';
 import { measureCompressedArtworkMetadataBytes } from '../lib/pngArtwork';
 import { countArtworkOps, type SavedArtworkListItem } from '../lib/storage';
@@ -23,6 +23,7 @@ export interface CanvasInfoDetailsProps {
   isBlankPage: boolean;
   expanded: boolean;
   onToggleExpanded: () => void;
+  onRegenerateCanvas?: () => void;
 }
 
 function formatSharePercent(part: number, total: number): string {
@@ -40,13 +41,15 @@ export const CanvasInfoDetails: React.FC<CanvasInfoDetailsProps> = ({
   isBlankPage,
   expanded,
   onToggleExpanded,
+  onRegenerateCanvas,
 }) => {
   const [measuredMetaBytes, setMeasuredMetaBytes] = useState<number | null>(null);
 
   const { strokes, fills } = useMemo(() => countArtworkOps(artwork), [artwork]);
+  const activeOpsCount = Math.max(0, Math.min(artwork.cursor, artwork.operations.length));
   const redoSteps = Math.max(
     0,
-    artwork.operations.length - Math.min(artwork.cursor, artwork.operations.length),
+    artwork.operations.length - activeOpsCount,
   );
 
   // Measure compressed metadata size whenever details are expanded and edits change.
@@ -272,6 +275,21 @@ export const CanvasInfoDetails: React.FC<CanvasInfoDetailsProps> = ({
                   </a>
                 </div>
               )}
+            </div>
+          )}
+
+          {onRegenerateCanvas && (
+            <div className="artwork-info-section">
+              <button
+                type="button"
+                className="canvas-info-action-btn"
+                disabled={activeOpsCount === 0}
+                onClick={onRegenerateCanvas}
+                title="Clear cached render snapshot and replay all strokes from scratch"
+              >
+                <RotateCcw size={13} strokeWidth={2.1} aria-hidden="true" />
+                <span>Re-render from scratch</span>
+              </button>
             </div>
           )}
         </div>

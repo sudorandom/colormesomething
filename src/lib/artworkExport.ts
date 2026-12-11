@@ -4,7 +4,7 @@ import type { ColoringCanvasHandle } from '../components/ColoringCanvas';
 import type { ExportFormat, SheetExportFormat } from '../components/ExportFormatPopover';
 import { renderArtworkPreviewCanvas } from './artworkEngine';
 import { customSheetToColoringSheet, type CustomCategory } from './customPacks';
-import { prepareLineArt } from './lineArt';
+import { prepareLineArt, resolveLineArtCacheSpec } from './lineArt';
 import {
   shareFileIfSupported,
   sharePngIfSupported,
@@ -285,11 +285,13 @@ export async function exportSheetDownload(options: {
       return;
     }
 
-    const prepared = await prepareLineArt(`sheet:${sheet.id}`, {
-      svgUrl: sheet.inlineSvg ? undefined : sheet.svgUrl,
-      inlineSvg: sheet.inlineSvg,
+    const spec = resolveLineArtCacheSpec({
+      sheetId: sheet.id,
+      sheetSvgUrl: sheet.svgUrl,
+      sheetInlineSvg: sheet.inlineSvg,
       cropPreset: sheet.cropPreset,
     });
+    const prepared = await prepareLineArt(spec.cacheKey, spec.source);
 
     if (format === 'lineart-svg') {
       const svgText = exportLineArtToSvg(prepared);
@@ -368,17 +370,14 @@ export async function exportSavedArtworkDownload(options: {
           }
         }
       }
-      const cacheKey = item.artwork.customSheetSvg
-        ? `export:${item.artwork.id}:${item.artwork.customSheetSvg.length}`
-        : isBlank
-          ? 'blank'
-          : `sheet:${item.artwork.sheetId}`;
-      const prepared = await prepareLineArt(cacheKey, {
-        svgUrl: item.artwork.customSheetSvg ? undefined : sheet?.svgUrl,
-        inlineSvg: item.artwork.customSheetSvg || sheet?.inlineSvg || undefined,
-        blank: isBlank,
+      const spec = resolveLineArtCacheSpec({
+        sheetId: item.artwork.sheetId,
+        customSheetSvg: item.artwork.customSheetSvg,
+        sheetSvgUrl: sheet?.svgUrl,
+        sheetInlineSvg: sheet?.inlineSvg,
         cropPreset: sheet?.cropPreset,
       });
+      const prepared = await prepareLineArt(spec.cacheKey, spec.source);
       const svgText = exportArtworkToSvg(
         prepared,
         item.artwork.operations,

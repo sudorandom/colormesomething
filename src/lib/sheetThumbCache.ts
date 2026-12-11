@@ -16,8 +16,12 @@ export const MAX_CONCURRENT_THUMB_DECODES = 3;
 export const MAX_CONCURRENT_PRECOMPUTED_DECODES = 12;
 export const PERSISTENT_THUMB_CACHE_NAME = 'color-me-thumb-cache-v2';
 const LEGACY_PERSISTENT_THUMB_CACHE_NAMES = ['color-me-thumb-cache-v1'] as const;
+const MAX_PERSISTENT_THUMB_ENTRIES = 600;
+const PERSISTENT_PRUNE_INTERVAL = 25;
 const RASTER_THUMB_SIZE_PX = 480;
 let legacyCachesPruned = false;
+let persistentThumbWriteCount = 0;
+let persistentPruneInFlight = false;
 
 function pruneLegacyPersistentCaches(): void {
   if (legacyCachesPruned || typeof caches === 'undefined') return;
@@ -118,6 +122,21 @@ export async function readPersistentThumbBlob(
   }
 }
 
+async function prunePersistentThumbCache(cache: Cache): Promise<void> {
+  if (persistentPruneInFlight) return;
+  persistentPruneInFlight = true;
+  try {
+    const keys = await cache.keys();
+    const excess = keys.length - MAX_PERSISTENT_THUMB_ENTRIES;
+    if (excess <= 0) return;
+    await Promise.all(keys.slice(0, excess).map((req) => cache.delete(req).catch(() => false)));
+  } catch {
+    // Ignore cache pruning errors
+  } finally {
+    persistentPruneInFlight = false;
+  }
+}
+
 export async function writePersistentThumbBlob(
   namespace: 'sheet' | 'book',
   key: string,
@@ -132,6 +151,11 @@ export async function writePersistentThumbBlob(
         headers: { 'Content-Type': blob.type || 'image/jpeg' },
       }),
     );
+    persistentThumbWriteCount += 1;
+    if (persistentThumbWriteCount >= PERSISTENT_PRUNE_INTERVAL) {
+      persistentThumbWriteCount = 0;
+      void prunePersistentThumbCache(cache);
+    }
   } catch {
     // Ignore storage quota or private-mode Cache API errors gracefully
   }

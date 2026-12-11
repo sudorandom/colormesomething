@@ -137,6 +137,7 @@ interface GalleryModalProps {
   savedArtworksLoaded: boolean;
   savedCountHint?: number;
   customCategories: CustomCategory[];
+  customCategoriesLoaded?: boolean;
   activeArtworkId: string;
   onSelectSheet: (sheet: ColoringSheet) => void;
   onDownloadSheet: (
@@ -305,6 +306,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
   savedArtworksLoaded,
   savedCountHint,
   customCategories,
+  customCategoriesLoaded = true,
   activeArtworkId,
   onSelectSheet,
   onDownloadSheet,
@@ -589,8 +591,8 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
   const [sheetsBodyEl, setSheetsBodyEl] = useState<HTMLDivElement | null>(null);
   const [sheetsInnerEl, setSheetsInnerEl] = useState<HTMLDivElement | null>(null);
   const [savedBodyEl, setSavedBodyEl] = useState<HTMLDivElement | null>(null);
-  const restoredScrollRef = useRef(false);
-  const initialScrollTopRef = useRef(viewState.scrollTop);
+  const latestScrollTopRef = useRef<number>(Math.max(0, viewState.scrollTop));
+  const initialSyncedScrollRef = useRef<number>(Math.max(0, viewState.scrollTop));
   const lastSheetsScrollAtRef = useRef(0);
   const [sheetsLayout, setSheetsLayout] = useState(estimateInitialSheetsLayout);
   const [virtualScrollTop, setVirtualScrollTop] = useState(() => Math.max(0, viewState.scrollTop));
@@ -606,9 +608,14 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
   });
 
   const attachSheetsBody = useCallback((el: HTMLDivElement | null) => {
-    if (el && !restoredScrollRef.current && initialScrollTopRef.current > 0) {
-      el.scrollTop = initialScrollTopRef.current;
-      restoredScrollRef.current = true;
+    if (el) {
+      const targetScrollTop = Math.max(0, latestScrollTopRef.current);
+      if (targetScrollTop > 0) {
+        el.scrollTop = targetScrollTop;
+      }
+      const actualScrollTop = Math.max(0, el.scrollTop);
+      pendingVirtualScrollTopRef.current = actualScrollTop;
+      setVirtualScrollTop(actualScrollTop);
     }
     setSheetsBodyEl(el);
   }, []);
@@ -715,13 +722,14 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
 
   // Fall back to 'all' if a previously remembered custom category was deleted
   useEffect(() => {
+    if (!customCategoriesLoaded) return;
     const builtIn =
       category === CUSTOM_TEMPLATES_CATEGORY_ID ||
       SHEET_CATEGORIES.some((c) => c.id === category);
     if (!builtIn && !customCategories.some((c) => c.id === category)) {
       onChangeViewState({ category: 'all', scrollTop: 0 });
     }
-  }, [category, customCategories, onChangeViewState]);
+  }, [category, customCategories, customCategoriesLoaded, onChangeViewState]);
 
   // Reset scroll to top & virtual window when switching categories or search query inside the open modal
   const prevFilterKeyRef = useRef(`${category}::${searchQuery}`);
@@ -729,6 +737,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
     const key = `${category}::${searchQuery}`;
     if (prevFilterKeyRef.current !== key) {
       prevFilterKeyRef.current = key;
+      latestScrollTopRef.current = 0;
       pendingVirtualScrollTopRef.current = 0;
       setVirtualScrollTop(0);
       if (sheetsBodyEl) sheetsBodyEl.scrollTop = 0;
@@ -840,8 +849,6 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
     return sortCategoriesByRecency(items, effectiveCategoryRecency);
   }, [customCategories, categoryCounts, effectiveCategoryRecency]);
 
-  const latestScrollTopRef = useRef<number>(viewState.scrollTop);
-  const initialSyncedScrollRef = useRef<number>(viewState.scrollTop);
   useEffect(() => {
     return () => {
       if (latestScrollTopRef.current !== initialSyncedScrollRef.current) {
@@ -1054,10 +1061,10 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
     } finally {
       if (importAbortRef.current === controller) {
         importAbortRef.current = null;
+        setImportProgress(null);
       }
       inputEl.value = '';
       setUploading(false);
-      setImportProgress(null);
     }
   };
 
@@ -1130,10 +1137,10 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
     } finally {
       if (importAbortRef.current === controller) {
         importAbortRef.current = null;
+        setImportProgress(null);
       }
       inputEl.value = '';
       setPackBusy(false);
-      setImportProgress(null);
     }
   };
 
@@ -1163,7 +1170,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
         return;
       }
       const { updatedCategory } = removeSheetFromCustomCategory(
-        customCategories,
+        customCategoriesRef.current,
         categoryId,
         sheetId,
       );
@@ -1171,7 +1178,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
         await onSaveCustomCategory(updatedCategory, `Removed "${sheetTitle}"`);
       }
     },
-    [customCategories, onSaveCustomCategory],
+    [onSaveCustomCategory],
   );
 
   const handleCardDeleteCustomSheet = useCallback(
@@ -1197,7 +1204,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
       const trimmedTitle = nextTitle.trim();
       if (!trimmedTitle || trimmedTitle === sheet.title) return;
       const { updatedCategory } = updateSheetInCustomCategory(
-        customCategories,
+        customCategoriesRef.current,
         sheet.category,
         sheet.id,
         { title: trimmedTitle },
@@ -1211,7 +1218,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
         );
       }
     },
-    [customCategories, onSaveCustomCategory],
+    [onSaveCustomCategory],
   );
 
   const handleStartReplaceCustomSheetImage = useCallback((sheet: ColoringSheet) => {
@@ -1258,7 +1265,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
         if (controller.signal.aborted) return;
         const previewUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
         const { updatedCategory } = updateSheetInCustomCategory(
-          customCategories,
+          customCategoriesRef.current,
           target.category,
           target.id,
           {
@@ -1292,13 +1299,13 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
       } finally {
         if (importAbortRef.current === controller) {
           importAbortRef.current = null;
+          setImportProgress(null);
         }
         inputEl.value = '';
         setReplacingSheetImage(false);
-        setImportProgress(null);
       }
     },
-    [customCategories, onSaveCustomCategory],
+    [onSaveCustomCategory],
   );
 
   const deletableCustomCategoryIds = useMemo(() => {
@@ -2375,12 +2382,9 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
 
       <CategoryCreatorModal
         open={creatorOpen}
-        activeImportProgress={activeImportProgress}
-        importAbortRef={importAbortRef}
         onClose={() => setCreatorOpen(false)}
         onSaveCustomCategory={onSaveCustomCategory}
         onCategoryCreated={(categoryId) => setCategory(categoryId)}
-        onImportProgressChange={setImportProgress}
         onSkippedFilesMessage={(msg) => setImportError(msg)}
       />
     </div>

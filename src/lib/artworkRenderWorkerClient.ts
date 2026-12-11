@@ -219,11 +219,12 @@ export class ArtworkRenderWorkerClient {
           if (initialBitmap) transferables.push(initialBitmap);
 
           let maskToSend: Uint8Array | undefined;
+          let sentMaskNow = false;
           if (packed.hasBoundaryFill && params.boundaryMask && params.maskKey) {
             if (params.maskKey !== this.sentMaskKey) {
               maskToSend = params.boundaryMask.slice();
               transferables.push(maskToSend.buffer);
-              this.sentMaskKey = params.maskKey;
+              sentMaskNow = true;
             }
           }
 
@@ -249,6 +250,9 @@ export class ArtworkRenderWorkerClient {
           };
 
           worker.postMessage(request, transferables);
+          if (sentMaskNow && params.maskKey) {
+            this.sentMaskKey = params.maskKey;
+          }
         } catch (err) {
           if (this.pending?.jobId === jobId) {
             this.pending = null;
@@ -294,11 +298,12 @@ export class ArtworkRenderWorkerClient {
         const transferables: Transferable[] = [packed.pointsBuffer.buffer];
 
         let maskToSend: Uint8Array | undefined;
+        let sentMaskNow = false;
         if (packed.hasBoundaryFill && params.boundaryMask && params.maskKey) {
           if (params.maskKey !== this.sentMaskKey) {
             maskToSend = params.boundaryMask.slice();
             transferables.push(maskToSend.buffer);
-            this.sentMaskKey = params.maskKey;
+            sentMaskNow = true;
           }
         }
 
@@ -318,6 +323,9 @@ export class ArtworkRenderWorkerClient {
         };
 
         worker.postMessage(request, transferables);
+        if (sentMaskNow && params.maskKey) {
+          this.sentMaskKey = params.maskKey;
+        }
       } catch (err) {
         if (this.pending?.jobId === jobId) {
           this.pending = null;

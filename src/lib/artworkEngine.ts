@@ -463,6 +463,18 @@ export class ArtworkEngine {
     this.recentSnapshots.invalidateFrom(index);
   }
 
+  /**
+   * Marks the live paint canvas as out-of-sync with the current operation list (e.g. when
+   * an already-rendered prefix of operations was replaced under the same artwork ID) so the
+   * next render rewinds to a valid checkpoint <= `validPrefixLength` or step 0.
+   */
+  invalidateRenderedPrefixFrom(validPrefixLength: number): void {
+    this.invalidateCheckpointsFrom(Math.max(0, validPrefixLength) + 1);
+    if (this.renderedCount > validPrefixLength) {
+      this.hasPartialPreview = true;
+    }
+  }
+
   private buildSnapshotPolicy(tailSnapshotCount = 0): SnapshotCapturePolicy {
     return {
       checkpointInterval: CHECKPOINT_INTERVAL,
@@ -1221,6 +1233,7 @@ export class ArtworkEngine {
       target: number,
       initialCanvas?: HTMLCanvasElement,
       initialOverCanvas?: HTMLCanvasElement | null,
+      restoredFrom: RenderRestoreSource = plan.restoredFrom,
     ): Promise<boolean> =>
       new Promise<boolean>((resolve) => {
         if (cancelled) {
@@ -1288,12 +1301,13 @@ export class ArtworkEngine {
                 startIdx,
                 target,
                 replayedOps,
-                restoredFrom: plan.restoredFrom,
+                restoredFrom,
               };
               resolve(true);
             }
           } catch {
-            this.hasPartialPreview = false;
+            // Keep hasPartialPreview = true: paintCanvas only reached step `i` with skipMask applied
+            this.hasPartialPreview = true;
             resolve(false);
           }
         };
@@ -1319,6 +1333,7 @@ export class ArtworkEngine {
       this.hasOverPaint ||
       hasPaintOverLineOps(operations, plan.target);
 
+    let previewApplied = false;
     const workerJob = needsOverLayer
       ? null
       : artworkRenderWorker.startRender({
@@ -1344,6 +1359,7 @@ export class ArtworkEngine {
               return;
             }
             if (update.previewBitmap) {
+              previewApplied = true;
               this.applyPreviewBitmap(update.previewBitmap);
             }
             options?.onProgress?.(update.completed, update.total);
@@ -1394,11 +1410,25 @@ export class ArtworkEngine {
       })
       .catch(() => {
         if (cancelled) return false;
+        // If a progressive preview overwrote `paintCanvas` in place, re-plan from an unmodified
+        // checkpoint (or step 0) instead of replaying `[startIdx..target)` on top of preview pixels.
+        if (previewApplied && plan.initialCanvas === this.paintCanvas) {
+          this.hasPartialPreview = true;
+          const safePlan = this.planRenderStart(operations.length, cursor, false);
+          return runTimeSlicedFallback(
+            safePlan.startIdx,
+            safePlan.target,
+            safePlan.initialCanvas,
+            safePlan.initialOverCanvas,
+            safePlan.restoredFrom,
+          );
+        }
         return runTimeSlicedFallback(
           plan.startIdx,
           plan.target,
           plan.initialCanvas,
           plan.initialOverCanvas,
+          plan.restoredFrom,
         );
       });
 

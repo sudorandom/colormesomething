@@ -47,6 +47,7 @@ export interface CachedLineArtRecord {
   overlayPngBytes?: Uint8Array | ArrayBuffer;
   overlayPngBlob?: Blob;
   packedBoundaryMask: Uint8Array;
+  sourceSvg?: string;
   updatedAtMs: number;
 }
 
@@ -55,6 +56,7 @@ export interface DecodedCachedLineArt {
   height: number;
   overlayPngBlob: Blob;
   boundaryMask: Uint8Array;
+  sourceSvg?: string;
 }
 
 let dbPromise: Promise<IDBDatabase | null> | null = null;
@@ -62,6 +64,20 @@ const memoryPaintSnapshots = new Map<
   string,
   { fingerprint: string; pngBlob: Blob; overPngBlob?: Blob }
 >();
+const paintSnapshotWriteGen = new Map<string, number>();
+const paintSnapshotQueue = new Map<string, Promise<void>>();
+
+function enqueuePaintSnapshotMutation(artworkId: string, task: () => Promise<void>): Promise<void> {
+  const prev = paintSnapshotQueue.get(artworkId) ?? Promise.resolve();
+  const next = prev.catch(() => {}).then(task);
+  paintSnapshotQueue.set(artworkId, next);
+  void next.finally(() => {
+    if (paintSnapshotQueue.get(artworkId) === next) {
+      paintSnapshotQueue.delete(artworkId);
+    }
+  });
+  return next;
+}
 
 function setMemoryPaintSnapshot(
   artworkId: string,
@@ -275,12 +291,23 @@ export function computePaintSnapshotFingerprint(params: {
 export function computeLineArtSourceFingerprint(source: {
   svgUrl?: string;
   inlineSvg?: string;
+  fallbackInlineSvg?: string;
+  blank?: boolean;
   cropPreset?: string;
 }): string {
+  if (source.blank) {
+    return `${RENDER_CACHE_SCHEMA_VERSION}|blank`;
+  }
   if (source.inlineSvg) {
     return `${RENDER_CACHE_SCHEMA_VERSION}|svg:${source.inlineSvg.length}:${fnv1a32(source.inlineSvg)}`;
   }
-  return `${RENDER_CACHE_SCHEMA_VERSION}|url:${source.svgUrl ?? ''}|crop:${source.cropPreset ?? ''}`;
+  if (source.svgUrl) {
+    return `${RENDER_CACHE_SCHEMA_VERSION}|url:${source.svgUrl}|crop:${source.cropPreset ?? ''}`;
+  }
+  if (source.fallbackInlineSvg) {
+    return `${RENDER_CACHE_SCHEMA_VERSION}|svg:${source.fallbackInlineSvg.length}:${fnv1a32(source.fallbackInlineSvg)}`;
+  }
+  return `${RENDER_CACHE_SCHEMA_VERSION}|url:|crop:${source.cropPreset ?? ''}`;
 }
 
 function pruneOldestByIndex(
@@ -370,23 +397,26 @@ export async function readPaintSnapshot(
 export async function writePaintSnapshot(record: PaintSnapshotRecord): Promise<void> {
   if (!record.artworkId || record.cursor <= 0 || record.pngBlob.size === 0) return;
 
-  // Populate in-memory LRU immediately so switching pages and returning is instant
-  setMemoryPaintSnapshot(record.artworkId, {
-    fingerprint: record.fingerprint,
-    pngBlob: record.pngBlob,
-    ...(record.overPngBlob && record.overPngBlob.size > 0
-      ? { overPngBlob: record.overPngBlob }
-      : {}),
-  });
+  const gen = (paintSnapshotWriteGen.get(record.artworkId) ?? 0) + 1;
+  paintSnapshotWriteGen.set(record.artworkId, gen);
+  const expectsOver = Boolean(record.overPngBlob && record.overPngBlob.size > 0);
 
   // Store plain Uint8Array bytes instead of raw Blobs to avoid iOS/iPadOS WKWebView IDB Blob bugs
   const [pngBytes, overPngBytes] = await Promise.all([
     blobToUint8Array(record.pngBlob),
-    record.overPngBlob && record.overPngBlob.size > 0
+    expectsOver && record.overPngBlob
       ? blobToUint8Array(record.overPngBlob)
       : Promise.resolve(null),
   ]);
-  if (!pngBytes) return;
+  if (!pngBytes || (expectsOver && !overPngBytes)) return;
+  if (paintSnapshotWriteGen.get(record.artworkId) !== gen) return;
+
+  // Populate in-memory LRU once validated so switching pages and returning is instant
+  setMemoryPaintSnapshot(record.artworkId, {
+    fingerprint: record.fingerprint,
+    pngBlob: record.pngBlob,
+    ...(expectsOver && record.overPngBlob ? { overPngBlob: record.overPngBlob } : {}),
+  });
 
   const storedRecord: StoredPaintSnapshotRecord = {
     artworkId: record.artworkId,
@@ -399,32 +429,41 @@ export async function writePaintSnapshot(record: PaintSnapshotRecord): Promise<v
     updatedAtMs: record.updatedAtMs,
   };
 
-  await withRenderCacheDb<void>(async (db) => {
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(PAINT_SNAPSHOT_STORE, 'readwrite');
-      tx.objectStore(PAINT_SNAPSHOT_STORE).put(storedRecord);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error ?? new Error('Paint snapshot write failed'));
-      tx.onabort = () => reject(tx.error ?? new Error('Paint snapshot write aborted'));
-    });
-    await pruneOldestByIndex(db, PAINT_SNAPSHOT_STORE, MAX_PAINT_SNAPSHOTS);
-  }, undefined);
+  await enqueuePaintSnapshotMutation(record.artworkId, async () => {
+    if (paintSnapshotWriteGen.get(record.artworkId) !== gen) return;
+    await withRenderCacheDb<void>(async (db) => {
+      if (paintSnapshotWriteGen.get(record.artworkId) !== gen) return;
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction(PAINT_SNAPSHOT_STORE, 'readwrite');
+        tx.objectStore(PAINT_SNAPSHOT_STORE).put(storedRecord);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error ?? new Error('Paint snapshot write failed'));
+        tx.onabort = () => reject(tx.error ?? new Error('Paint snapshot write aborted'));
+      });
+      await pruneOldestByIndex(db, PAINT_SNAPSHOT_STORE, MAX_PAINT_SNAPSHOTS);
+    }, undefined);
+  });
 }
 
 export async function deletePaintSnapshot(artworkId: string): Promise<void> {
   if (!artworkId) return;
+  const gen = (paintSnapshotWriteGen.get(artworkId) ?? 0) + 1;
+  paintSnapshotWriteGen.set(artworkId, gen);
   memoryPaintSnapshots.delete(artworkId);
-  await withRenderCacheDb<void>(
-    (db) =>
-      new Promise<void>((resolve, reject) => {
-        const tx = db.transaction(PAINT_SNAPSHOT_STORE, 'readwrite');
-        tx.objectStore(PAINT_SNAPSHOT_STORE).delete(artworkId);
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error ?? new Error('Paint snapshot delete failed'));
-        tx.onabort = () => reject(tx.error ?? new Error('Paint snapshot delete aborted'));
-      }),
-    undefined,
-  );
+  await enqueuePaintSnapshotMutation(artworkId, async () => {
+    if (paintSnapshotWriteGen.get(artworkId) !== gen) return;
+    await withRenderCacheDb<void>(
+      (db) =>
+        new Promise<void>((resolve, reject) => {
+          const tx = db.transaction(PAINT_SNAPSHOT_STORE, 'readwrite');
+          tx.objectStore(PAINT_SNAPSHOT_STORE).delete(artworkId);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error ?? new Error('Paint snapshot delete failed'));
+          tx.onabort = () => reject(tx.error ?? new Error('Paint snapshot delete aborted'));
+        }),
+      undefined,
+    );
+  });
 }
 
 export async function readCachedLineArt(
@@ -464,6 +503,7 @@ export async function readCachedLineArt(
             height: rec.height,
             overlayPngBlob,
             boundaryMask: unpackBinaryMask(rec.packedBoundaryMask, rec.width * rec.height),
+            ...(rec.sourceSvg ? { sourceSvg: rec.sourceSvg } : {}),
           });
         };
         req.onerror = () => reject(req.error ?? new Error('Line art cache read failed'));
@@ -480,6 +520,7 @@ export async function writeCachedLineArt(params: {
   height: number;
   overlayPngBlob: Blob;
   boundaryMask: Uint8Array;
+  sourceSvg?: string;
 }): Promise<void> {
   if (!params.cacheKey || params.overlayPngBlob.size === 0) return;
 
@@ -493,6 +534,7 @@ export async function writeCachedLineArt(params: {
     height: params.height,
     overlayPngBytes,
     packedBoundaryMask: packBinaryMask(params.boundaryMask),
+    ...(params.sourceSvg ? { sourceSvg: params.sourceSvg } : {}),
     updatedAtMs: Date.now(),
   };
 

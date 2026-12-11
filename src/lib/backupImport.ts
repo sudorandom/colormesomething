@@ -1,5 +1,6 @@
 import type { SavedArtwork } from '../gen/coloring/v1/artwork_pb';
 import { embedArtworkInPng, extractArtworkFromPng, isPngBytes } from './pngArtwork';
+import { deleteStoredPngById, withArtworkPngLock } from './pngStore';
 import {
   decodeBackupBytes,
   saveArtwork,
@@ -56,11 +57,14 @@ export async function persistImportedArtworkEntries(
     const enriched = await attachBaseSvgForPersistence(stampArtworkRead(artwork));
     if (pngBytes) {
       const patched = await embedArtworkInPng(pngBytes, enriched);
-      await saveArtworkPngFile(enriched, patched);
+      await saveArtworkPngFile(enriched, patched, { forceClearJournal: true });
     } else {
-      await saveArtwork(enriched, { skipWriteStamp: true });
+      await withArtworkPngLock(enriched.id, async () => {
+        await deleteStoredPngById(enriched.id).catch(() => {});
+        await saveArtwork(enriched, { skipWriteStamp: true });
+      });
     }
-    if (enriched.toolState) deleteStoredStudioToolState(enriched.id);
+    deleteStoredStudioToolState(enriched.id);
     saved.push(enriched);
   }
   return saved;

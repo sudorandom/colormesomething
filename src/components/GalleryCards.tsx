@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Download, Info, Trash2 } from 'lucide-react';
 import type { SavedArtwork } from '../gen/coloring/v1/artwork_pb';
 import { renderArtworkPreviewCanvasAsync } from '../lib/artworkEngine';
-import { prepareLineArt } from '../lib/lineArt';
+import { prepareLineArt, resolveLineArtCacheSpec } from '../lib/lineArt';
 import {
   decodeAndCacheSheetThumb,
   getCachedSheetThumbSrc,
@@ -18,7 +18,6 @@ import {
 } from '../lib/storage';
 import {
   getSheetById,
-  isBlankSheetId,
   type ColoringSheet,
 } from '../types/sheets';
 
@@ -475,27 +474,31 @@ interface TrimmedThumbEntry {
 }
 
 const trimmedThumbCache = new Map<string, TrimmedThumbEntry>();
+const inFlightTrimLoads = new Map<string, Promise<string | null>>();
 const MAX_TRIMMED_THUMB_CACHE = 160;
 const MAX_TRIM_SCAN_DIM = 256;
 const MAX_BOOK_THUMB_DIM = 720;
 
-function getCachedTrimmedThumb(src: string): string | null {
-  const hit = trimmedThumbCache.get(src);
+function getCachedTrimmedThumb(cacheKey: string): string | null {
+  const hit = trimmedThumbCache.get(cacheKey);
   if (!hit) return null;
-  trimmedThumbCache.delete(src);
-  trimmedThumbCache.set(src, hit);
+  trimmedThumbCache.delete(cacheKey);
+  trimmedThumbCache.set(cacheKey, hit);
   return hit.url;
 }
 
-function setCachedTrimmedThumb(src: string, entry: TrimmedThumbEntry): void {
-  const existing = trimmedThumbCache.get(src);
+function setCachedTrimmedThumb(cacheKey: string, entry: TrimmedThumbEntry): string {
+  const existing = trimmedThumbCache.get(cacheKey);
   if (existing) {
-    if (existing.isObjectUrl && existing.url !== entry.url && typeof URL !== 'undefined') {
-      URL.revokeObjectURL(existing.url);
+    // Never revoke an existing live object URL that an <img> may already be rendering
+    if (entry.isObjectUrl && entry.url !== existing.url && typeof URL !== 'undefined') {
+      URL.revokeObjectURL(entry.url);
     }
-    trimmedThumbCache.delete(src);
+    trimmedThumbCache.delete(cacheKey);
+    trimmedThumbCache.set(cacheKey, existing);
+    return existing.url;
   }
-  trimmedThumbCache.set(src, entry);
+  trimmedThumbCache.set(cacheKey, entry);
   while (trimmedThumbCache.size > MAX_TRIMMED_THUMB_CACHE) {
     const oldestKey = trimmedThumbCache.keys().next().value;
     if (oldestKey === undefined) break;
@@ -505,6 +508,7 @@ function setCachedTrimmedThumb(src: string, entry: TrimmedThumbEntry): void {
       URL.revokeObjectURL(oldest.url);
     }
   }
+  return entry.url;
 }
 
 async function canvasToThumbEntry(
@@ -526,119 +530,137 @@ async function canvasToThumbEntry(
   }
 }
 
-async function trimImageDataUrl(src: string): Promise<string | null> {
-  const cached = getCachedTrimmedThumb(src);
+async function trimImageDataUrl(src: string, persistentKey: string): Promise<string | null> {
+  const cacheKey = persistentKey || src;
+  const cached = getCachedTrimmedThumb(cacheKey);
   if (cached) return cached;
 
-  // Check persistent Cache Storage first so previously trimmed My Book cards load instantly across sessions
-  if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
-    const persisted = await readPersistentThumbBlob('book', src);
-    if (persisted) {
-      const blobUrl = URL.createObjectURL(persisted);
-      setCachedTrimmedThumb(src, { url: blobUrl, isObjectUrl: true });
-      return blobUrl;
+  const existingFlight = inFlightTrimLoads.get(cacheKey);
+  if (existingFlight) return existingFlight;
+
+  const task = (async (): Promise<string | null> => {
+    // Check persistent Cache Storage using stable content key (not ephemeral blob: UUIDs)
+    if (persistentKey && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+      const persisted = await readPersistentThumbBlob('book', persistentKey);
+      if (persisted) {
+        const blobUrl = URL.createObjectURL(persisted);
+        return setCachedTrimmedThumb(cacheKey, { url: blobUrl, isObjectUrl: true });
+      }
     }
-  }
 
-  return new Promise((resolve) => {
-    const img = new Image();
-    img.decoding = 'async';
-    img.onload = () => {
-      void (async () => {
-        try {
-          if (typeof img.decode === 'function') {
-            await img.decode().catch(() => {});
-          }
-          const natW = img.naturalWidth;
-          const natH = img.naturalHeight;
-          if (!natW || !natH) {
-            resolve(null);
-            return;
-          }
-          // Downscale large PNGs (e.g. 1600px saved files) before pixel scanning so
-          // getImageData stays ~20x smaller and main-thread work stays under a few ms.
-          const scale = Math.min(1, MAX_TRIM_SCAN_DIM / Math.max(natW, natH));
-          const w = Math.max(1, Math.round(natW * scale));
-          const h = Math.max(1, Math.round(natH * scale));
-          const scanCanvas = document.createElement('canvas');
-          scanCanvas.width = w;
-          scanCanvas.height = h;
-          const scanCtx = scanCanvas.getContext('2d', { willReadFrequently: true });
-          if (!scanCtx) {
+    return new Promise<string | null>((resolve) => {
+      const img = new Image();
+      img.decoding = 'async';
+      img.onload = () => {
+        void (async () => {
+          try {
+            if (typeof img.decode === 'function') {
+              await img.decode().catch(() => {});
+            }
+            const natW = img.naturalWidth;
+            const natH = img.naturalHeight;
+            if (!natW || !natH) {
+              resolve(null);
+              return;
+            }
+            // Downscale large PNGs (e.g. 1600px saved files) before pixel scanning so
+            // getImageData stays ~20x smaller and main-thread work stays under a few ms.
+            const scale = Math.min(1, MAX_TRIM_SCAN_DIM / Math.max(natW, natH));
+            const w = Math.max(1, Math.round(natW * scale));
+            const h = Math.max(1, Math.round(natH * scale));
+            const scanCanvas = document.createElement('canvas');
+            scanCanvas.width = w;
+            scanCanvas.height = h;
+            const scanCtx = scanCanvas.getContext('2d', { willReadFrequently: true });
+            if (!scanCtx) {
+              resolve(src);
+              return;
+            }
+            scanCtx.fillStyle = '#FFFFFF';
+            scanCtx.fillRect(0, 0, w, h);
+            scanCtx.drawImage(img, 0, 0, w, h);
+            const pixels = scanCtx.getImageData(0, 0, w, h).data;
+            const rect = computeTrimmedArtworkRect(pixels, w, h);
+            let entry: TrimmedThumbEntry = { url: src, isObjectUrl: false };
+            let persistBlob: Blob | null = null;
+            if (rect) {
+              // Project the detected crop box onto the full-resolution source image so Retina iPad
+              // My Book cards stay sharp instead of cropping from the tiny 256px scan canvas.
+              const srcX = Math.max(0, Math.min(natW - 1, Math.round((rect.sx / w) * natW)));
+              const srcY = Math.max(0, Math.min(natH - 1, Math.round((rect.sy / h) * natH)));
+              const srcW = Math.max(1, Math.min(natW - srcX, Math.round((rect.sw / w) * natW)));
+              const srcH = Math.max(1, Math.min(natH - srcY, Math.round((rect.sh / h) * natH)));
+              const outScale = Math.min(1, MAX_BOOK_THUMB_DIM / Math.max(srcW, srcH));
+              const outW = Math.max(1, Math.round(srcW * outScale));
+              const outH = Math.max(1, Math.round(srcH * outScale));
+
+              const outCanvas = document.createElement('canvas');
+              outCanvas.width = outW;
+              outCanvas.height = outH;
+              const outCtx = outCanvas.getContext('2d', { alpha: false });
+              if (outCtx) {
+                outCtx.fillStyle = '#FFFFFF';
+                outCtx.fillRect(0, 0, outW, outH);
+                outCtx.imageSmoothingEnabled = true;
+                outCtx.imageSmoothingQuality = 'high';
+                outCtx.drawImage(img, srcX, srcY, srcW, srcH, 0, 0, outW, outH);
+                const res = await canvasToThumbEntry(outCanvas, src);
+                entry = res.entry;
+                persistBlob = res.blob;
+              }
+              outCanvas.width = 0;
+              outCanvas.height = 0;
+            } else if (Math.max(natW, natH) > MAX_BOOK_THUMB_DIM) {
+              // Even without cropping, cap large PNGs to a Retina-sharp 720px JPEG for fast GPU scrolling
+              const outScale = MAX_BOOK_THUMB_DIM / Math.max(natW, natH);
+              const outW = Math.max(1, Math.round(natW * outScale));
+              const outH = Math.max(1, Math.round(natH * outScale));
+              const outCanvas = document.createElement('canvas');
+              outCanvas.width = outW;
+              outCanvas.height = outH;
+              const outCtx = outCanvas.getContext('2d', { alpha: false });
+              if (outCtx) {
+                outCtx.fillStyle = '#FFFFFF';
+                outCtx.fillRect(0, 0, outW, outH);
+                outCtx.imageSmoothingEnabled = true;
+                outCtx.imageSmoothingQuality = 'high';
+                outCtx.drawImage(img, 0, 0, outW, outH);
+                const res = await canvasToThumbEntry(outCanvas, src);
+                entry = res.entry;
+                persistBlob = res.blob;
+              }
+              outCanvas.width = 0;
+              outCanvas.height = 0;
+            }
+            scanCanvas.width = 0;
+            scanCanvas.height = 0;
+            // Never cache an unowned external blob: URL under a stable content key;
+            // if pngStore later revokes it, returning it from cache would break <img>.
+            const isUnownedBlob = !entry.isObjectUrl && entry.url.startsWith('blob:');
+            const resolvedUrl = isUnownedBlob
+              ? entry.url
+              : setCachedTrimmedThumb(cacheKey, entry);
+            if (persistBlob && persistentKey) {
+              void writePersistentThumbBlob('book', persistentKey, persistBlob);
+            }
+            resolve(resolvedUrl);
+          } catch {
             resolve(src);
-            return;
           }
-          scanCtx.fillStyle = '#FFFFFF';
-          scanCtx.fillRect(0, 0, w, h);
-          scanCtx.drawImage(img, 0, 0, w, h);
-          const pixels = scanCtx.getImageData(0, 0, w, h).data;
-          const rect = computeTrimmedArtworkRect(pixels, w, h);
-          let entry: TrimmedThumbEntry = { url: src, isObjectUrl: false };
-          let persistBlob: Blob | null = null;
-          if (rect) {
-            // Project the detected crop box onto the full-resolution source image so Retina iPad
-            // My Book cards stay sharp instead of cropping from the tiny 256px scan canvas.
-            const srcX = Math.max(0, Math.min(natW - 1, Math.round((rect.sx / w) * natW)));
-            const srcY = Math.max(0, Math.min(natH - 1, Math.round((rect.sy / h) * natH)));
-            const srcW = Math.max(1, Math.min(natW - srcX, Math.round((rect.sw / w) * natW)));
-            const srcH = Math.max(1, Math.min(natH - srcY, Math.round((rect.sh / h) * natH)));
-            const outScale = Math.min(1, MAX_BOOK_THUMB_DIM / Math.max(srcW, srcH));
-            const outW = Math.max(1, Math.round(srcW * outScale));
-            const outH = Math.max(1, Math.round(srcH * outScale));
+        })();
+      };
+      img.onerror = () => resolve(null);
+      img.src = src;
+    });
+  })();
 
-            const outCanvas = document.createElement('canvas');
-            outCanvas.width = outW;
-            outCanvas.height = outH;
-            const outCtx = outCanvas.getContext('2d', { alpha: false });
-            if (outCtx) {
-              outCtx.fillStyle = '#FFFFFF';
-              outCtx.fillRect(0, 0, outW, outH);
-              outCtx.imageSmoothingEnabled = true;
-              outCtx.imageSmoothingQuality = 'high';
-              outCtx.drawImage(img, srcX, srcY, srcW, srcH, 0, 0, outW, outH);
-              const res = await canvasToThumbEntry(outCanvas, src);
-              entry = res.entry;
-              persistBlob = res.blob;
-            }
-            outCanvas.width = 0;
-            outCanvas.height = 0;
-          } else if (Math.max(natW, natH) > MAX_BOOK_THUMB_DIM) {
-            // Even without cropping, cap large PNGs to a Retina-sharp 720px JPEG for fast GPU scrolling
-            const outScale = MAX_BOOK_THUMB_DIM / Math.max(natW, natH);
-            const outW = Math.max(1, Math.round(natW * outScale));
-            const outH = Math.max(1, Math.round(natH * outScale));
-            const outCanvas = document.createElement('canvas');
-            outCanvas.width = outW;
-            outCanvas.height = outH;
-            const outCtx = outCanvas.getContext('2d', { alpha: false });
-            if (outCtx) {
-              outCtx.fillStyle = '#FFFFFF';
-              outCtx.fillRect(0, 0, outW, outH);
-              outCtx.imageSmoothingEnabled = true;
-              outCtx.imageSmoothingQuality = 'high';
-              outCtx.drawImage(img, 0, 0, outW, outH);
-              const res = await canvasToThumbEntry(outCanvas, src);
-              entry = res.entry;
-              persistBlob = res.blob;
-            }
-            outCanvas.width = 0;
-            outCanvas.height = 0;
-          }
-          scanCanvas.width = 0;
-          scanCanvas.height = 0;
-          setCachedTrimmedThumb(src, entry);
-          if (persistBlob) {
-            void writePersistentThumbBlob('book', src, persistBlob);
-          }
-          resolve(entry.url);
-        } catch {
-          resolve(src);
-        }
-      })();
-    };
-    img.onerror = () => resolve(null);
-    img.src = src;
+  inFlightTrimLoads.set(cacheKey, task);
+  void task.finally(() => {
+    if (inFlightTrimLoads.get(cacheKey) === task) {
+      inFlightTrimLoads.delete(cacheKey);
+    }
   });
+  return task;
 }
 
 export const SavedArtworkThumb: React.FC<{
@@ -664,13 +686,17 @@ export const SavedArtworkThumb: React.FC<{
     onAspectRatio,
   }) => {
     const holderRef = useRef<HTMLDivElement>(null);
+    const artworkRef = useRef(artwork);
+    artworkRef.current = artwork;
+    const artworkThumbKey = `${artwork.id}:${computeThumbnailKey(artwork)}`;
     const [generatedUrl, setGeneratedUrl] = useState<string | null>(null);
     const [brokenProvidedUrl, setBrokenProvidedUrl] = useState<string | null>(null);
     const activeProvidedUrl =
       thumbnailDataUrl && thumbnailDataUrl !== brokenProvidedUrl ? thumbnailDataUrl : undefined;
     const rawSourceUrl = activeProvidedUrl ?? generatedUrl;
+    const trimCacheKey = rawSourceUrl ? artworkThumbKey : '';
     const cachedTrimmed =
-      trimWhitespace && rawSourceUrl ? getCachedTrimmedThumb(rawSourceUrl) : null;
+      trimWhitespace && trimCacheKey ? getCachedTrimmedThumb(trimCacheKey) : null;
     const [trimmedUrl, setTrimmedUrl] = useState<string | null>(() => cachedTrimmed);
     const [failed, setFailed] = useState(false);
     const [imgLoaded, setImgLoaded] = useState<boolean>(() => Boolean(cachedTrimmed));
@@ -678,8 +704,16 @@ export const SavedArtworkThumb: React.FC<{
     const displayUrl = trimWhitespace ? trimmedUrl : rawSourceUrl;
 
     useEffect(() => {
-      if (trimWhitespace && rawSourceUrl) {
-        const hit = getCachedTrimmedThumb(rawSourceUrl);
+      setGeneratedUrl(null);
+      setFailed(false);
+    }, [artwork.id, artworkThumbKey]);
+
+    useEffect(() => {
+      if (rawSourceUrl) {
+        setFailed(false);
+      }
+      if (trimWhitespace && trimCacheKey) {
+        const hit = getCachedTrimmedThumb(trimCacheKey);
         if (hit) {
           setTrimmedUrl(hit);
           setImgLoaded(true);
@@ -688,11 +722,11 @@ export const SavedArtworkThumb: React.FC<{
       }
       setTrimmedUrl(null);
       setImgLoaded(false);
-    }, [trimWhitespace, rawSourceUrl]);
+    }, [trimWhitespace, trimCacheKey, rawSourceUrl]);
 
     useEffect(() => {
       // Already ready from cache (or untrimmed image already available)
-      if (rawSourceUrl && (!trimWhitespace || getCachedTrimmedThumb(rawSourceUrl))) {
+      if (rawSourceUrl && (!trimWhitespace || getCachedTrimmedThumb(trimCacheKey))) {
         return;
       }
       const el = holderRef.current;
@@ -701,12 +735,12 @@ export const SavedArtworkThumb: React.FC<{
       let cancelled = false;
       let done = false;
       let activeAbort: AbortController | null = null;
-      const jobKey = `saved:${artwork.id}:${rawSourceUrl ?? 'render'}`;
+      const jobKey = `saved:${artwork.id}:${artworkThumbKey}:${rawSourceUrl ? 'trim' : 'render'}`;
 
       const enqueueWork = (priority: ThumbPriority) => {
         if (cancelled || done) return;
         if (rawSourceUrl && trimWhitespace) {
-          const hit = getCachedTrimmedThumb(rawSourceUrl);
+          const hit = getCachedTrimmedThumb(trimCacheKey);
           if (hit) {
             done = true;
             setTrimmedUrl(hit);
@@ -718,7 +752,7 @@ export const SavedArtworkThumb: React.FC<{
             priority,
             run: async () => {
               if (cancelled || done) return;
-              const result = await trimImageDataUrl(rawSourceUrl);
+              const result = await trimImageDataUrl(rawSourceUrl, artworkThumbKey);
               if (cancelled) return;
               if (result === null && activeProvidedUrl && rawSourceUrl === activeProvidedUrl) {
                 // Provided preview URL failed to load -> fall back to stroke replay
@@ -739,29 +773,29 @@ export const SavedArtworkThumb: React.FC<{
           priority,
           run: async () => {
             if (cancelled || done) return;
+            const currentArtwork = artworkRef.current;
             const abortController = new AbortController();
             activeAbort = abortController;
             try {
-              const sheet = getSheetById(artwork.sheetId) ?? sheetLookup.get(artwork.sheetId);
-              const isBlank = !artwork.customSheetSvg && isBlankSheetId(artwork.sheetId);
-              const cacheKey = artwork.customSheetSvg
-                ? `custom:${artwork.id}:${artwork.customSheetSvg.length}`
-                : `sheet:${artwork.sheetId}`;
-              const lineArt = await prepareLineArt(cacheKey, {
-                svgUrl: artwork.customSheetSvg ? undefined : sheet?.svgUrl,
-                inlineSvg: artwork.customSheetSvg || undefined,
-                blank: isBlank,
+              const sheet =
+                getSheetById(currentArtwork.sheetId) ?? sheetLookup.get(currentArtwork.sheetId);
+              const spec = resolveLineArtCacheSpec({
+                sheetId: currentArtwork.sheetId,
+                customSheetSvg: currentArtwork.customSheetSvg,
+                sheetSvgUrl: sheet?.svgUrl,
+                sheetInlineSvg: sheet?.inlineSvg,
                 cropPreset: sheet?.cropPreset,
               });
+              const lineArt = await prepareLineArt(spec.cacheKey, spec.source);
               if (cancelled) return;
               const thumbCanvas = await renderArtworkPreviewCanvasAsync(
                 lineArt,
-                artwork.operations,
-                artwork.cursor,
+                currentArtwork.operations,
+                currentArtwork.cursor,
                 MAX_BOOK_THUMB_DIM,
-                artwork.traceMode,
+                currentArtwork.traceMode,
                 {
-                  maskKey: cacheKey,
+                  maskKey: spec.cacheKey,
                   signal: abortController.signal,
                 },
               );
@@ -777,7 +811,7 @@ export const SavedArtworkThumb: React.FC<{
               thumbCanvas.height = 0;
               done = true;
               setGeneratedUrl(dataUrl);
-              onCacheThumbnail(artwork.id, computeThumbnailKey(artwork), dataUrl);
+              onCacheThumbnail(currentArtwork.id, computeThumbnailKey(currentArtwork), dataUrl);
             } catch {
               if (!cancelled) {
                 done = true;
@@ -811,7 +845,11 @@ export const SavedArtworkThumb: React.FC<{
         unobserve();
       };
     }, [
-      artwork,
+      artwork.id,
+      artwork.sheetId,
+      artwork.customSheetSvg,
+      artworkThumbKey,
+      trimCacheKey,
       rawSourceUrl,
       activeProvidedUrl,
       trimWhitespace,

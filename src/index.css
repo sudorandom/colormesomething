@@ -408,6 +408,32 @@ button:disabled {
   padding-top: 9px;
 }
 
+.canvas-info-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 9px;
+  background: var(--control-fill);
+  color: var(--ink-muted);
+  font-size: 0.74rem;
+  font-weight: 600;
+  transition: background 0.14s ease, color 0.14s ease, opacity 0.14s ease;
+}
+
+.canvas-info-action-btn:hover:not(:disabled) {
+  background: var(--control-fill-hover);
+  color: var(--ink);
+}
+
+.canvas-info-action-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
 .canvas-info-header {
   display: flex;
   align-items: center;

@@ -17,11 +17,14 @@ import { getAppVersion } from './appVersion';
 import { isValidHex, normalizeHex } from './color';
 import { embedArtworkInPng, extractArtworkFromPng } from './pngArtwork';
 import {
+  bumpArtworkDeleteEpoch,
   deleteStoredPngById,
+  getArtworkDeleteEpoch,
   listStoredPngArtworks,
   readStoredPngArtworkByIdFast,
   readStoredPngById,
   scheduleLegacyPngMigration,
+  withArtworkPngLock,
   writeStoredPngArtwork,
   type StoredPngArtwork,
 } from './pngStore';
@@ -589,15 +592,42 @@ export async function clearJournalIfSynced(syncedArtwork: SavedArtwork): Promise
  * to app-specific storage and clears the temporary IndexedDB stroke journal if no newer
  * strokes arrived while the PNG was being written.
  */
+async function deleteJournalEntryUnconditionally(id: string): Promise<void> {
+  if (typeof indexedDB === 'undefined' || !id) return;
+  const db = await openDb();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(STORE_NAME, 'readwrite');
+    tx.objectStore(STORE_NAME).delete(id);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error ?? new Error('Failed to clear journal entry'));
+  });
+  db.close();
+}
+
 export async function saveArtworkPngFile(
   artwork: SavedArtwork,
   pngBytes: Uint8Array,
+  options?: {
+    targetFilename?: string;
+    artworkIdOverride?: string;
+    forceClearJournal?: boolean;
+  },
 ): Promise<StoredPngArtwork> {
-  const stored = await writeStoredPngArtwork(artwork, pngBytes);
-  await clearJournalIfSynced(artwork).catch(() => {
-    // Journal cleanup is best-effort; newer writes remain preserved
+  const lockId = options?.artworkIdOverride || artwork.id;
+  return withArtworkPngLock(lockId, async () => {
+    const stored = await writeStoredPngArtwork(artwork, pngBytes, {
+      targetFilename: options?.targetFilename,
+      artworkIdOverride: options?.artworkIdOverride,
+    });
+    if (options?.forceClearJournal) {
+      await deleteJournalEntryUnconditionally(lockId).catch(() => {});
+    } else {
+      await clearJournalIfSynced(artwork).catch(() => {
+        // Journal cleanup is best-effort; newer writes remain preserved
+      });
+    }
+    return stored;
   });
-  return stored;
 }
 
 /**
@@ -718,28 +748,33 @@ export async function renameStoredArtwork(
   }
 
   try {
-    const stored = await readStoredPngById(id);
-    if (stored) {
+    await withArtworkPngLock(id, async () => {
+      const stored = await readStoredPngById(id);
+      if (!stored) return;
       const existingArt = await extractArtworkFromPng(stored.bytes);
-      if (existingArt) {
-        const nextTitle = normalizeArtworkTitle(
-          rawTitle,
-          fallbackTitle ?? (existingArt.sheetTitle || 'Blank Page'),
+      if (!existingArt) return;
+      const nextTitle = normalizeArtworkTitle(
+        rawTitle,
+        fallbackTitle ?? (existingArt.sheetTitle || 'Blank Page'),
+      );
+      const renamed =
+        updatedArtwork ??
+        stampArtworkWrite(
+          create(SavedArtworkSchema, {
+            ...existingArt,
+            id,
+            sheetTitle: nextTitle,
+            updatedAtMs: nowMs,
+          }),
         );
-        const renamed =
-          updatedArtwork ??
-          stampArtworkWrite(
-            create(SavedArtworkSchema, {
-              ...existingArt,
-              sheetTitle: nextTitle,
-              updatedAtMs: nowMs,
-            }),
-          );
-        const patched = await embedArtworkInPng(stored.bytes, renamed);
-        await saveArtworkPngFile(renamed, patched);
-        updatedArtwork = renamed;
-      }
-    }
+      const patched = await embedArtworkInPng(stored.bytes, renamed);
+      await writeStoredPngArtwork(renamed, patched, {
+        targetFilename: stored.filename,
+        artworkIdOverride: id,
+      });
+      await clearJournalIfSynced(renamed).catch(() => {});
+      updatedArtwork = renamed;
+    });
   } catch {
     // Keep journal update intact if PNG rewrite fails
   }
@@ -789,19 +824,24 @@ export async function backfillArtworkBaseSvg(id: string, baseSvg: string): Promi
     db.close();
   }
 
+  const startDeleteEpoch = getArtworkDeleteEpoch(id);
   try {
-    const stored = await readStoredPngById(id);
-    if (stored) {
+    await withArtworkPngLock(id, async () => {
+      if (getArtworkDeleteEpoch(id) !== startDeleteEpoch) return;
+      const stored = await readStoredPngById(id);
+      if (!stored) return;
       const existingArt = await extractArtworkFromPng(stored.bytes);
-      if (existingArt && needsBaseSvgBackfill(existingArt)) {
-        const withBase = withEmbeddedBaseSvg(existingArt, baseSvg);
-        if (withBase !== existingArt) {
-          const patched = await embedArtworkInPng(stored.bytes, withBase);
-          await writeStoredPngArtwork(withBase, patched);
-          updated = true;
-        }
-      }
-    }
+      if (!existingArt || !needsBaseSvgBackfill(existingArt)) return;
+      const withBase = withEmbeddedBaseSvg(existingArt, baseSvg);
+      if (withBase === existingArt) return;
+      const patched = await embedArtworkInPng(stored.bytes, withBase);
+      if (getArtworkDeleteEpoch(id) !== startDeleteEpoch) return;
+      await writeStoredPngArtwork(withBase, patched, {
+        targetFilename: stored.filename,
+        artworkIdOverride: id,
+      });
+      updated = true;
+    });
   } catch {
     // Ignore background PNG backfill errors gracefully
   }
@@ -905,17 +945,29 @@ export async function loadArtworkFast(id: string): Promise<SavedArtwork | null> 
 }
 
 export async function loadArtwork(id: string): Promise<SavedArtwork | null> {
-  const fast = await loadArtworkFast(id);
-  if (fast) return fast;
+  if (!id) return null;
+  const [journalArt, fastPngArt] = await Promise.all([
+    loadJournalArtworkById(id),
+    readStoredPngArtworkByIdFast(id).catch(() => null),
+  ]);
+  if (fastPngArt) {
+    if (journalArt) {
+      return isJournalNewerThanPng(journalArt, fastPngArt) ? journalArt : fastPngArt;
+    }
+    return fastPngArt;
+  }
 
-  let pngArt: SavedArtwork | null = null;
+  let scannedPngArt: SavedArtwork | null = null;
   try {
     const pngs = await listStoredPngArtworks();
-    pngArt = pngs.find((item) => item.artwork.id === id)?.artwork ?? null;
+    scannedPngArt = pngs.find((item) => item.artwork.id === id)?.artwork ?? null;
   } catch {
-    pngArt = null;
+    scannedPngArt = null;
   }
-  return pngArt;
+  if (journalArt && scannedPngArt) {
+    return isJournalNewerThanPng(journalArt, scannedPngArt) ? journalArt : scannedPngArt;
+  }
+  return journalArt ?? scannedPngArt;
 }
 
 export async function listPendingJournalArtworks(): Promise<SavedArtworkListItem[]> {
@@ -932,19 +984,22 @@ export async function listArtworks(): Promise<SavedArtworkListItem[]> {
 }
 
 export async function deleteArtwork(id: string): Promise<void> {
-  await deleteStoredPngById(id).catch(() => {
-    // Continue cleaning up any journal entry
+  bumpArtworkDeleteEpoch(id);
+  await withArtworkPngLock(id, async () => {
+    await deleteStoredPngById(id).catch(() => {
+      // Continue cleaning up any journal entry
+    });
+    void deletePaintSnapshot(id);
+    if (typeof indexedDB === 'undefined') return;
+    const db = await openDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      tx.objectStore(STORE_NAME).delete(id);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error ?? new Error('Failed to delete artwork'));
+    });
+    db.close();
   });
-  void deletePaintSnapshot(id);
-  if (typeof indexedDB === 'undefined') return;
-  const db = await openDb();
-  await new Promise<void>((resolve, reject) => {
-    const tx = db.transaction(STORE_NAME, 'readwrite');
-    tx.objectStore(STORE_NAME).delete(id);
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error ?? new Error('Failed to delete artwork'));
-  });
-  db.close();
 }
 
 export function countArtworkOps(artwork: SavedArtwork): { strokes: number; fills: number } {

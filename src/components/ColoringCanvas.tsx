@@ -47,13 +47,15 @@ import {
   getAdjustedTraceGuideCanvas,
   getCachedLineArt,
   prepareLineArt,
+  resolveLineArtCacheSpec,
   type PreparedLineArt,
 } from '../lib/lineArt';
 import {
   canvasToPngBlob,
+  computeLineArtSourceFingerprint,
   computePaintSnapshotFingerprint,
   decodePngBlobToDrawable,
-  fnv1a32,
+  deletePaintSnapshot,
   readPaintSnapshot,
   writePaintSnapshot,
 } from '../lib/renderCache';
@@ -88,7 +90,7 @@ import {
   type QuickShapeKind,
   type RecognizedQuickShape,
 } from '../lib/quickShape';
-import { getSheetById, isBlankSheetId, type CardCropPreset } from '../types/sheets';
+import { type CardCropPreset } from '../types/sheets';
 
 export interface ColoringCanvasHandle {
   exportPngDataUrl: (options?: { hideTraceGuide?: boolean }) => string | null;
@@ -105,6 +107,7 @@ export interface ColoringCanvasHandle {
   startReplay: () => void;
   stopReplay: () => void;
   resetView: () => void;
+  regenerateFromScratch: () => void;
 }
 
 interface ColoringCanvasProps {
@@ -236,6 +239,8 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
     );
 
     const engineRef = useRef<ArtworkEngine | null>(null);
+    const engineIdRef = useRef(0);
+    const nextEngineIdRef = useRef(0);
     const [loadedLineArt, setLoadedLineArt] = useState<{
       key: string;
       art: PreparedLineArt;
@@ -313,14 +318,19 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       );
     }, []);
 
-    // Keep cache keys stable even after background base-SVG backfill populates `artwork.customSheetSvg`
-    // for built-in catalog sheets, and content-address true custom SVGs across drawings.
-    const isKnownCatalogSheet = Boolean(sheetSvgUrl && getSheetById(artwork.sheetId));
-    const useCatalogSheetSource = isKnownCatalogSheet && Boolean(sheetSvgUrl);
-    const sheetCacheKey =
-      artwork.customSheetSvg && !useCatalogSheetSource
-        ? `custom:${fnv1a32(artwork.customSheetSvg)}:${artwork.customSheetSvg.length}`
-        : `sheet:${artwork.sheetId}`;
+    // Keep cache keys unified across canvas, gallery, and export, and stable even after background
+    // base-SVG backfill populates `artwork.customSheetSvg` for built-in catalog sheets.
+    const lineArtSpec = resolveLineArtCacheSpec({
+      sheetId: artwork.sheetId,
+      customSheetSvg: artwork.customSheetSvg,
+      sheetSvgUrl,
+      cropPreset: sheetCropPreset,
+    });
+    const sheetCacheKey = lineArtSpec.cacheKey;
+    const isBlankPage = lineArtSpec.isBlankPage;
+    const lineArtSourceFingerprint = computeLineArtSourceFingerprint(lineArtSpec.source);
+    const lineArtSourceRef = useRef(lineArtSpec.source);
+    lineArtSourceRef.current = lineArtSpec.source;
     const snapshotSheetKey = artwork.sheetId
       ? `sheet:${artwork.sheetId}`
       : sheetCacheKey;
@@ -478,7 +488,6 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
     const eyedropperPointerRef = useRef<number | null>(null);
     const penSeenRef = useRef(false);
 
-    const isBlankPage = !artwork.customSheetSvg && isBlankSheetId(artwork.sheetId);
     const isTraceMode = traceMode && !isBlankPage;
     const isPaintOverLines = !isTraceMode && !isBlankPage && paintOverLines;
     const effectiveGuideOpacity = guideVisible ? guideOpacity : 0;
@@ -501,14 +510,19 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       commitLiveView({ x, y, scale, rotation: 0 });
     }, [commitLiveView]);
 
-    // Load & rasterize line art when the underlying sheet changes (avoid reloading on fresh copy of same sheet)
+    // Load & rasterize line art when the underlying sheet changes (avoid reloading or resetting
+    // pan/zoom when background base-SVG backfill populates `artwork.customSheetSvg` on catalog sheets)
     useEffect(() => {
       let cancelled = false;
       setLoadError(null);
 
-      const cached = getCachedLineArt(sheetCacheKey);
+      const cached = getCachedLineArt(sheetCacheKey, lineArtSourceFingerprint);
       if (cached) {
-        setLoadedLineArt({ key: sheetCacheKey, art: cached });
+        setLoadedLineArt((prev) =>
+          prev && prev.key === sheetCacheKey && prev.art === cached
+            ? prev
+            : { key: sheetCacheKey, art: cached },
+        );
         setLoading(false);
         requestAnimationFrame(() => fitToStage(cached));
         return;
@@ -517,13 +531,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       setLoading(true);
       engineRef.current = null;
 
-      prepareLineArt(sheetCacheKey, {
-        svgUrl: useCatalogSheetSource ? sheetSvgUrl : artwork.customSheetSvg ? undefined : sheetSvgUrl,
-        inlineSvg: useCatalogSheetSource ? undefined : artwork.customSheetSvg || undefined,
-        fallbackInlineSvg: useCatalogSheetSource ? artwork.customSheetSvg || undefined : undefined,
-        blank: isBlankPage,
-        cropPreset: sheetCropPreset,
-      })
+      prepareLineArt(sheetCacheKey, lineArtSourceRef.current)
         .then((prepared) => {
           if (cancelled) return;
           setLoadedLineArt({ key: sheetCacheKey, art: prepared });
@@ -541,16 +549,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       return () => {
         cancelled = true;
       };
-    }, [
-      sheetCacheKey,
-      useCatalogSheetSource,
-      artwork.customSheetSvg,
-      sheetSvgUrl,
-      sheetCropPreset,
-      isBlankPage,
-      fitToStage,
-      loadRetryCount,
-    ]);
+    }, [sheetCacheKey, lineArtSourceFingerprint, fitToStage, loadRetryCount]);
 
     useEffect(() => {
       if (!loading) {
@@ -570,8 +569,10 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       if (!paintEl || !scratchEl || !overPaintEl) return;
 
       const engine = new ArtworkEngine(lineArt, paintEl, scratchEl, overPaintEl);
+      const nextEngineId = ++nextEngineIdRef.current;
       engineRef.current = engine;
-      setEngineVersion((v) => v + 1);
+      engineIdRef.current = nextEngineId;
+      setEngineVersion(nextEngineId);
       return () => {
         flushPendingPaintSnapshot();
         clearPaintSnapshotTimer();
@@ -581,6 +582,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         engine.dispose();
         if (engineRef.current === engine) {
           engineRef.current = null;
+          engineIdRef.current = 0;
         }
       };
     }, [
@@ -676,6 +678,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
     // Replay operations whenever artwork ops or cursor changes (no-op when live stroke already committed)
     const lastArtworkIdRef = useRef<string>('');
     const lastOpsRef = useRef(artwork.operations);
+    const lastCursorRef = useRef(0);
     const activeRenderSignatureRef = useRef<string>('');
 
     const runCanvasRender = useCallback(
@@ -796,7 +799,8 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           operations,
           cursor,
         });
-        if (lastSavedPaintFingerprintRef.current === fingerprint) return;
+        const savedSnapshotKey = `${artworkId}|${fingerprint}`;
+        if (lastSavedPaintFingerprintRef.current === savedSnapshotKey) return;
 
         const runSave = () => {
           paintSnapshotTimerRef.current = null;
@@ -808,17 +812,18 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
             return;
           }
           if (engine.renderedCount !== cursor) return;
-          if (lastSavedPaintFingerprintRef.current === fingerprint) return;
+          if (lastSavedPaintFingerprintRef.current === savedSnapshotKey) return;
 
-          // Mark fingerprint optimistically so duplicate flushes do not re-encode the same frame,
-          // and always finish writing once `canvasToPngBlob` has captured the canvas pixels.
-          lastSavedPaintFingerprintRef.current = fingerprint;
+          // Mark optimistically so duplicate flushes do not re-encode the same frame,
+          // and require overPaint PNG encoding to succeed whenever overPaint is present.
+          const expectsOverPaint = engine.hasOverPaint;
+          lastSavedPaintFingerprintRef.current = savedSnapshotKey;
           void Promise.all([
             canvasToPngBlob(engine.paintCanvas),
-            engine.hasOverPaint ? canvasToPngBlob(engine.overPaintCanvas) : Promise.resolve(null),
+            expectsOverPaint ? canvasToPngBlob(engine.overPaintCanvas) : Promise.resolve(null),
           ]).then(([pngBlob, overPngBlob]) => {
-            if (!pngBlob) {
-              if (lastSavedPaintFingerprintRef.current === fingerprint) {
+            if (!pngBlob || (expectsOverPaint && !overPngBlob)) {
+              if (lastSavedPaintFingerprintRef.current === savedSnapshotKey) {
                 lastSavedPaintFingerprintRef.current = '';
               }
               return;
@@ -881,15 +886,29 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       const switchedArtwork = lastArtworkIdRef.current !== artwork.id;
       const artworkChanged = switchedArtwork;
       const clampedCursor = Math.max(0, Math.min(artwork.cursor, artwork.operations.length));
+      let firstDiffIdx = -1;
+      if (!switchedArtwork) {
+        const prevOps = lastOpsRef.current;
+        const commonLen = Math.min(clampedCursor, prevOps.length);
+        for (let i = 0; i < commonLen; i++) {
+          if (artwork.operations[i]?.id !== prevOps[i]?.id) {
+            firstDiffIdx = i;
+            break;
+          }
+        }
+      }
+      const renderedPrefixDiverged =
+        firstDiffIdx !== -1 && firstDiffIdx < Math.min(lastCursorRef.current, engine.renderedCount);
       const opsTruncatedOrReplaced =
         artworkChanged ||
-        artwork.operations.length < lastOpsRef.current.length ||
-        (clampedCursor > 0 &&
-          artwork.operations[clampedCursor - 1]?.id !== lastOpsRef.current[clampedCursor - 1]?.id);
+        firstDiffIdx !== -1 ||
+        artwork.operations.length < lastOpsRef.current.length;
 
       const firstOpId = clampedCursor > 0 ? (artwork.operations[0]?.id ?? '') : '';
       const lastOpId = clampedCursor > 0 ? (artwork.operations[clampedCursor - 1]?.id ?? '') : '';
-      const renderSignature = `${engineVersion}:${artwork.id}:${clampedCursor}:${firstOpId}:${lastOpId}`;
+      // Key renderSignature on the synchronous engineIdRef (not lagging React state `engineVersion`)
+      // so the queued `setEngineVersion` re-render never mismatches and aborts in-flight snapshot hydration.
+      const renderSignature = `${engineIdRef.current}:${artwork.id}:${clampedCursor}:${firstOpId}:${lastOpId}`;
 
       // Skip redundant render restarts when only non-canvas metadata (e.g. toolState) changed,
       // including while a fast IndexedDB snapshot hydration is already in flight.
@@ -902,6 +921,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           (!renderActiveRef.current && engine.renderedCount === clampedCursor))
       ) {
         lastOpsRef.current = artwork.operations;
+        lastCursorRef.current = clampedCursor;
         return;
       }
 
@@ -917,19 +937,27 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         requestAnimationFrame(() => fitToStage(lineArt));
       }
 
-      if (opsTruncatedOrReplaced) {
+      if (renderedPrefixDiverged) {
+        engine.invalidateRenderedPrefixFrom(firstDiffIdx);
+      } else if (opsTruncatedOrReplaced) {
         engine.invalidateCheckpointsFrom(Math.max(0, clampedCursor));
       }
 
       lastArtworkIdRef.current = artwork.id;
       lastOpsRef.current = artwork.operations;
+      lastCursorRef.current = clampedCursor;
       activeRenderSignatureRef.current = renderSignature;
 
-      // Fast path on artwork open: hydrate paintCanvas directly from in-memory / IndexedDB lossless
-      // snapshot so saved drawings with hundreds of strokes/fills open in ~10ms instead of replaying op 0..N.
-      if (switchedArtwork && clampedCursor > 0) {
+      // Fast path on artwork open (or whenever an engine starts empty at renderedCount === 0):
+      // hydrate paintCanvas directly from in-memory / IndexedDB lossless snapshot so saved drawings
+      // with thousands of strokes/fills open in ~10ms instead of replaying op 0..N.
+      const needsSnapshotHydration =
+        clampedCursor > 0 &&
+        (switchedArtwork ||
+          (engine.renderedCount === 0 && !hydratingSnapshotRef.current && !renderJobRef.current));
+      if (needsSnapshotHydration) {
         cancelPendingRender();
-        engine.paintCtx.clearRect(0, 0, lineArt.width, lineArt.height);
+        engine.clear();
         const token = ++paintHydrationTokenRef.current;
         const snapshotFingerprint = computePaintSnapshotFingerprint({
           sheetKey: snapshotSheetKey,
@@ -974,7 +1002,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
                     artwork.operations,
                     decodedOver?.source ?? null,
                   );
-                  lastSavedPaintFingerprintRef.current = snapshotFingerprint;
+                  lastSavedPaintFingerprintRef.current = `${artwork.id}|${snapshotFingerprint}`;
                   hydrated = true;
                 } finally {
                   decoded.close();
@@ -1330,7 +1358,12 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         onReplayStateChange(false);
         const engine = engineRef.current;
         if (engine) {
-          void runCanvasRender(engine, artwork.operations, targetStep, {
+          const clampedTarget = Math.max(0, Math.min(targetStep, artwork.operations.length));
+          const firstOpId = clampedTarget > 0 ? (artwork.operations[0]?.id ?? '') : '';
+          const lastOpId = clampedTarget > 0 ? (artwork.operations[clampedTarget - 1]?.id ?? '') : '';
+          activeRenderSignatureRef.current = `${engineIdRef.current}:${artwork.id}:${clampedTarget}:${firstOpId}:${lastOpId}`;
+          lastCursorRef.current = clampedTarget;
+          void runCanvasRender(engine, artwork.operations, clampedTarget, {
             forceFull: false,
             label: 'Restoring step...',
           });
@@ -1338,6 +1371,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         onRestoreCursor?.(targetStep);
       },
       [
+        artwork.id,
         artwork.operations,
         clearReplayTimer,
         cancelPendingRender,
@@ -1561,6 +1595,51 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         resetView: () => {
           if (lineArt) fitToStage(lineArt);
         },
+        regenerateFromScratch: () => {
+          const engine = engineRef.current;
+          if (!engine || !lineArt || loading) return;
+          if (replayActiveRef.current) {
+            clearReplayTimer();
+            setReplayProgress((prev) => ({ ...prev, active: false, playing: false }));
+            setReplayFrames([]);
+            onReplayStateChange(false);
+          }
+          clearPaintSnapshotTimer();
+          cancelPendingRender(true);
+          lastSavedPaintFingerprintRef.current = '';
+          const deletePromise = deletePaintSnapshot(artwork.id);
+          engine.invalidateCheckpointsFrom(0);
+          engine.clear();
+
+          const clampedCursor = Math.max(0, Math.min(artwork.cursor, artwork.operations.length));
+          const firstOpId = clampedCursor > 0 ? (artwork.operations[0]?.id ?? '') : '';
+          const lastOpId = clampedCursor > 0 ? (artwork.operations[clampedCursor - 1]?.id ?? '') : '';
+          const renderSignature = `${engineIdRef.current}:${artwork.id}:${clampedCursor}:${firstOpId}:${lastOpId}`;
+          activeRenderSignatureRef.current = renderSignature;
+
+          if (clampedCursor === 0) return;
+
+          void runCanvasRender(engine, artwork.operations, clampedCursor, {
+            forceFull: true,
+            label: 'Re-rendering from scratch...',
+          }).then(async (completed) => {
+            await deletePromise;
+            if (
+              completed &&
+              engineRef.current === engine &&
+              activeRenderSignatureRef.current === renderSignature
+            ) {
+              schedulePaintSnapshotSave(
+                engine,
+                artwork.id,
+                snapshotSheetKey,
+                artwork.operations,
+                clampedCursor,
+                0,
+              );
+            }
+          });
+        },
       }),
       [
         artwork.id,
@@ -1576,6 +1655,13 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         stopReplay,
         lineArt,
         fitToStage,
+        clearReplayTimer,
+        onReplayStateChange,
+        clearPaintSnapshotTimer,
+        cancelPendingRender,
+        runCanvasRender,
+        schedulePaintSnapshotSave,
+        snapshotSheetKey,
       ],
     );
 
