@@ -152,6 +152,179 @@ function hueDistanceDegrees(h1: number, h2: number): number {
   return Math.min(d, 360 - d);
 }
 
+function parseTransformScale(attrs: string): number {
+  const transformAttr = attrs.match(/\btransform\s*=\s*["']([^"']+)["']/i)?.[1];
+  if (!transformAttr) return 1;
+  let scale = 1;
+  const fnRe = /\b(matrix|scale)\s*\(([^)]+)\)/gi;
+  let m: RegExpExecArray | null;
+  while ((m = fnRe.exec(transformAttr)) !== null) {
+    const fn = m[1].toLowerCase();
+    const nums = m[2]
+      .trim()
+      .split(/[\s,]+/)
+      .map(Number)
+      .filter(Number.isFinite);
+    if (fn === 'matrix' && nums.length >= 4) {
+      const sx = Math.hypot(nums[0], nums[1]);
+      const sy = Math.hypot(nums[2], nums[3]);
+      const s = (sx + sy) * 0.5;
+      if (s > 1e-4) scale *= s;
+    } else if (fn === 'scale' && nums.length >= 1) {
+      const sx = Math.abs(nums[0]);
+      const sy = nums.length >= 2 ? Math.abs(nums[1]) : sx;
+      const s = (sx + sy) * 0.5;
+      if (s > 1e-4) scale *= s;
+    }
+  }
+  return scale;
+}
+
+function measureSvgPathGeometry(
+  attrs: string,
+  scale = 1,
+): { area: number; perim: number; thickness: number; slenderness: number } | null {
+  const d = attrs.match(/\bd\s*=\s*["']([^"']+)["']/i)?.[1];
+  if (!d) return null;
+  const tokens = d.match(/[a-zA-Z]|-?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/g);
+  if (!tokens || tokens.length < 3) return null;
+
+  let i = 0;
+  let cmd = '';
+  let cx = 0;
+  let cy = 0;
+  let sx = 0;
+  let sy = 0;
+  const subpaths: Array<Array<[number, number]>> = [];
+  let cur: Array<[number, number]> = [];
+  const push = (x: number, y: number) => {
+    if (Number.isFinite(x) && Number.isFinite(y)) cur.push([x, y]);
+  };
+  const finish = () => {
+    if (cur.length >= 3) subpaths.push(cur);
+    cur = [];
+  };
+  const readNum = (): number => (i < tokens.length ? parseFloat(tokens[i++]) : NaN);
+
+  while (i < tokens.length) {
+    if (/^[a-zA-Z]$/.test(tokens[i])) {
+      cmd = tokens[i++];
+      if (cmd === 'z' || cmd === 'Z') {
+        push(sx, sy);
+        finish();
+        cx = sx;
+        cy = sy;
+      }
+      continue;
+    }
+    if (cmd === 'M' || cmd === 'm') {
+      finish();
+      const x = readNum();
+      const y = readNum();
+      cx = cmd === 'm' ? cx + x : x;
+      cy = cmd === 'm' ? cy + y : y;
+      sx = cx;
+      sy = cy;
+      push(cx, cy);
+      cmd = cmd === 'm' ? 'l' : 'L';
+    } else if (cmd === 'L' || cmd === 'l') {
+      const x = readNum();
+      const y = readNum();
+      cx = cmd === 'l' ? cx + x : x;
+      cy = cmd === 'l' ? cy + y : y;
+      push(cx, cy);
+    } else if (cmd === 'H' || cmd === 'h') {
+      const x = readNum();
+      cx = cmd === 'h' ? cx + x : x;
+      push(cx, cy);
+    } else if (cmd === 'V' || cmd === 'v') {
+      const y = readNum();
+      cy = cmd === 'v' ? cy + y : y;
+      push(cx, cy);
+    } else if (cmd === 'C' || cmd === 'c') {
+      const x1 = readNum();
+      const y1 = readNum();
+      const x2 = readNum();
+      const y2 = readNum();
+      const x = readNum();
+      const y = readNum();
+      const ax1 = cmd === 'c' ? cx + x1 : x1;
+      const ay1 = cmd === 'c' ? cy + y1 : y1;
+      const ax2 = cmd === 'c' ? cx + x2 : x2;
+      const ay2 = cmd === 'c' ? cy + y2 : y2;
+      const ax = cmd === 'c' ? cx + x : x;
+      const ay = cmd === 'c' ? cy + y : y;
+      for (const t of [0.33, 0.67, 1]) {
+        const mt = 1 - t;
+        push(
+          mt * mt * mt * cx + 3 * mt * mt * t * ax1 + 3 * mt * t * t * ax2 + t * t * t * ax,
+          mt * mt * mt * cy + 3 * mt * mt * t * ay1 + 3 * mt * t * t * ay2 + t * t * t * ay,
+        );
+      }
+      cx = ax;
+      cy = ay;
+    } else if (cmd === 'S' || cmd === 's' || cmd === 'Q' || cmd === 'q') {
+      const x1 = readNum();
+      const y1 = readNum();
+      const x = readNum();
+      const y = readNum();
+      const ax = cmd === 's' || cmd === 'q' ? cx + x : x;
+      const ay = cmd === 's' || cmd === 'q' ? cy + y : y;
+      void x1;
+      void y1;
+      push((cx + ax) * 0.5, (cy + ay) * 0.5);
+      push(ax, ay);
+      cx = ax;
+      cy = ay;
+    } else if (cmd === 'T' || cmd === 't') {
+      const x = readNum();
+      const y = readNum();
+      cx = cmd === 't' ? cx + x : x;
+      cy = cmd === 't' ? cy + y : y;
+      push(cx, cy);
+    } else if (cmd === 'A' || cmd === 'a') {
+      readNum();
+      readNum();
+      readNum();
+      readNum();
+      readNum();
+      const x = readNum();
+      const y = readNum();
+      const ax = cmd === 'a' ? cx + x : x;
+      const ay = cmd === 'a' ? cy + y : y;
+      push((cx + ax) * 0.5, (cy + ay) * 0.5);
+      push(ax, ay);
+      cx = ax;
+      cy = ay;
+    } else {
+      i++;
+    }
+  }
+  finish();
+
+  let signedArea = 0;
+  let perim = 0;
+  for (const pts of subpaths) {
+    let a = 0;
+    for (let j = 0; j < pts.length; j++) {
+      const [x1, y1] = pts[j];
+      const [x2, y2] = pts[(j + 1) % pts.length];
+      a += x1 * y2 - x2 * y1;
+      perim += Math.hypot(x2 - x1, y2 - y1);
+    }
+    signedArea += a * 0.5;
+  }
+  const area = Math.abs(signedArea) * scale * scale;
+  const scaledPerim = perim * scale;
+  if (scaledPerim <= 0.5) return null;
+  return {
+    area,
+    perim: scaledPerim,
+    thickness: (2 * area) / scaledPerim,
+    slenderness: area > 0 ? (scaledPerim * scaledPerim) / (4 * Math.PI * area) : 0,
+  };
+}
+
 function estimateSvgShapeArea(tag: string, attrs: string): number {
   const t = tag.toLowerCase();
   if (t === 'circle') {
@@ -679,13 +852,14 @@ export function convertColoredSvgToLineArt(svgText: string): {
       attrs: string;
       effectiveFill: string;
       effectiveOpacity: number;
+      effectiveScale: number;
     }) => void,
   ) => {
     const tokenRe =
       /<(\/?)(defs|clipPath|mask|pattern|marker|symbol|g|path|ellipse|circle|rect|polygon|polyline)\b([^>]*?)(\/?)>/gi;
     let tm: RegExpExecArray | null;
     let skippedDepth = 0;
-    const gStack: Array<{ fill: string | null; opacity: number }> = [];
+    const gStack: Array<{ fill: string | null; opacity: number; scale: number }> = [];
     while ((tm = tokenRe.exec(markup)) !== null) {
       const isClose = tm[1] === '/';
       const tagLower = tm[2].toLowerCase();
@@ -710,11 +884,13 @@ export function convertColoredSvgToLineArt(svgText: string): {
         } else if (!isSelfClose) {
           const parentFill = gStack.length > 0 ? gStack[gStack.length - 1].fill : null;
           const parentOp = gStack.length > 0 ? gStack[gStack.length - 1].opacity : 1;
+          const parentScale = gStack.length > 0 ? gStack[gStack.length - 1].scale : 1;
           const ownFill = extractDirectFill(attrs, cssClassFill);
           const ownOp = extractDirectOpacity(attrs);
           gStack.push({
             fill: ownFill ?? parentFill,
             opacity: parentOp * (ownOp ?? 1),
+            scale: parentScale * parseTransformScale(attrs),
           });
         }
         continue;
@@ -722,11 +898,13 @@ export function convertColoredSvgToLineArt(svgText: string): {
       if (isClose) continue;
       const parentFill = gStack.length > 0 ? gStack[gStack.length - 1].fill : null;
       const parentOp = gStack.length > 0 ? gStack[gStack.length - 1].opacity : 1;
+      const parentScale = gStack.length > 0 ? gStack[gStack.length - 1].scale : 1;
       const ownFill = extractDirectFill(attrs, cssClassFill);
       const ownOp = extractDirectOpacity(attrs);
       const effectiveFill = ownFill ?? parentFill ?? '#000000';
       const effectiveOpacity = parentOp * (ownOp ?? 1);
-      onShape({ tag: tagLower, attrs, effectiveFill, effectiveOpacity });
+      const effectiveScale = parentScale * parseTransformScale(attrs);
+      onShape({ tag: tagLower, attrs, effectiveFill, effectiveOpacity, effectiveScale });
     }
   };
 
@@ -797,10 +975,10 @@ export function convertColoredSvgToLineArt(svgText: string): {
   let darkInkArea = 0;
   let chromaticArea = 0;
   if (darkInkCount > 0 && darkStrokeCount === 0) {
-    walkShapes(out, ({ tag, attrs, effectiveFill, effectiveOpacity }) => {
+    walkShapes(out, ({ tag, attrs, effectiveFill, effectiveOpacity, effectiveScale }) => {
       const low = effectiveFill.trim().toLowerCase();
       if (low === 'none' || low === 'transparent') return;
-      const area = estimateSvgShapeArea(tag, attrs);
+      const area = estimateSvgShapeArea(tag, attrs) * effectiveScale * effectiveScale;
       if (low.startsWith('url(')) {
         chromaticArea += area;
         return;
@@ -848,12 +1026,17 @@ export function convertColoredSvgToLineArt(svgText: string): {
   // black silhouettes, internal shadow seams are masked out against their parent base color,
   // and true color-to-color boundaries get crisp full-thickness outlines.
   const celShadowParent = new Map<string, string>();
+  const coloredInkHexes = new Set<string>();
   let dominantBaseHex: string | null = null;
 
   if (isFilledInkIllustration) {
     const colorArea = new Map<string, { rgb: [number, number, number]; area: number }>();
+    const colorRibbonStats = new Map<
+      string,
+      { count: number; thinCount: number; totalArea: number; totalPerim: number }
+    >();
     let hasWhiteFill = false;
-    walkShapes(out, ({ tag, attrs, effectiveFill }) => {
+    walkShapes(out, ({ tag, attrs, effectiveFill, effectiveScale }) => {
       const rgb = parseColorStringToRgb(effectiveFill);
       if (!rgb) return;
       const lum = rgbLuminance(rgb[0], rgb[1], rgb[2]);
@@ -864,22 +1047,52 @@ export function convertColoredSvgToLineArt(svgText: string): {
       }
       if (isDarkInkRgb(rgb[0], rgb[1], rgb[2])) return;
       const hex = rgbToHex(rgb[0], rgb[1], rgb[2]);
-      const area = estimateSvgShapeArea(tag, attrs);
+      const area = estimateSvgShapeArea(tag, attrs) * effectiveScale * effectiveScale;
       const prev = colorArea.get(hex);
       if (prev) {
         prev.area += area;
       } else {
         colorArea.set(hex, { rgb, area });
       }
+      if (tag === 'path') {
+        const pm = measureSvgPathGeometry(attrs, effectiveScale);
+        if (pm) {
+          const st = colorRibbonStats.get(hex) ?? {
+            count: 0,
+            thinCount: 0,
+            totalArea: 0,
+            totalPerim: 0,
+          };
+          st.count++;
+          st.totalArea += pm.area;
+          st.totalPerim += pm.perim;
+          if (pm.slenderness >= 12 && pm.thickness / maxDim <= 0.015) {
+            st.thinCount++;
+          }
+          colorRibbonStats.set(hex, st);
+        }
+      }
     });
 
-    const paletteEntries = Array.from(colorArea.entries()).map(([hex, info]) => ({
-      hex,
-      area: info.area,
-      lum: rgbLuminance(info.rgb[0], info.rgb[1], info.rgb[2]),
-      sat: rgbSaturation(info.rgb[0], info.rgb[1], info.rgb[2]),
-      hue: rgbHueDegrees(info.rgb[0], info.rgb[1], info.rgb[2]),
-    }));
+    // Detect colored ink outline colors (e.g. Galarian Ponyta's purple #B979B0 mane/tail outlines):
+    // thin filled stroke ribbons with razor-thin average thickness and high perimeter.
+    for (const [hex, st] of colorRibbonStats.entries()) {
+      if (st.count < 3 || st.thinCount < 3 || st.totalPerim < maxDim * 1.5) continue;
+      const avgThick = (2 * st.totalArea) / st.totalPerim;
+      if (avgThick / maxDim <= 0.012 && st.thinCount / st.count >= 0.25) {
+        coloredInkHexes.add(hex);
+      }
+    }
+
+    const paletteEntries = Array.from(colorArea.entries())
+      .filter(([hex]) => !coloredInkHexes.has(hex))
+      .map(([hex, info]) => ({
+        hex,
+        area: info.area,
+        lum: rgbLuminance(info.rgb[0], info.rgb[1], info.rgb[2]),
+        sat: rgbSaturation(info.rgb[0], info.rgb[1], info.rgb[2]),
+        hue: rgbHueDegrees(info.rgb[0], info.rgb[1], info.rgb[2]),
+      }));
 
     for (const c of paletteEntries) {
       // Neutral light gray shading over white areas (e.g. claws, fangs, sclera)
@@ -949,6 +1162,9 @@ export function convertColoredSvgToLineArt(svgText: string): {
 
     if (isFilledInkIllustration) {
       const hex = rgbToHex(rgb[0], rgb[1], rgb[2]);
+      if (coloredInkHexes.has(hex)) {
+        return { next: '#18181B', accentOutline: false, colorKey: '__INK__' };
+      }
       const shadowParent = celShadowParent.get(hex);
       if (shadowParent) {
         return { next: '#FFFFFF', accentOutline: false, colorKey: shadowParent };
@@ -1009,7 +1225,7 @@ export function convertColoredSvgToLineArt(svgText: string): {
   // tracking inherited <g> fill/opacity so Inkscape-style group fills and implicit black
   // fills are handled cleanly without emitting duplicate stroke-width attributes.
   let rewriteSkippedDepth = 0;
-  const rewriteGroupStack: Array<{ fill: string | null; opacity: number }> = [];
+  const rewriteGroupStack: Array<{ fill: string | null; opacity: number; scale: number }> = [];
   out = out.replace(
     /<(\/?)(defs|clipPath|mask|pattern|marker|symbol|g|path|ellipse|circle|rect|polygon|polyline)\b([^>]*?)(\/?)>/gi,
     (_full, slash: string, tag: string, attrs: string, selfClose: string) => {
@@ -1039,12 +1255,15 @@ export function convertColoredSvgToLineArt(svgText: string): {
           rewriteGroupStack.length > 0 ? rewriteGroupStack[rewriteGroupStack.length - 1].fill : null;
         const parentOp =
           rewriteGroupStack.length > 0 ? rewriteGroupStack[rewriteGroupStack.length - 1].opacity : 1;
+        const parentScale =
+          rewriteGroupStack.length > 0 ? rewriteGroupStack[rewriteGroupStack.length - 1].scale : 1;
         const ownFill = extractDirectFill(attrs, cssClassFill);
         const ownOp = extractDirectOpacity(attrs);
         if (!selfClose) {
           rewriteGroupStack.push({
             fill: ownFill ?? parentFill,
             opacity: parentOp * (ownOp ?? 1),
+            scale: parentScale * parseTransformScale(attrs),
           });
         }
       } else if (isClose) {
@@ -1055,9 +1274,14 @@ export function convertColoredSvgToLineArt(svgText: string): {
         rewriteGroupStack.length > 0 ? rewriteGroupStack[rewriteGroupStack.length - 1].fill : null;
       const parentOp =
         rewriteGroupStack.length > 0 ? rewriteGroupStack[rewriteGroupStack.length - 1].opacity : 1;
+      const parentScale =
+        rewriteGroupStack.length > 0 ? rewriteGroupStack[rewriteGroupStack.length - 1].scale : 1;
       const ownDirectFill = extractDirectFill(attrs, cssClassFill);
       const ownDirectOp = extractDirectOpacity(attrs);
       const effectiveOp = parentOp * (ownDirectOp ?? 1);
+      const effectiveScale = parentScale * parseTransformScale(attrs);
+      const localFallbackSw = Math.max(0.2, parseFloat(fallbackStrokeWidth) / effectiveScale).toFixed(2);
+      const localAccentSw = Math.max(0.2, parseFloat(accentStrokeWidth) / effectiveScale).toFixed(2);
 
       let updated = attrs;
       let hadColoredFill = false;
@@ -1141,7 +1365,7 @@ export function convertColoredSvgToLineArt(svgText: string): {
         if (!hasExistingOutlines && hadColoredFill) {
           // Pure flat-color SVG with no outlines at all: outline each converted colored shape
           updated = stripExistingStrokeAttrs(updated);
-          updated += ` stroke="#18181B" stroke-width="${fallbackStrokeWidth}" stroke-linejoin="round" stroke-linecap="round"`;
+          updated += ` stroke="#18181B" stroke-width="${localFallbackSw}" stroke-linejoin="round" stroke-linecap="round"`;
         } else if (canUseSameColorMasks && resolvedColorKey) {
           const geomOnly = stripExistingStrokeAttrs(updated)
             .replace(/\s*\bfill\s*=\s*["'][^"']*["']/gi, '')
@@ -1190,7 +1414,7 @@ export function convertColoredSvgToLineArt(svgText: string): {
         } else if (needsAccentOutline) {
           // Unstroked accent marking in a filled-ink SVG with group transforms
           updated = stripExistingStrokeAttrs(updated);
-          updated += ` stroke="#18181B" stroke-width="${accentStrokeWidth}" stroke-linejoin="round" stroke-linecap="round"`;
+          updated += ` stroke="#18181B" stroke-width="${localAccentSw}" stroke-linejoin="round" stroke-linecap="round"`;
         }
       }
 

@@ -1561,6 +1561,37 @@ describe('Color and deterministic RNG helpers', () => {
     expect(inkscapeConv.svg).toContain('fill="#18181B"');
     // Translucent black shadow blob must be hidden rather than rendered as gray mud
     expect(inkscapeConv.svg).toContain('fill="none" opacity="0"');
+
+    // Colored-ink outline ribbons (e.g. 10162 Galarian Ponyta's purple #b979b0 mane/tail outlines)
+    // inside a scaled <g transform="matrix(...)"> must be preserved as dark ink rather than erased
+    // to white, accent strokes must be scaled inversely by the group transform, and thick colored
+    // shapes (like smoke clouds) must remain white fills.
+    const coloredInkTransformSvg = `<svg viewBox="0 0 180 180" xmlns="http://www.w3.org/2000/svg">
+      <g transform="matrix(1.8 0 0 -1.8 0 180)">
+        <path id="body-fill" d="M10 10 L70 10 L70 50 L10 50 Z" fill="#e4c1db"/>
+        <path id="mint-tuft" d="M15 55 L45 55 L45 80 L15 80 Z" fill="#bde0d5"/>
+        <path id="thick-cloud-1" d="M55 55 L85 55 L85 75 L55 75 Z" fill="#664497"/>
+        <path id="thick-cloud-2" d="M55 25 L85 25 L85 45 L55 45 Z" fill="#664497"/>
+        <path id="thick-cloud-3" d="M25 25 L50 25 L50 45 L25 45 Z" fill="#664497"/>
+        <path id="body-ink" d="M10 10 L70 10 L70 50 L10 50 Z M11 11 L69 11 L69 49 L11 49 Z" fill="#0f141b"/>
+        <path id="mane-ink-1" d="M5 10 L95 10 L95 10.6 L5 10.6 Z" fill="#b979b0"/>
+        <path id="mane-ink-2" d="M5 25 L95 25 L95 25.6 L5 25.6 Z" fill="#b979b0"/>
+        <path id="mane-ink-3" d="M5 40 L95 40 L95 40.6 L5 40.6 Z" fill="#b979b0"/>
+      </g>
+    </svg>`;
+    const coloredInkConv = convertColoredSvgToLineArt(coloredInkTransformSvg);
+    expect(coloredInkConv.converted).toBe(true);
+    // Colored purple ink ribbons become dark ink (#18181B)
+    expect(coloredInkConv.svg).toMatch(/id="mane-ink-1"[^>]*fill="#18181B"/);
+    expect(coloredInkConv.svg).toMatch(/id="mane-ink-2"[^>]*fill="#18181B"/);
+    expect(coloredInkConv.svg).toMatch(/id="mane-ink-3"[^>]*fill="#18181B"/);
+    // Thick colored clouds stay white fills rather than turning solid black
+    expect(coloredInkConv.svg).toMatch(/id="thick-cloud-1"[^>]*fill="#FFFFFF"/);
+    // Accent stroke inside scale(1.8) group is scaled inversely so final rendered width stays balanced
+    const mintTag = coloredInkConv.svg.match(/<path[^>]*id="mint-tuft"[^>]*>/i)?.[0] ?? '';
+    const mintSw = parseFloat(mintTag.match(/stroke-width="([^"]+)"/i)?.[1] ?? '99');
+    expect(mintSw).toBeGreaterThan(0.2);
+    expect(mintSw).toBeLessThan(0.65);
   });
 
   it('hollows thick solid-black regions into colorable outlines while leaving thin strokes intact', () => {
