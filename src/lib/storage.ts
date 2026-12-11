@@ -246,6 +246,115 @@ export function mergeStoredPngsAndJournal(
   return list;
 }
 
+export type SavedArtworkSort = 'opened' | 'modified';
+
+const OPENED_AT_STORAGE_KEY = 'colormesomething:artwork-opened-at:v1';
+const MAX_OPENED_AT_ENTRIES = 500;
+let openedAtCache: Map<string, number> | null = null;
+
+function ensureOpenedAtCache(): Map<string, number> {
+  if (openedAtCache) return openedAtCache;
+  openedAtCache = new Map<string, number>();
+  if (typeof localStorage === 'undefined') return openedAtCache;
+  try {
+    const raw = localStorage.getItem(OPENED_AT_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Record<string, unknown>;
+      if (parsed && typeof parsed === 'object') {
+        for (const [id, val] of Object.entries(parsed)) {
+          if (typeof val === 'number' && Number.isFinite(val) && val > 0) {
+            openedAtCache.set(id, val);
+          }
+        }
+      }
+    }
+  } catch {
+    // Ignore storage read errors in private/restricted environments
+  }
+  return openedAtCache;
+}
+
+function flushOpenedAtCache(): void {
+  if (!openedAtCache || typeof localStorage === 'undefined') return;
+  try {
+    if (openedAtCache.size > MAX_OPENED_AT_ENTRIES) {
+      const sorted = Array.from(openedAtCache.entries())
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, MAX_OPENED_AT_ENTRIES);
+      openedAtCache = new Map(sorted);
+    }
+    const obj: Record<string, number> = {};
+    for (const [id, ts] of openedAtCache.entries()) {
+      obj[id] = ts;
+    }
+    localStorage.setItem(OPENED_AT_STORAGE_KEY, JSON.stringify(obj));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function recordArtworkOpened(id: string, openedAtMs = Date.now()): void {
+  if (!id || !Number.isFinite(openedAtMs) || openedAtMs <= 0) return;
+  const cache = ensureOpenedAtCache();
+  const prev = cache.get(id) ?? 0;
+  if (openedAtMs >= prev) {
+    cache.set(id, openedAtMs);
+    flushOpenedAtCache();
+  }
+}
+
+export function deleteArtworkOpenedRecord(id: string): void {
+  if (!id) return;
+  const cache = ensureOpenedAtCache();
+  if (cache.delete(id)) {
+    flushOpenedAtCache();
+  }
+}
+
+export function clearArtworkOpenedRecordsForTests(): void {
+  openedAtCache = new Map<string, number>();
+  if (typeof localStorage !== 'undefined') {
+    try {
+      localStorage.removeItem(OPENED_AT_STORAGE_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+  }
+}
+
+export function getArtworkModifiedAtMs(artwork: SavedArtwork): number {
+  return Number(artwork.updatedAtMs) || Number(artwork.createdAtMs) || 0;
+}
+
+export function getArtworkOpenedAtMs(artwork: SavedArtwork): number {
+  const localMs = ensureOpenedAtCache().get(artwork.id) ?? 0;
+  const metaReadMs = Number(artwork.metadata?.lastReadAtMs ?? 0n) || 0;
+  const modifiedMs = getArtworkModifiedAtMs(artwork);
+  return Math.max(localMs, metaReadMs, modifiedMs);
+}
+
+export function sortSavedArtworks(
+  items: readonly SavedArtworkListItem[],
+  sortBy: SavedArtworkSort = 'opened',
+): SavedArtworkListItem[] {
+  const copy = [...items];
+  copy.sort((a, b) => {
+    if (sortBy === 'modified') {
+      const modDiff = getArtworkModifiedAtMs(b.artwork) - getArtworkModifiedAtMs(a.artwork);
+      if (modDiff !== 0) return modDiff;
+      const openDiff = getArtworkOpenedAtMs(b.artwork) - getArtworkOpenedAtMs(a.artwork);
+      if (openDiff !== 0) return openDiff;
+      return a.artwork.id.localeCompare(b.artwork.id);
+    }
+    const openDiff = getArtworkOpenedAtMs(b.artwork) - getArtworkOpenedAtMs(a.artwork);
+    if (openDiff !== 0) return openDiff;
+    const modDiff = getArtworkModifiedAtMs(b.artwork) - getArtworkModifiedAtMs(a.artwork);
+    if (modDiff !== 0) return modDiff;
+    return a.artwork.id.localeCompare(b.artwork.id);
+  });
+  return copy;
+}
+
 export function computeThumbnailKey(artwork: SavedArtwork): string {
   const activeCount = Math.min(artwork.cursor, artwork.operations.length);
   const lastOpId = activeCount > 0 ? artwork.operations[activeCount - 1]?.id ?? '' : '';
@@ -637,9 +746,11 @@ export async function saveArtworkPngFile(
  * backfills (such as `customSheetSvg`) are preserved.
  */
 export async function touchArtworkRead(artwork: SavedArtwork): Promise<void> {
+  const nowMs = Date.now();
+  recordArtworkOpened(artwork.id, nowMs);
   if (typeof indexedDB === 'undefined') return;
   const db = await openDb();
-  const fallbackPayload = encodeArtwork(stampArtworkRead(artwork));
+  const fallbackPayload = encodeArtwork(stampArtworkRead(artwork, { nowMs }));
 
   await new Promise<void>((resolve, reject) => {
     const tx = db.transaction(STORE_NAME, 'readwrite');
@@ -985,6 +1096,7 @@ export async function listArtworks(): Promise<SavedArtworkListItem[]> {
 
 export async function deleteArtwork(id: string): Promise<void> {
   bumpArtworkDeleteEpoch(id);
+  deleteArtworkOpenedRecord(id);
   await withArtworkPngLock(id, async () => {
     await deleteStoredPngById(id).catch(() => {
       // Continue cleaning up any journal entry

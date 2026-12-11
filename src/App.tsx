@@ -175,6 +175,7 @@ import {
   loadArtworkFast,
   needsBaseSvgBackfill,
   normalizeArtworkTitle,
+  recordArtworkOpened,
   renameStoredArtwork,
   saveArtwork,
   saveArtworkPngFile,
@@ -376,18 +377,27 @@ export function App() {
         const parsed = JSON.parse(raw) as Partial<GalleryViewState>;
         const tab = parsed.tab === 'saved' ? 'saved' : 'sheets';
         const savedLayout = parsed.savedLayout === 'collage' ? 'collage' : 'grid';
+        const savedSort = parsed.savedSort === 'modified' ? 'modified' : 'opened';
         return {
           tab,
           category: typeof parsed.category === 'string' && parsed.category ? parsed.category : 'all',
           searchQuery: typeof parsed.searchQuery === 'string' ? parsed.searchQuery : '',
           scrollTop: typeof parsed.scrollTop === 'number' && parsed.scrollTop >= 0 ? parsed.scrollTop : 0,
           savedLayout,
+          savedSort,
         };
       }
     } catch {
       // Ignore storage read errors
     }
-    return { tab: 'sheets', category: 'all', searchQuery: '', scrollTop: 0, savedLayout: 'grid' };
+    return {
+      tab: 'sheets',
+      category: 'all',
+      searchQuery: '',
+      scrollTop: 0,
+      savedLayout: 'grid',
+      savedSort: 'opened',
+    };
   });
   const galleryViewRef = useRef(galleryView);
   galleryViewRef.current = galleryView;
@@ -1412,6 +1422,7 @@ export function App() {
           });
       pendingSavesRef.current.set(enrichedNext.id, enrichedNext);
       pendingPngsRef.current.set(enrichedNext.id, enrichedNext);
+      recordArtworkOpened(enrichedNext.id);
       writeLastOpened({ kind: 'saved', artworkId: enrichedNext.id });
       const targetPath = `/drawing/${encodeURIComponent(enrichedNext.id)}`;
       if (

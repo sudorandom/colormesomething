@@ -239,6 +239,7 @@ import {
   isPointerInOppositeAxisZone,
 } from '../dockLayout';
 import {
+  clearArtworkOpenedRecordsForTests,
   computeThumbnailKey,
   countArtworkOps,
   createFillOp,
@@ -250,6 +251,7 @@ import {
   decodeArtworkJson,
   decodeBackupBytes,
   deflateBytes,
+  deleteArtworkOpenedRecord,
   encodeArchive,
   encodeArchiveGzippedJson,
   encodeArchiveJson,
@@ -264,6 +266,8 @@ import {
   mergeStoredPngsAndJournal,
   normalizeArtworkTitle,
   normalizeBlankArtworkTitle,
+  recordArtworkOpened,
+  sortSavedArtworks,
   stampArtworkRead,
   stampArtworkWrite,
   needsBaseSvgBackfill,
@@ -9100,6 +9104,72 @@ describe('QuickShape recognition and live adjustment', () => {
       (globalThis as unknown as { FileSystemFileHandle?: unknown }).FileSystemFileHandle =
         prevFsHandle;
       (globalThis as unknown as { indexedDB: unknown }).indexedDB = prevIdb;
+    }
+  });
+
+  it('sorts My Book drawings by Last Opened (default) or Last Modified', () => {
+    clearArtworkOpenedRecordsForTests();
+    try {
+      const olderModified = create(SavedArtworkSchema, {
+        ...createNewArtwork({ sheetId: 'fox', sheetTitle: 'Fox' }),
+        id: 'art-older-mod',
+        createdAtMs: 1_000n,
+        updatedAtMs: 2_000n,
+        metadata: undefined,
+      });
+      const newerModified = create(SavedArtworkSchema, {
+        ...createNewArtwork({ sheetId: 'owl', sheetTitle: 'Owl' }),
+        id: 'art-newer-mod',
+        createdAtMs: 1_000n,
+        updatedAtMs: 5_000n,
+        metadata: undefined,
+      });
+      const metaOpened = stampArtworkRead(
+        create(SavedArtworkSchema, {
+          ...createNewArtwork({ sheetId: 'cat', sheetTitle: 'Cat' }),
+          id: 'art-meta-read',
+          createdAtMs: 1_000n,
+          updatedAtMs: 3_000n,
+          metadata: undefined,
+        }),
+        { nowMs: 7_000 },
+      );
+
+      const items = [
+        { artwork: olderModified, byteSize: 100 },
+        { artwork: newerModified, byteSize: 100 },
+        { artwork: metaOpened, byteSize: 100 },
+      ];
+
+      // Without local open records, Last Opened falls back to metadata.lastReadAtMs -> updatedAtMs
+      expect(sortSavedArtworks(items).map((i) => i.artwork.id)).toEqual([
+        'art-meta-read',
+        'art-newer-mod',
+        'art-older-mod',
+      ]);
+
+      // Opening the oldest drawing puts it first under Last Opened without changing Last Modified
+      recordArtworkOpened('art-older-mod', 10_000);
+      expect(sortSavedArtworks(items, 'opened').map((i) => i.artwork.id)).toEqual([
+        'art-older-mod',
+        'art-meta-read',
+        'art-newer-mod',
+      ]);
+      expect(sortSavedArtworks(items, 'modified').map((i) => i.artwork.id)).toEqual([
+        'art-newer-mod',
+        'art-meta-read',
+        'art-older-mod',
+      ]);
+
+      // Deleting an opened record falls back cleanly to its persisted timestamps
+      deleteArtworkOpenedRecord('art-older-mod');
+      expect(sortSavedArtworks(items, 'opened').map((i) => i.artwork.id)).toEqual([
+        'art-meta-read',
+        'art-newer-mod',
+        'art-older-mod',
+      ]);
+    } finally {
+      clearArtworkOpenedRecordsForTests();
     }
   });
 });

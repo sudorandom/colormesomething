@@ -2,12 +2,14 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle,
   BookOpen,
+  Clock,
   Download,
   FilePlus2,
   FolderHeart,
   FolderOpen,
   LayoutGrid,
   Loader2,
+  Pencil,
   Plus,
   RefreshCw,
   Search,
@@ -95,7 +97,12 @@ import {
 } from './GalleryCards';
 import { CategoryIcon, CollageIcon } from './GalleryIcons';
 import { SheetInfoPopover } from './SheetInfoPopover';
-import { countArtworkOps, type SavedArtworkListItem } from '../lib/storage';
+import {
+  countArtworkOps,
+  sortSavedArtworks,
+  type SavedArtworkListItem,
+  type SavedArtworkSort,
+} from '../lib/storage';
 import {
   CATEGORY_ORDERED_SHEETS,
   COLORING_SHEETS,
@@ -127,6 +134,7 @@ export interface GalleryViewState {
   searchQuery: string;
   scrollTop: number;
   savedLayout?: SavedBookLayout;
+  savedSort?: SavedArtworkSort;
 }
 
 
@@ -342,6 +350,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
   );
   const { tab, category, searchQuery } = viewState;
   const savedLayout: SavedBookLayout = viewState.savedLayout === 'collage' ? 'collage' : 'grid';
+  const savedSort: SavedArtworkSort = viewState.savedSort === 'modified' ? 'modified' : 'opened';
   const setTab = useCallback(
     (nextTab: GalleryTab) => onChangeViewState({ tab: nextTab }),
     [onChangeViewState],
@@ -353,6 +362,12 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
         setSavedExportMenu(null);
       }
       onChangeViewState({ savedLayout: nextLayout });
+    },
+    [onChangeViewState],
+  );
+  const setSavedSort = useCallback(
+    (nextSort: SavedArtworkSort) => {
+      onChangeViewState({ savedSort: nextSort });
     },
     [onChangeViewState],
   );
@@ -1351,9 +1366,14 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
     });
   }, []);
 
+  const sortedSavedArtworks = useMemo(
+    () => sortSavedArtworks(savedArtworks, savedSort),
+    [savedArtworks, savedSort, activeArtworkId],
+  );
+
   const savedCollageLayout = useMemo(() => {
-    if (savedArtworks.length === 0) return { items: [], totalHeight: 0 };
-    const opCounts = savedArtworks.map((item) => {
+    if (sortedSavedArtworks.length === 0) return { items: [], totalHeight: 0 };
+    const opCounts = sortedSavedArtworks.map((item) => {
       const { strokes, fills } = countArtworkOps(item.artwork);
       return strokes + fills;
     });
@@ -1365,7 +1385,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
       if (lg > maxLogOps) maxLogOps = lg;
     }
     const range = { minLogOps, maxLogOps };
-    const entries = savedArtworks.map((item, idx) => {
+    const entries = sortedSavedArtworks.map((item, idx) => {
       const id = item.artwork.id;
       const knownRatio =
         collageAspectRatios[id] ??
@@ -1377,7 +1397,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
       };
     });
     return computeFridgeCollageLayout(entries, collageWidth);
-  }, [savedArtworks, collageWidth, collageAspectRatios]);
+  }, [sortedSavedArtworks, collageWidth, collageAspectRatios]);
 
   const skeletonCollageLayout = useMemo(() => {
     const entries = SKELETON_COLLAGE_OPS.map((ops, idx) => ({
@@ -1966,6 +1986,34 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
               </div>
               <div className="gallery-saved-actions">
                 <div
+                  className="saved-layout-toggle saved-sort-toggle"
+                  role="radiogroup"
+                  aria-label="Sort drawings by"
+                >
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={savedSort === 'opened'}
+                    className={`saved-layout-btn ${savedSort === 'opened' ? 'active' : ''}`}
+                    title="Sort by last opened"
+                    onClick={() => setSavedSort('opened')}
+                  >
+                    <Clock size={14} />
+                    <span>Last Opened</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={savedSort === 'modified'}
+                    className={`saved-layout-btn ${savedSort === 'modified' ? 'active' : ''}`}
+                    title="Sort by last modified"
+                    onClick={() => setSavedSort('modified')}
+                  >
+                    <Pencil size={14} />
+                    <span>Last Modified</span>
+                  </button>
+                </div>
+                <div
                   className="saved-layout-toggle"
                   role="radiogroup"
                   aria-label="My Book view"
@@ -2184,7 +2232,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                   role="list"
                   aria-label="Saved coloring pages on refrigerator"
                 >
-                  {savedArtworks.map((item, idx) => {
+                  {sortedSavedArtworks.map((item, idx) => {
                     const { artwork, thumbnailDataUrl } = item;
                     const isCurrent = artwork.id === activeArtworkId;
                     const placed = savedCollageLayout.items[idx];
@@ -2257,7 +2305,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                 </div>
               ) : (
                 <div className="sheets-grid">
-                  {savedArtworks.map((item) => (
+                  {sortedSavedArtworks.map((item) => (
                     <SavedGridCardItem
                       key={item.artwork.id}
                       item={item}
