@@ -601,38 +601,71 @@ async function extractArtworkFromPngFile(file: File): Promise<{
   };
 }
 
+function isOpfsFeatureSupported(): boolean {
+  return (
+    typeof navigator !== 'undefined' &&
+    Boolean(navigator.storage) &&
+    typeof navigator.storage.getDirectory === 'function' &&
+    typeof FileSystemFileHandle !== 'undefined' &&
+    typeof FileSystemFileHandle.prototype.createWritable === 'function'
+  );
+}
+
+function isOpfsNotFoundError(err: unknown): boolean {
+  return err instanceof Error && err.name === 'NotFoundError';
+}
+
+function resetOpfsArtworksDirCache(): void {
+  opfsDirPromise = null;
+}
+
 async function getOpfsArtworksDir(): Promise<OpfsDirectoryHandle | null> {
+  if (!isOpfsFeatureSupported()) {
+    return null;
+  }
   if (opfsDirPromise) return opfsDirPromise;
-  opfsDirPromise = (async () => {
+  let pending: Promise<OpfsDirectoryHandle | null> | null = null;
+  pending = (async () => {
     try {
-      if (
-        typeof navigator === 'undefined' ||
-        !navigator.storage ||
-        typeof navigator.storage.getDirectory !== 'function'
-      ) {
-        return null;
-      }
-      // Safari 15-16 lacks main-thread FileSystemFileHandle.prototype.createWritable
-      if (
-        typeof FileSystemFileHandle === 'undefined' ||
-        typeof FileSystemFileHandle.prototype.createWritable !== 'function'
-      ) {
-        return null;
-      }
       const root = (await navigator.storage.getDirectory()) as unknown as OpfsDirectoryHandle;
       if (typeof root.getDirectoryHandle !== 'function') {
+        if (opfsDirPromise === pending) opfsDirPromise = null;
         return null;
       }
       const dir = await root.getDirectoryHandle(OPFS_DIR_NAME, { create: true });
       if (typeof dir.values !== 'function' && typeof dir.entries !== 'function') {
+        if (opfsDirPromise === pending) opfsDirPromise = null;
         return null;
       }
       return dir;
     } catch {
+      // Do not permanently cache transient OPFS failures across sleep/wake
+      if (opfsDirPromise === pending) opfsDirPromise = null;
       return null;
     }
   })();
-  return opfsDirPromise;
+  opfsDirPromise = pending;
+  return pending;
+}
+
+async function withOpfsDirRetry<T>(
+  operation: (dir: OpfsDirectoryHandle) => Promise<T>,
+): Promise<{ ok: true; value: T } | { ok: false }> {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const dir = await getOpfsArtworksDir();
+    if (!dir) return { ok: false };
+    try {
+      return { ok: true, value: await operation(dir) };
+    } catch (err) {
+      if (isOpfsNotFoundError(err)) {
+        throw err;
+      }
+      // Handle may have gone stale across sleep/storage pressure; re-acquire once
+      resetOpfsArtworksDirCache();
+      if (attempt === 1) throw err;
+    }
+  }
+  return { ok: false };
 }
 
 function openPngFallbackDb(): Promise<IDBDatabase> {
@@ -898,9 +931,9 @@ export async function listStoredPngArtworks(): Promise<StoredPngArtwork[]> {
     return results;
   }
 
-  const opfsDir = await getOpfsArtworksDir();
-  if (opfsDir) {
-    return listOpfsPngFiles(opfsDir);
+  const opfsList = await withOpfsDirRetry((dir) => listOpfsPngFiles(dir));
+  if (opfsList.ok) {
+    return opfsList.value;
   }
 
   return listIdbPngFiles();
@@ -956,8 +989,7 @@ export async function writeStoredPngArtwork(
     };
   }
 
-  const opfsDir = await getOpfsArtworksDir();
-  if (opfsDir) {
+  const opfsWritten = await withOpfsDirRetry(async (opfsDir) => {
     const fileHandle = await opfsDir.getFileHandle(filename, { create: true });
     const writable = await fileHandle.createWritable();
     const copy = new Uint8Array(pngBytes.byteLength);
@@ -968,6 +1000,9 @@ export async function writeStoredPngArtwork(
       await opfsDir.removeEntry(existingFilename).catch(() => {});
       revokeCachedObjectUrl(existingFilename);
     }
+    return copy;
+  });
+  if (opfsWritten.ok) {
     const modifiedAtMs = Date.now();
     rememberKnownPngFilename(artwork.id, filename);
     decodedPngCache.set(filename, {
@@ -989,7 +1024,7 @@ export async function writeStoredPngArtwork(
       imageWidth: breakdown?.width,
       imageHeight: breakdown?.height,
       modifiedAtMs,
-      previewUrl: getOrCreateObjectUrl(filename, modifiedAtMs, pngBytes.byteLength, copy),
+      previewUrl: getOrCreateObjectUrl(filename, modifiedAtMs, pngBytes.byteLength, opfsWritten.value),
     };
   }
 
@@ -1059,15 +1094,17 @@ export async function readStoredPngByFilename(filename: string): Promise<Uint8Ar
     }
   }
 
-  const opfsDir = await getOpfsArtworksDir();
-  if (opfsDir) {
-    try {
+  try {
+    const opfsBytes = await withOpfsDirRetry(async (opfsDir) => {
       const handle = await opfsDir.getFileHandle(filename);
       const file = await handle.getFile();
       return new Uint8Array(await file.arrayBuffer());
-    } catch {
-      return null;
+    });
+    if (opfsBytes.ok) {
+      return opfsBytes.value;
     }
+  } catch {
+    return null;
   }
 
   if (typeof indexedDB === 'undefined') return null;
@@ -1123,38 +1160,42 @@ export async function readStoredPngArtworkByIdFast(
     return artwork;
   }
 
-  const opfsDir = await getOpfsArtworksDir();
-  if (opfsDir) {
+  if (isOpfsFeatureSupported()) {
     const filename = getKnownPngFilename(artworkId);
     if (!filename) return null;
     try {
-      const handle = await opfsDir.getFileHandle(filename);
-      const file = await handle.getFile();
-      const byteSize = file.size;
-      const modifiedAtMs = file.lastModified || 0;
-      const cached = decodedPngCache.get(filename);
-      if (
-        cached &&
-        cached.modifiedAtMs === modifiedAtMs &&
-        cached.byteSize === byteSize &&
-        cached.artwork.id === artworkId
-      ) {
-        return cached.artwork;
-      }
-      const extracted = await extractArtworkFromPngFile(file);
-      if (!extracted || extracted.artwork.id !== artworkId) return null;
-      decodedPngCache.set(filename, {
-        modifiedAtMs,
-        byteSize,
-        artwork: extracted.artwork,
-        isLegacyChunk: extracted.isLegacyChunk,
-        imageByteSize: extracted.imageByteSize,
-        metadataByteSize: extracted.metadataByteSize,
-        imageWidth: extracted.imageWidth,
-        imageHeight: extracted.imageHeight,
+      const opfsArtwork = await withOpfsDirRetry(async (opfsDir) => {
+        const handle = await opfsDir.getFileHandle(filename);
+        const file = await handle.getFile();
+        const byteSize = file.size;
+        const modifiedAtMs = file.lastModified || 0;
+        const cached = decodedPngCache.get(filename);
+        if (
+          cached &&
+          cached.modifiedAtMs === modifiedAtMs &&
+          cached.byteSize === byteSize &&
+          cached.artwork.id === artworkId
+        ) {
+          return cached.artwork;
+        }
+        const extracted = await extractArtworkFromPngFile(file);
+        if (!extracted || extracted.artwork.id !== artworkId) return null;
+        decodedPngCache.set(filename, {
+          modifiedAtMs,
+          byteSize,
+          artwork: extracted.artwork,
+          isLegacyChunk: extracted.isLegacyChunk,
+          imageByteSize: extracted.imageByteSize,
+          metadataByteSize: extracted.metadataByteSize,
+          imageWidth: extracted.imageWidth,
+          imageHeight: extracted.imageHeight,
+        });
+        rememberKnownPngFilename(extracted.artwork.id, filename);
+        return extracted.artwork;
       });
-      rememberKnownPngFilename(extracted.artwork.id, filename);
-      return extracted.artwork;
+      if (opfsArtwork.ok) {
+        return opfsArtwork.value;
+      }
     } catch {
       return null;
     }
@@ -1231,9 +1272,15 @@ export async function deleteStoredPngById(artworkId: string): Promise<void> {
     return;
   }
 
-  const opfsDir = await getOpfsArtworksDir();
-  if (opfsDir) {
-    await opfsDir.removeEntry(filename).catch(() => {});
+  try {
+    const opfsDeleted = await withOpfsDirRetry(async (opfsDir) => {
+      await opfsDir.removeEntry(filename).catch(() => {});
+      return true;
+    });
+    if (opfsDeleted.ok) {
+      return;
+    }
+  } catch {
     return;
   }
 

@@ -50,7 +50,11 @@ import {
   subscribeAppErrors,
   type AppErrorReport,
 } from './lib/errorReporter';
-import { instrumentSound, readSoundPreference } from './lib/soundEffects';
+import {
+  APP_LIFECYCLE_EVENT_NAME,
+  instrumentSound,
+  readSoundPreference,
+} from './lib/soundEffects';
 import {
   printImageNatively,
   type NativeStorageLocation,
@@ -1389,18 +1393,33 @@ export function App() {
   }, [storageLocation?.pendingDownloads, refreshSavedList]);
 
   useEffect(() => {
+    let lastResumeSyncAt = 0;
+    const syncAfterResume = () => {
+      const now = performance.now();
+      if (now - lastResumeSyncAt < 400) return;
+      lastResumeSyncAt = now;
+      // Pick up any PNG files added or removed via Files app / cloud folder while backgrounded
+      void (async () => {
+        const loc = await refreshStorageLocation();
+        const items = await refreshSavedList();
+        if (loc?.available !== false && items.some((it) => it.needsPngSync)) {
+          void migratePendingArtworksToPng(items, customCategoriesRef.current, () => true);
+        }
+      })();
+    };
     const onVisibilityChange = () => {
       if (document.visibilityState === 'hidden') {
         void flushPendingSave({ includePng: true });
       } else if (document.visibilityState === 'visible') {
-        // Pick up any PNG files added or removed via Files app / cloud folder while backgrounded
-        void (async () => {
-          const loc = await refreshStorageLocation();
-          const items = await refreshSavedList();
-          if (loc?.available !== false && items.some((it) => it.needsPngSync)) {
-            void migratePendingArtworksToPng(items, customCategoriesRef.current, () => true);
-          }
-        })();
+        syncAfterResume();
+      }
+    };
+    const onNativeLifecycle = (e: Event) => {
+      const detail = (e as CustomEvent<{ state?: string; afterBackground?: boolean }>).detail;
+      if (detail?.state === 'background') {
+        void flushPendingSave({ includePng: true });
+      } else if (detail?.state === 'active' && detail.afterBackground) {
+        syncAfterResume();
       }
     };
     const onPageHide = () => {
@@ -1408,9 +1427,11 @@ export function App() {
     };
     document.addEventListener('visibilitychange', onVisibilityChange);
     window.addEventListener('pagehide', onPageHide);
+    window.addEventListener(APP_LIFECYCLE_EVENT_NAME, onNativeLifecycle);
     return () => {
       document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('pagehide', onPageHide);
+      window.removeEventListener(APP_LIFECYCLE_EVENT_NAME, onNativeLifecycle);
     };
   }, [flushPendingSave, refreshSavedList, refreshStorageLocation, migratePendingArtworksToPng]);
 

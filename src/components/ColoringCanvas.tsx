@@ -69,7 +69,7 @@ import {
   shouldSuppressCanvasTouch,
   TOUCH_PAN_DEADZONE_PX,
 } from '../lib/pencilInteraction';
-import { instrumentSound } from '../lib/soundEffects';
+import { APP_LIFECYCLE_EVENT_NAME, instrumentSound } from '../lib/soundEffects';
 import { createFillOp, createStrokeOp } from '../lib/storage';
 import { simplifyStrokePoints } from '../lib/strokeCompression';
 import {
@@ -240,6 +240,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       art: PreparedLineArt;
     } | null>(null);
     const [engineVersion, setEngineVersion] = useState(0);
+    const [canvasRestoreGen, setCanvasRestoreGen] = useState(0);
     const [loading, setLoading] = useState(true);
     const [slowLoad, setSlowLoad] = useState(false);
     const [loadError, setLoadError] = useState<string | null>(null);
@@ -554,7 +555,45 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           engineRef.current = null;
         }
       };
-    }, [lineArt, loading, cancelPendingRender, clearPaintSnapshotTimer]);
+    }, [lineArt, loading, canvasRestoreGen, cancelPendingRender, clearPaintSnapshotTimer]);
+
+    // Recover automatically if iOS/iPadOS/Android or desktop evicts GPU-backed 2D canvas surfaces across sleep
+    useEffect(() => {
+      if (!lineArt || loading) return;
+      const canvases = [
+        paintCanvasRef.current,
+        scratchCanvasRef.current,
+        lineCanvasRef.current,
+        overPaintCanvasRef.current,
+      ].filter((el): el is HTMLCanvasElement => Boolean(el));
+      if (canvases.length === 0) return;
+
+      let restoreRaf: number | null = null;
+      const onContextLost = (e: Event) => {
+        e.preventDefault();
+      };
+      const onContextRestored = () => {
+        if (restoreRaf !== null) return;
+        restoreRaf = requestAnimationFrame(() => {
+          restoreRaf = null;
+          setCanvasRestoreGen((g) => g + 1);
+        });
+      };
+
+      for (const el of canvases) {
+        el.addEventListener('contextlost', onContextLost);
+        el.addEventListener('contextrestored', onContextRestored);
+      }
+      return () => {
+        if (restoreRaf !== null) {
+          cancelAnimationFrame(restoreRaf);
+        }
+        for (const el of canvases) {
+          el.removeEventListener('contextlost', onContextLost);
+          el.removeEventListener('contextrestored', onContextRestored);
+        }
+      };
+    }, [lineArt, loading]);
 
     // Draw line overlay / trace guide canvas whenever artwork, sheet, mode, or guide line thickness changes
     useEffect(() => {
@@ -569,7 +608,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         ? getAdjustedTraceGuideCanvas(lineArt, guideStrokeDelta)
         : lineArt.lineOverlayCanvas;
       ctx.drawImage(source, 0, 0);
-    }, [artwork.id, lineArt, loading, isTraceMode, guideStrokeDelta]);
+    }, [artwork.id, lineArt, loading, isTraceMode, guideStrokeDelta, canvasRestoreGen]);
 
     // Refit cleanly on container resize (e.g. iPad orientation flip)
     useEffect(() => {
@@ -2104,6 +2143,8 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
 
       const onWindowDeactivate = () => {
         gestureStartView = null;
+        shiftPressedRef.current = false;
+        setSpacePressed(false);
         resetTouchGestures();
         if (panDragRef.current) {
           panDragRef.current = null;
@@ -2117,11 +2158,27 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         if (activeStrokeRef.current) {
           cancelActiveStroke();
         }
+        if (replayTimerRef.current !== null) {
+          clearReplayTimer();
+          setReplayProgress((prev) => (prev.playing ? { ...prev, playing: false } : prev));
+        }
       };
 
       const onVisibilityChange = () => {
         if (document.hidden) {
           onWindowDeactivate();
+        } else {
+          // Force fresh stage bounds after wake in case the device rotated while asleep
+          stageRectRef.current = null;
+        }
+      };
+
+      const onNativeLifecycle = (e: Event) => {
+        const detail = (e as CustomEvent<{ state?: string }>).detail;
+        if (detail?.state === 'background') {
+          onWindowDeactivate();
+        } else if (detail?.state === 'active') {
+          stageRectRef.current = null;
         }
       };
 
@@ -2175,6 +2232,8 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       window.addEventListener('touchend', onWindowTouchEndOrCancel, { passive: true });
       window.addEventListener('touchcancel', onWindowTouchEndOrCancel, { passive: true });
       window.addEventListener('blur', onWindowDeactivate);
+      window.addEventListener('pagehide', onWindowDeactivate);
+      window.addEventListener(APP_LIFECYCLE_EVENT_NAME, onNativeLifecycle);
       document.addEventListener('visibilitychange', onVisibilityChange);
 
       return () => {
@@ -2187,9 +2246,11 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         window.removeEventListener('touchend', onWindowTouchEndOrCancel);
         window.removeEventListener('touchcancel', onWindowTouchEndOrCancel);
         window.removeEventListener('blur', onWindowDeactivate);
+        window.removeEventListener('pagehide', onWindowDeactivate);
+        window.removeEventListener(APP_LIFECYCLE_EVENT_NAME, onNativeLifecycle);
         document.removeEventListener('visibilitychange', onVisibilityChange);
       };
-    }, [zoomByFactor, resetTouchGestures, cancelActiveStroke, applyLiveView, commitLiveView]);
+    }, [zoomByFactor, resetTouchGestures, cancelActiveStroke, clearReplayTimer, applyLiveView, commitLiveView]);
 
     useEffect(() => () => instrumentSound.endStroke(), []);
 

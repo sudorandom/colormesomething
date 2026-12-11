@@ -278,6 +278,8 @@ export class PenInteractionCoordinator {
       targetWindow.addEventListener('pointerup', this.onPointerUpBubble, { capture: false });
       targetWindow.addEventListener('click', this.onClickCapture, { capture: true });
       targetWindow.addEventListener('blur', this.onWindowBlur);
+      targetWindow.addEventListener('pagehide', this.onWindowBlur);
+      targetWindow.addEventListener('colormesomething:applifecycle', this.onNativeLifecycle);
       if (typeof document !== 'undefined') {
         document.addEventListener('visibilitychange', this.onVisibilityChange);
       }
@@ -298,6 +300,8 @@ export class PenInteractionCoordinator {
         targetWindow.removeEventListener('pointerup', this.onPointerUpBubble, { capture: false });
         targetWindow.removeEventListener('click', this.onClickCapture, { capture: true });
         targetWindow.removeEventListener('blur', this.onWindowBlur);
+        targetWindow.removeEventListener('pagehide', this.onWindowBlur);
+        targetWindow.removeEventListener('colormesomething:applifecycle', this.onNativeLifecycle);
         if (typeof document !== 'undefined') {
           document.removeEventListener('visibilitychange', this.onVisibilityChange);
         }
@@ -498,6 +502,13 @@ export class PenInteractionCoordinator {
 
   private readonly onVisibilityChange = (): void => {
     if (typeof document !== 'undefined' && document.hidden) {
+      this.resetState();
+    }
+  };
+
+  private readonly onNativeLifecycle = (e: Event): void => {
+    const detail = (e as CustomEvent<{ state?: string }>).detail;
+    if (detail?.state === 'background') {
       this.resetState();
     }
   };

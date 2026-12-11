@@ -202,13 +202,29 @@ async function rasterizeImageToThumbUrl(
   return { entry: { url: originalSrc, isObjectUrl: false }, blob: null };
 }
 
+const THUMB_DECODE_TIMEOUT_MS = 15_000;
+
 function decodeImageElement(url: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image();
     img.decoding = 'async';
-    img.onload = () => {
+    let settled = false;
+    const cleanup = () => {
       img.onload = null;
       img.onerror = null;
+      clearTimeout(timeoutId);
+    };
+    const timeoutId = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(new Error(`Timed out loading thumbnail: ${url}`));
+    }, THUMB_DECODE_TIMEOUT_MS);
+
+    img.onload = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
       if (typeof img.decode === 'function') {
         void img
           .decode()
@@ -221,8 +237,9 @@ function decodeImageElement(url: string): Promise<HTMLImageElement> {
       }
     };
     img.onerror = () => {
-      img.onload = null;
-      img.onerror = null;
+      if (settled) return;
+      settled = true;
+      cleanup();
       reject(new Error(`Failed to load thumbnail: ${url}`));
     };
     img.src = url;

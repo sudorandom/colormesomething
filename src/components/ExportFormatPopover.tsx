@@ -55,7 +55,20 @@ export function useHoldExportMenu<T = undefined>(options: {
     startRef.current = null;
   }, []);
 
-  useEffect(() => clearTimer, [clearTimer]);
+  useEffect(() => {
+    const onVisibilityChange = () => {
+      if (document.hidden) clearTimer();
+    };
+    window.addEventListener('blur', clearTimer);
+    window.addEventListener('pagehide', clearTimer);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      window.removeEventListener('blur', clearTimer);
+      window.removeEventListener('pagehide', clearTimer);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      clearTimer();
+    };
+  }, [clearTimer]);
 
   return useCallback(
     (target: T) => ({

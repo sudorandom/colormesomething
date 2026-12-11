@@ -107,6 +107,12 @@ export function computeColorSelectPitchHz(hex?: string): number {
 const MASTER_GAIN_LEVEL = 0.22;
 /** Global linear gain reduction applied to all freehand brush stroke & touchdown sounds. */
 export const BRUSH_VOLUME_SCALE = 0.42;
+/** Wall-clock window (ms) after which an unchanging running AudioContext.currentTime is treated as stalled. */
+const AUDIO_CLOCK_STALL_MS = 350;
+/** Timeout (ms) after which a hanging AudioContext.resume() marks the context for rebuild on the next gesture. */
+const AUDIO_RESUME_TIMEOUT_MS = 300;
+/** Native iOS/iPadOS lifecycle event dispatched from CapacitorView.swift on background/active transitions. */
+export const APP_LIFECYCLE_EVENT_NAME = 'colormesomething:applifecycle';
 
 function clamp(v: number, min: number, max: number): number {
   return v < min ? min : v > max ? max : v;
@@ -298,7 +304,7 @@ interface ActiveStrokeVoice {
  * Procedural Web Audio Foley synthesizer for Color Me Something.
  * Generates organic, velocity-responsive paper-and-instrument acoustics with zero external audio files.
  */
-class InstrumentSoundEngine {
+export class InstrumentSoundEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private warmthFilter: BiquadFilterNode | null = null;
@@ -312,6 +318,190 @@ class InstrumentSoundEngine {
   private lastHistorySoundAt = 0;
   private lastQuickShapeTickAt = 0;
   private lastQuickShapeConstraintAt = 0;
+  private hasInitializedContext = false;
+  private ctxNeedsRebuild = false;
+  private wasHiddenOrBackgrounded = false;
+  private lastClockAudioTime: number | null = null;
+  private lastClockWallMs = 0;
+  private resumeWatchdogTimer: ReturnType<typeof setTimeout> | null = null;
+  private ctxStateChangeCleanup: (() => void) | null = null;
+  private lifecycleBound = false;
+
+  constructor() {
+    this.installLifecycleListeners();
+  }
+
+  private getWallNowMs(): number {
+    return typeof performance !== 'undefined' && typeof performance.now === 'function'
+      ? performance.now()
+      : Date.now();
+  }
+
+  private installLifecycleListeners(): void {
+    if (this.lifecycleBound || typeof window === 'undefined') return;
+    this.lifecycleBound = true;
+
+    const onVisibilityChange = () => {
+      if (typeof document === 'undefined') return;
+      if (document.hidden) {
+        this.handleAppBackgrounded();
+      } else if (this.wasHiddenOrBackgrounded) {
+        this.handleAppResumed();
+      }
+    };
+
+    const onPageHide = () => {
+      this.handleAppBackgrounded();
+    };
+
+    const onPageShow = (e: PageTransitionEvent) => {
+      if (e.persisted || this.wasHiddenOrBackgrounded) {
+        this.handleAppResumed();
+      }
+    };
+
+    const onNativeLifecycle = (e: Event) => {
+      const detail = (e as CustomEvent<{ state?: string; afterBackground?: boolean }>).detail;
+      if (!detail) return;
+      if (detail.state === 'background') {
+        this.handleAppBackgrounded();
+      } else if (detail.state === 'active' && (detail.afterBackground || this.wasHiddenOrBackgrounded)) {
+        this.handleAppResumed();
+      }
+    };
+
+    const onGestureUnlock = () => {
+      if (!this.enabled || !this.hasInitializedContext) return;
+      const state = this.ctx ? (this.ctx.state as string) : null;
+      if (!this.ctx || this.ctxNeedsRebuild || state !== 'running') {
+        this.ensureContext();
+      }
+    };
+
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibilityChange);
+    }
+    window.addEventListener('pagehide', onPageHide);
+    window.addEventListener('pageshow', onPageShow);
+    window.addEventListener(APP_LIFECYCLE_EVENT_NAME, onNativeLifecycle);
+    window.addEventListener('pointerdown', onGestureUnlock, { capture: true, passive: true });
+    window.addEventListener('touchstart', onGestureUnlock, { capture: true, passive: true });
+    window.addEventListener('keydown', onGestureUnlock, { capture: true, passive: true });
+  }
+
+  /**
+   * Tears down the active AudioContext when the app backgrounds or the device sleeps so
+   * iPadOS/WebKit never leaves a wedged `'interrupted'` or frozen-clock CoreAudio session.
+   */
+  handleAppBackgrounded(): void {
+    this.wasHiddenOrBackgrounded = true;
+    this.endStroke(true);
+    this.resetContext();
+  }
+
+  /**
+   * Clears any pre-sleep AudioContext on wake/foreground (covering the case where iOS froze
+   * the WebContent process before the background event could run) so the next gesture builds
+   * a fresh, healthy AudioContext.
+   */
+  handleAppResumed(): void {
+    this.wasHiddenOrBackgrounded = false;
+    this.endStroke(true);
+    this.resetContext();
+  }
+
+  private clearResumeWatchdog(): void {
+    if (this.resumeWatchdogTimer !== null) {
+      clearTimeout(this.resumeWatchdogTimer);
+      this.resumeWatchdogTimer = null;
+    }
+  }
+
+  /**
+   * Closes and discards the current AudioContext and cached nodes so the next call creates
+   * a fresh context. Safe to call repeatedly or from unit tests.
+   */
+  resetContext(): void {
+    this.clearResumeWatchdog();
+    this.ctxNeedsRebuild = false;
+    this.lastClockAudioTime = null;
+    this.lastClockWallMs = 0;
+
+    if (this.ctxStateChangeCleanup) {
+      this.ctxStateChangeCleanup();
+      this.ctxStateChangeCleanup = null;
+    }
+
+    const oldCtx = this.ctx;
+    this.ctx = null;
+    this.masterGain = null;
+    this.warmthFilter = null;
+    this.noiseBuffer = null;
+    this.grainModBuffer = null;
+
+    if (oldCtx && (oldCtx.state as string) !== 'closed' && typeof oldCtx.close === 'function') {
+      try {
+        void oldCtx.close().catch(() => {
+          // Ignore close errors on already-interrupted contexts
+        });
+      } catch {
+        // Ignore synchronous close errors
+      }
+    }
+  }
+
+  private isClockStalled(ctx: AudioContext): boolean {
+    if ((ctx.state as string) !== 'running') return false;
+    const nowWall = this.getWallNowMs();
+    const audioTime = Number.isFinite(ctx.currentTime) ? ctx.currentTime : 0;
+
+    if (this.lastClockAudioTime === null) {
+      this.lastClockAudioTime = audioTime;
+      this.lastClockWallMs = nowWall;
+      return false;
+    }
+
+    if (audioTime > this.lastClockAudioTime + 0.0001) {
+      this.lastClockAudioTime = audioTime;
+      this.lastClockWallMs = nowWall;
+      return false;
+    }
+
+    return nowWall - this.lastClockWallMs >= AUDIO_CLOCK_STALL_MS;
+  }
+
+  private requestResumeWithWatchdog(ctx: AudioContext): Promise<void> {
+    this.clearResumeWatchdog();
+    this.resumeWatchdogTimer = setTimeout(() => {
+      this.resumeWatchdogTimer = null;
+      if (this.ctx === ctx && (ctx.state as string) !== 'running') {
+        this.ctxNeedsRebuild = true;
+      }
+    }, AUDIO_RESUME_TIMEOUT_MS);
+
+    try {
+      return ctx
+        .resume()
+        .then(() => {
+          if (this.ctx !== ctx) return;
+          if ((ctx.state as string) === 'running') {
+            this.clearResumeWatchdog();
+            this.lastClockAudioTime = Number.isFinite(ctx.currentTime) ? ctx.currentTime : 0;
+            this.lastClockWallMs = this.getWallNowMs();
+          } else if ((ctx.state as string) === 'interrupted') {
+            this.ctxNeedsRebuild = true;
+          }
+        })
+        .catch(() => {
+          if (this.ctx === ctx) {
+            this.ctxNeedsRebuild = true;
+          }
+        });
+    } catch {
+      this.ctxNeedsRebuild = true;
+      return Promise.resolve();
+    }
+  }
 
   isEnabled(): boolean {
     return this.enabled;
@@ -337,7 +527,7 @@ class InstrumentSoundEngine {
     this.ensureContext();
   }
 
-  private ensureContext(): AudioContext | null {
+  private ensureContext(skipAutoResume = false): AudioContext | null {
     if (!this.enabled) return null;
     if (typeof window === 'undefined') return null;
 
@@ -346,7 +536,20 @@ class InstrumentSoundEngine {
       (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!AudioCtx) return null;
 
-    if (!this.ctx || this.ctx.state === 'closed') {
+    if (this.ctx) {
+      const state = this.ctx.state as string;
+      if (
+        state === 'closed' ||
+        state === 'interrupted' ||
+        this.ctxNeedsRebuild ||
+        this.isClockStalled(this.ctx)
+      ) {
+        this.endStroke(true);
+        this.resetContext();
+      }
+    }
+
+    if (!this.ctx) {
       try {
         const ctx = new AudioCtx();
         const warmth = ctx.createBiquadFilter();
@@ -369,9 +572,36 @@ class InstrumentSoundEngine {
         master.connect(compressor);
         compressor.connect(ctx.destination);
 
+        const onStateChange = () => {
+          if (this.ctx !== ctx) return;
+          const nextState = ctx.state as string;
+          if (nextState === 'interrupted' || nextState === 'closed') {
+            this.endStroke(true);
+            this.ctxNeedsRebuild = true;
+          } else if (nextState === 'running') {
+            this.clearResumeWatchdog();
+            this.ctxNeedsRebuild = false;
+            this.lastClockAudioTime = Number.isFinite(ctx.currentTime) ? ctx.currentTime : 0;
+            this.lastClockWallMs = this.getWallNowMs();
+          }
+        };
+        if (typeof ctx.addEventListener === 'function') {
+          ctx.addEventListener('statechange', onStateChange);
+          this.ctxStateChangeCleanup = () => {
+            ctx.removeEventListener('statechange', onStateChange);
+          };
+        }
+
         this.ctx = ctx;
         this.warmthFilter = warmth;
         this.masterGain = master;
+        this.hasInitializedContext = true;
+        this.ctxNeedsRebuild = false;
+        this.lastClockAudioTime =
+          (ctx.state as string) === 'running' && Number.isFinite(ctx.currentTime)
+            ? ctx.currentTime
+            : null;
+        this.lastClockWallMs = this.getWallNowMs();
         // Build compact procedural buffers synchronously (<1ms) so the very first gesture
         // unlocks Web Audio and plays immediately on Safari, Chrome, and Firefox.
         this.noiseBuffer = this.buildPaperNoiseBuffer(ctx);
@@ -381,10 +611,8 @@ class InstrumentSoundEngine {
       }
     }
 
-    if (this.ctx.state !== 'running') {
-      void this.ctx.resume().catch(() => {
-        // Autoplay policies may still block until next gesture
-      });
+    if (!skipAutoResume && (this.ctx.state as string) !== 'running') {
+      void this.requestResumeWithWatchdog(this.ctx);
     }
 
     return this.ctx;
@@ -395,23 +623,23 @@ class InstrumentSoundEngine {
    * or right after `resume()` resolves so the first click on web is never silently dropped.
    */
   private withRunningContext(play: (ctx: AudioContext) => void): void {
-    const ctx = this.ensureContext();
+    const ctx = this.ensureContext(true);
     if (!ctx || !this.warmthFilter) return;
-    if (ctx.state === 'running') {
+    if ((ctx.state as string) === 'running') {
       play(ctx);
       return;
     }
-    void ctx
-      .resume()
-      .then(() => {
-        if (!this.enabled || this.ctx !== ctx || !this.warmthFilter || ctx.state !== 'running') {
-          return;
-        }
-        play(ctx);
-      })
-      .catch(() => {
-        // Ignore browser autoplay rejection
-      });
+    void this.requestResumeWithWatchdog(ctx).then(() => {
+      if (
+        !this.enabled ||
+        this.ctx !== ctx ||
+        !this.warmthFilter ||
+        (ctx.state as string) !== 'running'
+      ) {
+        return;
+      }
+      play(ctx);
+    });
   }
 
   /**
@@ -791,8 +1019,9 @@ class InstrumentSoundEngine {
 
   /**
    * Smoothly fades out and disposes the active stroke voice on pointerup / cancel.
+   * Pass `immediate = true` when tearing down across sleep/background or context rebuild.
    */
-  endStroke(): void {
+  endStroke(immediate = false): void {
     const voice = this.activeVoice;
     if (!voice) return;
     this.activeVoice = null;
@@ -802,8 +1031,23 @@ class InstrumentSoundEngine {
       voice.stopTimer = null;
     }
 
+    const stopNodes = () => {
+      try {
+        voice.source.stop();
+        voice.grainSource.stop();
+        voice.source.disconnect();
+        voice.grainSource.disconnect();
+        voice.voiceGain.disconnect();
+      } catch {
+        // already stopped
+      }
+    };
+
     const ctx = this.ctx;
-    if (!ctx) return;
+    if (!ctx || immediate) {
+      stopNodes();
+      return;
+    }
 
     const now = ctx.currentTime;
     try {
@@ -813,19 +1057,9 @@ class InstrumentSoundEngine {
       voice.secondaryGain.gain.setTargetAtTime(0, now, 0.018);
 
       const cleanupDelayMs = 95;
-      setTimeout(() => {
-        try {
-          voice.source.stop();
-          voice.grainSource.stop();
-          voice.source.disconnect();
-          voice.grainSource.disconnect();
-          voice.voiceGain.disconnect();
-        } catch {
-          // already stopped
-        }
-      }, cleanupDelayMs);
+      setTimeout(stopNodes, cleanupDelayMs);
     } catch {
-      // ignore teardown errors
+      stopNodes();
     }
   }
 

@@ -24,6 +24,7 @@ public class MainActivity extends BridgeActivity {
     private final ExecutorService inboundExecutor = Executors.newSingleThreadExecutor();
     private final List<String> pendingPayloads = new ArrayList<>();
     private boolean webReady = false;
+    private boolean enteredBackgroundSinceLastResume = false;
 
     private final class InboundBridge {
         @JavascriptInterface
@@ -52,6 +53,33 @@ public class MainActivity extends BridgeActivity {
         super.onNewIntent(intent);
         setIntent(intent);
         handleIncomingIntent(intent);
+    }
+
+    @Override
+    public void onStop() {
+        enteredBackgroundSinceLastResume = true;
+        dispatchAppLifecycle("background", false);
+        super.onStop();
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        boolean afterBackground = enteredBackgroundSinceLastResume;
+        enteredBackgroundSinceLastResume = false;
+        dispatchAppLifecycle("active", afterBackground);
+    }
+
+    private void dispatchAppLifecycle(String state, boolean afterBackground) {
+        if (getBridge() == null) return;
+        WebView webView = getBridge().getWebView();
+        if (webView == null) return;
+        String js = "window.dispatchEvent(new CustomEvent('colormesomething:applifecycle',{detail:{state:'"
+            + state
+            + "',afterBackground:"
+            + (afterBackground ? "true" : "false")
+            + "}}));";
+        webView.evaluateJavascript(js, null);
     }
 
     @Override

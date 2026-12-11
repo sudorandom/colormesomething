@@ -59,8 +59,11 @@ import {
   computeLineArtSourceFingerprint,
   computePaintSnapshotFingerprint,
   packBinaryMask,
+  readPaintSnapshot,
   RENDER_CACHE_DB_NAME,
+  resetRenderCacheDb,
   unpackBinaryMask,
+  writePaintSnapshot,
 } from '../renderCache';
 import { formatAppVersionDisplay } from '../appVersion';
 import { groupSheetCredits } from '../sheetCredits';
@@ -193,6 +196,7 @@ import {
   computeColorSelectPitchHz,
   computeQuickShapeTickAcoustic,
   computeStrokeAcousticTargets,
+  InstrumentSoundEngine,
   instrumentSound,
   strokeToolToSoundInstrument,
   TOOL_SELECT_SOUND_PROFILES,
@@ -8307,5 +8311,300 @@ describe('QuickShape recognition and live adjustment', () => {
     expect(empty.startIndex).toBe(0);
     expect(empty.endIndex).toBe(0);
     expect(empty.offsetY).toBe(0);
+  });
+
+  it('recovers Web Audio cleanly after sleep/wake, WebKit interrupted state, and stalled audio clocks', async () => {
+    const prevWindow = (globalThis as unknown as { window?: unknown }).window;
+    const createdContexts: FakeAudioContext[] = [];
+
+    const makeParam = () => ({
+      value: 0,
+      setValueAtTime() {},
+      linearRampToValueAtTime() {},
+      exponentialRampToValueAtTime() {},
+      setTargetAtTime() {},
+      cancelScheduledValues() {},
+    });
+
+    class FakeAudioContext {
+      state: string = 'running';
+      sampleRate = 48000;
+      currentTime = 1.0;
+      destination = {};
+      closed = false;
+      resumeCalls = 0;
+      oscillatorStarts = 0;
+      private listeners = new Map<string, Set<() => void>>();
+
+      constructor() {
+        createdContexts.push(this);
+      }
+
+      addEventListener(type: string, cb: () => void) {
+        let set = this.listeners.get(type);
+        if (!set) {
+          set = new Set();
+          this.listeners.set(type, set);
+        }
+        set.add(cb);
+      }
+
+      removeEventListener(type: string, cb: () => void) {
+        this.listeners.get(type)?.delete(cb);
+      }
+
+      emitStateChange(nextState: string) {
+        this.state = nextState;
+        for (const cb of this.listeners.get('statechange') ?? []) {
+          cb();
+        }
+      }
+
+      createBiquadFilter() {
+        return { type: 'lowpass', frequency: makeParam(), Q: makeParam(), connect() {} };
+      }
+
+      createGain() {
+        return { gain: makeParam(), connect() {}, disconnect() {} };
+      }
+
+      createDynamicsCompressor() {
+        return {
+          threshold: makeParam(),
+          knee: makeParam(),
+          ratio: makeParam(),
+          attack: makeParam(),
+          release: makeParam(),
+          connect() {},
+        };
+      }
+
+      createBuffer(_channels: number, length: number) {
+        const data = new Float32Array(length);
+        return { duration: length / this.sampleRate, getChannelData: () => data };
+      }
+
+      createOscillator() {
+        return {
+          type: 'sine',
+          frequency: makeParam(),
+          connect() {},
+          start: () => {
+            this.oscillatorStarts += 1;
+          },
+          stop() {},
+        };
+      }
+
+      createBufferSource() {
+        return {
+          buffer: null,
+          loop: false,
+          playbackRate: makeParam(),
+          connect() {},
+          disconnect() {},
+          start() {},
+          stop() {},
+        };
+      }
+
+      resume() {
+        this.resumeCalls += 1;
+        if (this.state === 'suspended') {
+          this.state = 'running';
+        }
+        return Promise.resolve();
+      }
+
+      close() {
+        this.closed = true;
+        this.state = 'closed';
+        return Promise.resolve();
+      }
+    }
+
+    const listeners = new Map<string, Set<(e: unknown) => void>>();
+    const fakeWindow = {
+      AudioContext: FakeAudioContext,
+      addEventListener: (type: string, cb: (e: unknown) => void) => {
+        let set = listeners.get(type);
+        if (!set) {
+          set = new Set();
+          listeners.set(type, set);
+        }
+        set.add(cb);
+      },
+      removeEventListener: (type: string, cb: (e: unknown) => void) => {
+        listeners.get(type)?.delete(cb);
+      },
+    };
+
+    (globalThis as unknown as { window: unknown }).window = fakeWindow;
+    try {
+      const engine = new InstrumentSoundEngine();
+      engine.setEnabled(true);
+      expect(createdContexts).toHaveLength(1);
+      const firstCtx = createdContexts[0];
+      engine.playQuickShapeSnapSound();
+      expect(firstCtx.oscillatorStarts).toBeGreaterThan(0);
+
+      // 1. Sleep / background tears down context; next cue after wake builds a fresh context
+      engine.handleAppBackgrounded();
+      expect(firstCtx.closed).toBe(true);
+      engine.handleAppResumed();
+      engine.playQuickShapeSnapSound();
+      expect(createdContexts).toHaveLength(2);
+      const secondCtx = createdContexts[1];
+      expect(secondCtx.oscillatorStarts).toBeGreaterThan(0);
+
+      // 2. WebKit 'interrupted' state (e.g. Siri / alarm / lock screen) triggers fresh context rebuild
+      secondCtx.emitStateChange('interrupted');
+      engine.playQuickShapeSnapSound();
+      expect(createdContexts).toHaveLength(3);
+      expect(secondCtx.closed).toBe(true);
+      const thirdCtx = createdContexts[2];
+      expect(thirdCtx.oscillatorStarts).toBeGreaterThan(0);
+
+      // 3. Zombie 'running' context with frozen currentTime (>350ms wall time) self-heals
+      await new Promise((r) => setTimeout(r, 380));
+      // thirdCtx.currentTime stayed stuck at 1.0 -> should rebuild automatically
+      engine.playQuickShapeSnapSound();
+      expect(createdContexts).toHaveLength(4);
+      expect(thirdCtx.closed).toBe(true);
+      expect(createdContexts[3].oscillatorStarts).toBeGreaterThan(0);
+
+      engine.resetContext();
+    } finally {
+      (globalThis as unknown as { window: unknown }).window = prevWindow;
+    }
+  });
+
+  it('reopens renderCache IndexedDB cleanly after iOS/Safari closes the connection during sleep', async () => {
+    const prevIdb = (globalThis as unknown as { indexedDB?: unknown }).indexedDB;
+    const storeMap = new Map<string, unknown>();
+    let openCount = 0;
+    const openedDbs: Array<{
+      closed: boolean;
+      failNextTransaction: boolean;
+      onclose: (() => void) | null;
+      onabort: (() => void) | null;
+      onversionchange: (() => void) | null;
+      close: () => void;
+      transaction: (storeName: string, mode: string) => unknown;
+    }> = [];
+
+    const makeFakeDb = () => {
+      const db = {
+        closed: false,
+        failNextTransaction: false,
+        onclose: null as (() => void) | null,
+        onabort: null as (() => void) | null,
+        onversionchange: null as (() => void) | null,
+        objectStoreNames: { contains: () => true },
+        close() {
+          this.closed = true;
+        },
+        transaction(_storeName: string, _mode: string) {
+          if (this.closed || this.failNextTransaction) {
+            throw new DOMException('Connection to IndexedDB server lost', 'InvalidStateError');
+          }
+          const tx = {
+            error: null as Error | null,
+            oncomplete: null as (() => void) | null,
+            onerror: null as (() => void) | null,
+            onabort: null as (() => void) | null,
+            objectStore: () => ({
+              put: (rec: { artworkId: string }) => {
+                storeMap.set(rec.artworkId, rec);
+                queueMicrotask(() => tx.oncomplete?.());
+              },
+              get: (key: string) => {
+                const req = {
+                  result: storeMap.get(key),
+                  error: null as Error | null,
+                  onsuccess: null as (() => void) | null,
+                  onerror: null as (() => void) | null,
+                };
+                queueMicrotask(() => req.onsuccess?.());
+                return req;
+              },
+              count: () => {
+                const req = {
+                  result: storeMap.size,
+                  onsuccess: null as (() => void) | null,
+                };
+                queueMicrotask(() => {
+                  req.onsuccess?.();
+                  tx.oncomplete?.();
+                });
+                return req;
+              },
+              index: () => ({
+                openCursor: () => {
+                  const req = {
+                    result: null,
+                    onsuccess: null as (() => void) | null,
+                  };
+                  queueMicrotask(() => req.onsuccess?.());
+                  return req;
+                },
+              }),
+            }),
+          };
+          return tx;
+        },
+      };
+      openedDbs.push(db);
+      return db;
+    };
+
+    const fakeIdb = {
+      open: () => {
+        openCount += 1;
+        const db = makeFakeDb();
+        const req = {
+          result: db,
+          error: null as Error | null,
+          onupgradeneeded: null as (() => void) | null,
+          onsuccess: null as (() => void) | null,
+          onerror: null as (() => void) | null,
+          onblocked: null as (() => void) | null,
+        };
+        queueMicrotask(() => req.onsuccess?.());
+        return req;
+      },
+    };
+
+    (globalThis as unknown as { indexedDB: unknown }).indexedDB = fakeIdb;
+    resetRenderCacheDb();
+    try {
+      const pngBlob = new Blob([new Uint8Array([137, 80, 78, 71])], { type: 'image/png' });
+      await writePaintSnapshot({
+        artworkId: 'sleep-art-1',
+        fingerprint: 'fp-1',
+        cursor: 4,
+        width: 100,
+        height: 100,
+        pngBlob,
+        updatedAtMs: Date.now(),
+      });
+      expect(openCount).toBe(1);
+
+      // 1. Simulate iOS/Safari firing db.onclose during sleep -> next read reopens cleanly
+      openedDbs[0].closed = true;
+      openedDbs[0].onclose?.();
+      const afterOnClose = await readPaintSnapshot('sleep-art-1', 'fp-1');
+      expect(afterOnClose?.pngBlob.size).toBe(4);
+      expect(openCount).toBe(2);
+
+      // 2. Simulate silent connection death without onclose (InvalidStateError on transaction)
+      openedDbs[1].failNextTransaction = true;
+      const afterSilentDeath = await readPaintSnapshot('sleep-art-1', 'fp-1');
+      expect(afterSilentDeath?.pngBlob.size).toBe(4);
+      expect(openCount).toBe(3);
+    } finally {
+      resetRenderCacheDb();
+      (globalThis as unknown as { indexedDB: unknown }).indexedDB = prevIdb;
+    }
   });
 });

@@ -1534,13 +1534,20 @@ private extension Notification.Name {
 private final class NativePencilInteractionDelegate: NSObject, UIPencilInteractionDelegate {
     private weak var webView: WKWebView?
     private let haptic = UIImpactFeedbackGenerator(style: .light)
+    private var enteredBackgroundSinceLastActive = false
 
     init(webView: WKWebView) {
         self.webView = webView
         super.init()
         NotificationCenter.default.addObserver(
             self,
-            selector: #selector(syncSystemPreferences),
+            selector: #selector(handleDidEnterBackground),
+            name: UIApplication.didEnterBackgroundNotification,
+            object: nil
+        )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleDidBecomeActive),
             name: UIApplication.didBecomeActiveNotification,
             object: nil
         )
@@ -1554,6 +1561,27 @@ private final class NativePencilInteractionDelegate: NSObject, UIPencilInteracti
 
     deinit {
         NotificationCenter.default.removeObserver(self)
+    }
+
+    @objc private func handleDidEnterBackground() {
+        enteredBackgroundSinceLastActive = true
+        DispatchQueue.main.async { [weak self] in
+            guard let webView = self?.webView else { return }
+            let js = "window.dispatchEvent(new CustomEvent('colormesomething:applifecycle',{detail:{state:'background'}}));"
+            webView.evaluateJavaScript(js, completionHandler: nil)
+        }
+    }
+
+    @objc private func handleDidBecomeActive() {
+        let afterBackground = enteredBackgroundSinceLastActive
+        enteredBackgroundSinceLastActive = false
+        syncSystemPreferences()
+        DispatchQueue.main.async { [weak self] in
+            guard let webView = self?.webView else { return }
+            let flag = afterBackground ? "true" : "false"
+            let js = "window.dispatchEvent(new CustomEvent('colormesomething:applifecycle',{detail:{state:'active',afterBackground:\(flag)}}));"
+            webView.evaluateJavaScript(js, completionHandler: nil)
+        }
     }
 
     @objc func syncSystemPreferences() {
@@ -1661,6 +1689,22 @@ private final class SimultaneousFingerObserverGestureRecognizer: UIGestureRecogn
             NSNumber(value: UITouch.TouchType.pencil.rawValue),
         ]
         delegate = self
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleDidEnterBackground),
+            name: UIApplication.didEnterBackgroundNotification,
+            object: nil
+        )
+    }
+
+    deinit {
+        NotificationCenter.default.removeObserver(self)
+    }
+
+    @objc private func handleDidEnterBackground() {
+        allActiveTouches.removeAll()
+        activePencilTouches.removeAll()
+        trackedFingerTouches.removeAll()
     }
 
     private func dispatchQuickShapeTouch(phase: String, id: Int, location: CGPoint, cancelled: Bool = false) {

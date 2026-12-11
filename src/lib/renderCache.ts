@@ -44,13 +44,21 @@ export interface DecodedCachedLineArt {
 
 let dbPromise: Promise<IDBDatabase | null> | null = null;
 
+/**
+ * Drops the cached IndexedDB connection handle (e.g. after iOS/iPadOS closes it during sleep)
+ * so the next read or write opens a fresh connection cleanly.
+ */
+export function resetRenderCacheDb(): void {
+  dbPromise = null;
+}
+
 function openRenderCacheDb(): Promise<IDBDatabase | null> {
   if (typeof indexedDB === 'undefined') {
     return Promise.resolve(null);
   }
   if (dbPromise) return dbPromise;
 
-  dbPromise = new Promise<IDBDatabase | null>((resolve) => {
+  const pending = new Promise<IDBDatabase | null>((resolve) => {
     try {
       const req = indexedDB.open(RENDER_CACHE_DB_NAME, RENDER_CACHE_DB_VERSION);
       req.onupgradeneeded = () => {
@@ -66,26 +74,57 @@ function openRenderCacheDb(): Promise<IDBDatabase | null> {
       };
       req.onsuccess = () => {
         const db = req.result;
+        const clearIfCurrent = () => {
+          if (dbPromise === pending) {
+            dbPromise = null;
+          }
+        };
         db.onversionchange = () => {
           db.close();
-          dbPromise = null;
+          clearIfCurrent();
         };
+        // iOS/iPadOS Safari and WKWebView close idle IDB connections while sleeping
+        db.onclose = clearIfCurrent;
+        db.onabort = clearIfCurrent;
         resolve(db);
       };
       req.onerror = () => {
-        dbPromise = null;
+        if (dbPromise === pending) dbPromise = null;
         resolve(null);
       };
       req.onblocked = () => {
-        dbPromise = null;
+        if (dbPromise === pending) dbPromise = null;
         resolve(null);
       };
     } catch {
-      dbPromise = null;
+      if (dbPromise === pending) dbPromise = null;
       resolve(null);
     }
   });
-  return dbPromise;
+  dbPromise = pending;
+  return pending;
+}
+
+async function withRenderCacheDb<T>(
+  operation: (db: IDBDatabase) => Promise<T>,
+  fallback: T,
+): Promise<T> {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const db = await openRenderCacheDb();
+    if (!db) return fallback;
+    try {
+      return await operation(db);
+    } catch {
+      // Connection may have been closed silently by iOS/Safari across sleep; reopen once
+      resetRenderCacheDb();
+      try {
+        db.close();
+      } catch {
+        // already closed
+      }
+    }
+  }
+  return fallback;
 }
 
 /**
@@ -209,73 +248,63 @@ export async function readPaintSnapshot(
   expectedFingerprint: string,
 ): Promise<DecodedPaintSnapshot | null> {
   if (!artworkId || !expectedFingerprint) return null;
-  const db = await openRenderCacheDb();
-  if (!db) return null;
-
-  return new Promise<DecodedPaintSnapshot | null>((resolve) => {
-    try {
-      const tx = db.transaction(PAINT_SNAPSHOT_STORE, 'readonly');
-      const req = tx.objectStore(PAINT_SNAPSHOT_STORE).get(artworkId);
-      req.onsuccess = () => {
-        const rec = req.result as PaintSnapshotRecord | undefined;
-        if (
-          rec &&
-          rec.fingerprint === expectedFingerprint &&
-          rec.pngBlob instanceof Blob &&
-          rec.pngBlob.size > 0
-        ) {
-          resolve({
-            pngBlob: rec.pngBlob,
-            ...(rec.overPngBlob instanceof Blob && rec.overPngBlob.size > 0
-              ? { overPngBlob: rec.overPngBlob }
-              : {}),
-          });
-        } else {
-          resolve(null);
-        }
-      };
-      req.onerror = () => resolve(null);
-    } catch {
-      resolve(null);
-    }
-  });
+  return withRenderCacheDb<DecodedPaintSnapshot | null>(
+    (db) =>
+      new Promise<DecodedPaintSnapshot | null>((resolve, reject) => {
+        const tx = db.transaction(PAINT_SNAPSHOT_STORE, 'readonly');
+        const req = tx.objectStore(PAINT_SNAPSHOT_STORE).get(artworkId);
+        req.onsuccess = () => {
+          const rec = req.result as PaintSnapshotRecord | undefined;
+          if (
+            rec &&
+            rec.fingerprint === expectedFingerprint &&
+            rec.pngBlob instanceof Blob &&
+            rec.pngBlob.size > 0
+          ) {
+            resolve({
+              pngBlob: rec.pngBlob,
+              ...(rec.overPngBlob instanceof Blob && rec.overPngBlob.size > 0
+                ? { overPngBlob: rec.overPngBlob }
+                : {}),
+            });
+          } else {
+            resolve(null);
+          }
+        };
+        req.onerror = () => reject(req.error ?? new Error('Paint snapshot read failed'));
+        tx.onabort = () => reject(tx.error ?? new Error('Paint snapshot read aborted'));
+      }),
+    null,
+  );
 }
 
 export async function writePaintSnapshot(record: PaintSnapshotRecord): Promise<void> {
   if (!record.artworkId || record.cursor <= 0 || record.pngBlob.size === 0) return;
-  const db = await openRenderCacheDb();
-  if (!db) return;
-
-  await new Promise<void>((resolve) => {
-    try {
+  await withRenderCacheDb<void>(async (db) => {
+    await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(PAINT_SNAPSHOT_STORE, 'readwrite');
       tx.objectStore(PAINT_SNAPSHOT_STORE).put(record);
       tx.oncomplete = () => resolve();
-      tx.onerror = () => resolve();
-      tx.onabort = () => resolve();
-    } catch {
-      resolve();
-    }
-  });
-  await pruneOldestByIndex(db, PAINT_SNAPSHOT_STORE, MAX_PAINT_SNAPSHOTS);
+      tx.onerror = () => reject(tx.error ?? new Error('Paint snapshot write failed'));
+      tx.onabort = () => reject(tx.error ?? new Error('Paint snapshot write aborted'));
+    });
+    await pruneOldestByIndex(db, PAINT_SNAPSHOT_STORE, MAX_PAINT_SNAPSHOTS);
+  }, undefined);
 }
 
 export async function deletePaintSnapshot(artworkId: string): Promise<void> {
   if (!artworkId) return;
-  const db = await openRenderCacheDb();
-  if (!db) return;
-
-  await new Promise<void>((resolve) => {
-    try {
-      const tx = db.transaction(PAINT_SNAPSHOT_STORE, 'readwrite');
-      tx.objectStore(PAINT_SNAPSHOT_STORE).delete(artworkId);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => resolve();
-      tx.onabort = () => resolve();
-    } catch {
-      resolve();
-    }
-  });
+  await withRenderCacheDb<void>(
+    (db) =>
+      new Promise<void>((resolve, reject) => {
+        const tx = db.transaction(PAINT_SNAPSHOT_STORE, 'readwrite');
+        tx.objectStore(PAINT_SNAPSHOT_STORE).delete(artworkId);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error ?? new Error('Paint snapshot delete failed'));
+        tx.onabort = () => reject(tx.error ?? new Error('Paint snapshot delete aborted'));
+      }),
+    undefined,
+  );
 }
 
 export async function readCachedLineArt(
@@ -283,44 +312,42 @@ export async function readCachedLineArt(
   expectedSourceFingerprint: string,
 ): Promise<DecodedCachedLineArt | null> {
   if (!cacheKey || !expectedSourceFingerprint) return null;
-  const db = await openRenderCacheDb();
-  if (!db) return null;
-
-  return new Promise<DecodedCachedLineArt | null>((resolve) => {
-    try {
-      const tx = db.transaction(LINE_ART_CACHE_STORE, 'readonly');
-      const req = tx.objectStore(LINE_ART_CACHE_STORE).get(cacheKey);
-      req.onsuccess = () => {
-        const rec = req.result as CachedLineArtRecord | undefined;
-        if (
-          rec &&
-          rec.sourceFingerprint === expectedSourceFingerprint &&
-          rec.width > 0 &&
-          rec.height > 0 &&
-          rec.overlayPngBlob instanceof Blob &&
-          rec.overlayPngBlob.size > 0 &&
-          rec.packedBoundaryMask instanceof Uint8Array
-        ) {
-          const expectedBytes = (rec.width * rec.height + 7) >>> 3;
-          if (rec.packedBoundaryMask.length !== expectedBytes) {
+  return withRenderCacheDb<DecodedCachedLineArt | null>(
+    (db) =>
+      new Promise<DecodedCachedLineArt | null>((resolve, reject) => {
+        const tx = db.transaction(LINE_ART_CACHE_STORE, 'readonly');
+        const req = tx.objectStore(LINE_ART_CACHE_STORE).get(cacheKey);
+        req.onsuccess = () => {
+          const rec = req.result as CachedLineArtRecord | undefined;
+          if (
+            rec &&
+            rec.sourceFingerprint === expectedSourceFingerprint &&
+            rec.width > 0 &&
+            rec.height > 0 &&
+            rec.overlayPngBlob instanceof Blob &&
+            rec.overlayPngBlob.size > 0 &&
+            rec.packedBoundaryMask instanceof Uint8Array
+          ) {
+            const expectedBytes = (rec.width * rec.height + 7) >>> 3;
+            if (rec.packedBoundaryMask.length !== expectedBytes) {
+              resolve(null);
+              return;
+            }
+            resolve({
+              width: rec.width,
+              height: rec.height,
+              overlayPngBlob: rec.overlayPngBlob,
+              boundaryMask: unpackBinaryMask(rec.packedBoundaryMask, rec.width * rec.height),
+            });
+          } else {
             resolve(null);
-            return;
           }
-          resolve({
-            width: rec.width,
-            height: rec.height,
-            overlayPngBlob: rec.overlayPngBlob,
-            boundaryMask: unpackBinaryMask(rec.packedBoundaryMask, rec.width * rec.height),
-          });
-        } else {
-          resolve(null);
-        }
-      };
-      req.onerror = () => resolve(null);
-    } catch {
-      resolve(null);
-    }
-  });
+        };
+        req.onerror = () => reject(req.error ?? new Error('Line art cache read failed'));
+        tx.onabort = () => reject(tx.error ?? new Error('Line art cache read aborted'));
+      }),
+    null,
+  );
 }
 
 export async function writeCachedLineArt(params: {
@@ -332,8 +359,6 @@ export async function writeCachedLineArt(params: {
   boundaryMask: Uint8Array;
 }): Promise<void> {
   if (!params.cacheKey || params.overlayPngBlob.size === 0) return;
-  const db = await openRenderCacheDb();
-  if (!db) return;
 
   const record: CachedLineArtRecord = {
     cacheKey: params.cacheKey,
@@ -345,36 +370,31 @@ export async function writeCachedLineArt(params: {
     updatedAtMs: Date.now(),
   };
 
-  await new Promise<void>((resolve) => {
-    try {
+  await withRenderCacheDb<void>(async (db) => {
+    await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(LINE_ART_CACHE_STORE, 'readwrite');
       tx.objectStore(LINE_ART_CACHE_STORE).put(record);
       tx.oncomplete = () => resolve();
-      tx.onerror = () => resolve();
-      tx.onabort = () => resolve();
-    } catch {
-      resolve();
-    }
-  });
-  await pruneOldestByIndex(db, LINE_ART_CACHE_STORE, MAX_LINE_ART_ENTRIES);
+      tx.onerror = () => reject(tx.error ?? new Error('Line art cache write failed'));
+      tx.onabort = () => reject(tx.error ?? new Error('Line art cache write aborted'));
+    });
+    await pruneOldestByIndex(db, LINE_ART_CACHE_STORE, MAX_LINE_ART_ENTRIES);
+  }, undefined);
 }
 
 export async function deleteCachedLineArtRecord(cacheKey: string): Promise<void> {
   if (!cacheKey) return;
-  const db = await openRenderCacheDb();
-  if (!db) return;
-
-  await new Promise<void>((resolve) => {
-    try {
-      const tx = db.transaction(LINE_ART_CACHE_STORE, 'readwrite');
-      tx.objectStore(LINE_ART_CACHE_STORE).delete(cacheKey);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => resolve();
-      tx.onabort = () => resolve();
-    } catch {
-      resolve();
-    }
-  });
+  await withRenderCacheDb<void>(
+    (db) =>
+      new Promise<void>((resolve, reject) => {
+        const tx = db.transaction(LINE_ART_CACHE_STORE, 'readwrite');
+        tx.objectStore(LINE_ART_CACHE_STORE).delete(cacheKey);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error ?? new Error('Line art cache delete failed'));
+        tx.onabort = () => reject(tx.error ?? new Error('Line art cache delete aborted'));
+      }),
+    undefined,
+  );
 }
 
 /**
