@@ -183,7 +183,7 @@ platform :ios do
       metadata(skip_screenshots: true)
     rescue => e
       msg = e.message.to_s
-      if msg.match?(/STATE_ERROR|cannot be edited|in review|waiting for review|409/i)
+      if msg.match?(/STATE_ERROR|cannot be edited|in review|waiting for review|submitted for review|cannot create localization|409/i)
         UI.important("Skipping App Store metadata sync because the version is locked in review (#{msg}). TestFlight build uploaded cleanly.")
       else
         raise
