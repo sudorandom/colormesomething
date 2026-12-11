@@ -138,7 +138,7 @@ import {
   upgradeLegacyPngBytes,
 } from '../pngArtwork';
 import { computeAnchoredPopoverPosition } from '../popoverPosition';
-import { buildStrokeSvgElement } from '../svgExport';
+import { buildStrokeSvgElement, exportArtworkToSvg } from '../svgExport';
 import {
   compactArtworkForStorage,
   hydrateArtworkFromStorage,
@@ -174,6 +174,7 @@ import {
 import { recordCategoryUsage, sortCategoriesByRecency } from '../categoryOrder';
 import {
   buildProtoToolState,
+  colorLineModeToFlags,
   DEFAULT_TOOL_OPACITIES,
   DEFAULT_TOOL_SIZES,
   deleteStoredStudioToolState,
@@ -183,14 +184,18 @@ import {
   pickFreshestToolState,
   pickFreshestTraceMode,
   readStoredStudioToolState,
+  resolveColorLineMode,
   resolveRestoredToolAndColor,
   writeStoredStudioToolState,
 } from '../studioPrefs';
 import {
   BRUSH_VOLUME_SCALE,
+  computeColorSelectPitchHz,
+  computeQuickShapeTickAcoustic,
   computeStrokeAcousticTargets,
   instrumentSound,
   strokeToolToSoundInstrument,
+  TOOL_SELECT_SOUND_PROFILES,
 } from '../soundEffects';
 import {
   COLLAGE_MAX_WIDTH_PX,
@@ -7797,5 +7802,393 @@ describe('QuickShape recognition and live adjustment', () => {
       (globalThis as unknown as { document: unknown }).document = prevDoc;
       (globalThis as unknown as { ImageData: unknown }).ImageData = prevImageData;
     }
+  });
+
+  it('persists per-stroke paintOverLines, preserves over strokes when switching modes, and exports mixed layers in PNG and SVG', () => {
+    const baseState = {
+      dockTool: 'marker' as const,
+      color: '#E11D48',
+      toolSizes: { ...DEFAULT_TOOL_SIZES },
+      toolOpacities: { ...DEFAULT_TOOL_OPACITIES },
+      stayInLines: true,
+      paintOverLines: false,
+    };
+    const overState = { ...baseState, paintOverLines: true };
+
+    const protoOff = buildProtoToolState(baseState);
+    const protoOn = buildProtoToolState(overState);
+    expect(protoOff.paintOverLines).toBe(false);
+    expect(protoOff.stayInLines).toBe(true);
+    expect(protoOn.paintOverLines).toBe(true);
+    // Inside and Over are mutually exclusive: paintOverLines=true normalizes stayInLines to false
+    expect(protoOn.stayInLines).toBe(false);
+    expect(parseProtoToolState(protoOff)?.paintOverLines).toBe(false);
+    expect(parseProtoToolState(protoOff)?.stayInLines).toBe(true);
+    expect(parseProtoToolState(protoOn)?.paintOverLines).toBe(true);
+    expect(parseProtoToolState(protoOn)?.stayInLines).toBe(false);
+    expect(isProtoToolStateEqual(protoOff, overState)).toBe(false);
+    expect(isProtoToolStateEqual(protoOn, overState)).toBe(true);
+
+    // Mutually exclusive ColorLineMode helpers
+    expect(resolveColorLineMode(false, false)).toBe('under');
+    expect(resolveColorLineMode(true, false)).toBe('inside');
+    expect(resolveColorLineMode(false, true)).toBe('over');
+    expect(resolveColorLineMode(true, true)).toBe('over');
+    expect(colorLineModeToFlags('under')).toEqual({ stayInLines: false, paintOverLines: false });
+    expect(colorLineModeToFlags('inside')).toEqual({ stayInLines: true, paintOverLines: false });
+    expect(colorLineModeToFlags('over')).toEqual({ stayInLines: false, paintOverLines: true });
+
+    // Local studioPrefs storage round-trip preserves mutual exclusivity
+    const mem = new Map<string, string>();
+    const fakeStorage = {
+      getItem: (k: string) => mem.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        mem.set(k, v);
+      },
+      removeItem: (k: string) => {
+        mem.delete(k);
+      },
+    };
+    const prevStorage = (globalThis as unknown as { localStorage?: unknown }).localStorage;
+    (globalThis as unknown as { localStorage: unknown }).localStorage = fakeStorage;
+    try {
+      const key = getStudioPrefsKey({
+        id: 'paint-over-test-artwork',
+        sheetId: 'shapes-circle',
+        hasEdits: true,
+      });
+      writeStoredStudioToolState(key, overState);
+      const restored = readStoredStudioToolState(key);
+      expect(restored?.paintOverLines).toBe(true);
+      expect(restored?.stayInLines).toBe(false);
+      deleteStoredStudioToolState(key);
+    } finally {
+      (globalThis as unknown as { localStorage?: unknown }).localStorage = prevStorage;
+    }
+
+    // Per-stroke paintOverLines round-trips through compactArtworkForStorage / hydrateArtworkFromStorage
+    const underStrokeOp = createStrokeOp({
+      tool: StrokeTool.MARKER,
+      color: '#2563EB',
+      size: 0.25,
+      opacity: 1,
+      seed: 1,
+      paintOverLines: false,
+      points: [
+        { x: 0.25, y: 0.3, pressure: 0.7, tilt: 0 },
+        { x: 0.75, y: 0.3, pressure: 0.7, tilt: 0 },
+      ],
+    });
+    const overStrokeOp = createStrokeOp({
+      tool: StrokeTool.MARKER,
+      color: '#E11D48',
+      size: 0.25,
+      opacity: 1,
+      seed: 2,
+      clipToRegion: true, // should normalize to false when paintOverLines=true
+      paintOverLines: true,
+      points: [
+        { x: 0.25, y: 0.7, pressure: 0.7, tilt: 0 },
+        { x: 0.75, y: 0.7, pressure: 0.7, tilt: 0 },
+      ],
+    });
+    expect(overStrokeOp.action.case).toBe('stroke');
+    if (overStrokeOp.action.case === 'stroke') {
+      expect(overStrokeOp.action.value.paintOverLines).toBe(true);
+      expect(overStrokeOp.action.value.clipToRegion).toBe(false);
+    }
+
+    const mixedArtwork = create(SavedArtworkSchema, {
+      id: 'paint-over-mixed-test',
+      sheetId: 'shapes-circle',
+      sheetTitle: 'Circle',
+      traceMode: false,
+      operations: [underStrokeOp, overStrokeOp],
+      cursor: 2,
+      toolState: protoOff,
+    });
+    const hydratedMixed = hydrateArtworkFromStorage(compactArtworkForStorage(mixedArtwork));
+    expect(hydratedMixed.operations[0].action.case === 'stroke' && hydratedMixed.operations[0].action.value.paintOverLines).toBe(false);
+    expect(hydratedMixed.operations[1].action.case === 'stroke' && hydratedMixed.operations[1].action.value.paintOverLines).toBe(true);
+    expect(computeThumbnailKey(mixedArtwork)).toContain(overStrokeOp.id);
+
+    // Composite, eyedropper, undo/redo & SVG layer ordering with BOTH under-line and over-line strokes
+    const w = 24;
+    const h = 24;
+    const createMiniCanvas = () => {
+      const buf = new Uint8ClampedArray(w * h * 4);
+      const canvas = {
+        width: w,
+        height: h,
+        _buf: buf,
+        getContext() {
+          return ctx;
+        },
+      };
+      const ctx = {
+        globalCompositeOperation: 'source-over',
+        globalAlpha: 1,
+        fillStyle: '#000000',
+        strokeStyle: '#000000',
+        lineWidth: 1,
+        lineCap: 'round',
+        lineJoin: 'round',
+        save() {},
+        restore() {},
+        beginPath() {},
+        closePath() {},
+        moveTo() {},
+        lineTo() {},
+        quadraticCurveTo() {},
+        arc() {},
+        fill() {},
+        stroke() {},
+        clearRect() {
+          buf.fill(0);
+        },
+        fillRect(rx: number, ry: number, rw: number, rh: number) {
+          const hex = String(this.fillStyle);
+          const m = /^#?([0-9a-f]{6})$/i.exec(hex);
+          const r = m ? parseInt(m[1].slice(0, 2), 16) : 0;
+          const g = m ? parseInt(m[1].slice(2, 4), 16) : 0;
+          const b = m ? parseInt(m[1].slice(4, 6), 16) : 0;
+          const x0 = Math.max(0, Math.floor(rx));
+          const y0 = Math.max(0, Math.floor(ry));
+          const x1 = Math.min(w, Math.ceil(rx + rw));
+          const y1 = Math.min(h, Math.ceil(ry + rh));
+          for (let y = y0; y < y1; y++) {
+            for (let x = x0; x < x1; x++) {
+              const i = (y * w + x) * 4;
+              buf[i] = r;
+              buf[i + 1] = g;
+              buf[i + 2] = b;
+              buf[i + 3] = 255;
+            }
+          }
+        },
+        getImageData(sx = 0, sy = 0, sw = w, sh = h) {
+          const out = new Uint8ClampedArray(sw * sh * 4);
+          for (let py = 0; py < sh; py++) {
+            for (let px = 0; px < sw; px++) {
+              const s = ((sy + py) * w + (sx + px)) * 4;
+              const d = (py * sw + px) * 4;
+              out[d] = buf[s];
+              out[d + 1] = buf[s + 1];
+              out[d + 2] = buf[s + 2];
+              out[d + 3] = buf[s + 3];
+            }
+          }
+          return { width: sw, height: sh, data: out };
+        },
+        putImageData(img: { width: number; height: number; data: Uint8ClampedArray }, dx = 0, dy = 0) {
+          for (let py = 0; py < img.height; py++) {
+            const ty = dy + py;
+            if (ty < 0 || ty >= h) continue;
+            for (let px = 0; px < img.width; px++) {
+              const tx = dx + px;
+              if (tx < 0 || tx >= w) continue;
+              const s = (py * img.width + px) * 4;
+              const d = (ty * w + tx) * 4;
+              buf[d] = img.data[s];
+              buf[d + 1] = img.data[s + 1];
+              buf[d + 2] = img.data[s + 2];
+              buf[d + 3] = img.data[s + 3];
+            }
+          }
+        },
+        drawImage(src: { _buf?: Uint8ClampedArray }) {
+          if (!src._buf) return;
+          if (this.globalCompositeOperation === 'copy') {
+            buf.set(src._buf);
+            return;
+          }
+          if (this.globalCompositeOperation === 'destination-out') {
+            for (let i = 0; i < buf.length; i += 4) {
+              if (src._buf[i + 3] > 0) {
+                buf[i] = 0;
+                buf[i + 1] = 0;
+                buf[i + 2] = 0;
+                buf[i + 3] = 0;
+              }
+            }
+            return;
+          }
+          for (let i = 0; i < buf.length; i += 4) {
+            const a = src._buf[i + 3];
+            if (a > 0) {
+              buf[i] = src._buf[i];
+              buf[i + 1] = src._buf[i + 1];
+              buf[i + 2] = src._buf[i + 2];
+              buf[i + 3] = a;
+            }
+          }
+        },
+      };
+      return canvas;
+    };
+
+    const prevDoc = globalThis.document;
+    const prevImageData = globalThis.ImageData;
+    class MiniImageData {
+      data: Uint8ClampedArray;
+      width: number;
+      height: number;
+      constructor(data: Uint8ClampedArray, width: number, height: number) {
+        this.data = data;
+        this.width = width;
+        this.height = height;
+      }
+    }
+    (globalThis as unknown as { ImageData: unknown }).ImageData = MiniImageData;
+    (globalThis as unknown as { document: unknown }).document = {
+      createElement: () => createMiniCanvas(),
+    };
+
+    try {
+      const lineOverlay = createMiniCanvas();
+      // Black vertical outline band across x=[8..15], y=[2..22]
+      for (let y = 2; y < 22; y++) {
+        for (let x = 8; x < 16; x++) {
+          const idx = (y * w + x) * 4;
+          lineOverlay._buf[idx] = 0x18;
+          lineOverlay._buf[idx + 1] = 0x18;
+          lineOverlay._buf[idx + 2] = 0x1b;
+          lineOverlay._buf[idx + 3] = 255;
+        }
+      }
+
+      const lineArt = {
+        width: w,
+        height: h,
+        lineOverlayCanvas: lineOverlay as unknown as HTMLCanvasElement,
+        traceGuideCanvas: createMiniCanvas() as unknown as HTMLCanvasElement,
+        boundaryMask: new Uint8Array(w * h),
+      };
+
+      const paint = createMiniCanvas();
+      const scratch = createMiniCanvas();
+      const overPaint = createMiniCanvas();
+      const engine = new ArtworkEngine(
+        lineArt,
+        paint as unknown as HTMLCanvasElement,
+        scratch as unknown as HTMLCanvasElement,
+        overPaint as unknown as HTMLCanvasElement,
+      );
+
+      // Step 1: Under-line stroke (blue) across top half y=[4..10]
+      scratch.getContext().fillStyle = '#2563EB';
+      scratch.getContext().fillRect(4, 4, 16, 6);
+      engine.commitLiveScratchStroke(StrokeTool.MARKER, 1, '#2563EB', false);
+
+      // Step 2: Over-line stroke (red) across bottom half y=[14..20]
+      scratch.getContext().fillStyle = '#E11D48';
+      scratch.getContext().fillRect(4, 14, 16, 6);
+      engine.commitLiveScratchStroke(StrokeTool.MARKER, 1, '#E11D48', true);
+
+      // Step 3: Switch back to Under-line (green) across y=[14..20] — existing red Over stroke must stay on top!
+      scratch.getContext().fillStyle = '#10B981';
+      scratch.getContext().fillRect(4, 14, 16, 6);
+      engine.commitLiveScratchStroke(StrokeTool.MARKER, 1, '#10B981', false);
+
+      const exported = createMiniCanvas();
+      engine.compositeForExport(exported.getContext() as unknown as CanvasRenderingContext2D, {
+        traceMode: false,
+      });
+
+      const topLineIdx = (7 * w + 12) * 4;
+      const bottomLineIdx = (17 * w + 12) * 4;
+      // Top overlap (Under blue stroke): black outline stays on top of blue paint
+      expect(Array.from(exported._buf.slice(topLineIdx, topLineIdx + 4))).toEqual([0x18, 0x18, 0x1b, 255]);
+      // Bottom overlap (Over red stroke + later Under green stroke): red Over paint stays on top of black outline!
+      expect(Array.from(exported._buf.slice(bottomLineIdx, bottomLineIdx + 4))).toEqual([0xe1, 0x1d, 0x48, 255]);
+      // Eyedropper samples the visible Over color on top of Under paint
+      expect(engine.sampleColorAt(6, 17)).toBe('#E11D48');
+      expect(engine.sampleColorAt(6, 7)).toBe('#2563EB');
+
+      // Step 4: Eraser clears BOTH under-line and over-line paint cleanly
+      scratch.getContext().fillStyle = '#000000';
+      scratch.getContext().fillRect(4, 14, 16, 6);
+      engine.commitLiveScratchStroke(StrokeTool.ERASER, 1, '#FFFFFF', false);
+      const afterErase = createMiniCanvas();
+      engine.compositeForExport(afterErase.getContext() as unknown as CanvasRenderingContext2D, {
+        traceMode: false,
+      });
+      // Black outline is revealed intact after erasing the Over red stroke
+      expect(Array.from(afterErase._buf.slice(bottomLineIdx, bottomLineIdx + 4))).toEqual([0x18, 0x18, 0x1b, 255]);
+
+      // Hydration restores both paintCanvas and overPaintCanvas
+      const hydratedPaint = createMiniCanvas();
+      const hydratedOver = createMiniCanvas();
+      const engine2 = new ArtworkEngine(
+        lineArt,
+        hydratedPaint as unknown as HTMLCanvasElement,
+        createMiniCanvas() as unknown as HTMLCanvasElement,
+        hydratedOver as unknown as HTMLCanvasElement,
+      );
+      engine2.hydrateFromPaintSnapshot(
+        paint as unknown as CanvasImageSource,
+        2,
+        [underStrokeOp, overStrokeOp],
+        overPaint as unknown as CanvasImageSource,
+      );
+      expect(engine2.hasOverPaint).toBe(true);
+      engine2.dispose();
+      engine.dispose();
+
+      // SVG export puts Under stroke (#2563EB) before outline (#18181B) and Over stroke (#E11D48) after outline
+      const svgMixed = exportArtworkToSvg(lineArt, [underStrokeOp, overStrokeOp], 2, {
+        traceMode: false,
+      });
+      const underPos = svgMixed.indexOf('#2563EB');
+      const outlinePos = svgMixed.indexOf('#18181B');
+      const overPos = svgMixed.indexOf('#E11D48');
+      expect(underPos).toBeGreaterThan(-1);
+      expect(outlinePos).toBeGreaterThan(underPos);
+      expect(overPos).toBeGreaterThan(outlinePos);
+    } finally {
+      (globalThis as unknown as { document: unknown }).document = prevDoc;
+      (globalThis as unknown as { ImageData: unknown }).ImageData = prevImageData;
+    }
+  });
+
+  it('computes distinct geometric QuickShape dial acoustics and safely triggers QuickShape audio cues', () => {
+    const slowFree = computeQuickShapeTickAcoustic(80, false);
+    const fastFree = computeQuickShapeTickAcoustic(1100, false);
+    const fastLocked = computeQuickShapeTickAcoustic(1100, true);
+
+    expect(fastFree.toneFreq).toBeGreaterThan(slowFree.toneFreq);
+    expect(fastFree.toneGain).toBeGreaterThan(slowFree.toneGain);
+    expect(fastLocked.toneFreq).toBeGreaterThan(fastFree.toneFreq);
+    expect(fastLocked.clickFreq).toBeGreaterThan(fastFree.clickFreq);
+    expect(fastLocked.durationSec).toBeGreaterThan(0);
+
+    // Ensure QuickShape audio helpers and all 6 distinct tool-select foley profiles work safely
+    const instruments = ['fill', 'marker', 'pen', 'pencil', 'crayon', 'eraser'] as const;
+    const distinctCharacters = new Set(instruments.map((id) => TOOL_SELECT_SOUND_PROFILES[id].character));
+    expect(distinctCharacters.size).toBe(instruments.length);
+    for (const id of instruments) {
+      expect(TOOL_SELECT_SOUND_PROFILES[id].anchorFreqHz).toBeGreaterThan(0);
+      expect(TOOL_SELECT_SOUND_PROFILES[id].durationMs).toBeGreaterThan(0);
+    }
+
+    expect(computeColorSelectPitchHz('#FFFFFF')).toBeGreaterThan(
+      computeColorSelectPitchHz('#111111'),
+    );
+    expect(computeColorSelectPitchHz('invalid')).toBe(590);
+
+    expect(() => {
+      for (const id of instruments) {
+        instrumentSound.playToolSelectSound(id);
+      }
+      instrumentSound.prime();
+      instrumentSound.playColorSelectSound('#F25C54');
+      instrumentSound.playPageFlipSound();
+      instrumentSound.playBookOpenSound();
+      instrumentSound.playQuickShapeSnapSound();
+      instrumentSound.playQuickShapeConstraintSound(true);
+      instrumentSound.playQuickShapeConstraintSound(false);
+      instrumentSound.playQuickShapeAdjustTick(420, false);
+      instrumentSound.playQuickShapeCommitSound();
+    }).not.toThrow();
   });
 });

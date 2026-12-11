@@ -142,6 +142,13 @@ const DISC_SV_LUT = (() => {
   return { sArr, vArr, alphaArr };
 })();
 
+const COLOR_PICKER_TABS = [
+  { id: 'grid', label: 'Grid', Icon: Grid3x3 },
+  { id: 'spectrum', label: 'Disc', Icon: Disc },
+  { id: 'sliders', label: 'Sliders', Icon: SlidersHorizontal },
+  { id: 'suggested', label: 'Harmonies', Icon: Blend },
+] as const;
+
 export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
   color,
   paletteColors,
@@ -496,15 +503,17 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
           role="tablist"
           aria-orientation="vertical"
           aria-label="Color picker mode"
+          style={
+            {
+              '--active-tab-index': Math.max(
+                0,
+                COLOR_PICKER_TABS.findIndex((tab) => tab.id === pickerMode),
+              ),
+            } as React.CSSProperties
+          }
         >
-          {(
-            [
-              { id: 'grid', label: 'Grid', Icon: Grid3x3 },
-              { id: 'spectrum', label: 'Disc', Icon: Disc },
-              { id: 'sliders', label: 'Sliders', Icon: SlidersHorizontal },
-              { id: 'suggested', label: 'Harmonies', Icon: Blend },
-            ] as const
-          ).map(({ id, label, Icon }) => (
+          <span className="color-mode-indicator" aria-hidden="true" />
+          {COLOR_PICKER_TABS.map(({ id, label, Icon }) => (
             <button
               key={id}
               type="button"

@@ -16,7 +16,13 @@ export interface PaintSnapshotRecord {
   height: number;
   cursor: number;
   pngBlob: Blob;
+  overPngBlob?: Blob;
   updatedAtMs: number;
+}
+
+export interface DecodedPaintSnapshot {
+  pngBlob: Blob;
+  overPngBlob?: Blob;
 }
 
 export interface CachedLineArtRecord {
@@ -201,12 +207,12 @@ function pruneOldestByIndex(
 export async function readPaintSnapshot(
   artworkId: string,
   expectedFingerprint: string,
-): Promise<Blob | null> {
+): Promise<DecodedPaintSnapshot | null> {
   if (!artworkId || !expectedFingerprint) return null;
   const db = await openRenderCacheDb();
   if (!db) return null;
 
-  return new Promise<Blob | null>((resolve) => {
+  return new Promise<DecodedPaintSnapshot | null>((resolve) => {
     try {
       const tx = db.transaction(PAINT_SNAPSHOT_STORE, 'readonly');
       const req = tx.objectStore(PAINT_SNAPSHOT_STORE).get(artworkId);
@@ -218,7 +224,12 @@ export async function readPaintSnapshot(
           rec.pngBlob instanceof Blob &&
           rec.pngBlob.size > 0
         ) {
-          resolve(rec.pngBlob);
+          resolve({
+            pngBlob: rec.pngBlob,
+            ...(rec.overPngBlob instanceof Blob && rec.overPngBlob.size > 0
+              ? { overPngBlob: rec.overPngBlob }
+              : {}),
+          });
         } else {
           resolve(null);
         }

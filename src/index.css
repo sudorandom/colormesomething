@@ -804,6 +804,26 @@ button:disabled {
   pointer-events: none;
 }
 
+.paper-frame .canvas-layer-paint {
+  z-index: 1;
+}
+
+.paper-frame .canvas-layer-scratch {
+  z-index: 2;
+}
+
+.paper-frame .canvas-layer-line {
+  z-index: 3;
+}
+
+.paper-frame .canvas-layer-over-paint {
+  z-index: 4;
+}
+
+.paper-frame.is-scratch-over-lines .canvas-layer-scratch {
+  z-index: 5;
+}
+
 /* On coarse-pointer phones (especially Android Firefox WebRender), heavy 24px glass backdrop-blur
    over an actively mutating 1200x1200 canvas causes severe per-frame GPU compositing stalls.
    Use a clean translucent surface on compact touchscreens to keep live drawing at 60fps. */
@@ -2397,6 +2417,95 @@ button:disabled {
   color: #ffffff;
 }
 
+.sheet-line-mode-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sheet-line-mode-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.sheet-line-mode-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 5px 7px;
+  border-radius: 13px;
+  background: var(--control-fill);
+  border: 1.5px solid transparent;
+  transition:
+    background 0.16s ease,
+    border-color 0.16s ease,
+    box-shadow 0.18s ease,
+    transform 0.12s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.sheet-line-mode-card:hover:not(.active) {
+  background: var(--surface-elevated);
+  border-color: var(--border);
+}
+
+.sheet-line-mode-card:active {
+  transform: scale(0.97);
+}
+
+.sheet-line-mode-card.active {
+  background: var(--surface-elevated);
+  border-color: var(--ink);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.1);
+}
+
+.sheet-line-mode-preview {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 80 / 56;
+  border-radius: 8px;
+  background: #ffffff;
+  border: 0.5px solid rgba(60, 60, 67, 0.16);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.sheet-line-mode-check {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  transform: scale(0.65);
+  background: var(--ink);
+  color: var(--ink-on-solid);
+  transition: opacity 0.15s ease, transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.sheet-line-mode-card.active .sheet-line-mode-check {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.sheet-line-mode-label {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--ink-muted);
+  line-height: 1.15;
+}
+
+.sheet-line-mode-card.active .sheet-line-mode-label {
+  color: var(--ink);
+}
+
 .sheet-guide-footnote {
   margin: -2px 0 0;
   font-size: 0.72rem;
@@ -3111,12 +3220,15 @@ button:disabled {
 }
 
 .color-mode-seg {
+  --tab-pad: 5px;
+  --tab-gap: 6px;
+  position: relative;
   display: grid;
   grid-template-rows: repeat(4, 1fr);
-  gap: 6px;
+  gap: var(--tab-gap);
   width: 56px;
   flex-shrink: 0;
-  padding: 5px;
+  padding: var(--tab-pad);
   border-radius: 16px;
   background: rgba(28, 28, 30, 0.1);
   border: 1.5px solid rgba(28, 28, 30, 0.16);
@@ -3127,7 +3239,31 @@ button:disabled {
   border-color: rgba(255, 255, 255, 0.16);
 }
 
+.color-mode-indicator {
+  position: absolute;
+  top: var(--tab-pad);
+  left: var(--tab-pad);
+  right: var(--tab-pad);
+  height: calc((100% - 2 * var(--tab-pad) - 3 * var(--tab-gap)) / 4);
+  border-radius: 11px;
+  background: var(--ink);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.24);
+  pointer-events: none;
+  z-index: 0;
+  transform: translate3d(0, calc(var(--active-tab-index, 0) * (100% + var(--tab-gap))), 0);
+  transition: transform 0.28s cubic-bezier(0.34, 1.24, 0.64, 1);
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .color-mode-indicator {
+    transition: none;
+  }
+}
+
 .color-mode-tab {
+  position: relative;
+  z-index: 1;
   width: 100%;
   min-height: 48px;
   padding: 0;
@@ -3135,13 +3271,13 @@ button:disabled {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  background: transparent;
   color: var(--ink);
   opacity: 0.78;
   transition:
-    background 0.14s ease,
-    color 0.14s ease,
-    opacity 0.14s ease,
-    box-shadow 0.14s ease,
+    background 0.16s ease,
+    color 0.2s ease,
+    opacity 0.2s ease,
     transform 0.12s ease;
 }
 
@@ -3165,9 +3301,7 @@ button:disabled {
 
 .color-mode-tab.active {
   opacity: 1;
-  background: var(--ink);
   color: var(--ink-on-solid);
-  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.24);
 }
 
 .color-disc-panel {
@@ -3397,9 +3531,9 @@ button:disabled {
   }
 
   .color-mode-seg {
+    --tab-pad: 4px;
+    --tab-gap: 4px;
     width: 48px;
-    padding: 4px;
-    gap: 4px;
   }
 
   .color-disc-panel {

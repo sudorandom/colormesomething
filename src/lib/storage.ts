@@ -351,6 +351,7 @@ export function createStrokeOp(params: {
   seed: number;
   points: { x: number; y: number; pressure: number; tilt: number; dtMs?: number; twist?: number }[];
   clipToRegion?: boolean;
+  paintOverLines?: boolean;
 }): DrawingOperation {
   return create(DrawingOperationSchema, {
     id: generateId(),
@@ -363,7 +364,8 @@ export function createStrokeOp(params: {
         opacity: params.opacity,
         size: params.size,
         seed: params.seed >>> 0,
-        clipToRegion: Boolean(params.clipToRegion),
+        clipToRegion: params.paintOverLines ? false : Boolean(params.clipToRegion),
+        paintOverLines: Boolean(params.paintOverLines),
         points: params.points.map((pt) =>
           create(StrokePointSchema, {
             x: pt.x,

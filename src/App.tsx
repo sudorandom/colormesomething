@@ -178,15 +178,18 @@ import {
 } from './lib/storage';
 import {
   buildProtoToolState,
+  colorLineModeToFlags,
   DEFAULT_GUIDE_OPACITY,
   DEFAULT_GUIDE_STROKE_DELTA,
   DEFAULT_GUIDE_VISIBLE,
+  DEFAULT_PAINT_OVER_LINES,
   DEFAULT_STAY_IN_LINES,
   DEFAULT_TOOL_OPACITIES,
   DEFAULT_TOOL_SIZES,
   deleteStoredStudioToolState,
   getStudioPrefsKey,
   isProtoToolStateEqual,
+  resolveColorLineMode,
   pickFreshestToolState,
   pickFreshestTraceMode,
   readStoredStudioToolState,
@@ -265,6 +268,9 @@ export function App() {
   );
   const [stayInLines, setStayInLines] = useState<boolean>(
     () => initialStartup.storedToolState?.stayInLines ?? DEFAULT_STAY_IN_LINES,
+  );
+  const [paintOverLines, setPaintOverLines] = useState<boolean>(
+    () => initialStartup.storedToolState?.paintOverLines ?? DEFAULT_PAINT_OVER_LINES,
   );
   const [recentColors, setRecentColors] = useState<string[]>([]);
 
@@ -398,6 +404,7 @@ export function App() {
     guideVisible,
     guideStrokeDelta,
     stayInLines,
+    paintOverLines,
   });
   currentToolStateRef.current = {
     dockTool: activeDockTool,
@@ -408,6 +415,7 @@ export function App() {
     guideVisible,
     guideStrokeDelta,
     stayInLines,
+    paintOverLines,
   };
   const previousDockToolRef = useRef<DockToolId>('pencil');
   const previousNonEraserToolRef = useRef<DockToolId>(
@@ -443,6 +451,7 @@ export function App() {
       guideVisible,
       guideStrokeDelta,
       stayInLines,
+      paintOverLines,
     };
     const prefsKey = getStudioPrefsKey({
       id: artwork.id,
@@ -489,6 +498,7 @@ export function App() {
     guideVisible,
     guideStrokeDelta,
     stayInLines,
+    paintOverLines,
   ]);
 
   useEffect(() => {
@@ -711,7 +721,9 @@ export function App() {
         enriched.cursor,
         1600,
         enriched.traceMode,
-        { maskKey: cacheKey },
+        {
+          maskKey: cacheKey,
+        },
       );
       if (!canvas) {
         throw new Error('Artwork preview render aborted');
@@ -864,6 +876,7 @@ export function App() {
       setGuideVisible(stored?.guideVisible ?? DEFAULT_GUIDE_VISIBLE);
       setGuideStrokeDelta(stored?.guideStrokeDelta ?? DEFAULT_GUIDE_STROKE_DELTA);
       setStayInLines(stored?.stayInLines ?? DEFAULT_STAY_IN_LINES);
+      setPaintOverLines(stored?.paintOverLines ?? DEFAULT_PAINT_OVER_LINES);
       setActiveDockTool(restored.dockTool);
       setColor(restored.color);
       setSelectedSwatchIndex(restored.selectedSwatchIndex);
@@ -912,6 +925,7 @@ export function App() {
       setGuideVisible(stored?.guideVisible ?? DEFAULT_GUIDE_VISIBLE);
       setGuideStrokeDelta(stored?.guideStrokeDelta ?? DEFAULT_GUIDE_STROKE_DELTA);
       setStayInLines(stored?.stayInLines ?? DEFAULT_STAY_IN_LINES);
+      setPaintOverLines(stored?.paintOverLines ?? DEFAULT_PAINT_OVER_LINES);
       setActiveDockTool(restored.dockTool);
       setColor(restored.color);
       setSelectedSwatchIndex(restored.selectedSwatchIndex);
@@ -1606,6 +1620,7 @@ export function App() {
         guideVisible: wantsTrace && !traceMode ? true : currentToolStateRef.current.guideVisible,
         guideStrokeDelta: currentToolStateRef.current.guideStrokeDelta,
         stayInLines: currentToolStateRef.current.stayInLines,
+        paintOverLines: currentToolStateRef.current.paintOverLines,
         savedAtMs: nextUpdatedAtMs,
       };
       currentToolStateRef.current = nextToolState;
@@ -2222,6 +2237,7 @@ export function App() {
 
   const handleNewBlankPage = useCallback(() => {
     userInteractedRef.current = true;
+    instrumentSound.playPageFlipSound();
     canvasRef.current?.stopReplay();
     void flushPendingSave({ includePng: true });
     const blankPalette = getDefaultPaletteForSheet(BLANK_SHEET_ID);
@@ -2280,6 +2296,7 @@ export function App() {
         handleNewBlankPage();
         return;
       }
+      instrumentSound.playPageFlipSound();
       canvasRef.current?.stopReplay();
       void flushPendingSave({ includePng: true });
 
@@ -2395,6 +2412,7 @@ export function App() {
 
   const handleUploadCustomSheet = useCallback(
     (title: string, svg: string) => {
+      instrumentSound.playPageFlipSound();
       canvasRef.current?.stopReplay();
       const customPalette = getDefaultPaletteForSheet('custom');
       const fresh = stampArtworkWrite(
@@ -2426,6 +2444,7 @@ export function App() {
   const handleSelectSaved = useCallback(
     (saved: SavedArtwork) => {
       userInteractedRef.current = true;
+      instrumentSound.playBookOpenSound();
       canvasRef.current?.stopReplay();
       void flushPendingSave({ includePng: true });
       const opened = stampArtworkRead(saved);
@@ -2472,6 +2491,7 @@ export function App() {
         setGuideVisible(storedForDrawing.guideVisible ?? DEFAULT_GUIDE_VISIBLE);
         setGuideStrokeDelta(storedForDrawing.guideStrokeDelta ?? DEFAULT_GUIDE_STROKE_DELTA);
         setStayInLines(storedForDrawing.stayInLines ?? DEFAULT_STAY_IN_LINES);
+        setPaintOverLines(storedForDrawing.paintOverLines ?? DEFAULT_PAINT_OVER_LINES);
         setActiveDockTool(restored.dockTool);
         setColor(restored.color);
         setSelectedSwatchIndex(restored.selectedSwatchIndex);
@@ -2489,6 +2509,7 @@ export function App() {
         setGuideVisible(DEFAULT_GUIDE_VISIBLE);
         setGuideStrokeDelta(DEFAULT_GUIDE_STROKE_DELTA);
         setStayInLines(DEFAULT_STAY_IN_LINES);
+        setPaintOverLines(DEFAULT_PAINT_OVER_LINES);
         if (!traceMode) {
           setTraceMode(true);
           setActiveDockTool('pencil');
@@ -2500,6 +2521,7 @@ export function App() {
         setGuideVisible(DEFAULT_GUIDE_VISIBLE);
         setGuideStrokeDelta(DEFAULT_GUIDE_STROKE_DELTA);
         setStayInLines(DEFAULT_STAY_IN_LINES);
+        setPaintOverLines(DEFAULT_PAINT_OVER_LINES);
         if (traceMode) {
           setTraceMode(false);
           setActiveDockTool('fill');
@@ -3501,6 +3523,7 @@ export function App() {
 
   const launchColorFlight = useCallback(
     (hex: string, origin?: { x: number; y: number }, toastMessage?: string) => {
+      instrumentSound.prime();
       if (origin && typeof document !== 'undefined') {
         const target = document.querySelector<HTMLElement>('.pk-wheel-btn, .pk-collapsed-pill');
         if (target) {
@@ -3523,6 +3546,7 @@ export function App() {
         }
       }
       selectColor(hex, true);
+      instrumentSound.playColorSelectSound(hex);
       if (toastMessage) {
         showToast(toastMessage);
       }
@@ -3543,6 +3567,7 @@ export function App() {
       if (pendingEyedropperFlightIdRef.current !== flight.id) return;
       pendingEyedropperFlightIdRef.current = null;
       selectColor(flight.hex, true);
+      instrumentSound.playColorSelectSound(flight.hex);
       if (flight.toastMessage) {
         showToast(flight.toastMessage);
       }
@@ -3556,7 +3581,7 @@ export function App() {
     () => extractArtworkUsedColors(artwork),
     [artwork.operations, artwork.cursor],
   );
-  const colorPickerRecentAtBottom = (dockRect?.edge ?? dockAnchor.edge) === 'bottom';
+  const colorPickerRecentAtBottom = (dockRect?.edge ?? dockAnchor.edge) !== 'top';
   const colorPickerHasTwoRecentRows = useMemo(() => {
     const maxSwatches = colorPickerRecentAtBottom ? 16 : 15;
     const firstRowCapacity = colorPickerRecentAtBottom ? 8 : 7;
@@ -3604,16 +3629,21 @@ export function App() {
   };
 
   const makeSheetModePopoverStyle = (): React.CSSProperties | undefined => {
-    const btnRect = sheetModeBtnRef.current?.getBoundingClientRect();
-    if (!btnRect) return undefined;
+    const btn = sheetModeBtnRef.current;
+    if (!btn) return undefined;
+    const btnRect = btn.getBoundingClientRect();
+    // Compensate for `:active { transform: scale(0.95) }` during the opening click so the
+    // popover anchors at the button's resting coordinates and never shifts left on interaction.
+    const untransformedLeft = btnRect.left - (btn.offsetWidth - btnRect.width) / 2;
+    const untransformedBottom = btnRect.bottom + (btn.offsetHeight - btnRect.height) / 2;
     const width = Math.min(304, Math.max(240, popoverViewport.width - 24));
     const minLeft = 12 + (popoverViewport.safeLeft ?? 0);
     const maxLeft = Math.max(
       minLeft,
       popoverViewport.width - width - 12 - (popoverViewport.safeRight ?? 0),
     );
-    const left = Math.round(Math.min(Math.max(btnRect.left, minLeft), maxLeft));
-    const top = Math.round(btnRect.bottom + 8);
+    const left = Math.round(Math.min(Math.max(untransformedLeft, minLeft), maxLeft));
+    const top = Math.round(untransformedBottom + 8);
     return {
       left,
       top,
@@ -3921,6 +3951,7 @@ export function App() {
           guideVisible={guideVisible}
           guideStrokeDelta={guideStrokeDelta}
           stayInLines={stayInLines}
+          paintOverLines={paintOverLines}
           eyedropperActive={eyedropperActive}
           pencilOnly={pencilOnly}
           controlsOpen={
@@ -4031,14 +4062,18 @@ export function App() {
       {sheetModeOpen && !isBlankPage && (
         <SheetModePopover
           traceMode={traceMode}
-          stayInLines={stayInLines}
+          colorLineMode={resolveColorLineMode(stayInLines, paintOverLines)}
           guideVisible={guideVisible}
           guideOpacity={guideOpacity}
           guideStrokeDelta={guideStrokeDelta}
           pencilOnly={pencilOnly}
           style={makeSheetModePopoverStyle()}
           onSelectMode={(wantsTrace) => switchTraceMode(wantsTrace, { keepPopoverOpen: true })}
-          onToggleStayInLines={() => setStayInLines((prev) => !prev)}
+          onSelectColorLineMode={(mode) => {
+            const flags = colorLineModeToFlags(mode);
+            setStayInLines(flags.stayInLines);
+            setPaintOverLines(flags.paintOverLines);
+          }}
           onToggleGuideVisible={() => setGuideVisible((prev) => !prev)}
           onChangeGuideOpacity={setGuideOpacity}
           onChangeGuideStrokeDelta={setGuideStrokeDelta}

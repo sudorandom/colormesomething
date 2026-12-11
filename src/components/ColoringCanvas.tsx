@@ -120,6 +120,7 @@ interface ColoringCanvasProps {
   guideVisible: boolean;
   guideStrokeDelta?: number; // canonical px delta to shrink (<0) or grow (>0) trace guide lines
   stayInLines?: boolean; // Color mode: clip freehand strokes to starting boundary region
+  paintOverLines?: boolean; // Color mode: render paint on top of black outlines instead of behind them
   eyedropperActive: boolean;
   pencilOnly: boolean;
   controlsOpen?: boolean;
@@ -159,10 +160,13 @@ interface ActiveStrokeState {
   quickShapeShiftDownAt: number;
   quickShapeShiftInitialSnap: boolean;
   quickShapeSnapped: boolean;
+  quickShapeLastConstrained: boolean;
+  quickShapeSoundAccumPx: number;
   pathLengthPx: number;
   needsFullRedraw: boolean;
   clipRegion: FloodFillResult | null;
   clipMaskCanvas: RenderCanvas2D | null;
+  paintOverLines: boolean;
   lastRawPoint: StrokePointLike | null;
   compositeOp: GlobalCompositeOperation;
   usesLiveComposite: boolean;
@@ -197,6 +201,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       guideVisible,
       guideStrokeDelta = 0,
       stayInLines = false,
+      paintOverLines = false,
       eyedropperActive,
       pencilOnly,
       controlsOpen = false,
@@ -220,10 +225,11 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
     const brushCursorVisibleRef = useRef(false);
     const brushCursorPosRef = useRef<{ x: number; y: number } | null>(null);
     const brushCursorNibTwistRef = useRef<string>('0.0deg');
-    // 3 GPU-composited stacked canvases: paint (committed), scratch (active stroke), line (outlines/guide)
+    // 4 GPU-composited stacked canvases: paint (under lines), scratch (live stroke), line (outlines/guide), overPaint (over lines)
     const paintCanvasRef = useRef<HTMLCanvasElement>(null);
     const scratchCanvasRef = useRef<HTMLCanvasElement>(null);
     const lineCanvasRef = useRef<HTMLCanvasElement>(null);
+    const overPaintCanvasRef = useRef<HTMLCanvasElement>(null);
     const stageRectRef = useRef<{ left: number; top: number; width: number; height: number } | null>(
       null,
     );
@@ -448,6 +454,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
 
     const isBlankPage = !artwork.customSheetSvg && isBlankSheetId(artwork.sheetId);
     const isTraceMode = traceMode && !isBlankPage;
+    const isPaintOverLines = !isTraceMode && !isBlankPage && paintOverLines;
     const effectiveGuideOpacity = guideVisible ? guideOpacity : 0;
 
     // Compute fit-to-stage view transform with comfortable breathing room for floating iOS Notes chrome
@@ -526,14 +533,15 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       return () => window.clearTimeout(timer);
     }, [loading, sheetCacheKey, loadRetryCount]);
 
-    // Bind ArtworkEngine directly to the visible GPU-composited paint & scratch <canvas> elements
+    // Bind ArtworkEngine directly to the visible GPU-composited paint, scratch, and over-paint <canvas> elements
     useEffect(() => {
       if (!lineArt || loading) return;
       const paintEl = paintCanvasRef.current;
       const scratchEl = scratchCanvasRef.current;
-      if (!paintEl || !scratchEl) return;
+      const overPaintEl = overPaintCanvasRef.current;
+      if (!paintEl || !scratchEl || !overPaintEl) return;
 
-      const engine = new ArtworkEngine(lineArt, paintEl, scratchEl);
+      const engine = new ArtworkEngine(lineArt, paintEl, scratchEl, overPaintEl);
       engineRef.current = engine;
       setEngineVersion((v) => v + 1);
       return () => {
@@ -719,7 +727,10 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           if (engine.renderedCount !== cursor) return;
           if (lastSavedPaintFingerprintRef.current === fingerprint) return;
 
-          void canvasToPngBlob(engine.paintCanvas).then((pngBlob) => {
+          void Promise.all([
+            canvasToPngBlob(engine.paintCanvas),
+            engine.hasOverPaint ? canvasToPngBlob(engine.overPaintCanvas) : Promise.resolve(null),
+          ]).then(([pngBlob, overPngBlob]) => {
             if (!pngBlob) return;
             if (engineRef.current !== engine || engine.renderedCount !== cursor) return;
             lastSavedPaintFingerprintRef.current = fingerprint;
@@ -730,6 +741,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
               height,
               cursor,
               pngBlob,
+              ...(overPngBlob ? { overPngBlob } : {}),
               updatedAtMs: Date.now(),
             });
           });
@@ -831,7 +843,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         void (async () => {
           let hydrated = false;
           try {
-            const cachedBlob = await readPaintSnapshot(artwork.id, snapshotFingerprint);
+            const cached = await readPaintSnapshot(artwork.id, snapshotFingerprint);
             if (
               token !== paintHydrationTokenRef.current ||
               engineRef.current !== engine ||
@@ -839,9 +851,14 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
             ) {
               return;
             }
-            if (cachedBlob) {
-              const decoded = await decodePngBlobToDrawable(cachedBlob);
-              if (decoded) {
+            if (cached) {
+              const [decoded, decodedOver] = await Promise.all([
+                decodePngBlobToDrawable(cached.pngBlob),
+                cached.overPngBlob
+                  ? decodePngBlobToDrawable(cached.overPngBlob)
+                  : Promise.resolve(null),
+              ]);
+              if (decoded && (!cached.overPngBlob || decodedOver)) {
                 try {
                   if (
                     token !== paintHydrationTokenRef.current ||
@@ -850,12 +867,21 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
                   ) {
                     return;
                   }
-                  engine.hydrateFromPaintSnapshot(decoded.source, clampedCursor, artwork.operations);
+                  engine.hydrateFromPaintSnapshot(
+                    decoded.source,
+                    clampedCursor,
+                    artwork.operations,
+                    decodedOver?.source ?? null,
+                  );
                   lastSavedPaintFingerprintRef.current = snapshotFingerprint;
                   hydrated = true;
                 } finally {
                   decoded.close();
+                  decodedOver?.close();
                 }
+              } else {
+                decoded?.close();
+                decodedOver?.close();
               }
             }
           } catch {
@@ -1003,7 +1029,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         return;
       }
 
-      if (isEraser && active.opacity >= 0.99 && !active.clipRegion) {
+      if (isEraser && active.opacity >= 0.99 && !active.clipRegion && !engine.hasOverPaint) {
         // Direct GPU destination-out on paintCanvas: 120fps, never covers the Trace guide!
         engine.paintCtx.save();
         engine.paintCtx.globalCompositeOperation = 'destination-out';
@@ -1307,6 +1333,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       artwork.cursor,
       lineArt,
       isTraceMode,
+      isPaintOverLines,
       sheetCacheKey,
       clearReplayTimer,
       cancelPendingRender,
@@ -1435,6 +1462,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         artwork.operations,
         artwork.cursor,
         isTraceMode,
+        isPaintOverLines,
         effectiveGuideOpacity,
         guideStrokeDelta,
         loading,
@@ -1465,6 +1493,10 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           cur.quickShapeShiftHeldForConstraint ||
           hasActiveTouchConstraint() ||
           cur.quickShapeConstraintLocked;
+        if (constrained !== cur.quickShapeLastConstrained) {
+          cur.quickShapeLastConstrained = constrained;
+          instrumentSound.playQuickShapeConstraintSound(constrained);
+        }
         cur.points = buildQuickShapeStrokePoints(
           cur.quickShape,
           engine.lineArt.width,
@@ -1496,6 +1528,13 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       cur.quickShapeConstraintLocked = false;
       cur.quickShapeShiftHeldForConstraint = false;
       cur.quickShapeSnapped = true;
+      cur.quickShapeLastConstrained = false;
+      cur.quickShapeSoundAccumPx = 0;
+      if (cur.soundStarted) {
+        cur.soundStarted = false;
+        instrumentSound.endStroke();
+      }
+      instrumentSound.playQuickShapeSnapSound();
       if (recognized.kind === 'line') {
         cur.straightAnchorIndex = 0;
       }
@@ -2591,7 +2630,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       const usesLiveComposite = compositeOp === 'destination-out' || compositeOp === 'multiply';
       let clipRegion: FloodFillResult | null = null;
       let clipMaskCanvas: RenderCanvas2D | null = null;
-      if (stayInLines && !isTraceMode && !isBlankPage && lineArt.boundaryMask) {
+      if (stayInLines && !isPaintOverLines && !isTraceMode && !isBlankPage && lineArt.boundaryMask) {
         clipRegion = computeRegionClipMask(
           lineArt.boundaryMask,
           lineArt.width,
@@ -2607,12 +2646,15 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         }
       }
 
+      const strokePaintOverLines = isPaintOverLines && !isEraser;
       if (usesLiveComposite) {
-        // Composite Eraser (destination-out) and translucent Marker (multiply) directly on paintCanvas
+        // Composite Eraser (destination-out) and translucent Marker (multiply) directly on target paint layer(s)
         // via a GPU snapshot so CSS mix-blend-mode/isolation never destabilizes WebKit canvas layers.
         if (scratchEl) scratchEl.style.opacity = '0';
-        engineRef.current.beginLiveCompositeStroke();
-        if (isEraser && opacity >= 0.99 && !clipRegion) {
+        engineRef.current.beginLiveCompositeStroke(
+          isEraser ? 'both' : strokePaintOverLines ? 'over' : 'under',
+        );
+        if (isEraser && opacity >= 0.99 && !clipRegion && !engineRef.current.hasOverPaint) {
           engineRef.current.paintCtx.save();
           engineRef.current.paintCtx.globalCompositeOperation = 'destination-out';
           engineRef.current.paintCtx.globalAlpha = 1;
@@ -2702,10 +2744,13 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         quickShapeShiftDownAt: 0,
         quickShapeShiftInitialSnap: false,
         quickShapeSnapped: false,
+        quickShapeLastConstrained: false,
+        quickShapeSoundAccumPx: 0,
         pathLengthPx: 0,
         needsFullRedraw: false,
         clipRegion,
         clipMaskCanvas,
+        paintOverLines: strokePaintOverLines,
         lastRawPoint: firstPt,
         compositeOp,
         usesLiveComposite,
@@ -2934,22 +2979,33 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           (nextEnd.x - prevEnd.x) * lineArt.width,
           (nextEnd.y - prevEnd.y) * lineArt.height,
         );
+        const prevTarget = active.quickShapeTarget ?? prevEnd;
+        const adjustMovePx = Math.hypot(
+          (rawNx - prevTarget.x) * lineArt.width,
+          (rawNy - prevTarget.y) * lineArt.height,
+        );
         if (movePx < 0.5 && (active.quickShape.kind === 'line' || active.quickShape.kind === 'arc')) {
           return;
         }
 
         active.quickShapeTarget = { x: rawNx, y: rawNy };
         active.points = nextPoints;
+        if (constrained !== active.quickShapeLastConstrained) {
+          active.quickShapeLastConstrained = constrained;
+          instrumentSound.playQuickShapeConstraintSound(constrained);
+        }
         setActiveQuickShapeState((prev) =>
           prev && prev.kind === active.quickShape!.kind && prev.constrained === constrained
             ? prev
             : { kind: active.quickShape!.kind, constrained },
         );
-        const { pressure } = extractPressureAndTilt(ev);
         const dtMs = clamp(batchNow - active.lastPointTime, 1, 250);
         active.lastPointTime = batchNow;
-        if (active.soundStarted) {
-          instrumentSound.updateStroke((movePx / Math.max(4, dtMs)) * 1000, pressure, active.size);
+        active.quickShapeSoundAccumPx += Math.max(movePx, adjustMovePx);
+        if (active.quickShapeSoundAccumPx >= 26) {
+          const tickDist = active.quickShapeSoundAccumPx;
+          active.quickShapeSoundAccumPx = 0;
+          instrumentSound.playQuickShapeAdjustTick((tickDist / Math.max(4, dtMs)) * 1000, constrained);
         }
 
         active.needsFullRedraw = true;
@@ -3287,8 +3343,16 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         if (usedLiveComposite) {
           engine.finishLiveCompositeStroke();
         } else {
-          // Instant GPU commit: stamp scratchCanvas onto paintCanvas once (zero re-render lag!)
-          engine.commitLiveScratchStroke(active.tool, active.opacity, active.color);
+          // Instant GPU commit: stamp scratchCanvas onto the target paint layer once (zero re-render lag!)
+          engine.commitLiveScratchStroke(
+            active.tool,
+            active.opacity,
+            active.color,
+            active.paintOverLines,
+          );
+        }
+        if (active.quickShapeSnapped) {
+          instrumentSound.playQuickShapeCommitSound();
         }
 
         const op = createStrokeOp({
@@ -3299,6 +3363,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           seed: active.seed,
           points: simplifyStrokePoints(active.points, active.tool),
           clipToRegion: didClipToRegion,
+          paintOverLines: active.paintOverLines,
         });
         onCommitOperation(op);
       }
@@ -3372,7 +3437,11 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
             }}
           >
             <div
-              className="paper-frame"
+              className={`paper-frame${
+                isPaintOverLines && !isFillTool && freehandTool !== StrokeTool.ERASER
+                  ? ' is-scratch-over-lines'
+                  : ''
+              }`}
               style={{
                 width: lineArt.width,
                 height: lineArt.height,
@@ -3389,33 +3458,42 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
                 aria-hidden="true"
               />
 
-              {/* Layer 2: Committed paint (fills & strokes) */}
+              {/* Layer 1: Committed under-line paint (fills & strokes) */}
               <canvas
                 ref={paintCanvasRef}
-                className="coloring-canvas canvas-layer"
+                className="coloring-canvas canvas-layer canvas-layer-paint"
                 width={lineArt.width}
                 height={lineArt.height}
                 aria-label={isBlankPage ? 'Blank drawing canvas' : `Coloring canvas for ${artwork.sheetTitle}`}
               />
 
-              {/* Layer 3: Active live stroke (GPU-composited at stroke opacity) */}
+              {/* Layer 2 (or 5 when painting Over): Active live stroke */}
               <canvas
                 ref={scratchCanvasRef}
-                className="coloring-canvas canvas-layer"
+                className="coloring-canvas canvas-layer canvas-layer-scratch"
                 width={lineArt.width}
                 height={lineArt.height}
                 aria-hidden="true"
               />
 
-              {/* Layer 4: Line art / Trace guide (in natural paint order on top of paint and scratch) */}
+              {/* Layer 3: Line art / Trace guide */}
               <canvas
                 ref={lineCanvasRef}
-                className="coloring-canvas canvas-layer"
+                className="coloring-canvas canvas-layer canvas-layer-line"
                 width={lineArt.width}
                 height={lineArt.height}
                 style={{
                   opacity: isTraceMode ? effectiveGuideOpacity : 1,
                 }}
+                aria-hidden="true"
+              />
+
+              {/* Layer 4: Committed over-line paint (strokes drawn in Over mode) */}
+              <canvas
+                ref={overPaintCanvasRef}
+                className="coloring-canvas canvas-layer canvas-layer-over-paint"
+                width={lineArt.width}
+                height={lineArt.height}
                 aria-hidden="true"
               />
             </div>

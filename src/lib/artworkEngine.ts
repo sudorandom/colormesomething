@@ -77,6 +77,24 @@ function computeThumbDimensions(
   };
 }
 
+export function hasPaintOverLineOps(
+  operations: readonly DrawingOperation[],
+  endExclusive: number = operations.length,
+): boolean {
+  const limit = Math.max(0, Math.min(endExclusive, operations.length));
+  for (let i = 0; i < limit; i++) {
+    const op = operations[i];
+    if (
+      op.action.case === 'stroke' &&
+      op.action.value.paintOverLines &&
+      op.action.value.tool !== StrokeTool.ERASER
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function compositeThumbnail(
   ctx: CanvasRenderingContext2D,
   lineArt: PreparedLineArt,
@@ -85,6 +103,7 @@ function compositeThumbnail(
   th: number,
   traceMode: boolean,
   step: number,
+  overPaintSource?: CanvasImageSource | null,
 ): void {
   ctx.fillStyle = '#FFFFFF';
   ctx.fillRect(0, 0, tw, th);
@@ -96,9 +115,27 @@ function compositeThumbnail(
       ctx.restore();
     }
     ctx.drawImage(paintSource, 0, 0, tw, th);
+    if (overPaintSource) {
+      ctx.drawImage(overPaintSource, 0, 0, tw, th);
+    }
   } else {
     ctx.drawImage(paintSource, 0, 0, tw, th);
     ctx.drawImage(lineArt.lineOverlayCanvas, 0, 0, tw, th);
+    if (overPaintSource) {
+      ctx.drawImage(overPaintSource, 0, 0, tw, th);
+    }
+  }
+}
+
+interface SnapshotEntry {
+  paint: HTMLCanvasElement;
+  over: HTMLCanvasElement | null;
+}
+
+function releaseSnapshotEntry(entry: SnapshotEntry): void {
+  releaseCanvas(entry.paint);
+  if (entry.over) {
+    releaseCanvas(entry.over);
   }
 }
 
@@ -109,7 +146,7 @@ function compositeThumbnail(
  * matching dimensions to stay well below Safari iPadOS VRAM limits.
  */
 class CanvasSnapshotCache {
-  private readonly entriesMap = new Map<number, HTMLCanvasElement>();
+  private readonly entriesMap = new Map<number, SnapshotEntry>();
   private readonly width: number;
   private readonly height: number;
   private readonly maxEntries: number;
@@ -135,19 +172,26 @@ class CanvasSnapshotCache {
   delete(step: number): void {
     const existing = this.entriesMap.get(step);
     if (existing) {
-      releaseCanvas(existing);
+      releaseSnapshotEntry(existing);
       this.entriesMap.delete(step);
     }
   }
 
-  save(step: number, source: CanvasImageSource, targetStep: number = step): void {
+  save(
+    step: number,
+    paintSource: CanvasImageSource,
+    targetStep: number = step,
+    overSource?: CanvasImageSource | null,
+  ): void {
     if (typeof document === 'undefined' || step <= 0 || this.maxEntries <= 0) return;
 
-    let canvas = this.entriesMap.get(step);
-    if (canvas) {
+    let entry = this.entriesMap.get(step);
+    if (entry) {
       this.entriesMap.delete(step);
-      this.entriesMap.set(step, canvas);
+      this.entriesMap.set(step, entry);
     } else {
+      let recycledPaint: HTMLCanvasElement | undefined;
+      let recycledOver: HTMLCanvasElement | null = null;
       if (this.entriesMap.size >= this.maxEntries) {
         let evictKey: number | undefined;
         let maxDist = -1;
@@ -165,57 +209,86 @@ class CanvasSnapshotCache {
         if (evictKey !== undefined) {
           const evicted = this.entriesMap.get(evictKey);
           this.entriesMap.delete(evictKey);
-          if (evicted && evicted.width === this.width && evicted.height === this.height) {
-            canvas = evicted;
-          } else if (evicted) {
-            releaseCanvas(evicted);
+          if (evicted) {
+            if (evicted.paint.width === this.width && evicted.paint.height === this.height) {
+              recycledPaint = evicted.paint;
+            } else {
+              releaseCanvas(evicted.paint);
+            }
+            if (evicted.over) {
+              if (
+                overSource &&
+                evicted.over.width === this.width &&
+                evicted.over.height === this.height
+              ) {
+                recycledOver = evicted.over;
+              } else {
+                releaseCanvas(evicted.over);
+              }
+            }
           }
         }
       }
-      if (!canvas) {
-        canvas = document.createElement('canvas');
-        canvas.width = this.width;
-        canvas.height = this.height;
+      if (!recycledPaint) {
+        recycledPaint = document.createElement('canvas');
+        recycledPaint.width = this.width;
+        recycledPaint.height = this.height;
       }
-      this.entriesMap.set(step, canvas);
+      entry = { paint: recycledPaint, over: recycledOver };
+      this.entriesMap.set(step, entry);
     }
 
-    const ctx = canvas.getContext('2d');
-    if (!ctx) {
+    const pCtx = entry.paint.getContext('2d');
+    if (!pCtx) {
       this.entriesMap.delete(step);
-      releaseCanvas(canvas);
+      releaseSnapshotEntry(entry);
       return;
     }
-    blitCopy(ctx, source);
+    blitCopy(pCtx, paintSource);
+
+    if (overSource) {
+      if (!entry.over) {
+        entry.over = document.createElement('canvas');
+        entry.over.width = this.width;
+        entry.over.height = this.height;
+      }
+      const oCtx = entry.over.getContext('2d');
+      if (oCtx) {
+        blitCopy(oCtx, overSource);
+      }
+    } else if (entry.over) {
+      releaseCanvas(entry.over);
+      entry.over = null;
+    }
   }
 
   findBest(
     target: number,
     minExclusive: number,
-  ): { step: number; canvas: HTMLCanvasElement } | null {
+  ): { step: number; paint: HTMLCanvasElement; over: HTMLCanvasElement | null } | null {
     let bestStep = minExclusive;
-    let bestCanvas: HTMLCanvasElement | undefined;
-    for (const [step, canvas] of this.entriesMap.entries()) {
+    let bestEntry: SnapshotEntry | undefined;
+    for (const [step, entry] of this.entriesMap.entries()) {
       if (step <= target && step > bestStep) {
         bestStep = step;
-        bestCanvas = canvas;
+        bestEntry = entry;
       }
     }
-    return bestCanvas ? { step: bestStep, canvas: bestCanvas } : null;
+    return bestEntry ? { step: bestStep, paint: bestEntry.paint, over: bestEntry.over } : null;
   }
 
   invalidateFrom(index: number): void {
-    for (const [key, canvas] of this.entriesMap.entries()) {
+    for (const [key, entry] of this.entriesMap.entries()) {
       if (key >= index) {
-        releaseCanvas(canvas);
+        releaseSnapshotEntry(entry);
         this.entriesMap.delete(key);
       }
     }
   }
 
   releaseAll(): void {
-    for (const canvas of this.entriesMap.values()) {
-      releaseCanvas(canvas);
+    for (const entry of this.entriesMap.values()) {
+      releaseSnapshotEntry(entry);
     }
     this.entriesMap.clear();
   }
@@ -230,18 +303,26 @@ export class ArtworkEngine {
   readonly lineArt: PreparedLineArt;
   readonly paintCanvas: HTMLCanvasElement;
   readonly paintCtx: CanvasRenderingContext2D;
+  private _overPaintCanvas: HTMLCanvasElement | null = null;
+  private _overPaintCtx: CanvasRenderingContext2D | null = null;
   readonly scratchCanvas: HTMLCanvasElement;
   readonly scratchCtx: CanvasRenderingContext2D;
   private readonly ownsPaintCanvas: boolean;
+  private readonly ownsOverPaintCanvas: boolean;
   private readonly ownsScratchCanvas: boolean;
   private eraserBaseCanvas: HTMLCanvasElement | null = null;
   private eraserBaseCtx: CanvasRenderingContext2D | null = null;
+  private overEraserBaseCanvas: HTMLCanvasElement | null = null;
+  private overEraserBaseCtx: CanvasRenderingContext2D | null = null;
+  private liveCompositeTarget: 'under' | 'over' | 'both' = 'under';
+  private liveCompositeHadOver = false;
 
   private readonly checkpoints: CanvasSnapshotCache;
   private readonly nearCheckpoints: CanvasSnapshotCache;
   private readonly recentSnapshots: CanvasSnapshotCache;
   private hasNonPureMaskPaint = false;
   private hasPartialPreview = false;
+  hasOverPaint = false;
   renderedCount = 0;
   lastRenderStats: RenderStats = {
     startIdx: 0,
@@ -254,6 +335,7 @@ export class ArtworkEngine {
     lineArt: PreparedLineArt,
     targetPaintCanvas?: HTMLCanvasElement,
     targetScratchCanvas?: HTMLCanvasElement,
+    targetOverPaintCanvas?: HTMLCanvasElement,
   ) {
     this.lineArt = lineArt;
     this.checkpoints = new CanvasSnapshotCache(lineArt.width, lineArt.height, MAX_CHECKPOINTS);
@@ -278,6 +360,16 @@ export class ArtworkEngine {
     if (!pCtx) throw new Error('2D context unavailable');
     this.paintCtx = pCtx;
 
+    this.ownsOverPaintCanvas = !targetOverPaintCanvas;
+    if (targetOverPaintCanvas) {
+      this._overPaintCanvas = targetOverPaintCanvas;
+      this._overPaintCanvas.width = lineArt.width;
+      this._overPaintCanvas.height = lineArt.height;
+      const oCtx = this._overPaintCanvas.getContext('2d');
+      if (!oCtx) throw new Error('2D context unavailable');
+      this._overPaintCtx = oCtx;
+    }
+
     this.ownsScratchCanvas = !targetScratchCanvas;
     this.scratchCanvas = targetScratchCanvas ?? document.createElement('canvas');
     this.scratchCanvas.width = lineArt.width;
@@ -287,12 +379,41 @@ export class ArtworkEngine {
     this.scratchCtx = sCtx;
   }
 
+  private ensureOverPaintLayer(): {
+    canvas: HTMLCanvasElement;
+    ctx: CanvasRenderingContext2D;
+  } {
+    if (this._overPaintCanvas && this._overPaintCtx) {
+      return { canvas: this._overPaintCanvas, ctx: this._overPaintCtx };
+    }
+    const canvas = document.createElement('canvas');
+    canvas.width = this.lineArt.width;
+    canvas.height = this.lineArt.height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('2D context unavailable');
+    this._overPaintCanvas = canvas;
+    this._overPaintCtx = ctx;
+    return { canvas, ctx };
+  }
+
+  get overPaintCanvas(): HTMLCanvasElement {
+    return this.ensureOverPaintLayer().canvas;
+  }
+
+  get overPaintCtx(): CanvasRenderingContext2D {
+    return this.ensureOverPaintLayer().ctx;
+  }
+
   clear(): void {
     this.paintCtx.clearRect(0, 0, this.lineArt.width, this.lineArt.height);
+    if (this._overPaintCtx) {
+      this._overPaintCtx.clearRect(0, 0, this.lineArt.width, this.lineArt.height);
+    }
     this.scratchCtx.clearRect(0, 0, this.lineArt.width, this.lineArt.height);
     this.releaseCheckpoints();
     this.hasNonPureMaskPaint = false;
     this.hasPartialPreview = false;
+    this.hasOverPaint = false;
     this.renderedCount = 0;
   }
 
@@ -303,8 +424,18 @@ export class ArtworkEngine {
       this.eraserBaseCanvas = null;
       this.eraserBaseCtx = null;
     }
+    if (this.overEraserBaseCanvas) {
+      releaseCanvas(this.overEraserBaseCanvas);
+      this.overEraserBaseCanvas = null;
+      this.overEraserBaseCtx = null;
+    }
     if (this.ownsPaintCanvas) {
       releaseCanvas(this.paintCanvas);
+    }
+    if (this.ownsOverPaintCanvas && this._overPaintCanvas) {
+      releaseCanvas(this._overPaintCanvas);
+      this._overPaintCanvas = null;
+      this._overPaintCtx = null;
     }
     if (this.ownsScratchCanvas) {
       releaseCanvas(this.scratchCanvas);
@@ -342,7 +473,10 @@ export class ArtworkEngine {
     };
   }
 
-  private prepareInteractiveCommit(preCommitSource: HTMLCanvasElement = this.paintCanvas): void {
+  private prepareInteractiveCommit(
+    preCommitPaintSource: HTMLCanvasElement = this.paintCanvas,
+    preCommitOverSource: HTMLCanvasElement | null = this.hasOverPaint ? this.overPaintCanvas : null,
+  ): void {
     const prevStep = this.renderedCount;
     const nextStep = prevStep + 1;
     this.invalidateCheckpointsFrom(nextStep);
@@ -352,14 +486,14 @@ export class ArtworkEngine {
     if (prevStep % CHECKPOINT_INTERVAL === 0) {
       this.nearCheckpoints.delete(prevStep);
       this.recentSnapshots.delete(prevStep);
-      this.checkpoints.save(prevStep, preCommitSource, nextStep);
+      this.checkpoints.save(prevStep, preCommitPaintSource, nextStep, preCommitOverSource);
     } else if (prevStep % NEAR_CHECKPOINT_INTERVAL === 0) {
       this.recentSnapshots.delete(prevStep);
       if (!this.checkpoints.has(prevStep)) {
-        this.nearCheckpoints.save(prevStep, preCommitSource, nextStep);
+        this.nearCheckpoints.save(prevStep, preCommitPaintSource, nextStep, preCommitOverSource);
       }
     } else if (!this.checkpoints.has(prevStep) && !this.nearCheckpoints.has(prevStep)) {
-      this.recentSnapshots.save(prevStep, preCommitSource, nextStep);
+      this.recentSnapshots.save(prevStep, preCommitPaintSource, nextStep, preCommitOverSource);
     }
   }
 
@@ -375,39 +509,55 @@ export class ArtworkEngine {
 
   private saveStepSnapshots(step: number, target: number, tailSnapshotCount = 0): void {
     const tier = classifySnapshotTier(step, target, this.buildSnapshotPolicy(tailSnapshotCount));
+    const overSource = this.hasOverPaint ? this.overPaintCanvas : null;
     if (tier === 'deep') {
       if (!this.checkpoints.has(step)) {
         this.nearCheckpoints.delete(step);
         this.recentSnapshots.delete(step);
-        this.checkpoints.save(step, this.paintCanvas, target);
+        this.checkpoints.save(step, this.paintCanvas, target, overSource);
       }
     } else if (tier === 'near') {
       if (!this.checkpoints.has(step) && !this.nearCheckpoints.has(step)) {
         this.recentSnapshots.delete(step);
-        this.nearCheckpoints.save(step, this.paintCanvas, target);
+        this.nearCheckpoints.save(step, this.paintCanvas, target, overSource);
       }
     } else if (tier === 'recent') {
       if (!this.checkpoints.has(step) && !this.nearCheckpoints.has(step)) {
-        this.recentSnapshots.save(step, this.paintCanvas, target);
+        this.recentSnapshots.save(step, this.paintCanvas, target, overSource);
       }
     }
   }
 
   /**
-   * Captures a fast GPU-to-GPU snapshot of `paintCanvas` before a live composite stroke begins
-   * (Eraser `destination-out` or translucent Marker `multiply`), allowing true Canvas 2D GPU
-   * blending without CSS `mix-blend-mode`/`isolation` layer bugs while supporting instant cancel.
+   * Captures a fast GPU-to-GPU snapshot of the target paint layer(s) before a live composite
+   * stroke begins (Eraser `destination-out` or translucent Marker `multiply`), allowing true
+   * Canvas 2D GPU blending without CSS `mix-blend-mode`/`isolation` bugs while supporting cancel.
    */
-  beginLiveCompositeStroke(): void {
+  beginLiveCompositeStroke(target: 'under' | 'over' | 'both' = 'under'): void {
     const { width, height } = this.lineArt;
-    if (!this.eraserBaseCanvas) {
-      this.eraserBaseCanvas = document.createElement('canvas');
-      this.eraserBaseCanvas.width = width;
-      this.eraserBaseCanvas.height = height;
-      this.eraserBaseCtx = this.eraserBaseCanvas.getContext('2d');
+    this.liveCompositeTarget = target;
+    this.liveCompositeHadOver = this.hasOverPaint;
+    if (target !== 'over') {
+      if (!this.eraserBaseCanvas) {
+        this.eraserBaseCanvas = document.createElement('canvas');
+        this.eraserBaseCanvas.width = width;
+        this.eraserBaseCanvas.height = height;
+        this.eraserBaseCtx = this.eraserBaseCanvas.getContext('2d');
+      }
+      if (this.eraserBaseCtx) {
+        blitCopy(this.eraserBaseCtx, this.paintCanvas);
+      }
     }
-    if (this.eraserBaseCtx) {
-      blitCopy(this.eraserBaseCtx, this.paintCanvas);
+    if (target === 'over' || (target === 'both' && this.hasOverPaint)) {
+      if (!this.overEraserBaseCanvas) {
+        this.overEraserBaseCanvas = document.createElement('canvas');
+        this.overEraserBaseCanvas.width = width;
+        this.overEraserBaseCanvas.height = height;
+        this.overEraserBaseCtx = this.overEraserBaseCanvas.getContext('2d');
+      }
+      if (this.overEraserBaseCtx) {
+        blitCopy(this.overEraserBaseCtx, this.overPaintCanvas);
+      }
     }
     this.scratchCtx.clearRect(0, 0, width, height);
   }
@@ -421,37 +571,74 @@ export class ArtworkEngine {
     compositeOp: GlobalCompositeOperation,
     opacity: number,
   ): void {
-    if (!this.eraserBaseCanvas) return;
-    this.paintCtx.save();
-    this.paintCtx.globalCompositeOperation = 'copy';
-    this.paintCtx.globalAlpha = 1;
-    this.paintCtx.drawImage(this.eraserBaseCanvas, 0, 0);
-    this.paintCtx.globalCompositeOperation = compositeOp;
-    this.paintCtx.globalAlpha = clampOpOpacity(opacity);
-    this.paintCtx.drawImage(this.scratchCanvas, 0, 0);
-    this.paintCtx.restore();
+    const alpha = clampOpOpacity(opacity);
+    if (this.liveCompositeTarget !== 'over' && this.eraserBaseCanvas) {
+      this.paintCtx.save();
+      this.paintCtx.globalCompositeOperation = 'copy';
+      this.paintCtx.globalAlpha = 1;
+      this.paintCtx.drawImage(this.eraserBaseCanvas, 0, 0);
+      this.paintCtx.globalCompositeOperation = compositeOp;
+      this.paintCtx.globalAlpha = alpha;
+      this.paintCtx.drawImage(this.scratchCanvas, 0, 0);
+      this.paintCtx.restore();
+    }
+    if (
+      (this.liveCompositeTarget === 'over' ||
+        (this.liveCompositeTarget === 'both' && this.liveCompositeHadOver)) &&
+      this.overEraserBaseCanvas
+    ) {
+      this.overPaintCtx.save();
+      this.overPaintCtx.globalCompositeOperation = 'copy';
+      this.overPaintCtx.globalAlpha = 1;
+      this.overPaintCtx.drawImage(this.overEraserBaseCanvas, 0, 0);
+      this.overPaintCtx.globalCompositeOperation = compositeOp;
+      this.overPaintCtx.globalAlpha = alpha;
+      this.overPaintCtx.drawImage(this.scratchCanvas, 0, 0);
+      this.overPaintCtx.restore();
+      if (this.liveCompositeTarget === 'over') {
+        this.hasOverPaint = true;
+      }
+    }
   }
 
   /**
-   * Restores `paintCanvas` from the pre-stroke GPU snapshot when a live composite stroke is cancelled.
+   * Restores target paint layer(s) from the pre-stroke GPU snapshot when a live composite stroke is cancelled.
    */
   cancelLiveCompositeStroke(): void {
     const { width, height } = this.lineArt;
-    if (this.eraserBaseCanvas) {
+    if (this.liveCompositeTarget !== 'over' && this.eraserBaseCanvas) {
       blitCopy(this.paintCtx, this.eraserBaseCanvas);
     }
+    if (
+      (this.liveCompositeTarget === 'over' ||
+        (this.liveCompositeTarget === 'both' && this.liveCompositeHadOver)) &&
+      this.overEraserBaseCanvas
+    ) {
+      blitCopy(this.overPaintCtx, this.overEraserBaseCanvas);
+    }
+    this.hasOverPaint = this.liveCompositeHadOver;
     this.scratchCtx.clearRect(0, 0, width, height);
   }
 
   /**
-   * Finalizes a live composite stroke already rendered into `paintCanvas`.
+   * Finalizes a live composite stroke already rendered into the target paint layer(s).
    */
   finishLiveCompositeStroke(): void {
     const { width, height } = this.lineArt;
-    if (this.eraserBaseCanvas) {
-      this.prepareInteractiveCommit(this.eraserBaseCanvas);
+    const prePaint =
+      this.liveCompositeTarget === 'over' ? this.paintCanvas : this.eraserBaseCanvas;
+    const preOver = this.liveCompositeHadOver
+      ? this.liveCompositeTarget === 'under'
+        ? this.overPaintCanvas
+        : this.overEraserBaseCanvas
+      : null;
+    if (prePaint) {
+      this.prepareInteractiveCommit(prePaint, preOver);
     } else {
       this.invalidateCheckpointsFrom(this.renderedCount + 1);
+    }
+    if (this.liveCompositeTarget === 'over') {
+      this.hasOverPaint = true;
     }
     this.scratchCtx.clearRect(0, 0, width, height);
     this.hasNonPureMaskPaint = true;
@@ -459,7 +646,7 @@ export class ArtworkEngine {
   }
 
   beginLiveEraser(): void {
-    this.beginLiveCompositeStroke();
+    this.beginLiveCompositeStroke('both');
   }
 
   applyLiveTranslucentEraser(opacity: number): void {
@@ -475,22 +662,62 @@ export class ArtworkEngine {
   }
 
   /**
-   * Commits an already-drawn live stroke on `scratchCanvas` directly onto `paintCanvas` in a
-   * single GPU drawImage call (zero re-rendering on pointerup).
+   * Commits an already-drawn live stroke on `scratchCanvas` directly onto `paintCanvas`
+   * (or `overPaintCanvas` when `paintOverLines` is true) in a single GPU drawImage call.
    */
-  commitLiveScratchStroke(tool: StrokeTool, opacity: number, color?: string): void {
+  commitLiveScratchStroke(
+    tool: StrokeTool,
+    opacity: number,
+    color?: string,
+    paintOverLines = false,
+  ): void {
     const { width, height } = this.lineArt;
-    this.prepareInteractiveCommit(this.paintCanvas);
-    compositeScratchStroke(
-      this.paintCtx,
-      this.scratchCanvas,
-      this.scratchCtx,
-      tool,
-      opacity,
-      width,
-      height,
-      color,
+    this.prepareInteractiveCommit(
+      this.paintCanvas,
+      this.hasOverPaint ? this.overPaintCanvas : null,
     );
+    if (tool === StrokeTool.ERASER) {
+      if (this.hasOverPaint) {
+        this.overPaintCtx.save();
+        this.overPaintCtx.globalCompositeOperation = 'destination-out';
+        this.overPaintCtx.globalAlpha = clampOpOpacity(opacity);
+        this.overPaintCtx.drawImage(this.scratchCanvas, 0, 0);
+        this.overPaintCtx.restore();
+      }
+      compositeScratchStroke(
+        this.paintCtx,
+        this.scratchCanvas,
+        this.scratchCtx,
+        tool,
+        opacity,
+        width,
+        height,
+        color,
+      );
+    } else if (paintOverLines) {
+      compositeScratchStroke(
+        this.overPaintCtx,
+        this.scratchCanvas,
+        this.scratchCtx,
+        tool,
+        opacity,
+        width,
+        height,
+        color,
+      );
+      this.hasOverPaint = true;
+    } else {
+      compositeScratchStroke(
+        this.paintCtx,
+        this.scratchCanvas,
+        this.scratchCtx,
+        tool,
+        opacity,
+        width,
+        height,
+        color,
+      );
+    }
     this.hasNonPureMaskPaint = true;
     this.finishInteractiveCommit();
   }
@@ -554,7 +781,7 @@ export class ArtworkEngine {
 
       this.scratchCtx.clearRect(0, 0, width, height);
       renderStrokeToScratch(this.scratchCtx, stroke, width, height);
-      if (stroke.clipToRegion && boundaryMask && stroke.points.length > 0) {
+      if (stroke.clipToRegion && !stroke.paintOverLines && boundaryMask && stroke.points.length > 0) {
         const start = stroke.points[0];
         const region = computeRegionClipMask(
           boundaryMask,
@@ -574,16 +801,48 @@ export class ArtworkEngine {
           }
         }
       }
-      compositeScratchStroke(
-        this.paintCtx,
-        this.scratchCanvas,
-        this.scratchCtx,
-        stroke.tool,
-        stroke.opacity,
-        width,
-        height,
-        stroke.color,
-      );
+      if (stroke.tool === StrokeTool.ERASER) {
+        if (this.hasOverPaint) {
+          this.overPaintCtx.save();
+          this.overPaintCtx.globalCompositeOperation = 'destination-out';
+          this.overPaintCtx.globalAlpha = clampOpOpacity(stroke.opacity);
+          this.overPaintCtx.drawImage(this.scratchCanvas, 0, 0);
+          this.overPaintCtx.restore();
+        }
+        compositeScratchStroke(
+          this.paintCtx,
+          this.scratchCanvas,
+          this.scratchCtx,
+          stroke.tool,
+          stroke.opacity,
+          width,
+          height,
+          stroke.color,
+        );
+      } else if (stroke.paintOverLines) {
+        compositeScratchStroke(
+          this.overPaintCtx,
+          this.scratchCanvas,
+          this.scratchCtx,
+          stroke.tool,
+          stroke.opacity,
+          width,
+          height,
+          stroke.color,
+        );
+        this.hasOverPaint = true;
+      } else {
+        compositeScratchStroke(
+          this.paintCtx,
+          this.scratchCanvas,
+          this.scratchCtx,
+          stroke.tool,
+          stroke.opacity,
+          width,
+          height,
+          stroke.color,
+        );
+      }
 
       this.hasNonPureMaskPaint = true;
 
@@ -625,6 +884,10 @@ export class ArtworkEngine {
     } finally {
       bitmap.close();
     }
+    if (this._overPaintCtx) {
+      this._overPaintCtx.clearRect(0, 0, this.lineArt.width, this.lineArt.height);
+    }
+    this.hasOverPaint = false;
 
     if (checkpoints && checkpoints.length > 0) {
       for (const cp of checkpoints) {
@@ -672,6 +935,7 @@ export class ArtworkEngine {
     source: CanvasImageSource,
     target: number,
     operations: readonly DrawingOperation[],
+    overSource?: CanvasImageSource | null,
   ): void {
     this.releaseCheckpoints();
     this.paintCtx.save();
@@ -679,6 +943,20 @@ export class ArtworkEngine {
     this.paintCtx.globalAlpha = 1;
     this.paintCtx.drawImage(source, 0, 0, this.lineArt.width, this.lineArt.height);
     this.paintCtx.restore();
+    if (overSource) {
+      const { ctx: oCtx } = this.ensureOverPaintLayer();
+      oCtx.save();
+      oCtx.globalCompositeOperation = 'copy';
+      oCtx.globalAlpha = 1;
+      oCtx.drawImage(overSource, 0, 0, this.lineArt.width, this.lineArt.height);
+      oCtx.restore();
+      this.hasOverPaint = true;
+    } else {
+      if (this._overPaintCtx) {
+        this._overPaintCtx.clearRect(0, 0, this.lineArt.width, this.lineArt.height);
+      }
+      this.hasOverPaint = false;
+    }
     this.renderedCount = target;
     this.hasPartialPreview = false;
     this.hasNonPureMaskPaint = hasNonPureMaskOps(operations, target);
@@ -698,6 +976,7 @@ export class ArtworkEngine {
     target: number;
     startIdx: number;
     initialCanvas?: HTMLCanvasElement;
+    initialOverCanvas?: HTMLCanvasElement | null;
     restoredFrom: RenderRestoreSource;
     isNoOp: boolean;
   } {
@@ -716,6 +995,7 @@ export class ArtworkEngine {
     if (forceFull) {
       this.releaseCheckpoints();
       this.hasNonPureMaskPaint = false;
+      this.hasOverPaint = false;
       this.renderedCount = 0;
     } else if (!this.hasPartialPreview && this.renderedCount > 0 && target < this.renderedCount) {
       // Preserve current state in recentSnapshots before stepping backward so immediate Redo is O(1)
@@ -724,35 +1004,45 @@ export class ArtworkEngine {
         !this.checkpoints.has(this.renderedCount) &&
         !this.nearCheckpoints.has(this.renderedCount)
       ) {
-        this.recentSnapshots.save(this.renderedCount, this.paintCanvas, target);
+        this.recentSnapshots.save(
+          this.renderedCount,
+          this.paintCanvas,
+          target,
+          this.hasOverPaint ? this.overPaintCanvas : null,
+        );
       }
     }
 
     let startIdx = 0;
     let bestCanvas: HTMLCanvasElement | undefined;
+    let bestOverCanvas: HTMLCanvasElement | null = null;
     let restoredFrom: RenderRestoreSource = 'none';
     if (!forceFull && !this.hasPartialPreview && target >= this.renderedCount && this.renderedCount > 0) {
       startIdx = this.renderedCount;
       bestCanvas = this.paintCanvas;
+      bestOverCanvas = this.hasOverPaint ? this.overPaintCanvas : null;
       restoredFrom = 'paint';
     }
 
     const bestDeep = this.checkpoints.findBest(target, startIdx);
     if (bestDeep) {
       startIdx = bestDeep.step;
-      bestCanvas = bestDeep.canvas;
+      bestCanvas = bestDeep.paint;
+      bestOverCanvas = bestDeep.over;
       restoredFrom = 'deep';
     }
     const bestNear = this.nearCheckpoints.findBest(target, startIdx);
     if (bestNear) {
       startIdx = bestNear.step;
-      bestCanvas = bestNear.canvas;
+      bestCanvas = bestNear.paint;
+      bestOverCanvas = bestNear.over;
       restoredFrom = 'near';
     }
     const bestRecent = this.recentSnapshots.findBest(target, startIdx);
     if (bestRecent) {
       startIdx = bestRecent.step;
-      bestCanvas = bestRecent.canvas;
+      bestCanvas = bestRecent.paint;
+      bestOverCanvas = bestRecent.over;
       restoredFrom = 'recent';
     }
 
@@ -760,6 +1050,7 @@ export class ArtworkEngine {
       target,
       startIdx,
       initialCanvas: bestCanvas,
+      initialOverCanvas: bestOverCanvas,
       restoredFrom,
       isNoOp: false,
     };
@@ -791,6 +1082,7 @@ export class ArtworkEngine {
       target: number;
       startIdx: number;
       initialCanvas?: HTMLCanvasElement;
+      initialOverCanvas?: HTMLCanvasElement | null;
       restoredFrom: RenderRestoreSource;
     },
     skipMask: Uint8Array | null,
@@ -803,6 +1095,16 @@ export class ArtworkEngine {
         this.paintCtx.drawImage(plan.initialCanvas, 0, 0);
       }
     }
+    if (plan.initialOverCanvas !== this._overPaintCanvas) {
+      if (plan.initialOverCanvas) {
+        const { ctx: oCtx } = this.ensureOverPaintLayer();
+        oCtx.clearRect(0, 0, this.lineArt.width, this.lineArt.height);
+        oCtx.drawImage(plan.initialOverCanvas, 0, 0);
+      } else if (this._overPaintCtx) {
+        this._overPaintCtx.clearRect(0, 0, this.lineArt.width, this.lineArt.height);
+      }
+    }
+    this.hasOverPaint = Boolean(plan.initialOverCanvas);
     this.renderedCount = plan.startIdx;
     this.hasPartialPreview = false;
     this.hasNonPureMaskPaint = hasNonPureMaskOps(operations, plan.startIdx);
@@ -918,6 +1220,7 @@ export class ArtworkEngine {
       startIdx: number,
       target: number,
       initialCanvas?: HTMLCanvasElement,
+      initialOverCanvas?: HTMLCanvasElement | null,
     ): Promise<boolean> =>
       new Promise<boolean>((resolve) => {
         if (cancelled) {
@@ -930,6 +1233,16 @@ export class ArtworkEngine {
             this.paintCtx.drawImage(initialCanvas, 0, 0);
           }
         }
+        if (initialOverCanvas !== this._overPaintCanvas) {
+          if (initialOverCanvas) {
+            const { ctx: oCtx } = this.ensureOverPaintLayer();
+            oCtx.clearRect(0, 0, this.lineArt.width, this.lineArt.height);
+            oCtx.drawImage(initialOverCanvas, 0, 0);
+          } else if (this._overPaintCtx) {
+            this._overPaintCtx.clearRect(0, 0, this.lineArt.width, this.lineArt.height);
+          }
+        }
+        this.hasOverPaint = Boolean(initialOverCanvas);
         this.renderedCount = startIdx;
         this.hasPartialPreview = true;
         this.hasNonPureMaskPaint = hasNonPureMaskOps(operations, startIdx);
@@ -994,40 +1307,56 @@ export class ArtworkEngine {
     // render emits a periodic preview frame (~900ms) or the final bitmap swaps in atomically.
     if (forceFull && plan.startIdx === 0) {
       this.paintCtx.clearRect(0, 0, this.lineArt.width, this.lineArt.height);
+      if (this._overPaintCtx) {
+        this._overPaintCtx.clearRect(0, 0, this.lineArt.width, this.lineArt.height);
+      }
+      this.hasOverPaint = false;
       this.hasPartialPreview = true;
     }
 
-    const workerJob = artworkRenderWorker.startRender({
-      width: this.lineArt.width,
-      height: this.lineArt.height,
-      operations,
-      startIdx: plan.startIdx,
-      target: plan.target,
-      checkpointInterval: CHECKPOINT_INTERVAL,
-      maxCheckpoints: MAX_CHECKPOINTS,
-      nearCheckpointInterval: NEAR_CHECKPOINT_INTERVAL,
-      maxNearCheckpoints: MAX_NEAR_CHECKPOINTS,
-      tailSnapshotCount: plannedTailSnapshots,
-      allowPreviews: true,
-      initialHasNonPureMaskPaint: hasNonPureMaskOps(operations, plan.startIdx),
-      skipMask,
-      initialCanvas: plan.initialCanvas,
-      maskKey: options?.maskKey,
-      boundaryMask: this.lineArt.boundaryMask,
-      onProgress: (update) => {
-        if (cancelled) {
-          update.previewBitmap?.close();
-          return;
-        }
-        if (update.previewBitmap) {
-          this.applyPreviewBitmap(update.previewBitmap);
-        }
-        options?.onProgress?.(update.completed, update.total);
-      },
-    });
+    const needsOverLayer =
+      Boolean(plan.initialOverCanvas) ||
+      this.hasOverPaint ||
+      hasPaintOverLineOps(operations, plan.target);
+
+    const workerJob = needsOverLayer
+      ? null
+      : artworkRenderWorker.startRender({
+          width: this.lineArt.width,
+          height: this.lineArt.height,
+          operations,
+          startIdx: plan.startIdx,
+          target: plan.target,
+          checkpointInterval: CHECKPOINT_INTERVAL,
+          maxCheckpoints: MAX_CHECKPOINTS,
+          nearCheckpointInterval: NEAR_CHECKPOINT_INTERVAL,
+          maxNearCheckpoints: MAX_NEAR_CHECKPOINTS,
+          tailSnapshotCount: plannedTailSnapshots,
+          allowPreviews: true,
+          initialHasNonPureMaskPaint: hasNonPureMaskOps(operations, plan.startIdx),
+          skipMask,
+          initialCanvas: plan.initialCanvas,
+          maskKey: options?.maskKey,
+          boundaryMask: this.lineArt.boundaryMask,
+          onProgress: (update) => {
+            if (cancelled) {
+              update.previewBitmap?.close();
+              return;
+            }
+            if (update.previewBitmap) {
+              this.applyPreviewBitmap(update.previewBitmap);
+            }
+            options?.onProgress?.(update.completed, update.total);
+          },
+        });
 
     if (!workerJob) {
-      const promise = runTimeSlicedFallback(plan.startIdx, plan.target, plan.initialCanvas);
+      const promise = runTimeSlicedFallback(
+        plan.startIdx,
+        plan.target,
+        plan.initialCanvas,
+        plan.initialOverCanvas,
+      );
       return {
         promise,
         cancel: (hard?: boolean) => activeCancel(hard),
@@ -1065,7 +1394,12 @@ export class ArtworkEngine {
       })
       .catch(() => {
         if (cancelled) return false;
-        return runTimeSlicedFallback(plan.startIdx, plan.target, plan.initialCanvas);
+        return runTimeSlicedFallback(
+          plan.startIdx,
+          plan.target,
+          plan.initialCanvas,
+          plan.initialOverCanvas,
+        );
       });
 
     return {
@@ -1076,11 +1410,16 @@ export class ArtworkEngine {
   }
 
   /**
-   * Composites paper white + paint + line art/trace guide onto a target canvas for PNG export.
+   * Composites paper white + under-lines paint + line art/trace guide + over-lines paint
+   * onto a target canvas for PNG export.
    */
   compositeForExport(
     targetCtx: CanvasRenderingContext2D,
-    options?: { traceMode?: boolean; guideOpacity?: number; guideStrokeDelta?: number },
+    options?: {
+      traceMode?: boolean;
+      guideOpacity?: number;
+      guideStrokeDelta?: number;
+    },
   ): void {
     const { width, height, lineOverlayCanvas } = this.lineArt;
     const traceMode = options?.traceMode ?? false;
@@ -1105,11 +1444,15 @@ export class ArtworkEngine {
     if (!traceMode) {
       targetCtx.drawImage(lineOverlayCanvas, 0, 0);
     }
+
+    if (this.hasOverPaint) {
+      targetCtx.drawImage(this.overPaintCanvas, 0, 0);
+    }
     targetCtx.restore();
   }
 
   /**
-   * Captures a compact JPEG data URL thumbnail directly from the live GPU paint canvas.
+   * Captures a compact JPEG data URL thumbnail directly from the live GPU paint layers.
    */
   captureThumbnailDataUrl(options?: {
     maxDim?: number;
@@ -1128,7 +1471,16 @@ export class ArtworkEngine {
     const ctx = thumb.getContext('2d');
     if (!ctx) return null;
 
-    compositeThumbnail(ctx, this.lineArt, this.paintCanvas, tw, th, traceMode, cursor);
+    compositeThumbnail(
+      ctx,
+      this.lineArt,
+      this.paintCanvas,
+      tw,
+      th,
+      traceMode,
+      cursor,
+      this.hasOverPaint ? this.overPaintCanvas : null,
+    );
 
     try {
       return thumb.toDataURL('image/jpeg', 0.9);
@@ -1145,15 +1497,26 @@ export class ArtworkEngine {
   sampleColorAt(x: number, y: number): string {
     const px = Math.max(0, Math.min(this.lineArt.width - 1, Math.floor(x)));
     const py = Math.max(0, Math.min(this.lineArt.height - 1, Math.floor(y)));
-    const data = this.paintCtx.getImageData(px, py, 1, 1).data;
-    if (data[3] < 10) {
-      return '#FFFFFF';
+    const baseData = this.paintCtx.getImageData(px, py, 1, 1).data;
+    let r = 255;
+    let g = 255;
+    let b = 255;
+    if (baseData[3] >= 10) {
+      const a = baseData[3] / 255;
+      r = baseData[0] * a + r * (1 - a);
+      g = baseData[1] * a + g * (1 - a);
+      b = baseData[2] * a + b * (1 - a);
     }
-    const alpha = data[3] / 255;
-    const r = Math.round(data[0] * alpha + 255 * (1 - alpha));
-    const g = Math.round(data[1] * alpha + 255 * (1 - alpha));
-    const b = Math.round(data[2] * alpha + 255 * (1 - alpha));
-    const toHex = (n: number) => n.toString(16).padStart(2, '0').toUpperCase();
+    if (this.hasOverPaint) {
+      const overData = this.overPaintCtx.getImageData(px, py, 1, 1).data;
+      if (overData[3] >= 10) {
+        const a = overData[3] / 255;
+        r = overData[0] * a + r * (1 - a);
+        g = overData[1] * a + g * (1 - a);
+        b = overData[2] * a + b * (1 - a);
+      }
+    }
+    const toHex = (n: number) => Math.round(n).toString(16).padStart(2, '0').toUpperCase();
     return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
   }
 }
@@ -1177,7 +1540,16 @@ export function renderArtworkPreviewCanvas(
   thumb.height = th;
   const ctx = thumb.getContext('2d');
   if (ctx) {
-    compositeThumbnail(ctx, lineArt, engine.paintCanvas, tw, th, traceMode, cursor);
+    compositeThumbnail(
+      ctx,
+      lineArt,
+      engine.paintCanvas,
+      tw,
+      th,
+      traceMode,
+      cursor,
+      engine.hasOverPaint ? engine.overPaintCanvas : null,
+    );
   }
   engine.dispose();
   return thumb;
@@ -1235,13 +1607,16 @@ export function renderArtworkPreviewCanvasAsync(
     if (signal?.aborted) return null;
 
     const { tw, th } = computeThumbDimensions(lineArt.width, lineArt.height, maxThumbDim);
-    const buildThumbFromSource = (source: CanvasImageSource): HTMLCanvasElement => {
+    const buildThumbFromSource = (
+      source: CanvasImageSource,
+      overSource?: CanvasImageSource | null,
+    ): HTMLCanvasElement => {
       const thumb = document.createElement('canvas');
       thumb.width = tw;
       thumb.height = th;
       const ctx = thumb.getContext('2d');
       if (ctx) {
-        compositeThumbnail(ctx, lineArt, source, tw, th, traceMode, clampedCursor);
+        compositeThumbnail(ctx, lineArt, source, tw, th, traceMode, clampedCursor, overSource);
       }
       return thumb;
     };
@@ -1288,7 +1663,10 @@ export function renderArtworkPreviewCanvasAsync(
               timer = setTimeout(step, 0);
             } else {
               signal?.removeEventListener('abort', onAbort);
-              const thumb = buildThumbFromSource(engine.paintCanvas);
+              const thumb = buildThumbFromSource(
+                engine.paintCanvas,
+                engine.hasOverPaint ? engine.overPaintCanvas : null,
+              );
               engine.dispose();
               resolve(thumb);
             }
@@ -1302,21 +1680,23 @@ export function renderArtworkPreviewCanvasAsync(
         timer = setTimeout(step, 0);
       });
 
-    const workerJob = backgroundPreviewWorker.startRender({
-      width: lineArt.width,
-      height: lineArt.height,
-      operations,
-      startIdx: 0,
-      target: clampedCursor,
-      checkpointInterval: CHECKPOINT_INTERVAL,
-      maxCheckpoints: 0,
-      tailSnapshotCount: 0,
-      allowPreviews: false,
-      initialHasNonPureMaskPaint: false,
-      skipMask,
-      maskKey: options?.maskKey,
-      boundaryMask: lineArt.boundaryMask,
-    });
+    const workerJob = hasPaintOverLineOps(operations, clampedCursor)
+      ? null
+      : backgroundPreviewWorker.startRender({
+          width: lineArt.width,
+          height: lineArt.height,
+          operations,
+          startIdx: 0,
+          target: clampedCursor,
+          checkpointInterval: CHECKPOINT_INTERVAL,
+          maxCheckpoints: 0,
+          tailSnapshotCount: 0,
+          allowPreviews: false,
+          initialHasNonPureMaskPaint: false,
+          skipMask,
+          maskKey: options?.maskKey,
+          boundaryMask: lineArt.boundaryMask,
+        });
 
     if (!workerJob) {
       return runTimeSlicedFallback();
@@ -1399,7 +1779,16 @@ export function renderReplayFilmstrip(
 
   const captureFrame = (step: number): string => {
     if (!ctx) return '';
-    compositeThumbnail(ctx, lineArt, engine.paintCanvas, tw, th, traceMode, step);
+    compositeThumbnail(
+      ctx,
+      lineArt,
+      engine.paintCanvas,
+      tw,
+      th,
+      traceMode,
+      step,
+      engine.hasOverPaint ? engine.overPaintCanvas : null,
+    );
     return thumb.toDataURL('image/jpeg', 0.72);
   };
 
@@ -1467,9 +1856,10 @@ export function renderReplayFilmstripAsync(
     step: number,
     thumb: HTMLCanvasElement,
     ctx: CanvasRenderingContext2D | null,
+    overSource?: CanvasImageSource | null,
   ): string => {
     if (!ctx) return '';
-    compositeThumbnail(ctx, lineArt, source, tw, th, traceMode, step);
+    compositeThumbnail(ctx, lineArt, source, tw, th, traceMode, step, overSource);
     return thumb.toDataURL('image/jpeg', 0.72);
   };
 
@@ -1488,7 +1878,10 @@ export function renderReplayFilmstripAsync(
       let sampleIdx = 0;
 
       if (sampleSteps[sampleIdx] === 0) {
-        frames.push({ step: 0, dataUrl: compositePaintThumb(engine.paintCanvas, 0, thumb, ctx) });
+        frames.push({
+          step: 0,
+          dataUrl: compositePaintThumb(engine.paintCanvas, 0, thumb, ctx, null),
+        });
         sampleIdx++;
       }
 
@@ -1523,7 +1916,16 @@ export function renderReplayFilmstripAsync(
           i++;
           engine.renderedCount = i;
           if (i === sampleSteps[sampleIdx]) {
-            frames.push({ step: i, dataUrl: compositePaintThumb(engine.paintCanvas, i, thumb, ctx) });
+            frames.push({
+              step: i,
+              dataUrl: compositePaintThumb(
+                engine.paintCanvas,
+                i,
+                thumb,
+                ctx,
+                engine.hasOverPaint ? engine.overPaintCanvas : null,
+              ),
+            });
             sampleIdx++;
           }
           if (performance.now() - sliceStart >= FALLBACK_SLICE_BUDGET_MS) {
@@ -1543,20 +1945,22 @@ export function renderReplayFilmstripAsync(
       timer = setTimeout(step, 0);
     });
 
-  const workerJob = artworkRenderWorker.startFilmstrip({
-    width: lineArt.width,
-    height: lineArt.height,
-    thumbWidth: tw,
-    thumbHeight: th,
-    operations,
-    total: clampedTotal,
-    sampleSteps,
-    maskKey: options?.maskKey,
-    boundaryMask: lineArt.boundaryMask,
-    onProgress: (u) => {
-      if (!cancelled) options?.onProgress?.(u.completed, u.total);
-    },
-  });
+  const workerJob = hasPaintOverLineOps(operations, clampedTotal)
+    ? null
+    : artworkRenderWorker.startFilmstrip({
+        width: lineArt.width,
+        height: lineArt.height,
+        thumbWidth: tw,
+        thumbHeight: th,
+        operations,
+        total: clampedTotal,
+        sampleSteps,
+        maskKey: options?.maskKey,
+        boundaryMask: lineArt.boundaryMask,
+        onProgress: (u) => {
+          if (!cancelled) options?.onProgress?.(u.completed, u.total);
+        },
+      });
 
   if (!workerJob) {
     return {

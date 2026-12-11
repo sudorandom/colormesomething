@@ -33,6 +33,34 @@ export const DEFAULT_GUIDE_OPACITY = 0.28;
 export const DEFAULT_GUIDE_VISIBLE = true;
 export const DEFAULT_GUIDE_STROKE_DELTA = 0;
 export const DEFAULT_STAY_IN_LINES = false;
+export const DEFAULT_PAINT_OVER_LINES = false;
+
+/** Mutually exclusive line coloring behavior in Color mode. */
+export type ColorLineMode = 'inside' | 'under' | 'over';
+
+/**
+ * Resolves the mutually exclusive Color-mode line behavior from persisted flags.
+ * `paintOverLines` takes precedence if both were somehow set in legacy state.
+ */
+export function resolveColorLineMode(
+  stayInLines?: boolean,
+  paintOverLines?: boolean,
+): ColorLineMode {
+  if (paintOverLines) return 'over';
+  if (stayInLines) return 'inside';
+  return 'under';
+}
+
+/** Converts a `ColorLineMode` into mutually exclusive `stayInLines` / `paintOverLines` flags. */
+export function colorLineModeToFlags(mode: ColorLineMode): {
+  stayInLines: boolean;
+  paintOverLines: boolean;
+} {
+  return {
+    stayInLines: mode === 'inside',
+    paintOverLines: mode === 'over',
+  };
+}
 
 const VALID_DOCK_TOOLS: readonly DockToolId[] = [
   'fill',
@@ -66,6 +94,8 @@ export interface StoredStudioToolState {
   guideStrokeDelta?: number;
   /** Persisted Color mode Stay Inside Lines toggle (clips freehand strokes to starting shape). */
   stayInLines?: boolean;
+  /** Persisted Color mode Color Over Lines toggle (draws paint on top of black outlines). */
+  paintOverLines?: boolean;
 }
 
 interface StoredDrawingPrefsMap {
@@ -155,7 +185,8 @@ export function buildProtoToolState(state: StoredStudioToolState): ToolState {
     guideOpacity: validGuideOpacityOrDefault(state.guideOpacity),
     guideHidden: state.guideVisible === false,
     guideStrokeDelta: validGuideStrokeDeltaOrDefault(state.guideStrokeDelta),
-    stayInLines: Boolean(state.stayInLines),
+    stayInLines: state.paintOverLines ? false : Boolean(state.stayInLines),
+    paintOverLines: Boolean(state.paintOverLines),
   });
 }
 
@@ -189,7 +220,8 @@ export function parseProtoToolState(proto: ToolState | undefined): StoredStudioT
     guideOpacity: validGuideOpacityOrDefault(proto.guideOpacity),
     guideVisible: !proto.guideHidden,
     guideStrokeDelta: validGuideStrokeDeltaOrDefault(proto.guideStrokeDelta),
-    stayInLines: Boolean(proto.stayInLines),
+    stayInLines: proto.paintOverLines ? false : Boolean(proto.stayInLines),
+    paintOverLines: Boolean(proto.paintOverLines),
   };
 }
 
@@ -234,7 +266,12 @@ export function isProtoToolStateEqual(
   ) {
     return false;
   }
-  if ((parsed.stayInLines ?? DEFAULT_STAY_IN_LINES) !== (next.stayInLines ?? DEFAULT_STAY_IN_LINES)) {
+  const nextPaintOver = next.paintOverLines ?? DEFAULT_PAINT_OVER_LINES;
+  const nextStayInLines = nextPaintOver ? false : (next.stayInLines ?? DEFAULT_STAY_IN_LINES);
+  if ((parsed.stayInLines ?? DEFAULT_STAY_IN_LINES) !== nextStayInLines) {
+    return false;
+  }
+  if ((parsed.paintOverLines ?? DEFAULT_PAINT_OVER_LINES) !== nextPaintOver) {
     return false;
   }
   return true;
@@ -255,6 +292,7 @@ function parseEntry(raw: unknown): StoredStudioToolState | null {
     guideVisible: unknown;
     guideStrokeDelta: unknown;
     stayInLines: unknown;
+    paintOverLines: unknown;
   }>;
   if (!isDockToolId(parsed.dockTool)) return null;
   if (typeof parsed.color !== 'string' || !isValidHex(parsed.color)) return null;
@@ -315,7 +353,10 @@ function parseEntry(raw: unknown): StoredStudioToolState | null {
     ...(guideOpacity !== undefined ? { guideOpacity } : {}),
     ...(typeof parsed.guideVisible === 'boolean' ? { guideVisible: parsed.guideVisible } : {}),
     ...(guideStrokeDelta !== undefined ? { guideStrokeDelta } : {}),
-    ...(typeof parsed.stayInLines === 'boolean' ? { stayInLines: parsed.stayInLines } : {}),
+    ...(typeof parsed.stayInLines === 'boolean'
+      ? { stayInLines: parsed.paintOverLines === true ? false : parsed.stayInLines }
+      : {}),
+    ...(typeof parsed.paintOverLines === 'boolean' ? { paintOverLines: parsed.paintOverLines } : {}),
   };
 }
 
@@ -396,7 +437,10 @@ export function writeStoredStudioToolState(
       ...(typeof state.guideStrokeDelta === 'number'
         ? { guideStrokeDelta: validGuideStrokeDeltaOrDefault(state.guideStrokeDelta) }
         : {}),
-      ...(typeof state.stayInLines === 'boolean' ? { stayInLines: state.stayInLines } : {}),
+      ...(typeof state.stayInLines === 'boolean'
+        ? { stayInLines: state.paintOverLines === true ? false : state.stayInLines }
+        : {}),
+      ...(typeof state.paintOverLines === 'boolean' ? { paintOverLines: state.paintOverLines } : {}),
     };
     const nextOrder = map.order.filter((k) => k !== key);
     nextOrder.push(key);

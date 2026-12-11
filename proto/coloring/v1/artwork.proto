@@ -73,6 +73,8 @@ message StrokeOperation {
   PackedStrokePoints packed_points = 7;
   // When true (Color mode Stay Inside Lines), clips the stroke to the line-art region at points[0].
   bool clip_to_region = 8;
+  // When true (Color mode Over Lines), renders the stroke on top of the black sheet outlines.
+  bool paint_over_lines = 9;
 }
 
 message FillOperation {
@@ -151,6 +153,8 @@ message ToolState {
   float guide_stroke_delta = 16;
   // When true (Color mode), freehand strokes clip to the line-art region where the stroke starts.
   bool stay_in_lines = 17;
+  // When true (Color mode), paint renders on top of the black outlines instead of behind them.
+  bool paint_over_lines = 18;
 }
 
 // Persisted coloring artwork. Stores only the ordered sequence of strokes and fills,

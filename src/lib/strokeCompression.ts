@@ -455,6 +455,7 @@ export function compactArtworkForStorage(artwork: SavedArtwork): SavedArtwork {
           points: [],
           packedPoints: packStrokePoints(stroke.points, stroke.tool),
           clipToRegion: stroke.clipToRegion,
+          paintOverLines: stroke.paintOverLines,
         }),
       },
     });
@@ -511,6 +512,7 @@ export function hydrateArtworkFromStorage(artwork: SavedArtwork): SavedArtwork {
           seed: stroke.seed,
           points: unpackStrokePoints(stroke.packedPoints),
           clipToRegion: stroke.clipToRegion,
+          paintOverLines: stroke.paintOverLines,
         }),
       },
     });

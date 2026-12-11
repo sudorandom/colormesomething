@@ -383,7 +383,9 @@ export async function exportSavedArtworkDownload(options: {
         prepared,
         item.artwork.operations,
         item.artwork.cursor,
-        { traceMode: !isBlank && item.artwork.traceMode },
+        {
+          traceMode: !isBlank && item.artwork.traceMode,
+        },
       );
       const svgBlob = new Blob([svgText], { type: 'image/svg+xml' });
       await deliverExportedBlob({

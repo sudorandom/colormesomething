@@ -1,17 +1,18 @@
-import React from 'react';
-import { Check, Eye, EyeOff, Lock, Unlock, X } from 'lucide-react';
+import React, { useId } from 'react';
+import { Check, Eye, EyeOff, X } from 'lucide-react';
+import type { ColorLineMode } from '../lib/studioPrefs';
 import { PointerRangeSlider, type SliderMark } from './PointerRangeSlider';
 
 interface SheetModePopoverProps {
   traceMode: boolean;
-  stayInLines: boolean;
+  colorLineMode: ColorLineMode;
   guideVisible: boolean;
   guideOpacity: number;
   guideStrokeDelta: number;
   pencilOnly?: boolean;
   style?: React.CSSProperties;
   onSelectMode: (wantsTrace: boolean) => void;
-  onToggleStayInLines: () => void;
+  onSelectColorLineMode: (mode: ColorLineMode) => void;
   onToggleGuideVisible: () => void;
   onChangeGuideOpacity: (opacity: number) => void;
   onChangeGuideStrokeDelta: (delta: number) => void;
@@ -205,16 +206,76 @@ const TraceSheetPreview: React.FC<{
   );
 };
 
+const COLOR_LINE_MODE_OPTIONS: readonly {
+  mode: ColorLineMode;
+  label: string;
+}[] = [
+  { mode: 'under', label: 'Under' },
+  { mode: 'inside', label: 'Inside' },
+  { mode: 'over', label: 'Over' },
+];
+
+const COLOR_LINE_MODE_DESCRIPTIONS: Record<ColorLineMode, string> = {
+  inside: 'Clips brush strokes inside the starting shape',
+  under: 'Colors freely behind the black outlines',
+  over: 'Draws paint on top of the black outlines',
+};
+
+/**
+ * Miniature visual preview showing how brush strokes interact with black outlines
+ * for each Color-mode line option (Inside, Under, Over).
+ */
+const ColorLineModePreview: React.FC<{ mode: ColorLineMode }> = ({ mode }) => {
+  const clipId = useId();
+  const strokes = (
+    <g strokeLinecap="round" fill="none">
+      <path d="M12 22 C26 24, 42 29, 66 36" stroke="#F25C54" strokeWidth="9" />
+      <path d="M14 34 C28 36, 44 41, 67 47" stroke="#F5B731" strokeWidth="8.5" />
+    </g>
+  );
+  const outline = (
+    <circle cx="27" cy="29" r="18" fill="none" stroke="#18181B" strokeWidth="4.4" />
+  );
+
+  return (
+    <svg viewBox="0 0 80 56" className="sheet-mode-preview-svg" aria-hidden="true">
+      {mode === 'inside' && (
+        <defs>
+          <clipPath id={clipId}>
+            <circle cx="27" cy="29" r="18" />
+          </clipPath>
+        </defs>
+      )}
+      {mode === 'over' ? (
+        <>
+          {outline}
+          {strokes}
+        </>
+      ) : mode === 'inside' ? (
+        <>
+          <g clipPath={`url(#${clipId})`}>{strokes}</g>
+          {outline}
+        </>
+      ) : (
+        <>
+          {strokes}
+          {outline}
+        </>
+      )}
+    </svg>
+  );
+};
+
 export const SheetModePopover: React.FC<SheetModePopoverProps> = ({
   traceMode,
-  stayInLines,
+  colorLineMode,
   guideVisible,
   guideOpacity,
   guideStrokeDelta,
   pencilOnly = false,
   style,
   onSelectMode,
-  onToggleStayInLines,
+  onSelectColorLineMode,
   onToggleGuideVisible,
   onChangeGuideOpacity,
   onChangeGuideStrokeDelta,
@@ -287,7 +348,7 @@ export const SheetModePopover: React.FC<SheetModePopoverProps> = ({
         </button>
       </div>
 
-      {/* Smoothly revealed Color-mode assist controls when Color mode is active */}
+      {/* Smoothly revealed Color-mode line behavior controls when Color mode is active */}
       <div
         className={`sheet-mode-guide-collapse ${!traceMode ? 'open' : ''}`}
         aria-hidden={traceMode}
@@ -295,21 +356,41 @@ export const SheetModePopover: React.FC<SheetModePopoverProps> = ({
         <div className="sheet-mode-guide-inner">
           <div className="sheet-mode-divider" />
 
-          <button
-            type="button"
-            className={`sheet-guide-toggle-row color-assist-row ${stayInLines ? 'active' : ''}`}
-            aria-pressed={stayInLines}
-            tabIndex={!traceMode ? 0 : -1}
-            onClick={onToggleStayInLines}
-          >
-            <span className="sheet-guide-toggle-icon" aria-hidden="true">
-              {stayInLines ? <Lock size={15} /> : <Unlock size={15} />}
-            </span>
-            <span className="sheet-guide-toggle-label">Stay Inside Lines</span>
-            <span className={`menu-switch ${stayInLines ? 'on' : ''}`} aria-hidden="true" />
-          </button>
+          <div className="sheet-line-mode-section">
+            <div className="ios-slider-header">
+              <span className="ios-slider-caption">Lines</span>
+            </div>
+            <div
+              className="sheet-line-mode-cards"
+              role="radiogroup"
+              aria-label="Coloring line behavior"
+            >
+              {COLOR_LINE_MODE_OPTIONS.map(({ mode, label }) => {
+                const isSelected = colorLineMode === mode;
+                return (
+                  <button
+                    key={mode}
+                    type="button"
+                    role="radio"
+                    aria-checked={isSelected}
+                    className={`sheet-line-mode-card ${isSelected ? 'active' : ''}`}
+                    tabIndex={!traceMode ? 0 : -1}
+                    onClick={() => onSelectColorLineMode(mode)}
+                  >
+                    <div className="sheet-line-mode-preview">
+                      <ColorLineModePreview mode={mode} />
+                      <span className="sheet-line-mode-check" aria-hidden="true">
+                        <Check size={10} strokeWidth={3} />
+                      </span>
+                    </div>
+                    <span className="sheet-line-mode-label">{label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
 
-          <p className="sheet-guide-footnote">Clips brush strokes inside the starting shape</p>
+          <p className="sheet-guide-footnote">{COLOR_LINE_MODE_DESCRIPTIONS[colorLineMode]}</p>
         </div>
       </div>
 

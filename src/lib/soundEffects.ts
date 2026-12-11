@@ -4,6 +4,27 @@ export const SOUND_STORAGE_KEY = 'cms.soundEffects.v1';
 
 export type SoundInstrumentId = 'fill' | 'pencil' | 'pen' | 'marker' | 'crayon' | 'eraser';
 
+export interface ToolSelectSoundProfile {
+  /** Human-readable foley character for this instrument pickup cue */
+  character: string;
+  /** Primary tonal or noise anchor frequency (Hz) */
+  anchorFreqHz: number;
+  /** Approximate total cue duration (ms) */
+  durationMs: number;
+}
+
+/**
+ * Distinct procedural foley profiles played when switching between drawing tools.
+ */
+export const TOOL_SELECT_SOUND_PROFILES: Record<SoundInstrumentId, ToolSelectSoundProfile> = {
+  fill: { character: 'watercolor-drop', anchorFreqHz: 310, durationMs: 85 },
+  marker: { character: 'cap-pop', anchorFreqHz: 260, durationMs: 75 },
+  pen: { character: 'retract-click', anchorFreqHz: 1960, durationMs: 65 },
+  pencil: { character: 'wood-tap-graphite', anchorFreqHz: 640, durationMs: 55 },
+  crayon: { character: 'wax-knock-rustle', anchorFreqHz: 220, durationMs: 75 },
+  eraser: { character: 'rubber-bounce-rub', anchorFreqHz: 155, durationMs: 75 },
+};
+
 export interface StrokeAcousticTargets {
   /** Primary bandpass center frequency (Hz) */
   primaryFreq: number;
@@ -23,6 +44,64 @@ export interface StrokeAcousticTargets {
   grainDepth: number;
   /** Noise texture playback rate scaling with utensil velocity */
   playbackRate: number;
+}
+
+export interface QuickShapeTickAcoustic {
+  /** Subtle tonal ping frequency (Hz) */
+  toneFreq: number;
+  /** Tonal ping peak gain (0..1 before master bus) */
+  toneGain: number;
+  /** Wooden drafting-dial click center frequency (Hz) */
+  clickFreq: number;
+  /** Click peak gain (0..1 before master bus) */
+  clickGain: number;
+  /** Decay duration in seconds */
+  durationSec: number;
+}
+
+/**
+ * Computes subtle precision-dial / drafting-ruler micro-tick acoustics for dragging a snapped
+ * QuickShape (resizing, rotating, or aiming), keeping it crisp and geometric instead of brush friction.
+ */
+export function computeQuickShapeTickAcoustic(
+  speedPxPerSec: number,
+  constrained: boolean,
+): QuickShapeTickAcoustic {
+  const speedNorm = clamp(Math.pow(Math.max(0, speedPxPerSec) / 1400, 0.65), 0, 1);
+  const baseTone = constrained ? 920 : 740;
+  return {
+    toneFreq: baseTone * (0.94 + speedNorm * 0.2),
+    toneGain: (constrained ? 0.052 : 0.042) * (0.78 + speedNorm * 0.36),
+    clickFreq: constrained ? 2450 : 1950,
+    clickGain: (constrained ? 0.036 : 0.026) * (0.8 + speedNorm * 0.3),
+    durationSec: constrained ? 0.026 : 0.022,
+  };
+}
+
+/**
+ * Maps a hex color into a gentle, warm frequency range (460..780 Hz) for subtle color-select
+ * audio feedback so darker tones sound slightly warmer and brighter tones slightly airier.
+ */
+export function computeColorSelectPitchHz(hex?: string): number {
+  const clean = typeof hex === 'string' ? hex.trim().replace(/^#/, '') : '';
+  if (!/^[0-9a-f]{6}$/i.test(clean)) return 590;
+  const r = parseInt(clean.slice(0, 2), 16) / 255;
+  const g = parseInt(clean.slice(2, 4), 16) / 255;
+  const b = parseInt(clean.slice(4, 6), 16) / 255;
+  const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const delta = max - min;
+  let hueNorm = 0;
+  if (delta > 0.01) {
+    let h = 0;
+    if (max === r) h = ((g - b) / delta + 6) % 6;
+    else if (max === g) h = (b - r) / delta + 2;
+    else h = (r - g) / delta + 4;
+    hueNorm = h / 6;
+  }
+  const hueOffset = Math.sin(hueNorm * Math.PI * 2) * 38;
+  return clamp(480 + lum * 240 + hueOffset, 460, 780);
 }
 
 const MASTER_GAIN_LEVEL = 0.22;
@@ -228,7 +307,11 @@ class InstrumentSoundEngine {
   private activeVoice: ActiveStrokeVoice | null = null;
   private enabled: boolean = readSoundPreference();
   private lastSelectSoundAt = 0;
+  private lastColorSelectSoundAt = 0;
+  private lastPageFlipSoundAt = 0;
   private lastHistorySoundAt = 0;
+  private lastQuickShapeTickAt = 0;
+  private lastQuickShapeConstraintAt = 0;
 
   isEnabled(): boolean {
     return this.enabled;
@@ -247,6 +330,11 @@ class InstrumentSoundEngine {
       this.masterGain.gain.cancelScheduledValues(now);
       this.masterGain.gain.setTargetAtTime(next ? MASTER_GAIN_LEVEL : 0, now, 0.02);
     }
+  }
+
+  /** Primes/unlocks the AudioContext inside a user gesture for slightly deferred cues (e.g. droplet landing). */
+  prime(): void {
+    this.ensureContext();
   }
 
   private ensureContext(): AudioContext | null {
@@ -799,8 +887,97 @@ class InstrumentSoundEngine {
     });
   }
 
+  private scheduleToneBurst(
+    ctx: AudioContext,
+    opts: {
+      type: OscillatorType;
+      startAt: number;
+      startFreq: number;
+      endFreq: number;
+      rampDur: number;
+      decayDur: number;
+      peak: number;
+      attackDur?: number;
+      lowpassHz?: number;
+    },
+  ): void {
+    if (!this.warmthFilter) return;
+    const osc = ctx.createOscillator();
+    osc.type = opts.type;
+    osc.frequency.setValueAtTime(Math.max(40, opts.startFreq), opts.startAt);
+    osc.frequency.exponentialRampToValueAtTime(
+      Math.max(40, opts.endFreq),
+      opts.startAt + Math.max(0.005, opts.rampDur),
+    );
+
+    const gain = ctx.createGain();
+    const attack = opts.attackDur ?? 0.004;
+    gain.gain.setValueAtTime(0.0001, opts.startAt);
+    gain.gain.linearRampToValueAtTime(opts.peak, opts.startAt + attack);
+    gain.gain.exponentialRampToValueAtTime(0.0001, opts.startAt + Math.max(attack + 0.006, opts.decayDur));
+
+    if (opts.lowpassHz) {
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(opts.lowpassHz, opts.startAt);
+      osc.connect(lp);
+      lp.connect(gain);
+    } else {
+      osc.connect(gain);
+    }
+    gain.connect(this.warmthFilter);
+    osc.start(opts.startAt);
+    osc.stop(opts.startAt + opts.decayDur + 0.012);
+  }
+
+  private scheduleNoiseBurst(
+    ctx: AudioContext,
+    opts: {
+      startAt: number;
+      startFreq: number;
+      endFreq?: number;
+      q: number;
+      dur: number;
+      peak: number;
+      attackDur?: number;
+      playbackRate?: number;
+    },
+  ): void {
+    if (!this.warmthFilter || !this.noiseBuffer) return;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    src.playbackRate.setValueAtTime(opts.playbackRate ?? randRange(0.92, 1.08), opts.startAt);
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(opts.startFreq, opts.startAt);
+    if (opts.endFreq && opts.endFreq !== opts.startFreq) {
+      filter.frequency.exponentialRampToValueAtTime(opts.endFreq, opts.startAt + opts.dur);
+    }
+    filter.Q.setValueAtTime(opts.q, opts.startAt);
+
+    const gain = ctx.createGain();
+    const attack = opts.attackDur ?? 0.003;
+    gain.gain.setValueAtTime(0.0001, opts.startAt);
+    gain.gain.linearRampToValueAtTime(opts.peak, opts.startAt + attack);
+    gain.gain.exponentialRampToValueAtTime(0.0001, opts.startAt + Math.max(attack + 0.005, opts.dur));
+
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.warmthFilter);
+
+    const offset = Math.random() * Math.max(0.1, this.noiseBuffer.duration - opts.dur - 0.05);
+    src.start(opts.startAt, offset, opts.dur + 0.015);
+  }
+
   /**
-   * Plays a soft tactile pickup cue with subtle natural pitch/timbre jitter when switching tools.
+   * Plays a distinct, tool-specific physical foley cue when switching drawing tools:
+   * - fill: watery paint droplet bloop
+   * - marker: plastic cap slide + hollow uncapping pop
+   * - pen: crisp two-stage retractable click-clack
+   * - pencil: cedar wood tap + dry graphite scratch flick
+   * - crayon: paper-sleeve rustle + soft dull wax barrel knocks
+   * - eraser: cushioned pink-rubber bounce + soft friction rub
    */
   playToolSelectSound(instrument: SoundInstrumentId): void {
     const nowMs = performance.now();
@@ -811,55 +988,412 @@ class InstrumentSoundEngine {
       if (!this.warmthFilter || !this.noiseBuffer) return;
 
       const now = ctx.currentTime;
-      const jitter = randRange(0.9, 1.11);
+      const jitter = randRange(0.94, 1.06);
 
-      if (instrument === 'fill') {
-        const osc = ctx.createOscillator();
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(410 * jitter, now);
-        osc.frequency.exponentialRampToValueAtTime(590 * jitter, now + 0.045);
-        const gain = ctx.createGain();
-        gain.gain.setValueAtTime(0.0001, now);
-        gain.gain.linearRampToValueAtTime(0.11, now + 0.006);
-        gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.068);
-        osc.connect(gain);
-        gain.connect(this.warmthFilter);
-        osc.start(now);
-        osc.stop(now + 0.08);
-        return;
+      switch (instrument) {
+        case 'fill': {
+          // Gentle watercolor droplet "bloop" + tiny liquid shimmer
+          this.scheduleToneBurst(ctx, {
+            type: 'sine',
+            startAt: now,
+            startFreq: 310 * jitter,
+            endFreq: 620 * jitter,
+            rampDur: 0.054,
+            decayDur: 0.082,
+            peak: 0.16,
+            attackDur: 0.006,
+          });
+          this.scheduleToneBurst(ctx, {
+            type: 'sine',
+            startAt: now + 0.012,
+            startFreq: 860 * jitter,
+            endFreq: 1080 * jitter,
+            rampDur: 0.036,
+            decayDur: 0.055,
+            peak: 0.045,
+          });
+          this.scheduleNoiseBurst(ctx, {
+            startAt: now + 0.006,
+            startFreq: 1150 * jitter,
+            endFreq: 720 * jitter,
+            q: 1.5,
+            dur: 0.052,
+            peak: 0.06,
+            attackDur: 0.008,
+          });
+          break;
+        }
+
+        case 'marker': {
+          // Uncapping a felt-tip marker: brief plastic slide followed by hollow tube POP!
+          this.scheduleNoiseBurst(ctx, {
+            startAt: now,
+            startFreq: 1950 * jitter,
+            endFreq: 2550 * jitter,
+            q: 2.5,
+            dur: 0.022,
+            peak: 0.065,
+            attackDur: 0.004,
+          });
+          this.scheduleToneBurst(ctx, {
+            type: 'sine',
+            startAt: now + 0.018,
+            startFreq: 260 * jitter,
+            endFreq: 690 * jitter,
+            rampDur: 0.026,
+            decayDur: 0.052,
+            peak: 0.17,
+            attackDur: 0.003,
+          });
+          this.scheduleNoiseBurst(ctx, {
+            startAt: now + 0.018,
+            startFreq: 1320 * jitter,
+            q: 5.8,
+            dur: 0.036,
+            peak: 0.11,
+            attackDur: 0.002,
+          });
+          break;
+        }
+
+        case 'pen': {
+          // Crisp two-stage retractable ballpoint pen "clik-clack!"
+          this.scheduleNoiseBurst(ctx, {
+            startAt: now,
+            startFreq: 3400 * jitter,
+            q: 3.2,
+            dur: 0.011,
+            peak: 0.11,
+            attackDur: 0.0015,
+          });
+          this.scheduleToneBurst(ctx, {
+            type: 'triangle',
+            startAt: now,
+            startFreq: 1420 * jitter,
+            endFreq: 1040 * jitter,
+            rampDur: 0.012,
+            decayDur: 0.016,
+            peak: 0.06,
+            attackDur: 0.0015,
+          });
+          // Second latch click
+          this.scheduleNoiseBurst(ctx, {
+            startAt: now + 0.034,
+            startFreq: 4400 * jitter,
+            q: 3.6,
+            dur: 0.013,
+            peak: 0.14,
+            attackDur: 0.0015,
+          });
+          this.scheduleToneBurst(ctx, {
+            type: 'sine',
+            startAt: now + 0.034,
+            startFreq: 1960 * jitter,
+            endFreq: 1620 * jitter,
+            rampDur: 0.016,
+            decayDur: 0.024,
+            peak: 0.075,
+            attackDur: 0.0015,
+          });
+          break;
+        }
+
+        case 'pencil': {
+          // Dry cedar wood barrel tap + crisp graphite tip flick on paper
+          this.scheduleToneBurst(ctx, {
+            type: 'triangle',
+            startAt: now,
+            startFreq: 640 * jitter,
+            endFreq: 530 * jitter,
+            rampDur: 0.024,
+            decayDur: 0.034,
+            peak: 0.13,
+            attackDur: 0.002,
+            lowpassHz: 1900,
+          });
+          this.scheduleToneBurst(ctx, {
+            type: 'sine',
+            startAt: now,
+            startFreq: 1260 * jitter,
+            endFreq: 1080 * jitter,
+            rampDur: 0.018,
+            decayDur: 0.026,
+            peak: 0.065,
+            attackDur: 0.002,
+          });
+          this.scheduleNoiseBurst(ctx, {
+            startAt: now + 0.017,
+            startFreq: 3000 * jitter,
+            endFreq: 3900 * jitter,
+            q: 2.8,
+            dur: 0.026,
+            peak: 0.09,
+            attackDur: 0.003,
+          });
+          break;
+        }
+
+        case 'crayon': {
+          // Paper sleeve rustle + two soft, dull waxy-barrel knocks
+          this.scheduleNoiseBurst(ctx, {
+            startAt: now,
+            startFreq: 820 * jitter,
+            endFreq: 620 * jitter,
+            q: 1.3,
+            dur: 0.048,
+            peak: 0.075,
+            attackDur: 0.006,
+          });
+          this.scheduleToneBurst(ctx, {
+            type: 'triangle',
+            startAt: now + 0.005,
+            startFreq: 220 * jitter,
+            endFreq: 155 * jitter,
+            rampDur: 0.028,
+            decayDur: 0.036,
+            peak: 0.15,
+            attackDur: 0.003,
+            lowpassHz: 620,
+          });
+          this.scheduleToneBurst(ctx, {
+            type: 'triangle',
+            startAt: now + 0.036,
+            startFreq: 268 * jitter,
+            endFreq: 192 * jitter,
+            rampDur: 0.024,
+            decayDur: 0.034,
+            peak: 0.12,
+            attackDur: 0.003,
+            lowpassHz: 650,
+          });
+          break;
+        }
+
+        case 'eraser': {
+          // Cushioned pink rubber bounce + soft rubber-on-paper rub
+          this.scheduleToneBurst(ctx, {
+            type: 'sine',
+            startAt: now,
+            startFreq: 155 * jitter,
+            endFreq: 88 * jitter,
+            rampDur: 0.046,
+            decayDur: 0.062,
+            peak: 0.17,
+            attackDur: 0.005,
+          });
+          this.scheduleNoiseBurst(ctx, {
+            startAt: now + 0.012,
+            startFreq: 440 * jitter,
+            endFreq: 700 * jitter,
+            q: 2.3,
+            dur: 0.056,
+            peak: 0.1,
+            attackDur: 0.008,
+          });
+          break;
+        }
       }
+    });
+  }
 
-      const src = ctx.createBufferSource();
-      src.buffer = this.noiseBuffer;
-      src.playbackRate.setValueAtTime(randRange(0.9, 1.12), now);
-      const filter = ctx.createBiquadFilter();
-      filter.type = 'bandpass';
-      const gain = ctx.createGain();
+  /**
+   * Plays a subtle, warm ceramic-droplet cue when a color is selected or lands in the dock ring.
+   */
+  playColorSelectSound(hex?: string): void {
+    const nowMs = performance.now();
+    if (nowMs - this.lastColorSelectSoundAt < 60) return;
+    this.lastColorSelectSoundAt = nowMs;
 
-      const cfg: Record<
-        Exclude<SoundInstrumentId, 'fill'>,
-        { freq: number; q: number; dur: number; peak: number }
-      > = {
-        pencil: { freq: 2400, q: 2.9, dur: 0.024, peak: 0.12 },
-        pen: { freq: 1800, q: 2.3, dur: 0.02, peak: 0.06 },
-        marker: { freq: 1450, q: 2.3, dur: 0.03, peak: 0.13 },
-        crayon: { freq: 680, q: 1.9, dur: 0.032, peak: 0.08 },
-        eraser: { freq: 420, q: 1.7, dur: 0.034, peak: 0.13 },
-      };
+    const baseFreq = computeColorSelectPitchHz(hex);
+    this.withRunningContext((ctx) => {
+      if (!this.warmthFilter) return;
 
-      const { freq, q, dur, peak } = cfg[instrument];
-      filter.frequency.setValueAtTime(freq * jitter, now);
-      filter.Q.setValueAtTime(q * randRange(0.9, 1.12), now);
+      const now = ctx.currentTime;
+      const jitter = randRange(0.97, 1.03);
 
-      gain.gain.setValueAtTime(0.0001, now);
-      gain.gain.linearRampToValueAtTime(peak * randRange(0.9, 1.1), now + 0.004);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+      // Delicate, quiet soft droplet chime
+      this.scheduleToneBurst(ctx, {
+        type: 'sine',
+        startAt: now,
+        startFreq: baseFreq * 0.96 * jitter,
+        endFreq: baseFreq * 1.06 * jitter,
+        rampDur: 0.032,
+        decayDur: 0.056,
+        peak: 0.075,
+        attackDur: 0.004,
+      });
 
-      src.connect(filter);
-      filter.connect(gain);
-      gain.connect(this.warmthFilter);
-      const offset = Math.random() * Math.max(0.1, this.noiseBuffer.duration - 0.1);
-      src.start(now, offset, dur + 0.015);
+      // Whisper-soft ceramic palette tap
+      if (this.noiseBuffer) {
+        this.scheduleNoiseBurst(ctx, {
+          startAt: now,
+          startFreq: 2600 * jitter,
+          q: 3.4,
+          dur: 0.009,
+          peak: 0.025,
+          attackDur: 0.0015,
+        });
+      }
+    });
+  }
+
+  /**
+   * Plays a crisp, tactile paper-rustle and page-flip foley cue when creating a new coloring sheet.
+   */
+  playPageFlipSound(): void {
+    const nowMs = performance.now();
+    if (nowMs - this.lastPageFlipSoundAt < 240) return;
+    this.lastPageFlipSoundAt = nowMs;
+
+    this.withRunningContext((ctx) => {
+      if (!this.warmthFilter || !this.noiseBuffer) return;
+
+      const now = ctx.currentTime;
+      const jitter = randRange(0.94, 1.06);
+      const speedJitter = randRange(0.94, 1.06);
+
+      // 1. Light corner lift / edge rustle
+      this.scheduleNoiseBurst(ctx, {
+        startAt: now,
+        startFreq: 2050 * jitter,
+        endFreq: 3050 * jitter,
+        q: 2.3,
+        dur: 0.088 * speedJitter,
+        peak: 0.078,
+        attackDur: 0.018,
+        playbackRate: randRange(0.92, 1.08),
+      });
+
+      // 2. Full airy page-turn swoosh (warm body + crisp paper surface)
+      this.scheduleNoiseBurst(ctx, {
+        startAt: now + 0.056 * speedJitter,
+        startFreq: 500 * jitter,
+        endFreq: 1080 * jitter,
+        q: 1.1,
+        dur: 0.225 * speedJitter,
+        peak: 0.155,
+        attackDur: 0.064 * speedJitter,
+        playbackRate: randRange(0.84, 0.98),
+      });
+      this.scheduleNoiseBurst(ctx, {
+        startAt: now + 0.072 * speedJitter,
+        startFreq: 1680 * jitter,
+        endFreq: 2750 * jitter,
+        q: 1.7,
+        dur: 0.195 * speedJitter,
+        peak: 0.098,
+        attackDur: 0.052 * speedJitter,
+        playbackRate: randRange(0.92, 1.1),
+      });
+
+      // 3. Mid-arc paper flex & crinkle flutter
+      this.scheduleNoiseBurst(ctx, {
+        startAt: now + 0.16 * speedJitter,
+        startFreq: 2620 * jitter,
+        endFreq: 1680 * jitter,
+        q: 2.5,
+        dur: 0.082 * speedJitter,
+        peak: 0.072,
+        attackDur: 0.014,
+        playbackRate: randRange(0.95, 1.12),
+      });
+
+      // 4. Fresh sheet settling flat on the desk (cushioned low air puff + soft settle)
+      this.scheduleNoiseBurst(ctx, {
+        startAt: now + 0.268 * speedJitter,
+        startFreq: 360 * jitter,
+        endFreq: 195 * jitter,
+        q: 1.2,
+        dur: 0.098 * speedJitter,
+        peak: 0.11,
+        attackDur: 0.016,
+        playbackRate: randRange(0.76, 0.92),
+      });
+      this.scheduleToneBurst(ctx, {
+        type: 'sine',
+        startAt: now + 0.276 * speedJitter,
+        startFreq: 140 * jitter,
+        endFreq: 82 * jitter,
+        rampDur: 0.058 * speedJitter,
+        decayDur: 0.076 * speedJitter,
+        peak: 0.064,
+        attackDur: 0.008,
+      });
+    });
+  }
+
+  /**
+   * Plays a warm sketchbook-open foley cue (two quick soft page ruffles + cushioned bound-book
+   * cover settle) when opening a saved artwork from My Book.
+   */
+  playBookOpenSound(): void {
+    const nowMs = performance.now();
+    if (nowMs - this.lastPageFlipSoundAt < 220) return;
+    this.lastPageFlipSoundAt = nowMs;
+
+    this.withRunningContext((ctx) => {
+      if (!this.warmthFilter || !this.noiseBuffer) return;
+
+      const now = ctx.currentTime;
+      const jitter = randRange(0.95, 1.05);
+      const speedJitter = randRange(0.95, 1.05);
+
+      // 1. Brief double-leaf book ruffle (thumbing open to a bookmarked page)
+      this.scheduleNoiseBurst(ctx, {
+        startAt: now,
+        startFreq: 1180 * jitter,
+        endFreq: 1750 * jitter,
+        q: 1.9,
+        dur: 0.068 * speedJitter,
+        peak: 0.088,
+        attackDur: 0.014,
+        playbackRate: randRange(0.9, 1.05),
+      });
+      this.scheduleNoiseBurst(ctx, {
+        startAt: now + 0.068 * speedJitter,
+        startFreq: 1480 * jitter,
+        endFreq: 960 * jitter,
+        q: 1.7,
+        dur: 0.095 * speedJitter,
+        peak: 0.105,
+        attackDur: 0.018,
+        playbackRate: randRange(0.86, 1.0),
+      });
+
+      // 2. Soft bound-book cover & stack settling open on the desk
+      this.scheduleNoiseBurst(ctx, {
+        startAt: now + 0.15 * speedJitter,
+        startFreq: 420 * jitter,
+        endFreq: 220 * jitter,
+        q: 1.15,
+        dur: 0.115 * speedJitter,
+        peak: 0.115,
+        attackDur: 0.02,
+        playbackRate: randRange(0.74, 0.88),
+      });
+      this.scheduleToneBurst(ctx, {
+        type: 'triangle',
+        startAt: now + 0.156 * speedJitter,
+        startFreq: 118 * jitter,
+        endFreq: 68 * jitter,
+        rampDur: 0.065 * speedJitter,
+        decayDur: 0.092 * speedJitter,
+        peak: 0.095,
+        attackDur: 0.008,
+        lowpassHz: 340,
+      });
+
+      // 3. Subtle warm wooden-desk/bookmark harmonic resonance
+      this.scheduleToneBurst(ctx, {
+        type: 'sine',
+        startAt: now + 0.162 * speedJitter,
+        startFreq: 310 * jitter,
+        endFreq: 370 * jitter,
+        rampDur: 0.055 * speedJitter,
+        decayDur: 0.095 * speedJitter,
+        peak: 0.038,
+        attackDur: 0.012,
+      });
     });
   }
 
@@ -933,6 +1467,241 @@ class InstrumentSoundEngine {
   /** Plays a soft upward tonal + paper-flick cue when redoing a step. */
   playRedoSound(): void {
     this.playHistoryStepSound('redo');
+  }
+
+  /**
+   * Plays a crisp geometric drafting-snap cue when a freehand stroke locks into QuickShape.
+   */
+  playQuickShapeSnapSound(): void {
+    this.withRunningContext((ctx) => {
+      if (!this.warmthFilter) return;
+
+      const now = ctx.currentTime;
+      const jitter = randRange(0.97, 1.03);
+
+      // 1. Warm harmonic fifth pluck (like a wooden compass or magnetic ruler snapping clean)
+      const fundamental = ctx.createOscillator();
+      fundamental.type = 'sine';
+      fundamental.frequency.setValueAtTime(440 * jitter, now);
+      fundamental.frequency.exponentialRampToValueAtTime(660 * jitter, now + 0.048);
+
+      const overtone = ctx.createOscillator();
+      overtone.type = 'triangle';
+      overtone.frequency.setValueAtTime(880 * jitter, now);
+      overtone.frequency.exponentialRampToValueAtTime(1320 * jitter, now + 0.048);
+
+      const toneFilter = ctx.createBiquadFilter();
+      toneFilter.type = 'lowpass';
+      toneFilter.frequency.setValueAtTime(2400, now);
+
+      const toneGain = ctx.createGain();
+      toneGain.gain.setValueAtTime(0.0001, now);
+      toneGain.gain.linearRampToValueAtTime(0.14, now + 0.006);
+      toneGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.115);
+
+      const overtoneGain = ctx.createGain();
+      overtoneGain.gain.setValueAtTime(0.28, now);
+
+      fundamental.connect(toneFilter);
+      overtone.connect(overtoneGain);
+      overtoneGain.connect(toneFilter);
+      toneFilter.connect(toneGain);
+      toneGain.connect(this.warmthFilter);
+
+      fundamental.start(now);
+      overtone.start(now);
+      fundamental.stop(now + 0.125);
+      overtone.stop(now + 0.125);
+
+      // 2. Crisp mechanical ruler-click transient
+      if (this.noiseBuffer) {
+        const click = ctx.createBufferSource();
+        click.buffer = this.noiseBuffer;
+        click.playbackRate.setValueAtTime(randRange(0.95, 1.08), now);
+
+        const clickFilter = ctx.createBiquadFilter();
+        clickFilter.type = 'bandpass';
+        clickFilter.frequency.setValueAtTime(2200 * jitter, now);
+        clickFilter.Q.setValueAtTime(3.2, now);
+
+        const clickGain = ctx.createGain();
+        clickGain.gain.setValueAtTime(0.0001, now);
+        clickGain.gain.linearRampToValueAtTime(0.085, now + 0.002);
+        clickGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.018);
+
+        click.connect(clickFilter);
+        clickFilter.connect(clickGain);
+        clickGain.connect(this.warmthFilter);
+
+        const offset = Math.random() * Math.max(0.1, this.noiseBuffer.duration - 0.1);
+        click.start(now, offset, 0.025);
+      }
+    });
+  }
+
+  /**
+   * Plays a crisp magnetic lock or soft release click when toggling QuickShape Perfect constraints.
+   */
+  playQuickShapeConstraintSound(locked: boolean): void {
+    const nowMs = performance.now();
+    if (nowMs - this.lastQuickShapeConstraintAt < 35) return;
+    this.lastQuickShapeConstraintAt = nowMs;
+
+    this.withRunningContext((ctx) => {
+      if (!this.warmthFilter) return;
+
+      const now = ctx.currentTime;
+      const jitter = randRange(0.97, 1.03);
+
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime((locked ? 600 : 640) * jitter, now);
+      osc.frequency.exponentialRampToValueAtTime((locked ? 900 : 480) * jitter, now + 0.042);
+
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(locked ? 0.11 : 0.08, now + 0.005);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + (locked ? 0.068 : 0.056));
+
+      osc.connect(gain);
+      gain.connect(this.warmthFilter);
+      osc.start(now);
+      osc.stop(now + 0.075);
+
+      if (locked && this.noiseBuffer) {
+        const click = ctx.createBufferSource();
+        click.buffer = this.noiseBuffer;
+        const clickFilter = ctx.createBiquadFilter();
+        clickFilter.type = 'bandpass';
+        clickFilter.frequency.setValueAtTime(2800 * jitter, now);
+        clickFilter.Q.setValueAtTime(3.6, now);
+
+        const clickGain = ctx.createGain();
+        clickGain.gain.setValueAtTime(0.0001, now);
+        clickGain.gain.linearRampToValueAtTime(0.055, now + 0.002);
+        clickGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.012);
+
+        click.connect(clickFilter);
+        clickFilter.connect(clickGain);
+        clickGain.connect(this.warmthFilter);
+        const offset = Math.random() * Math.max(0.1, this.noiseBuffer.duration - 0.1);
+        click.start(now, offset, 0.018);
+      }
+    });
+  }
+
+  /**
+   * Plays a delicate drafting-compass / precision-dial micro-tick while resizing or rotating a
+   * snapped QuickShape, replacing freehand paper friction while adjusting geometry.
+   */
+  playQuickShapeAdjustTick(speedPxPerSec: number, constrained: boolean): void {
+    const nowMs = performance.now();
+    if (nowMs - this.lastQuickShapeTickAt < 55) return;
+    this.lastQuickShapeTickAt = nowMs;
+
+    const acoustic = computeQuickShapeTickAcoustic(speedPxPerSec, constrained);
+    this.withRunningContext((ctx) => {
+      if (!this.warmthFilter) return;
+
+      const now = ctx.currentTime;
+      const jitter = randRange(0.96, 1.04);
+
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(acoustic.toneFreq * jitter, now);
+      osc.frequency.exponentialRampToValueAtTime(
+        acoustic.toneFreq * 0.86 * jitter,
+        now + acoustic.durationSec,
+      );
+
+      const toneGain = ctx.createGain();
+      toneGain.gain.setValueAtTime(0.0001, now);
+      toneGain.gain.linearRampToValueAtTime(acoustic.toneGain, now + 0.003);
+      toneGain.gain.exponentialRampToValueAtTime(0.0001, now + acoustic.durationSec);
+
+      osc.connect(toneGain);
+      toneGain.connect(this.warmthFilter);
+      osc.start(now);
+      osc.stop(now + acoustic.durationSec + 0.006);
+
+      if (this.noiseBuffer) {
+        const tick = ctx.createBufferSource();
+        tick.buffer = this.noiseBuffer;
+        tick.playbackRate.setValueAtTime(randRange(0.94, 1.08), now);
+
+        const tickFilter = ctx.createBiquadFilter();
+        tickFilter.type = 'bandpass';
+        tickFilter.frequency.setValueAtTime(acoustic.clickFreq * jitter, now);
+        tickFilter.Q.setValueAtTime(3.5, now);
+
+        const tickGain = ctx.createGain();
+        tickGain.gain.setValueAtTime(0.0001, now);
+        tickGain.gain.linearRampToValueAtTime(acoustic.clickGain, now + 0.0015);
+        tickGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.011);
+
+        tick.connect(tickFilter);
+        tickFilter.connect(tickGain);
+        tickGain.connect(this.warmthFilter);
+
+        const offset = Math.random() * Math.max(0.1, this.noiseBuffer.duration - 0.1);
+        tick.start(now, offset, 0.016);
+      }
+    });
+  }
+
+  /**
+   * Plays a soft warm paper-settle stamp when lifting to commit a snapped QuickShape.
+   */
+  playQuickShapeCommitSound(): void {
+    this.withRunningContext((ctx) => {
+      if (!this.warmthFilter) return;
+
+      const now = ctx.currentTime;
+      const jitter = randRange(0.95, 1.05);
+
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(245 * jitter, now);
+      osc.frequency.exponentialRampToValueAtTime(145 * jitter, now + 0.048);
+
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(900, now);
+
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(0.1, now + 0.006);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.062);
+
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(this.warmthFilter);
+      osc.start(now);
+      osc.stop(now + 0.07);
+
+      if (this.noiseBuffer) {
+        const settle = ctx.createBufferSource();
+        settle.buffer = this.noiseBuffer;
+        settle.playbackRate.setValueAtTime(randRange(0.92, 1.08), now);
+
+        const settleFilter = ctx.createBiquadFilter();
+        settleFilter.type = 'bandpass';
+        settleFilter.frequency.setValueAtTime(980 * jitter, now);
+        settleFilter.Q.setValueAtTime(1.5, now);
+
+        const settleGain = ctx.createGain();
+        settleGain.gain.setValueAtTime(0.0001, now);
+        settleGain.gain.linearRampToValueAtTime(0.052, now + 0.005);
+        settleGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.038);
+
+        settle.connect(settleFilter);
+        settleFilter.connect(settleGain);
+        settleGain.connect(this.warmthFilter);
+
+        const offset = Math.random() * Math.max(0.1, this.noiseBuffer.duration - 0.1);
+        settle.start(now, offset, 0.045);
+      }
+    });
   }
 }
 

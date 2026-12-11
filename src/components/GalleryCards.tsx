@@ -688,7 +688,10 @@ export const SavedArtworkThumb: React.FC<{
                 artwork.cursor,
                 MAX_BOOK_THUMB_DIM,
                 artwork.traceMode,
-                { maskKey: cacheKey, signal: abortController.signal },
+                {
+                  maskKey: cacheKey,
+                  signal: abortController.signal,
+                },
               );
               if (cancelled || !thumbCanvas) {
                 if (thumbCanvas) {

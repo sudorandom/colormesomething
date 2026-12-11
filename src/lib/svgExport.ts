@@ -237,6 +237,7 @@ export function exportArtworkToSvg(
 
   const engine = new ArtworkEngine(lineArt);
   const paintElements: string[] = [];
+  const overPaintElements: string[] = [];
 
   try {
     for (let i = 0; i < target; i++) {
@@ -314,11 +315,16 @@ export function exportArtworkToSvg(
       }
 
       if (op.action.case === 'stroke') {
+        const stroke = op.action.value;
         engine.applyOperation(op, false);
         engine.renderedCount = i + 1;
-        const el = buildStrokeSvgElement(op.action.value, width, height);
+        const el = buildStrokeSvgElement(stroke, width, height);
         if (el) {
-          paintElements.push(el);
+          if (stroke.paintOverLines && stroke.tool !== StrokeTool.ERASER && !traceMode) {
+            overPaintElements.push(el);
+          } else {
+            paintElements.push(el);
+          }
         }
       }
     }
@@ -329,12 +335,12 @@ export function exportArtworkToSvg(
   const outlineElement = traceMode
     ? ''
     : vectorizeLineOverlayToPathElement(lineOverlayCanvas, width, height);
+  const layers = `${paintElements.join('')}${outlineElement}${overPaintElements.join('')}`;
 
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">` +
     `<rect width="${width}" height="${height}" fill="#FFFFFF" />` +
-    paintElements.join('') +
-    outlineElement +
+    layers +
     `</svg>`
   );
 }
