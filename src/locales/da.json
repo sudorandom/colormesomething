@@ -259,8 +259,6 @@
     "holidays": "Højtider",
     "patterns": "Mønstre",
     "shapes": "Former",
-    "open-archive": "Open Archive",
-    "pastelki": "Pastelki",
     "pokemon": "Pokémon"
   },
   "gallery": {
@@ -286,6 +284,11 @@
     "sortLastOpened": "Sidst åbnet",
     "sortLastModified": "Sidst ændret",
     "sortAria": "Sorter tegninger",
+    "sortRecentlyAdded": "Senest tilføjet",
+    "sortMixed": "Blandet",
+    "sortMixedTitle": "Blandet (tryk igen for at blande)",
+    "sortRecentlyUsed": "Senest brugt",
+    "sortPagesAria": "Sorter sider",
     "layoutGrid": "Gitter",
     "layoutCollage": "Collage",
     "layoutAria": "Visning i Min bog",

@@ -71,6 +71,7 @@ interface ImportSheetSpec {
   author?: string;
   license?: string;
   licenseUrl?: string;
+  sourceUrl?: string;
   adapted?: boolean;
   /** Optional override for simplification tolerance on ultra-detailed or ultra-simple art */
   simplifyEpsilon?: number;
@@ -534,10 +535,10 @@ function runImportMode(
       svgUrl: `/sheets/${s.id}.svg`,
       addedAt: s.addedAt ?? todayIso,
       sourceName: s.sourceName ?? 'colormesomething.com Original',
-      author: s.author ?? 'colormesomething.com',
+      author: s.author ?? 'Color Me Something',
       license: s.license ?? 'CC0-1.0',
       licenseUrl: s.licenseUrl ?? 'https://creativecommons.org/publicdomain/zero/1.0/',
-      sourceUrl: `https://colormesomething.com/sheets/${s.id}.svg`,
+      sourceUrl: s.sourceUrl ?? `https://colormesomething.com/sheets/${s.id}.svg`,
       adapted: s.adapted ?? false,
     });
 

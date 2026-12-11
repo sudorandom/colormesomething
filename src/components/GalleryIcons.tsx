@@ -7,9 +7,7 @@ import {
   Headphones,
   IceCreamCone,
   LayoutGrid,
-  Library,
   Link2,
-  Palette,
   PartyPopper,
   PawPrint,
   Rocket,
@@ -96,10 +94,6 @@ export const CategoryIcon: React.FC<{ id: SheetCategory; isRemoteCustom?: boolea
       return INCLUDE_POKEMON ? <PokeballIcon size={14} /> : <Shapes size={14} aria-hidden="true" />;
     case 'shapes':
       return <Shapes size={14} aria-hidden="true" />;
-    case 'open-archive':
-      return <Library size={14} aria-hidden="true" />;
-    case 'pastelki':
-      return <Palette size={14} aria-hidden="true" />;
     default:
       if (id === CUSTOM_TEMPLATES_CATEGORY_ID) {
         return <FilePlus2 size={14} aria-hidden="true" />;

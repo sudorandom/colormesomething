@@ -21,8 +21,8 @@ function classifyCollectionId(sheet: ColoringSheet): string {
   const author = sheet.author || '';
   if (
     source.includes('Original') ||
-    author === 'colormesomething.com' ||
-    sheet.license === 'CC0-1.0'
+    author === 'Color Me Something' ||
+    author === 'colormesomething.com'
   ) {
     return 'originals';
   }
@@ -31,6 +31,27 @@ function classifyCollectionId(sheet: ColoringSheet): string {
   }
   if (source.includes('pavelkukov/coloring-pages')) {
     return 'open-archive';
+  }
+  if (source.includes('Open Doodles')) {
+    return 'open-doodles';
+  }
+  if (source.includes('CocoMaterial')) {
+    return 'cocomaterial';
+  }
+  if (source.includes('BnF Gallica')) {
+    return 'bnf-gallica';
+  }
+  if (source.includes('National Park Service')) {
+    return 'nps-paleontology';
+  }
+  if (source.includes('NASA')) {
+    return 'nasa';
+  }
+  if (source.includes('FreeSVG') || source.includes('Coloring Book Gallery')) {
+    return 'freesvg';
+  }
+  if (source.includes('Classic Storybook')) {
+    return 'classic-storybook';
   }
   if (source.includes('PokeAPI') || source.includes('PokéAPI')) {
     return 'pokeapi';
@@ -67,7 +88,20 @@ export function groupSheetCredits(sheets: readonly ColoringSheet[]): CreditColle
     else buckets.set(id, [sheet]);
   }
 
-  const orderedIds = ['originals', 'pastelki', 'open-archive', 'pokeapi', 'pokemon-tcg'];
+  const orderedIds = [
+    'originals',
+    'pastelki',
+    'open-archive',
+    'cocomaterial',
+    'open-doodles',
+    'nps-paleontology',
+    'bnf-gallica',
+    'nasa',
+    'freesvg',
+    'classic-storybook',
+    'pokeapi',
+    'pokemon-tcg',
+  ];
   for (const id of buckets.keys()) {
     if (!orderedIds.includes(id)) orderedIds.push(id);
   }
@@ -88,7 +122,7 @@ export function groupSheetCredits(sheets: readonly ColoringSheet[]): CreditColle
         id,
         name: translate('credits.originalsName'),
         count: list.length,
-        authors: ['colormesomething.com'],
+        authors: ['Color Me Something'],
         license: 'CC0-1.0',
         licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/',
         sourceLabel: 'colormesomething.com',
@@ -120,6 +154,83 @@ export function groupSheetCredits(sheets: readonly ColoringSheet[]): CreditColle
         sourceUrl: 'https://github.com/pavelkukov/coloring-pages',
         note: translate('credits.openArchiveNote'),
         expandableSheets: sortedSheets,
+      });
+    } else if (id === 'cocomaterial') {
+      groups.push({
+        id,
+        name: 'CocoMaterial Hand-Drawn Illustrations',
+        count: list.length,
+        authors: ['CocoMaterial Contributors'],
+        license: 'CC0-1.0',
+        licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/',
+        sourceLabel: 'cocomaterial.com',
+        sourceUrl: 'https://cocomaterial.com',
+      });
+    } else if (id === 'open-doodles') {
+      groups.push({
+        id,
+        name: 'Open Doodles',
+        count: list.length,
+        authors: ['Pablo Stanley'],
+        license: 'CC0-1.0',
+        licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/',
+        sourceLabel: 'opendoodles.com',
+        sourceUrl: 'https://www.opendoodles.com',
+      });
+    } else if (id === 'nps-paleontology') {
+      groups.push({
+        id,
+        name: 'National Park Service: Prehistoric Life',
+        count: list.length,
+        authors: ['National Park Service (US Public Domain)'],
+        license: 'Public Domain',
+        licenseUrl: 'https://creativecommons.org/publicdomain/mark/1.0/',
+        sourceLabel: 'Wikimedia Commons / NPS',
+        sourceUrl: 'https://commons.wikimedia.org/wiki/Category:Coloring_pages',
+      });
+    } else if (id === 'bnf-gallica') {
+      groups.push({
+        id,
+        name: 'BnF Gallica 1920s French Coloring Books',
+        count: list.length,
+        authors: collectSortedAuthors(list, true),
+        license: 'Public Domain',
+        licenseUrl: 'https://creativecommons.org/publicdomain/mark/1.0/',
+        sourceLabel: 'BnF Gallica / Wikimedia Commons',
+        sourceUrl: 'https://commons.wikimedia.org/wiki/Category:Coloring_books',
+      });
+    } else if (id === 'nasa') {
+      groups.push({
+        id,
+        name: 'NASA Public Domain Coloring Books',
+        count: list.length,
+        authors: ['NASA (US Public Domain)'],
+        license: 'Public Domain',
+        licenseUrl: 'https://creativecommons.org/publicdomain/mark/1.0/',
+        sourceLabel: 'Wikimedia Commons / NASA',
+        sourceUrl: 'https://commons.wikimedia.org/wiki/Category:Coloring_pages_of_NASA',
+      });
+    } else if (id === 'freesvg') {
+      groups.push({
+        id,
+        name: 'FreeSVG / Coloring Book Gallery',
+        count: list.length,
+        authors: collectSortedAuthors(list, true),
+        license: 'CC0-1.0',
+        licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/',
+        sourceLabel: 'niccokunzmann/coloring-book-gallery',
+        sourceUrl: 'https://github.com/niccokunzmann/coloring-book-gallery',
+      });
+    } else if (id === 'classic-storybook') {
+      groups.push({
+        id,
+        name: 'Classic Storybook Illustrations',
+        count: list.length,
+        authors: collectSortedAuthors(list, true),
+        license: 'Public Domain',
+        licenseUrl: 'https://creativecommons.org/publicdomain/mark/1.0/',
+        sourceLabel: 'Wikimedia Commons',
+        sourceUrl: 'https://commons.wikimedia.org/',
       });
     } else if (id === 'pokeapi') {
       groups.push({

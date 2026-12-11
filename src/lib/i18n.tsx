@@ -383,8 +383,6 @@ const BUILTIN_CATEGORY_KEYS: Record<string, MessageKey> = {
   holidays: 'categories.holidays',
   patterns: 'categories.patterns',
   shapes: 'categories.shapes',
-  'open-archive': 'categories.open-archive',
-  pastelki: 'categories.pastelki',
   pokemon: 'categories.pokemon',
 };
 

@@ -1713,10 +1713,31 @@ describe('Color and deterministic RNG helpers', () => {
       expect(getSheetById('pokemon-pikachu')).toBeUndefined();
       expect(getSheetById('card-pikachu-151')).toBeUndefined();
     }
-    expect(validCategories.has('open-archive')).toBe(true);
-    expect(validCategories.has('pastelki')).toBe(true);
-    expect(counts.get('open-archive')).toBeGreaterThanOrEqual(70);
-    expect(counts.get('pastelki')).toBeGreaterThanOrEqual(600);
+    expect(SHEET_CATEGORIES.some((c) => (c.id as string) === 'open-archive')).toBe(false);
+    expect(COLORING_SHEETS.some((s) => s.category === 'open-archive')).toBe(false);
+    expect(SHEET_CATEGORIES.some((c) => (c.id as string) === 'pastelki')).toBe(false);
+    expect(COLORING_SHEETS.some((s) => s.category === 'pastelki')).toBe(false);
+    const openArchiveCount = COLORING_SHEETS.filter((s) =>
+      s.sourceName.includes('pavelkukov/coloring-pages'),
+    ).length;
+    expect(openArchiveCount).toBeGreaterThanOrEqual(40);
+    expect(getSheetById('open-archive-camel')).toBeUndefined();
+    expect(getSheetById('nasa-astronaut-visor-moon')).toBeUndefined();
+    expect(getSheetById('open-archive-santa-and-rudolf')?.category).toBe('holidays');
+    expect(getSheetById('open-archive-a-is-for-airplane')?.category).toBe('vehicles');
+    expect(getSheetById('open-archive-celtic-mandala')?.category).toBe('patterns');
+    expect(getSheetById('open-archive-five-pointed-star')?.category).toBe('shapes');
+    const pastelkiCount = COLORING_SHEETS.filter((s) =>
+      s.sourceName.includes('pastelki-assets'),
+    ).length;
+    expect(pastelkiCount).toBeGreaterThanOrEqual(600);
+    expect(getSheetById('pastelki-zwierzeta-alpaka')?.category).toBe('animals');
+    expect(getSheetById('pastelki-pojazdy-airplane')?.category).toBe('vehicles');
+    expect(getSheetById('pastelki-kosmos-jowisz')?.category).toBe('space');
+    expect(getSheetById('pastelki-jedzenie-apple')?.category).toBe('food');
+    expect(getSheetById('pastelki-swieta-choinka')?.category).toBe('holidays');
+    expect(getSheetById('archive-animal-folk-mandala')).toBeUndefined();
+    expect(getSheetById('archive-botanical-star-mandala')).toBeUndefined();
     expect(getSheetById('shapes-circle')?.category).toBe('shapes');
     expect(getSheetById('shapes-cathedral-rose-window')?.category).toBe('patterns');
     expect(getSheetById('holiday-halloween-pumpkin')?.category).toBe('holidays');
@@ -1725,7 +1746,7 @@ describe('Color and deterministic RNG helpers', () => {
     expect(getSheetById('people-cozy-artist-loft')?.category).toBe('people');
     expect(getSheetById('mythical-stained-glass-phoenix')?.category).toBe('mythical');
     expect(getSheetById('vehicles-stained-glass-sailboat')?.category).toBe('vehicles');
-    expect(getSheetById('patterns-nordic-floral-medallion')?.category).toBe('patterns');
+    expect(getSheetById('patterns-stained-glass-sun-moon')?.category).toBe('patterns');
     expect(getSheetById('animals-bold-happy-brontosaurus')?.category).toBe('animals');
     expect(getSheetById('ipad-apple')?.category).toBe('everyday');
     expect(getSheetById('people-astronaut')?.category).toBe('space');
@@ -3319,7 +3340,7 @@ describe('Compact stroke compression, delta packing, and legacy PNG compatibilit
     expect(ids.has('people-powerpuff-blossom')).toBe(false);
     expect(ids.has('everyday-cozy-rainy-window')).toBe(true);
     expect(ids.has('space-nordic-mars-poster')).toBe(true);
-    expect(ids.has('patterns-nordic-floral-medallion')).toBe(true);
+    expect(ids.has('patterns-stained-glass-sun-moon')).toBe(true);
   });
 
   it('persists and restores selected dock tool, color, swatch index, sizes, and opacities per drawing', () => {
@@ -4508,7 +4529,7 @@ describe('Compact stroke compression, delta packing, and legacy PNG compatibilit
       {
         id: 'pastelki-1',
         title: 'Cat',
-        category: 'pastelki',
+        category: 'animals',
         difficulty: 'easy',
         svgUrl: '/sheets/pastelki-1.svg',
         sourceName: 'Pastelki Assets (tobob/pastelki-assets)',
@@ -4534,7 +4555,7 @@ describe('Compact stroke compression, delta packing, and legacy PNG compatibilit
       {
         id: 'oa-2',
         title: 'Owl',
-        category: 'open-archive',
+        category: 'animals',
         difficulty: 'medium',
         svgUrl: '/sheets/oa-2.svg',
         sourceName: 'Open Coloring Archive (pavelkukov/coloring-pages)',
@@ -4579,6 +4600,7 @@ describe('Compact stroke compression, delta packing, and legacy PNG compatibilit
       ['pokeapi', 1],
       ['pokemon-tcg', 1],
     ]);
+    expect(groups[0].authors).toEqual(['Color Me Something']);
     expect(groups[0].note).toContain('1 hand-drawn fan-art sheet');
     expect(groups[2].authors).toEqual(['Lena London']);
     expect(groups[2].expandableSheets?.map((s) => s.title)).toEqual(['Dragon', 'Owl']);
@@ -9264,6 +9286,22 @@ describe('QuickShape recognition and live adjustment', () => {
         'art-newer-mod',
         'art-older-mod',
       ]);
+
+      // Mixed shuffles saved artworks deterministically per seed and changes order on a new seed
+      const manySaved = Array.from({ length: 12 }, (_, idx) => ({
+        artwork: create(SavedArtworkSchema, {
+          id: `art-mix-${idx}`,
+          sheetId: 's',
+          createdAtMs: BigInt(1000 + idx),
+          updatedAtMs: BigInt(1000 + idx),
+        }),
+        byteSize: 100,
+      }));
+      const mixA = sortSavedArtworks(manySaved, 'mixed', 111).map((i) => i.artwork.id);
+      const mixB = sortSavedArtworks(manySaved, 'mixed', 222).map((i) => i.artwork.id);
+      expect(mixA).not.toEqual(manySaved.map((i) => i.artwork.id));
+      expect(mixA).not.toEqual(mixB);
+      expect([...mixA].sort()).toEqual([...manySaved.map((i) => i.artwork.id)].sort());
     } finally {
       clearArtworkOpenedRecordsForTests();
     }
@@ -9361,5 +9399,64 @@ describe('QuickShape recognition and live adjustment', () => {
     expect(menuHtml).toContain('>Guide<');
     expect(menuHtml).toContain('>About<');
     expect(menuHtml).not.toContain('>Credits<');
+  });
+
+  it('sorts Pages by Recently Added (default), Mixed (shuffled), or Recently Used', async () => {
+    const {
+      normalizeSheetSortMode,
+      recordSheetUsage,
+      sortColoringSheets,
+    } = await import('../sheetOrder');
+
+    expect(normalizeSheetSortMode(undefined)).toBe('recent');
+    expect(normalizeSheetSortMode('unknown')).toBe('recent');
+    expect(normalizeSheetSortMode('mixed')).toBe('mixed');
+    expect(normalizeSheetSortMode('used')).toBe('used');
+
+    const makeSheet = (
+      id: string,
+      opts: { addedAt?: string; category?: string; sourceName?: string } = {},
+    ): import('../../types/sheets').ColoringSheet => ({
+      id,
+      title: id,
+      category: opts.category ?? 'animals',
+      difficulty: 'easy',
+      svgUrl: `/sheets/${id}.svg`,
+      addedAt: opts.addedAt,
+      sourceName: opts.sourceName ?? 'Color Me Something',
+      author: 'Color Me Something',
+      license: 'CC0-1.0',
+      licenseUrl: '',
+      sourceUrl: '',
+      adapted: false,
+    });
+
+    const sample = [
+      makeSheet('undated-1'),
+      makeSheet('old-1', { addedAt: '2026-12-08', sourceName: 'Source A' }),
+      makeSheet('new-a1', { addedAt: '2026-12-11', sourceName: 'Source A', category: 'animals' }),
+      makeSheet('new-a2', { addedAt: '2026-12-11', sourceName: 'Source A', category: 'animals' }),
+      makeSheet('new-b1', { addedAt: '2026-12-11', sourceName: 'Source B', category: 'nature' }),
+      makeSheet('undated-2'),
+    ];
+
+    // Recently Added puts 2026-12-11 first (interleaving sources on the same day), then 2026-12-08, then undated
+    const recentOrder = sortColoringSheets(sample, 'recent').map((s) => s.id);
+    expect(recentOrder).toEqual(['new-a1', 'new-b1', 'new-a2', 'old-1', 'undated-1', 'undated-2']);
+
+    // Mixed genuinely shuffles with the given seed and produces a new order with a different seed
+    const bigger = Array.from({ length: 16 }, (_, i) => makeSheet(`s-${i}`));
+    const mixed1 = sortColoringSheets(bigger, 'mixed', { shuffleSeed: 101 }).map((s) => s.id);
+    const mixed2 = sortColoringSheets(bigger, 'mixed', { shuffleSeed: 202 }).map((s) => s.id);
+    expect(mixed1).not.toEqual(bigger.map((s) => s.id));
+    expect(mixed1).not.toEqual(mixed2);
+    expect([...mixed1].sort()).toEqual([...bigger.map((s) => s.id)].sort());
+
+    // Recently Used puts most recently used sheets first, preserving natural order for unused sheets
+    let usage = recordSheetUsage({}, 'undated-2', 1000);
+    usage = recordSheetUsage(usage, 'old-1', 2000);
+    const usedOrder = sortColoringSheets(sample, 'used', { recentUsage: usage }).map((s) => s.id);
+    expect(usedOrder.slice(0, 2)).toEqual(['old-1', 'undated-2']);
+    expect(usedOrder.slice(2)).toEqual(['undated-1', 'new-a1', 'new-a2', 'new-b1']);
   });
 });

@@ -246,7 +246,12 @@ export function mergeStoredPngsAndJournal(
   return list;
 }
 
-export type SavedArtworkSort = 'opened' | 'modified';
+export type SavedArtworkSort = 'opened' | 'modified' | 'mixed';
+
+export function normalizeSavedArtworkSort(raw: unknown): SavedArtworkSort {
+  if (raw === 'modified' || raw === 'mixed' || raw === 'opened') return raw;
+  return 'opened';
+}
 
 const OPENED_AT_STORAGE_KEY = 'colormesomething:artwork-opened-at:v1';
 const MAX_OPENED_AT_ENTRIES = 500;
@@ -333,10 +338,32 @@ export function getArtworkOpenedAtMs(artwork: SavedArtwork): number {
   return Math.max(localMs, metaReadMs, modifiedMs);
 }
 
+function shuffleSavedWithSeed<T>(items: readonly T[], seed: number): T[] {
+  const out = items.slice();
+  let state = (seed >>> 0) || 1;
+  const nextRand = () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(nextRand() * (i + 1));
+    const tmp = out[i];
+    out[i] = out[j];
+    out[j] = tmp;
+  }
+  return out;
+}
+
 export function sortSavedArtworks(
   items: readonly SavedArtworkListItem[],
   sortBy: SavedArtworkSort = 'opened',
+  shuffleSeed: number = 0x9e3779b9,
 ): SavedArtworkListItem[] {
+  if (sortBy === 'mixed') {
+    return shuffleSavedWithSeed(items, shuffleSeed);
+  }
   const copy = [...items];
   copy.sort((a, b) => {
     if (sortBy === 'modified') {

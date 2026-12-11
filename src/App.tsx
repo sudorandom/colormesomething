@@ -21,6 +21,7 @@ import {
 import { AboutView } from './components/AboutView';
 import { BetaInstallView } from './components/BetaInstallView';
 import { isWebBrowserRuntime } from './lib/webDataReset';
+import { normalizeSheetSortMode } from './lib/sheetOrder';
 import { translate, translateCategoryLabel, useI18n } from './lib/i18n';
 import { trackActiveSheetUsage } from './lib/analytics';
 import { ColoringCanvas, type ColoringCanvasHandle } from './components/ColoringCanvas';
@@ -176,6 +177,7 @@ import {
   loadArtworkFast,
   needsBaseSvgBackfill,
   normalizeArtworkTitle,
+  normalizeSavedArtworkSort,
   recordArtworkOpened,
   renameStoredArtwork,
   saveArtwork,
@@ -385,7 +387,8 @@ export function App() {
         const parsed = JSON.parse(raw) as Partial<GalleryViewState>;
         const tab = parsed.tab === 'saved' ? 'saved' : 'sheets';
         const savedLayout = parsed.savedLayout === 'collage' ? 'collage' : 'grid';
-        const savedSort = parsed.savedSort === 'modified' ? 'modified' : 'opened';
+        const savedSort = normalizeSavedArtworkSort(parsed.savedSort);
+        const sheetSort = normalizeSheetSortMode(parsed.sheetSort);
         return {
           tab,
           category: typeof parsed.category === 'string' && parsed.category ? parsed.category : 'all',
@@ -393,6 +396,7 @@ export function App() {
           scrollTop: typeof parsed.scrollTop === 'number' && parsed.scrollTop >= 0 ? parsed.scrollTop : 0,
           savedLayout,
           savedSort,
+          sheetSort,
         };
       }
     } catch {
@@ -405,6 +409,7 @@ export function App() {
       scrollTop: 0,
       savedLayout: 'grid',
       savedSort: 'opened',
+      sheetSort: 'recent',
     };
   });
   const galleryViewRef = useRef(galleryView);

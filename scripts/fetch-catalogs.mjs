@@ -83,7 +83,164 @@ const OPEN_ARCHIVE_SKIP = new Set([
   'blank.svg',
   // Still under copyright in US/EU
   'peace_dove_by_picasso.svg',
+  // Already bundled locally (and rotated upright where needed) in src/data/sheets.json
+  'alpaca.svg',
+  'bear_with_flower.svg',
+  'bunny_and_eggs.svg',
+  'camel.svg',
+  'cartoon_frog.svg',
+  'celtic_ornament_book_of_kells.svg',
+  'chibi_princess.svg',
+  'creazilla_dragon.svg',
+  'cute_cow.svg',
+  'cute_horse.svg',
+  'dove.svg',
+  'dragon.svg',
+  'flowers_with_paisley_patterns.svg',
+  'girl_with_a_pearl_earring.svg',
+  'grape.svg',
+  'hasma.svg',
+  'jellyfish.svg',
+  'juice_and_cake.svg',
+  'ladybug_on_leaf.svg',
+  'mosaic_heart.svg',
+  'octo.svg',
+  'owl.svg',
+  'poppies_coloring_page.svg',
+  'spring_bird.svg',
+  'spring_flowers.svg',
+  'sun_mandala.svg',
+  'sun_mandala_2.svg',
+  'zentangle_fruits_and_chalice.svg',
+  // Sideways 90deg-rotated A4 print layouts upstream
+  'trees.svg',
+  's_s_edmund_fitzgerald.svg',
 ]);
+
+/** Explicit category overrides for pavelkukov/coloring-pages entries */
+const OPEN_ARCHIVE_CATEGORY_OVERRIDES = {
+  // Animals
+  'octo.svg': 'animals',
+  'owl.svg': 'animals',
+  'shark_jaws.svg': 'animals',
+  'fishing_fish.svg': 'animals',
+  'donkey.svg': 'animals',
+  'horse_caricature.svg': 'animals',
+  'dove.svg': 'animals',
+  'bear_with_flower.svg': 'animals',
+  'camel.svg': 'animals',
+  'cute_butterfly.svg': 'animals',
+  'cute_butterfly_flies_over_pumpkin.svg': 'animals',
+  'cute_cow.svg': 'animals',
+  'ladybug_on_leaf.svg': 'animals',
+  'spring_bird.svg': 'animals',
+  'b_is_for_bird.svg': 'animals',
+  'jellyfish.svg': 'animals',
+  'cartoon_frog.svg': 'animals',
+  'alpaca.svg': 'animals',
+  'octopus.svg': 'animals',
+  'cute_horse.svg': 'animals',
+  'hummingbird.svg': 'animals',
+  'sleeping_cat.svg': 'animals',
+  'butterfly_tattoo.svg': 'animals',
+  // Nature
+  'spring_flowers.svg': 'nature',
+  'spring_rain.svg': 'nature',
+  'summer_beach.svg': 'nature',
+  'trees.svg': 'nature',
+  'poppies_coloring_page.svg': 'nature',
+  // Vehicles
+  'a_is_for_airplane.svg': 'vehicles',
+  's_s_edmund_fitzgerald.svg': 'vehicles',
+  // Food
+  'pumpkin.svg': 'food',
+  'c_is_for_cake.svg': 'food',
+  'd_is_for_donut.svg': 'food',
+  'bitten_apple.svg': 'food',
+  'grape.svg': 'food',
+  'juice_and_cake.svg': 'food',
+  'zentangle_fruits_and_chalice.svg': 'food',
+  // People
+  'boy_surfer.svg': 'people',
+  'chibi_princess.svg': 'people',
+  'p_is_for_princess.svg': 'people',
+  'knight_on_horse.svg': 'people',
+  'girl_with_a_pearl_earring.svg': 'people',
+  // Mythical
+  'little_pony.svg': 'mythical',
+  'dragon.svg': 'mythical',
+  'creazilla_dragon.svg': 'mythical',
+  'kawaii_unicorn_cloud.svg': 'mythical',
+  'fairy_tattoo.svg': 'mythical',
+  // Holidays
+  'santa_and_rudolf.svg': 'holidays',
+  'bunny_and_eggs.svg': 'holidays',
+  'easter_basket.svg': 'holidays',
+  'easter_egg.svg': 'holidays',
+  'easter_egg_with_stars.svg': 'holidays',
+  'two_easter_bunnies.svg': 'holidays',
+  'e_is_for_egg.svg': 'holidays',
+  'gingerbread_man.svg': 'holidays',
+  'snowman.svg': 'holidays',
+  // Shapes
+  'five_pointed_star.svg': 'shapes',
+  'square.svg': 'shapes',
+  'heart.svg': 'shapes',
+  // Patterns
+  'flowers_with_paisley_patterns.svg': 'patterns',
+  'hasma.svg': 'patterns',
+  'mosaic_heart.svg': 'patterns',
+  'tessellation_with_triangle_and_square.svg': 'patterns',
+  'celtic_ornament_book_of_kells.svg': 'patterns',
+  'locked_heart.svg': 'patterns',
+  'abstract_mandala.svg': 'patterns',
+  'abstract_mandala_1.svg': 'patterns',
+  'celtic_mandala.svg': 'patterns',
+  'elephant_mandala.svg': 'patterns',
+  'mandala_pattern_1.svg': 'patterns',
+  'mandala_pattern_2.svg': 'patterns',
+  'sun_mandala.svg': 'patterns',
+  'sun_mandala_2.svg': 'patterns',
+};
+
+function classifyOpenArchiveCategory(filename, meta) {
+  if (OPEN_ARCHIVE_CATEGORY_OVERRIDES[filename]) {
+    return OPEN_ARCHIVE_CATEGORY_OVERRIDES[filename];
+  }
+  const tags = new Set(
+    Array.isArray(meta?.categories) ? meta.categories.map((c) => String(c).toLowerCase()) : [],
+  );
+  const slug = filename.toLowerCase();
+  if (tags.has('mandala') || tags.has('mosaic') || tags.has('paisley') || tags.has('zentangle') || tags.has('celtic')) {
+    return 'patterns';
+  }
+  if (tags.has('shapes')) return 'shapes';
+  if (tags.has('christmas') || tags.has('easter') || tags.has('halloween') || tags.has('snow')) {
+    return 'holidays';
+  }
+  if (tags.has('magic-animals') || tags.has('dragon') || tags.has('unicorn') || slug.includes('fairy')) {
+    return 'mythical';
+  }
+  if (tags.has('ships') || slug.includes('airplane') || slug.includes('train') || slug.includes('car')) {
+    return 'vehicles';
+  }
+  if (tags.has('space') || slug.includes('rocket') || slug.includes('planet')) {
+    return 'space';
+  }
+  if (tags.has('fruits') || tags.has('vegetables') || tags.has('cake') || slug.includes('donut')) {
+    return 'food';
+  }
+  if (tags.has('animals') || tags.has('insects') || tags.has('birds') || tags.has('sea')) {
+    return 'animals';
+  }
+  if (tags.has('flowers') || tags.has('trees') || tags.has('beach') || tags.has('spring')) {
+    return 'nature';
+  }
+  if (tags.has('princess') || tags.has('knight') || tags.has('boy') || tags.has('vermeer')) {
+    return 'people';
+  }
+  return 'everyday';
+}
 
 function formatTitleFromSlug(slug) {
   return slug
@@ -297,7 +454,7 @@ async function buildOpenArchiveSheets(options) {
     sheets.push({
       id: `open-archive-${slug.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}`,
       title: formatTitleFromSlug(slug),
-      category: 'open-archive',
+      category: classifyOpenArchiveCategory(filename, meta),
       difficulty,
       svgUrl: `${OPEN_ARCHIVE_RAW_BASE}/${encodeURIComponent(filename)}`,
       sourceName: 'Open Coloring Archive (pavelkukov/coloring-pages)',
@@ -314,6 +471,49 @@ async function buildOpenArchiveSheets(options) {
 
   sheets.sort((a, b) => a.title.localeCompare(b.title));
   return sheets;
+}
+
+const PASTELKI_FOLDER_CATEGORIES = {
+  zwierzeta: 'animals',
+  dinozaury: 'animals',
+  owady: 'animals',
+  maluchy: 'animals',
+  buzki: 'animals',
+  morze: 'animals',
+  natura: 'nature',
+  pojazdy: 'vehicles',
+  kosmos: 'space',
+  jedzenie: 'food',
+  swieta: 'holidays',
+  emocje: 'people',
+  dom: 'everyday',
+  domki: 'everyday',
+  muzyka: 'everyday',
+  sport: 'everyday',
+  ubrania: 'everyday',
+  zabawki: 'everyday',
+};
+
+const PASTELKI_FILE_OVERRIDES = {
+  'kuter-rybacki.svg': 'vehicles',
+  'lodz-podwodna.svg': 'vehicles',
+  'statek.svg': 'vehicles',
+  'fala.svg': 'nature',
+  'kotwica.svg': 'everyday',
+  'smutna-chmurka.svg': 'nature',
+  'smutny-deszczowy-obloczek.svg': 'nature',
+  'usmiechnieta-chmurka.svg': 'nature',
+  'emotikon-zdziwiona-gwiazdka.svg': 'space',
+  'zyrafa-z-korona.svg': 'animals',
+};
+
+function classifyPastelkiCategory(folder, fileName) {
+  const lowerFile = fileName.toLowerCase();
+  if (PASTELKI_FILE_OVERRIDES[lowerFile]) {
+    return PASTELKI_FILE_OVERRIDES[lowerFile];
+  }
+  const lowerFolder = folder.toLowerCase();
+  return PASTELKI_FOLDER_CATEGORIES[lowerFolder] || 'everyday';
 }
 
 async function buildPastelkiSheets(options) {
@@ -354,7 +554,7 @@ async function buildPastelkiSheets(options) {
     sheets.push({
       id,
       title: formatTitleFromSlug(fileName),
-      category: 'pastelki',
+      category: classifyPastelkiCategory(folder, fileName),
       difficulty: 'easy',
       svgUrl: `${PASTELKI_RAW_BASE}/${encodedPath}`,
       sourceName: 'Pastelki Assets (tobob/pastelki-assets)',

@@ -22,8 +22,6 @@ export type BuiltInCategory =
   | 'holidays'
   | 'patterns'
   | 'shapes'
-  | 'open-archive'
-  | 'pastelki'
   | 'pokemon';
 
 export type SheetCategory = BuiltInCategory | (string & {});
@@ -69,8 +67,6 @@ const ALL_ROUND_ROBIN_ORDER: BuiltInCategory[] = [
   'people',
   'everyday',
   'patterns',
-  'pastelki',
-  'open-archive',
   ...(INCLUDE_POKEMON ? (['pokemon'] as BuiltInCategory[]) : []),
   'shapes',
 ];
@@ -134,7 +130,7 @@ export const FEATURED_ALL_IDS_BY_CATEGORY: Partial<Record<BuiltInCategory, reado
   vehicles: ['everyday-happy-steam-train', 'vehicles-cozy-pine-camper'],
   food: ['food-cozy-tiny-bakery', 'food-sushi-platter'],
   ...(INCLUDE_POKEMON ? { pokemon: ['pokemon-dw-25', 'pokemon-dw-471'] } : {}),
-  patterns: ['shapes-cathedral-rose-window', 'patterns-nordic-floral-medallion'],
+  patterns: ['shapes-cathedral-rose-window', 'patterns-stained-glass-sun-moon'],
   shapes: ['shapes-bold-shape-castle', 'shapes-octagon'],
   holidays: ['holidays-lunar-new-year-dragon', 'holiday-valentine-bear'],
   space: ['space-nordic-mars-poster', 'space-black-hole'],
@@ -236,7 +232,7 @@ function buildInterleavedSheets(all: ColoringSheet[]): ColoringSheet[] {
     featuredRound++;
   }
 
-  // Remaining non-featured sheets across all categories (including open-archive and pastelki)
+  // Remaining non-featured sheets across all categories
   const buckets = new Map<string, ColoringSheet[]>();
   for (const cat of ALL_ROUND_ROBIN_ORDER) {
     buckets.set(cat, []);
@@ -305,8 +301,6 @@ export const SHEET_CATEGORIES: { id: BuiltInCategory; label: string }[] = [
   { id: 'holidays', label: 'Holidays' },
   { id: 'patterns', label: 'Patterns' },
   { id: 'shapes', label: 'Shapes' },
-  { id: 'open-archive', label: 'Open Archive' },
-  { id: 'pastelki', label: 'Pastelki' },
   ...(INCLUDE_POKEMON ? [{ id: 'pokemon' as const, label: 'Pokémon' }] : []),
 ];
 

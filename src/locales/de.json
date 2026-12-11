@@ -259,8 +259,6 @@
     "holidays": "Feiertage",
     "patterns": "Muster",
     "shapes": "Formen",
-    "open-archive": "Open Archive",
-    "pastelki": "Pastelki",
     "pokemon": "Pokémon"
   },
   "gallery": {
@@ -286,6 +284,11 @@
     "sortLastOpened": "Zuletzt geöffnet",
     "sortLastModified": "Zuletzt geändert",
     "sortAria": "Zeichnungen sortieren",
+    "sortRecentlyAdded": "Neu hinzugefügt",
+    "sortMixed": "Gemischt",
+    "sortMixedTitle": "Gemischt (erneut tippen zum Mischen)",
+    "sortRecentlyUsed": "Zuletzt genutzt",
+    "sortPagesAria": "Seiten sortieren",
     "layoutGrid": "Raster",
     "layoutCollage": "Collage",
     "layoutAria": "Ansicht für Mein Buch",

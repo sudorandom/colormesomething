@@ -1108,6 +1108,9 @@ export function customSheetToColoringSheet(
     inlineSvg: sheet.inlineSvg,
     cropPreset: sheet.cropPreset,
     suggestedColors: sheet.suggestedColors ?? [...FALLBACK_QUICK_COLORS],
+    ...(category.updatedAtMs > 0
+      ? { addedAt: new Date(category.updatedAtMs).toISOString() }
+      : {}),
     sourceName: category.label,
     author: 'Custom Category',
     license: 'Custom',

@@ -13,7 +13,9 @@ import {
   Plus,
   RefreshCw,
   Search,
+  Shuffle,
   Smartphone,
+  Sparkles,
   Trash2,
   Upload,
   X,
@@ -67,6 +69,15 @@ import {
   type CategoryRecencyMap,
 } from '../lib/categoryOrder';
 import {
+  createRandomShuffleSeed,
+  normalizeSheetSortMode,
+  readRecentSheetUsage,
+  recordSheetUsage,
+  sortColoringSheets,
+  type SheetRecencyMap,
+  type SheetSortMode,
+} from '../lib/sheetOrder';
+import {
   COLLAGE_MAX_WIDTH_PX,
   COLLAGE_MIN_WIDTH_PX,
   computeCollagePagePose,
@@ -100,6 +111,8 @@ import { CategoryIcon, CollageIcon } from './GalleryIcons';
 import { SheetInfoPopover } from './SheetInfoPopover';
 import {
   countArtworkOps,
+  getArtworkOpenedAtMs,
+  normalizeSavedArtworkSort,
   sortSavedArtworks,
   type SavedArtworkListItem,
   type SavedArtworkSort,
@@ -136,6 +149,7 @@ export interface GalleryViewState {
   scrollTop: number;
   savedLayout?: SavedBookLayout;
   savedSort?: SavedArtworkSort;
+  sheetSort?: SheetSortMode;
 }
 
 
@@ -352,7 +366,42 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
   );
   const { tab, category, searchQuery } = viewState;
   const savedLayout: SavedBookLayout = viewState.savedLayout === 'collage' ? 'collage' : 'grid';
-  const savedSort: SavedArtworkSort = viewState.savedSort === 'modified' ? 'modified' : 'opened';
+  const savedSort: SavedArtworkSort = normalizeSavedArtworkSort(viewState.savedSort);
+  const sheetSort: SheetSortMode = normalizeSheetSortMode(viewState.sheetSort);
+  const [mixedSeed, setMixedSeed] = useState<number>(() => createRandomShuffleSeed());
+  const [savedMixedSeed, setSavedMixedSeed] = useState<number>(() => createRandomShuffleSeed());
+  const sheetsBodyElRef = useRef<HTMLDivElement | null>(null);
+  const savedBodyElRef = useRef<HTMLDivElement | null>(null);
+  const scrollContainerToTop = useCallback((el: HTMLDivElement | null, smooth: boolean) => {
+    if (!el || el.scrollTop <= 0) return;
+    const prefersReduced =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (smooth && !prefersReduced && typeof el.scrollTo === 'function') {
+      el.scrollTo({ top: 0, behavior: 'smooth' });
+    } else {
+      el.scrollTop = 0;
+    }
+  }, []);
+  const scrollSheetsToTop = useCallback(
+    (smooth: boolean) => {
+      const el = sheetsBodyElRef.current;
+      latestScrollTopRef.current = 0;
+      pendingVirtualScrollTopRef.current = 0;
+      if (!smooth || !el || el.scrollTop <= 0) {
+        setVirtualScrollTop(0);
+      }
+      scrollContainerToTop(el, smooth);
+    },
+    [scrollContainerToTop],
+  );
+  const scrollSavedToTop = useCallback(
+    (smooth: boolean) => {
+      scrollContainerToTop(savedBodyElRef.current, smooth);
+    },
+    [scrollContainerToTop],
+  );
   const setTab = useCallback(
     (nextTab: GalleryTab) => onChangeViewState({ tab: nextTab }),
     [onChangeViewState],
@@ -369,13 +418,36 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
   );
   const setSavedSort = useCallback(
     (nextSort: SavedArtworkSort) => {
+      if (nextSort === 'mixed') {
+        setSavedMixedSeed(createRandomShuffleSeed());
+        scrollSavedToTop(false);
+      } else if (nextSort === savedSort) {
+        scrollSavedToTop(true);
+      }
       onChangeViewState({ savedSort: nextSort });
     },
-    [onChangeViewState],
+    [onChangeViewState, savedSort, scrollSavedToTop],
+  );
+  const setSheetSort = useCallback(
+    (nextSort: SheetSortMode) => {
+      if (nextSort === 'mixed') {
+        setMixedSeed(createRandomShuffleSeed());
+        scrollSheetsToTop(false);
+      } else if (nextSort === sheetSort) {
+        scrollSheetsToTop(true);
+      }
+      onChangeViewState({ sheetSort: nextSort, scrollTop: 0 });
+    },
+    [onChangeViewState, sheetSort, scrollSheetsToTop],
   );
   const setCategory = useCallback(
-    (nextCategory: SheetCategory) => onChangeViewState({ category: nextCategory, scrollTop: 0 }),
-    [onChangeViewState],
+    (nextCategory: SheetCategory) => {
+      if (nextCategory === category) {
+        scrollSheetsToTop(true);
+      }
+      onChangeViewState({ category: nextCategory, scrollTop: 0 });
+    },
+    [onChangeViewState, category, scrollSheetsToTop],
   );
   const setSearchQuery = useCallback(
     (nextQuery: string) => onChangeViewState({ searchQuery: nextQuery, scrollTop: 0 }),
@@ -402,11 +474,15 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
   const [recentCategoryUsage, setRecentCategoryUsage] = useState<CategoryRecencyMap>(() =>
     readRecentCategoryUsage(),
   );
+  const [recentSheetUsage, setRecentSheetUsage] = useState<SheetRecencyMap>(() =>
+    readRecentSheetUsage(),
+  );
   const handleSelectSheetWithRecency = useCallback(
     (sheet: ColoringSheet) => {
       if (sheet.category && sheet.category !== 'all' && sheet.category !== CUSTOM_TEMPLATES_CATEGORY_ID) {
         setRecentCategoryUsage((prev) => recordCategoryUsage(prev, sheet.category));
       }
+      setRecentSheetUsage((prev) => recordSheetUsage(prev, sheet.id));
       onSelectSheet(sheet);
     },
     [onSelectSheet],
@@ -608,6 +684,8 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
   const [sheetsBodyEl, setSheetsBodyEl] = useState<HTMLDivElement | null>(null);
   const [sheetsInnerEl, setSheetsInnerEl] = useState<HTMLDivElement | null>(null);
   const [savedBodyEl, setSavedBodyEl] = useState<HTMLDivElement | null>(null);
+  sheetsBodyElRef.current = sheetsBodyEl;
+  savedBodyElRef.current = savedBodyEl;
   const latestScrollTopRef = useRef<number>(Math.max(0, viewState.scrollTop));
   const initialSyncedScrollRef = useRef<number>(Math.max(0, viewState.scrollTop));
   const lastSheetsScrollAtRef = useRef(0);
@@ -748,10 +826,20 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
     }
   }, [category, customCategories, customCategoriesLoaded, onChangeViewState]);
 
-  // Reset scroll to top & virtual window when switching categories or search query inside the open modal
-  const prevFilterKeyRef = useRef(`${category}::${searchQuery}`);
+  // Reset My Book scroll to top when switching sort mode or reshuffling
+  const prevSavedSortKeyRef = useRef(`${savedSort}::${savedMixedSeed}`);
   useEffect(() => {
-    const key = `${category}::${searchQuery}`;
+    const key = `${savedSort}::${savedMixedSeed}`;
+    if (prevSavedSortKeyRef.current !== key) {
+      prevSavedSortKeyRef.current = key;
+      if (savedBodyEl) savedBodyEl.scrollTop = 0;
+    }
+  }, [savedSort, savedMixedSeed, savedBodyEl]);
+
+  // Reset scroll to top & virtual window when switching categories, sort mode, or search query
+  const prevFilterKeyRef = useRef(`${category}::${searchQuery}::${sheetSort}::${mixedSeed}`);
+  useEffect(() => {
+    const key = `${category}::${searchQuery}::${sheetSort}::${mixedSeed}`;
     if (prevFilterKeyRef.current !== key) {
       prevFilterKeyRef.current = key;
       latestScrollTopRef.current = 0;
@@ -759,7 +847,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
       setVirtualScrollTop(0);
       if (sheetsBodyEl) sheetsBodyEl.scrollTop = 0;
     }
-  }, [category, searchQuery, sheetsBodyEl]);
+  }, [category, searchQuery, sheetSort, mixedSeed, sheetsBodyEl]);
 
   // Custom category modal & pack action state
   const [creatorOpen, setCreatorOpen] = useState(false);
@@ -836,6 +924,19 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
     return map;
   }, [customCategories]);
 
+  const effectiveSheetRecency = useMemo(() => {
+    const merged: SheetRecencyMap = { ...recentSheetUsage };
+    for (const item of savedArtworks) {
+      const sheetId = item.artwork.sheetId;
+      if (!sheetId) continue;
+      const openedMs = getArtworkOpenedAtMs(item.artwork);
+      if (Number.isFinite(openedMs) && openedMs > (merged[sheetId] ?? 0)) {
+        merged[sheetId] = openedMs;
+      }
+    }
+    return merged;
+  }, [recentSheetUsage, savedArtworks]);
+
   const effectiveCategoryRecency = useMemo(() => {
     const merged: CategoryRecencyMap = { ...recentCategoryUsage };
     for (const item of savedArtworks) {
@@ -892,17 +993,31 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
       category === 'all'
         ? allSheets
         : categoryOrderedSheets.filter((s) => s.category === category);
-    if (!normalizedQuery) return byCategory;
-    return byCategory.filter((s) => {
-      const catLabel = (categoryLabelMap.get(s.category) ?? s.category).toLowerCase();
-      return (
-        s.title.toLowerCase().includes(normalizedQuery) ||
-        s.category.toLowerCase().includes(normalizedQuery) ||
-        catLabel.includes(normalizedQuery) ||
-        s.author.toLowerCase().includes(normalizedQuery)
-      );
+    const matched = !normalizedQuery
+      ? byCategory
+      : byCategory.filter((s) => {
+          const catLabel = (categoryLabelMap.get(s.category) ?? s.category).toLowerCase();
+          return (
+            s.title.toLowerCase().includes(normalizedQuery) ||
+            s.category.toLowerCase().includes(normalizedQuery) ||
+            catLabel.includes(normalizedQuery) ||
+            s.author.toLowerCase().includes(normalizedQuery)
+          );
+        });
+    return sortColoringSheets(matched, sheetSort, {
+      recentUsage: effectiveSheetRecency,
+      shuffleSeed: mixedSeed,
     });
-  }, [allSheets, categoryOrderedSheets, category, categoryLabelMap, normalizedQuery]);
+  }, [
+    allSheets,
+    categoryOrderedSheets,
+    category,
+    categoryLabelMap,
+    normalizedQuery,
+    sheetSort,
+    effectiveSheetRecency,
+    mixedSeed,
+  ]);
 
   const isViewingImportTarget =
     !activeImportProgress?.targetCategoryId ||
@@ -1372,8 +1487,8 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
   }, []);
 
   const sortedSavedArtworks = useMemo(
-    () => sortSavedArtworks(savedArtworks, savedSort),
-    [savedArtworks, savedSort, activeArtworkId],
+    () => sortSavedArtworks(savedArtworks, savedSort, savedMixedSeed),
+    [savedArtworks, savedSort, savedMixedSeed, activeArtworkId],
   );
 
   const savedCollageLayout = useMemo(() => {
@@ -1610,75 +1725,126 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
           </aside>
 
           <div className="gallery-sheets-main">
-          {activeCustomCategory && (
-            <div className="custom-pack-toolbar">
-              <div className="gallery-inner custom-pack-toolbar-inner">
-                <div className="custom-pack-toolbar-meta">
-                  <strong>{tCategory(activeCustomCategory.id, activeCustomCategory.label)}</strong>
-                  <span>{tPlural('gallery.imageCount', activeCustomCategory.sheets.length)}</span>
+          <div className="custom-pack-toolbar gallery-sheets-toolbar">
+            <div className="gallery-inner custom-pack-toolbar-inner">
+              <div className="custom-pack-toolbar-meta">
+                <button
+                  type="button"
+                  className="gallery-toolbar-title-btn"
+                  onClick={() => scrollSheetsToTop(true)}
+                >
+                  <strong>
+                    {activeCustomCategory
+                      ? tCategory(activeCustomCategory.id, activeCustomCategory.label)
+                      : categoryLabelMap.get(category) ?? t('categories.all')}
+                  </strong>
+                </button>
+                <span>{tPlural('gallery.imageCount', filteredSheets.length)}</span>
+              </div>
+              <div className="custom-pack-toolbar-actions">
+                <div
+                  className="saved-layout-toggle saved-sort-toggle sheets-sort-toggle"
+                  role="radiogroup"
+                  aria-label={t('gallery.sortPagesAria')}
+                >
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={sheetSort === 'recent'}
+                    className={`saved-layout-btn ${sheetSort === 'recent' ? 'active' : ''}`}
+                    title={t('gallery.sortRecentlyAdded')}
+                    onClick={() => setSheetSort('recent')}
+                  >
+                    <Sparkles size={14} />
+                    <span>{t('gallery.sortRecentlyAdded')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={sheetSort === 'mixed'}
+                    className={`saved-layout-btn ${sheetSort === 'mixed' ? 'active' : ''}`}
+                    title={t('gallery.sortMixedTitle')}
+                    onClick={() => setSheetSort('mixed')}
+                  >
+                    <Shuffle size={14} />
+                    <span>{t('gallery.sortMixed')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={sheetSort === 'used'}
+                    className={`saved-layout-btn ${sheetSort === 'used' ? 'active' : ''}`}
+                    title={t('gallery.sortRecentlyUsed')}
+                    onClick={() => setSheetSort('used')}
+                  >
+                    <Clock size={14} />
+                    <span>{t('gallery.sortRecentlyUsed')}</span>
+                  </button>
                 </div>
-                <div className="custom-pack-toolbar-actions">
-                  {activeCustomCategory.sourceUrl ? (
-                    <button
-                      type="button"
-                      className="icon-btn"
-                      disabled={refreshingPack}
-                      onClick={handleRefreshRemoteCategory}
-                    >
-                      <RefreshCw size={14} />
-                      <span>
-                        {refreshingPack ? t('gallery.refreshingPack') : t('gallery.refreshPack')}
-                      </span>
-                    </button>
-                  ) : (
-                    <>
-                      <input
-                        ref={appendCatFilesRef}
-                        type="file"
-                        multiple
-                        accept={TEMPLATE_IMPORT_ACCEPT}
-                        style={{ display: 'none' }}
-                        onChange={handleAppendLocalFiles}
-                      />
+                {activeCustomCategory && (
+                  <>
+                    {activeCustomCategory.sourceUrl ? (
                       <button
                         type="button"
                         className="icon-btn"
-                        disabled={packBusy}
-                        onClick={() => appendCatFilesRef.current?.click()}
+                        disabled={refreshingPack}
+                        onClick={handleRefreshRemoteCategory}
                       >
-                        {packBusy ? (
-                          <Loader2 size={14} className="gallery-btn-spin" />
-                        ) : (
-                          <Plus size={14} />
-                        )}
-                        <span>{packBusy ? t('gallery.importing') : t('gallery.addImages')}</span>
+                        <RefreshCw size={14} />
+                        <span>
+                          {refreshingPack ? t('gallery.refreshingPack') : t('gallery.refreshPack')}
+                        </span>
                       </button>
-                    </>
-                  )}
-                  {activeCustomCategory.id !== CUSTOM_TEMPLATES_CATEGORY_ID && (
-                    <button
-                      type="button"
-                      className="icon-btn custom-pack-delete-btn"
-                      onClick={async () => {
-                        if (
-                          !window.confirm(
-                            `Remove "${activeCustomCategory.label}"? Drawings saved in My Book will still be kept.`,
-                          )
-                        ) {
-                          return;
-                        }
-                        await onDeleteCustomCategory(activeCustomCategory.id);
-                        setCategory('all');
-                      }}
-                    >
-                      <Trash2 size={14} />
-                      <span>{t('gallery.remove')}</span>
-                    </button>
-                  )}
-                </div>
+                    ) : (
+                      <>
+                        <input
+                          ref={appendCatFilesRef}
+                          type="file"
+                          multiple
+                          accept={TEMPLATE_IMPORT_ACCEPT}
+                          style={{ display: 'none' }}
+                          onChange={handleAppendLocalFiles}
+                        />
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          disabled={packBusy}
+                          onClick={() => appendCatFilesRef.current?.click()}
+                        >
+                          {packBusy ? (
+                            <Loader2 size={14} className="gallery-btn-spin" />
+                          ) : (
+                            <Plus size={14} />
+                          )}
+                          <span>{packBusy ? t('gallery.importing') : t('gallery.addImages')}</span>
+                        </button>
+                      </>
+                    )}
+                    {activeCustomCategory.id !== CUSTOM_TEMPLATES_CATEGORY_ID && (
+                      <button
+                        type="button"
+                        className="icon-btn custom-pack-delete-btn"
+                        onClick={async () => {
+                          if (
+                            !window.confirm(
+                              `Remove "${activeCustomCategory.label}"? Drawings saved in My Book will still be kept.`,
+                            )
+                          ) {
+                            return;
+                          }
+                          await onDeleteCustomCategory(activeCustomCategory.id);
+                          setCategory('all');
+                        }}
+                      >
+                        <Trash2 size={14} />
+                        <span>{t('gallery.remove')}</span>
+                      </button>
+                    )}
+                  </>
+                )}
               </div>
             </div>
-          )}
+          </div>
 
           {activeImportProgress && (
             <div className="gallery-import-banner" role="status" aria-live="polite">
@@ -2012,6 +2178,17 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                   >
                     <Pencil size={14} />
                     <span>{t('gallery.sortLastModified')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={savedSort === 'mixed'}
+                    className={`saved-layout-btn ${savedSort === 'mixed' ? 'active' : ''}`}
+                    title={t('gallery.sortMixedTitle')}
+                    onClick={() => setSavedSort('mixed')}
+                  >
+                    <Shuffle size={14} />
+                    <span>{t('gallery.sortMixed')}</span>
                   </button>
                 </div>
                 <div

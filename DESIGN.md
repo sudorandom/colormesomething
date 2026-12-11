@@ -148,6 +148,7 @@ Every original coloring sheet in `public/sheets/` (imported via `scripts/import-
 - **Pure black ink on pure white paper:** Solid `#000000` / `#18181B` linework on `#FFFFFF` background. Zero gray gradients, zero watercolor washes, zero stippling/halftone noise, zero drop shadows, zero text watermarks.
 - **Closed flood-fill contours:** Every colorable region must be fully enclosed with clean line junctions so tap-to-fill never leaks into neighboring regions or the page margin.
 - **Generous paper margin:** Leave `6%-10%` clean white breathing room around the outer silhouette (or frame border) so compositions never clip at edges.
+- **Minimum colorable cell size:** Every enclosed shape meant to be colored must stay large enough to tap-fill comfortably on a tablet or phone (avoid microscopic filigree, tiny border dots/beads, razor-thin slivers, or hyper-dense mandalas that turn into gray static at 100% zoom).
 - **Vectorization-friendly line quality:** Crisp, steady ink strokes with clean negative spaces (avoid ultra-tight parallel cross-hatching that collapses into solid black blobs at `1200px`).
 
 ### Style 1: Bold & Simple (`bold-simple`)
@@ -181,8 +182,8 @@ Every original coloring sheet in `public/sheets/` (imported via `scripts/import-
 ### Style 5: Fine-Line Detailed (`fine-line`)
 - **Audience & Difficulty:** Older kids, teens, and adults seeking mindful long sessions · `detailed`.
 - **Line Weight:** Crisp fine technical pen (`1.5-2.2px` on `1000px`), razor-clean edges without micro-speckles.
-- **Region Density:** `65-160` well-defined closed regions rewarding zoom-in work, colored-pencil layering, and intricate palettes.
-- **Composition:** Botanical specimen plates, architectural facades and travel streets, celestial charts, ornate mandalas, richly set culinary tables, and detailed wildlife habitats. Every tiny shape stays genuinely colorable (no solid black ink fill patches or dense crosshatch shading).
+- **Region Density:** `55-110` well-defined closed regions rewarding zoom-in work, colored-pencil layering, and intricate palettes without collapsing into tiny uncolorable speckles.
+- **Composition:** Botanical specimen plates, architectural facades and travel streets, celestial scenes, richly set culinary tables, and detailed wildlife habitats. Every shape stays genuinely tap-colorable (no solid black ink fill patches, no microscopic filigree, and no dense crosshatch shading).
 - **Prompt Anchors:** "Detailed adult coloring book line art, crisp fine uniform black pen outlines on pure white background, intricate botanical or architectural details with clearly enclosed colorable spaces, zero gray shading, zero stippling, zero solid black filled areas."
 
 ### Style 6: Nordic Folk-Art & Graphic Poster (`nordic-folk`)
