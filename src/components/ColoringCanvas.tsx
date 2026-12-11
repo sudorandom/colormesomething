@@ -53,6 +53,7 @@ import {
   canvasToPngBlob,
   computePaintSnapshotFingerprint,
   decodePngBlobToDrawable,
+  fnv1a32,
   readPaintSnapshot,
   writePaintSnapshot,
 } from '../lib/renderCache';
@@ -87,7 +88,7 @@ import {
   type QuickShapeKind,
   type RecognizedQuickShape,
 } from '../lib/quickShape';
-import { isBlankSheetId, type CardCropPreset } from '../types/sheets';
+import { getSheetById, isBlankSheetId, type CardCropPreset } from '../types/sheets';
 
 export interface ColoringCanvasHandle {
   exportPngDataUrl: (options?: { hideTraceGuide?: boolean }) => string | null;
@@ -251,8 +252,10 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
     const renderJobKindRef = useRef<'render' | 'filmstrip'>('render');
     const renderShowTimerRef = useRef<number | null>(null);
     const renderActiveRef = useRef(false);
+    const hydratingSnapshotRef = useRef(false);
     const paintHydrationTokenRef = useRef(0);
     const paintSnapshotTimerRef = useRef<number | null>(null);
+    const pendingSnapshotSaveRef = useRef<(() => void) | null>(null);
     const lastSavedPaintFingerprintRef = useRef('');
     const [renderProgress, setRenderProgress] = useState<{
       active: boolean;
@@ -275,10 +278,24 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         window.clearTimeout(paintSnapshotTimerRef.current);
         paintSnapshotTimerRef.current = null;
       }
+      pendingSnapshotSaveRef.current = null;
+    }, []);
+
+    const flushPendingPaintSnapshot = useCallback(() => {
+      if (paintSnapshotTimerRef.current !== null) {
+        window.clearTimeout(paintSnapshotTimerRef.current);
+        paintSnapshotTimerRef.current = null;
+      }
+      const pending = pendingSnapshotSaveRef.current;
+      pendingSnapshotSaveRef.current = null;
+      if (pending) {
+        pending();
+      }
     }, []);
 
     const cancelPendingRender = useCallback((hard = false) => {
       paintHydrationTokenRef.current += 1;
+      hydratingSnapshotRef.current = false;
       if (renderShowTimerRef.current !== null) {
         window.clearTimeout(renderShowTimerRef.current);
         renderShowTimerRef.current = null;
@@ -296,9 +313,17 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       );
     }, []);
 
-    const sheetCacheKey = artwork.customSheetSvg
-      ? `custom:${artwork.id}:${artwork.customSheetSvg.length}`
-      : `sheet:${artwork.sheetId}`;
+    // Keep cache keys stable even after background base-SVG backfill populates `artwork.customSheetSvg`
+    // for built-in catalog sheets, and content-address true custom SVGs across drawings.
+    const isKnownCatalogSheet = Boolean(sheetSvgUrl && getSheetById(artwork.sheetId));
+    const useCatalogSheetSource = isKnownCatalogSheet && Boolean(sheetSvgUrl);
+    const sheetCacheKey =
+      artwork.customSheetSvg && !useCatalogSheetSource
+        ? `custom:${fnv1a32(artwork.customSheetSvg)}:${artwork.customSheetSvg.length}`
+        : `sheet:${artwork.sheetId}`;
+    const snapshotSheetKey = artwork.sheetId
+      ? `sheet:${artwork.sheetId}`
+      : sheetCacheKey;
     const lineArt =
       loadedLineArt && loadedLineArt.key === sheetCacheKey ? loadedLineArt.art : null;
 
@@ -493,8 +518,9 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       engineRef.current = null;
 
       prepareLineArt(sheetCacheKey, {
-        svgUrl: artwork.customSheetSvg ? undefined : sheetSvgUrl,
-        inlineSvg: artwork.customSheetSvg || undefined,
+        svgUrl: useCatalogSheetSource ? sheetSvgUrl : artwork.customSheetSvg ? undefined : sheetSvgUrl,
+        inlineSvg: useCatalogSheetSource ? undefined : artwork.customSheetSvg || undefined,
+        fallbackInlineSvg: useCatalogSheetSource ? artwork.customSheetSvg || undefined : undefined,
         blank: isBlankPage,
         cropPreset: sheetCropPreset,
       })
@@ -517,6 +543,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       };
     }, [
       sheetCacheKey,
+      useCatalogSheetSource,
       artwork.customSheetSvg,
       sheetSvgUrl,
       sheetCropPreset,
@@ -546,6 +573,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       engineRef.current = engine;
       setEngineVersion((v) => v + 1);
       return () => {
+        flushPendingPaintSnapshot();
         clearPaintSnapshotTimer();
         cancelPendingRender();
         lastArtworkIdRef.current = '';
@@ -555,7 +583,21 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           engineRef.current = null;
         }
       };
-    }, [lineArt, loading, canvasRestoreGen, cancelPendingRender, clearPaintSnapshotTimer]);
+    }, [
+      lineArt,
+      loading,
+      canvasRestoreGen,
+      cancelPendingRender,
+      clearPaintSnapshotTimer,
+      flushPendingPaintSnapshot,
+    ]);
+
+    // Flush any debounced paint snapshot immediately when opening Pages/My Book/About
+    useEffect(() => {
+      if (suspended) {
+        flushPendingPaintSnapshot();
+      }
+    }, [suspended, flushPendingPaintSnapshot]);
 
     // Recover automatically if iOS/iPadOS/Android or desktop evicts GPU-backed 2D canvas surfaces across sleep
     useEffect(() => {
@@ -758,21 +800,29 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
 
         const runSave = () => {
           paintSnapshotTimerRef.current = null;
+          pendingSnapshotSaveRef.current = null;
           if (engineRef.current !== engine) return;
           if (activeStrokeRef.current !== null || renderActiveRef.current) {
+            pendingSnapshotSaveRef.current = runSave;
             paintSnapshotTimerRef.current = window.setTimeout(runSave, 500);
             return;
           }
           if (engine.renderedCount !== cursor) return;
           if (lastSavedPaintFingerprintRef.current === fingerprint) return;
 
+          // Mark fingerprint optimistically so duplicate flushes do not re-encode the same frame,
+          // and always finish writing once `canvasToPngBlob` has captured the canvas pixels.
+          lastSavedPaintFingerprintRef.current = fingerprint;
           void Promise.all([
             canvasToPngBlob(engine.paintCanvas),
             engine.hasOverPaint ? canvasToPngBlob(engine.overPaintCanvas) : Promise.resolve(null),
           ]).then(([pngBlob, overPngBlob]) => {
-            if (!pngBlob) return;
-            if (engineRef.current !== engine || engine.renderedCount !== cursor) return;
-            lastSavedPaintFingerprintRef.current = fingerprint;
+            if (!pngBlob) {
+              if (lastSavedPaintFingerprintRef.current === fingerprint) {
+                lastSavedPaintFingerprintRef.current = '';
+              }
+              return;
+            }
             return writePaintSnapshot({
               artworkId,
               fingerprint,
@@ -789,6 +839,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         if (delayMs <= 0) {
           runSave();
         } else {
+          pendingSnapshotSaveRef.current = runSave;
           paintSnapshotTimerRef.current = window.setTimeout(runSave, delayMs);
         }
       },
@@ -807,14 +858,21 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           schedulePaintSnapshotSave(
             engine,
             artwork.id,
-            sheetCacheKey,
+            snapshotSheetKey,
             artwork.operations,
             clampedCursor,
             0,
           );
         }
       });
-    }, [artwork.id, artwork.operations, artwork.cursor, runCanvasRender, schedulePaintSnapshotSave, sheetCacheKey]);
+    }, [
+      artwork.id,
+      artwork.operations,
+      artwork.cursor,
+      runCanvasRender,
+      schedulePaintSnapshotSave,
+      snapshotSheetKey,
+    ]);
 
     useEffect(() => {
       const engine = engineRef.current;
@@ -833,12 +891,14 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       const lastOpId = clampedCursor > 0 ? (artwork.operations[clampedCursor - 1]?.id ?? '') : '';
       const renderSignature = `${engineVersion}:${artwork.id}:${clampedCursor}:${firstOpId}:${lastOpId}`;
 
-      // Skip redundant render restarts when only non-canvas metadata (e.g. toolState) changed
+      // Skip redundant render restarts when only non-canvas metadata (e.g. toolState) changed,
+      // including while a fast IndexedDB snapshot hydration is already in flight.
       if (
         !switchedArtwork &&
         !opsTruncatedOrReplaced &&
         activeRenderSignatureRef.current === renderSignature &&
         (Boolean(renderJobRef.current) ||
+          hydratingSnapshotRef.current ||
           (!renderActiveRef.current && engine.renderedCount === clampedCursor))
       ) {
         lastOpsRef.current = artwork.operations;
@@ -846,6 +906,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       }
 
       if (switchedArtwork) {
+        flushPendingPaintSnapshot();
         clearPaintSnapshotTimer();
         if (activeStrokeRef.current?.clipMaskCanvas) {
           releaseMaskCanvas(activeStrokeRef.current.clipMaskCanvas);
@@ -864,20 +925,21 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       lastOpsRef.current = artwork.operations;
       activeRenderSignatureRef.current = renderSignature;
 
-      // Fast path on artwork open: hydrate paintCanvas directly from IndexedDB lossless snapshot
-      // so saved drawings with hundreds of strokes/fills open in ~10ms instead of replaying op 0..N.
+      // Fast path on artwork open: hydrate paintCanvas directly from in-memory / IndexedDB lossless
+      // snapshot so saved drawings with hundreds of strokes/fills open in ~10ms instead of replaying op 0..N.
       if (switchedArtwork && clampedCursor > 0) {
         cancelPendingRender();
         engine.paintCtx.clearRect(0, 0, lineArt.width, lineArt.height);
         const token = ++paintHydrationTokenRef.current;
         const snapshotFingerprint = computePaintSnapshotFingerprint({
-          sheetKey: sheetCacheKey,
+          sheetKey: snapshotSheetKey,
           width: lineArt.width,
           height: lineArt.height,
           operations: artwork.operations,
           cursor: clampedCursor,
         });
         renderActiveRef.current = true;
+        hydratingSnapshotRef.current = true;
 
         void (async () => {
           let hydrated = false;
@@ -926,8 +988,11 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           } catch {
             // Fall through to deterministic operation replay on any decode/IDB error
           } finally {
-            if (token === paintHydrationTokenRef.current && !renderJobRef.current) {
-              renderActiveRef.current = false;
+            if (token === paintHydrationTokenRef.current) {
+              hydratingSnapshotRef.current = false;
+              if (!renderJobRef.current) {
+                renderActiveRef.current = false;
+              }
             }
           }
 
@@ -952,7 +1017,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
             schedulePaintSnapshotSave(
               engine,
               artwork.id,
-              sheetCacheKey,
+              snapshotSheetKey,
               artwork.operations,
               clampedCursor,
               0,
@@ -970,7 +1035,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           schedulePaintSnapshotSave(
             engine,
             artwork.id,
-            sheetCacheKey,
+            snapshotSheetKey,
             artwork.operations,
             clampedCursor,
             950,
@@ -989,8 +1054,9 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       runCanvasRender,
       cancelPendingRender,
       clearPaintSnapshotTimer,
+      flushPendingPaintSnapshot,
       schedulePaintSnapshotSave,
-      sheetCacheKey,
+      snapshotSheetKey,
     ]);
 
     // Flush queued Apple Pencil / finger points to scratchCanvas (or directly via destination-out for Eraser)
@@ -2142,6 +2208,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       };
 
       const onWindowDeactivate = () => {
+        flushPendingPaintSnapshot();
         gestureStartView = null;
         shiftPressedRef.current = false;
         setSpacePressed(false);
@@ -2250,7 +2317,15 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         window.removeEventListener(APP_LIFECYCLE_EVENT_NAME, onNativeLifecycle);
         document.removeEventListener('visibilitychange', onVisibilityChange);
       };
-    }, [zoomByFactor, resetTouchGestures, cancelActiveStroke, clearReplayTimer, applyLiveView, commitLiveView]);
+    }, [
+      zoomByFactor,
+      resetTouchGestures,
+      cancelActiveStroke,
+      clearReplayTimer,
+      flushPendingPaintSnapshot,
+      applyLiveView,
+      commitLiveView,
+    ]);
 
     useEffect(() => () => instrumentSound.endStroke(), []);
 

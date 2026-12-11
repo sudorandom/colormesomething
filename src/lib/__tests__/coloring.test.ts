@@ -62,6 +62,7 @@ import {
 } from '../betaLinks';
 import { BetaInstallView } from '../../components/BetaInstallView';
 import {
+  clearRenderCacheMemoryForTests,
   computeLineArtSourceFingerprint,
   computePaintSnapshotFingerprint,
   packBinaryMask,
@@ -8582,6 +8583,7 @@ describe('QuickShape recognition and live adjustment', () => {
     };
 
     (globalThis as unknown as { indexedDB: unknown }).indexedDB = fakeIdb;
+    clearRenderCacheMemoryForTests();
     resetRenderCacheDb();
     try {
       const pngBlob = new Blob([new Uint8Array([137, 80, 78, 71])], { type: 'image/png' });
@@ -8595,20 +8597,34 @@ describe('QuickShape recognition and live adjustment', () => {
         updatedAtMs: Date.now(),
       });
       expect(openCount).toBe(1);
+      // Verify Uint8Array bytes (not raw Blob) are persisted for WKWebView IDB reliability
+      const storedRaw = storeMap.get('sleep-art-1') as { pngBytes?: unknown; pngBlob?: unknown };
+      expect(storedRaw.pngBytes).toBeInstanceOf(Uint8Array);
+      expect(storedRaw.pngBlob).toBeUndefined();
 
-      // 1. Simulate iOS/Safari firing db.onclose during sleep -> next read reopens cleanly
+      // 0. Recently opened drawings hit in-memory LRU without even touching IndexedDB
+      openedDbs[0].failNextTransaction = true;
+      const fromMemory = await readPaintSnapshot('sleep-art-1', 'fp-1');
+      expect(fromMemory?.pngBlob.size).toBe(4);
+      expect(openCount).toBe(1);
+      openedDbs[0].failNextTransaction = false;
+
+      // 1. Simulate cold start + iOS/Safari firing db.onclose during sleep -> next read reopens cleanly
+      clearRenderCacheMemoryForTests();
       openedDbs[0].closed = true;
       openedDbs[0].onclose?.();
       const afterOnClose = await readPaintSnapshot('sleep-art-1', 'fp-1');
       expect(afterOnClose?.pngBlob.size).toBe(4);
       expect(openCount).toBe(2);
 
-      // 2. Simulate silent connection death without onclose (InvalidStateError on transaction)
+      // 2. Simulate cold start + silent connection death without onclose (InvalidStateError on transaction)
+      clearRenderCacheMemoryForTests();
       openedDbs[1].failNextTransaction = true;
       const afterSilentDeath = await readPaintSnapshot('sleep-art-1', 'fp-1');
       expect(afterSilentDeath?.pngBlob.size).toBe(4);
       expect(openCount).toBe(3);
     } finally {
+      clearRenderCacheMemoryForTests();
       resetRenderCacheDb();
       (globalThis as unknown as { indexedDB: unknown }).indexedDB = prevIdb;
     }

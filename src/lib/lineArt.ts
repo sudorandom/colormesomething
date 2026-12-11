@@ -533,7 +533,13 @@ export function createBlankLineArt(
  */
 export async function prepareLineArt(
   cacheKey: string,
-  source: { svgUrl?: string; inlineSvg?: string; blank?: boolean; cropPreset?: CardCropPreset },
+  source: {
+    svgUrl?: string;
+    inlineSvg?: string;
+    fallbackInlineSvg?: string;
+    blank?: boolean;
+    cropPreset?: CardCropPreset;
+  },
 ): Promise<PreparedLineArt> {
   const existing = preparedCache.get(cacheKey);
   if (existing) return existing;
@@ -581,7 +587,18 @@ export async function prepareLineArt(
 
     let svgText = source.inlineSvg;
     if (!svgText && source.svgUrl) {
-      svgText = await resolveSheetSvgText(source.svgUrl, source.cropPreset);
+      try {
+        svgText = await resolveSheetSvgText(source.svgUrl, source.cropPreset);
+      } catch (err) {
+        if (source.fallbackInlineSvg) {
+          svgText = source.fallbackInlineSvg;
+        } else {
+          throw err;
+        }
+      }
+    }
+    if (!svgText && source.fallbackInlineSvg) {
+      svgText = source.fallbackInlineSvg;
     }
     if (!svgText) throw new Error('This coloring page is no longer available.');
 

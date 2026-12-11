@@ -8,6 +8,7 @@ const LINE_ART_CACHE_STORE = 'lineArtCache';
 const RENDER_CACHE_SCHEMA_VERSION = 'v1';
 const MAX_PAINT_SNAPSHOTS = 40;
 const MAX_LINE_ART_ENTRIES = 30;
+const MAX_IN_MEMORY_PAINT_SNAPSHOTS = 6;
 
 export interface PaintSnapshotRecord {
   artworkId: string;
@@ -16,6 +17,19 @@ export interface PaintSnapshotRecord {
   height: number;
   cursor: number;
   pngBlob: Blob;
+  overPngBlob?: Blob;
+  updatedAtMs: number;
+}
+
+interface StoredPaintSnapshotRecord {
+  artworkId: string;
+  fingerprint: string;
+  width: number;
+  height: number;
+  cursor: number;
+  pngBytes?: Uint8Array | ArrayBuffer;
+  overPngBytes?: Uint8Array | ArrayBuffer;
+  pngBlob?: Blob;
   overPngBlob?: Blob;
   updatedAtMs: number;
 }
@@ -30,7 +44,8 @@ export interface CachedLineArtRecord {
   sourceFingerprint: string;
   width: number;
   height: number;
-  overlayPngBlob: Blob;
+  overlayPngBytes?: Uint8Array | ArrayBuffer;
+  overlayPngBlob?: Blob;
   packedBoundaryMask: Uint8Array;
   updatedAtMs: number;
 }
@@ -43,6 +58,64 @@ export interface DecodedCachedLineArt {
 }
 
 let dbPromise: Promise<IDBDatabase | null> | null = null;
+const memoryPaintSnapshots = new Map<
+  string,
+  { fingerprint: string; pngBlob: Blob; overPngBlob?: Blob }
+>();
+
+function setMemoryPaintSnapshot(
+  artworkId: string,
+  entry: { fingerprint: string; pngBlob: Blob; overPngBlob?: Blob },
+): void {
+  memoryPaintSnapshots.delete(artworkId);
+  memoryPaintSnapshots.set(artworkId, entry);
+  while (memoryPaintSnapshots.size > MAX_IN_MEMORY_PAINT_SNAPSHOTS) {
+    const oldest = memoryPaintSnapshots.keys().next().value as string | undefined;
+    if (!oldest) break;
+    memoryPaintSnapshots.delete(oldest);
+  }
+}
+
+async function blobToUint8Array(blob: Blob): Promise<Uint8Array | null> {
+  try {
+    if (typeof blob.arrayBuffer === 'function') {
+      const buf = await blob.arrayBuffer();
+      return buf.byteLength > 0 ? new Uint8Array(buf) : null;
+    }
+    if (typeof Response !== 'undefined') {
+      const buf = await new Response(blob).arrayBuffer();
+      return buf.byteLength > 0 ? new Uint8Array(buf) : null;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function storedPngToBlob(
+  bytes?: Uint8Array | ArrayBuffer,
+  legacyBlob?: Blob,
+): Blob | null {
+  if (bytes instanceof Uint8Array && bytes.byteLength > 0) {
+    const copy = new Uint8Array(bytes.byteLength);
+    copy.set(bytes);
+    return new Blob([copy], { type: 'image/png' });
+  }
+  if (bytes instanceof ArrayBuffer && bytes.byteLength > 0) {
+    return new Blob([new Uint8Array(bytes)], { type: 'image/png' });
+  }
+  if (legacyBlob instanceof Blob && legacyBlob.size > 0) {
+    return legacyBlob;
+  }
+  return null;
+}
+
+/**
+ * Clears the in-memory paint snapshot LRU (primarily for cold-start unit tests).
+ */
+export function clearRenderCacheMemoryForTests(): void {
+  memoryPaintSnapshots.clear();
+}
 
 /**
  * Drops the cached IndexedDB connection handle (e.g. after iOS/iPadOS closes it during sleep)
@@ -130,7 +203,7 @@ async function withRenderCacheDb<T>(
 /**
  * Fast 32-bit FNV-1a hash for fingerprinting inline SVG text without storing full SVG strings.
  */
-function fnv1a32(input: string): string {
+export function fnv1a32(input: string): string {
   let hash = 0x811c9dc5;
   for (let i = 0; i < input.length; i++) {
     hash ^= input.charCodeAt(i);
@@ -248,28 +321,44 @@ export async function readPaintSnapshot(
   expectedFingerprint: string,
 ): Promise<DecodedPaintSnapshot | null> {
   if (!artworkId || !expectedFingerprint) return null;
+
+  const memHit = memoryPaintSnapshots.get(artworkId);
+  if (memHit && memHit.fingerprint === expectedFingerprint) {
+    // Refresh LRU recency
+    memoryPaintSnapshots.delete(artworkId);
+    memoryPaintSnapshots.set(artworkId, memHit);
+    return {
+      pngBlob: memHit.pngBlob,
+      ...(memHit.overPngBlob ? { overPngBlob: memHit.overPngBlob } : {}),
+    };
+  }
+
   return withRenderCacheDb<DecodedPaintSnapshot | null>(
     (db) =>
       new Promise<DecodedPaintSnapshot | null>((resolve, reject) => {
         const tx = db.transaction(PAINT_SNAPSHOT_STORE, 'readonly');
         const req = tx.objectStore(PAINT_SNAPSHOT_STORE).get(artworkId);
         req.onsuccess = () => {
-          const rec = req.result as PaintSnapshotRecord | undefined;
-          if (
-            rec &&
-            rec.fingerprint === expectedFingerprint &&
-            rec.pngBlob instanceof Blob &&
-            rec.pngBlob.size > 0
-          ) {
-            resolve({
-              pngBlob: rec.pngBlob,
-              ...(rec.overPngBlob instanceof Blob && rec.overPngBlob.size > 0
-                ? { overPngBlob: rec.overPngBlob }
-                : {}),
-            });
-          } else {
+          const rec = req.result as StoredPaintSnapshotRecord | undefined;
+          if (!rec || rec.fingerprint !== expectedFingerprint) {
             resolve(null);
+            return;
           }
+          const pngBlob = storedPngToBlob(rec.pngBytes, rec.pngBlob);
+          if (!pngBlob) {
+            resolve(null);
+            return;
+          }
+          const overPngBlob = storedPngToBlob(rec.overPngBytes, rec.overPngBlob) ?? undefined;
+          setMemoryPaintSnapshot(artworkId, {
+            fingerprint: expectedFingerprint,
+            pngBlob,
+            ...(overPngBlob ? { overPngBlob } : {}),
+          });
+          resolve({
+            pngBlob,
+            ...(overPngBlob ? { overPngBlob } : {}),
+          });
         };
         req.onerror = () => reject(req.error ?? new Error('Paint snapshot read failed'));
         tx.onabort = () => reject(tx.error ?? new Error('Paint snapshot read aborted'));
@@ -280,10 +369,40 @@ export async function readPaintSnapshot(
 
 export async function writePaintSnapshot(record: PaintSnapshotRecord): Promise<void> {
   if (!record.artworkId || record.cursor <= 0 || record.pngBlob.size === 0) return;
+
+  // Populate in-memory LRU immediately so switching pages and returning is instant
+  setMemoryPaintSnapshot(record.artworkId, {
+    fingerprint: record.fingerprint,
+    pngBlob: record.pngBlob,
+    ...(record.overPngBlob && record.overPngBlob.size > 0
+      ? { overPngBlob: record.overPngBlob }
+      : {}),
+  });
+
+  // Store plain Uint8Array bytes instead of raw Blobs to avoid iOS/iPadOS WKWebView IDB Blob bugs
+  const [pngBytes, overPngBytes] = await Promise.all([
+    blobToUint8Array(record.pngBlob),
+    record.overPngBlob && record.overPngBlob.size > 0
+      ? blobToUint8Array(record.overPngBlob)
+      : Promise.resolve(null),
+  ]);
+  if (!pngBytes) return;
+
+  const storedRecord: StoredPaintSnapshotRecord = {
+    artworkId: record.artworkId,
+    fingerprint: record.fingerprint,
+    width: record.width,
+    height: record.height,
+    cursor: record.cursor,
+    pngBytes,
+    ...(overPngBytes ? { overPngBytes } : {}),
+    updatedAtMs: record.updatedAtMs,
+  };
+
   await withRenderCacheDb<void>(async (db) => {
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(PAINT_SNAPSHOT_STORE, 'readwrite');
-      tx.objectStore(PAINT_SNAPSHOT_STORE).put(record);
+      tx.objectStore(PAINT_SNAPSHOT_STORE).put(storedRecord);
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error ?? new Error('Paint snapshot write failed'));
       tx.onabort = () => reject(tx.error ?? new Error('Paint snapshot write aborted'));
@@ -294,6 +413,7 @@ export async function writePaintSnapshot(record: PaintSnapshotRecord): Promise<v
 
 export async function deletePaintSnapshot(artworkId: string): Promise<void> {
   if (!artworkId) return;
+  memoryPaintSnapshots.delete(artworkId);
   await withRenderCacheDb<void>(
     (db) =>
       new Promise<void>((resolve, reject) => {
@@ -320,28 +440,31 @@ export async function readCachedLineArt(
         req.onsuccess = () => {
           const rec = req.result as CachedLineArtRecord | undefined;
           if (
-            rec &&
-            rec.sourceFingerprint === expectedSourceFingerprint &&
-            rec.width > 0 &&
-            rec.height > 0 &&
-            rec.overlayPngBlob instanceof Blob &&
-            rec.overlayPngBlob.size > 0 &&
-            rec.packedBoundaryMask instanceof Uint8Array
+            !rec ||
+            rec.sourceFingerprint !== expectedSourceFingerprint ||
+            rec.width <= 0 ||
+            rec.height <= 0 ||
+            !(rec.packedBoundaryMask instanceof Uint8Array)
           ) {
-            const expectedBytes = (rec.width * rec.height + 7) >>> 3;
-            if (rec.packedBoundaryMask.length !== expectedBytes) {
-              resolve(null);
-              return;
-            }
-            resolve({
-              width: rec.width,
-              height: rec.height,
-              overlayPngBlob: rec.overlayPngBlob,
-              boundaryMask: unpackBinaryMask(rec.packedBoundaryMask, rec.width * rec.height),
-            });
-          } else {
             resolve(null);
+            return;
           }
+          const overlayPngBlob = storedPngToBlob(rec.overlayPngBytes, rec.overlayPngBlob);
+          if (!overlayPngBlob) {
+            resolve(null);
+            return;
+          }
+          const expectedBytes = (rec.width * rec.height + 7) >>> 3;
+          if (rec.packedBoundaryMask.length !== expectedBytes) {
+            resolve(null);
+            return;
+          }
+          resolve({
+            width: rec.width,
+            height: rec.height,
+            overlayPngBlob,
+            boundaryMask: unpackBinaryMask(rec.packedBoundaryMask, rec.width * rec.height),
+          });
         };
         req.onerror = () => reject(req.error ?? new Error('Line art cache read failed'));
         tx.onabort = () => reject(tx.error ?? new Error('Line art cache read aborted'));
@@ -360,12 +483,15 @@ export async function writeCachedLineArt(params: {
 }): Promise<void> {
   if (!params.cacheKey || params.overlayPngBlob.size === 0) return;
 
+  const overlayPngBytes = await blobToUint8Array(params.overlayPngBlob);
+  if (!overlayPngBytes) return;
+
   const record: CachedLineArtRecord = {
     cacheKey: params.cacheKey,
     sourceFingerprint: params.sourceFingerprint,
     width: params.width,
     height: params.height,
-    overlayPngBlob: params.overlayPngBlob,
+    overlayPngBytes,
     packedBoundaryMask: packBinaryMask(params.boundaryMask),
     updatedAtMs: Date.now(),
   };
