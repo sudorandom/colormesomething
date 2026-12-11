@@ -9,11 +9,11 @@
  *   sessions load directly from disk without re-parsing SVGs or scanning PNG pixels.
  */
 
-export const MAX_RASTER_THUMB_CACHE = 320;
+export const MAX_RASTER_THUMB_CACHE = 480;
 export const FAST_SCROLL_VELOCITY_PX_PER_MS = 0.9;
 export const SCROLL_SETTLE_DELAY_MS = 90;
-export const MAX_CONCURRENT_THUMB_DECODES = 2;
-export const MAX_CONCURRENT_PRECOMPUTED_DECODES = 6;
+export const MAX_CONCURRENT_THUMB_DECODES = 3;
+export const MAX_CONCURRENT_PRECOMPUTED_DECODES = 8;
 export const PERSISTENT_THUMB_CACHE_NAME = 'color-me-thumb-cache-v2';
 const LEGACY_PERSISTENT_THUMB_CACHE_NAMES = ['color-me-thumb-cache-v1'] as const;
 const RASTER_THUMB_SIZE_PX = 480;
@@ -287,20 +287,25 @@ export function decodeAndCacheSheetThumb(src: string): Promise<string> {
   return promise;
 }
 
+export type ThumbPriority = 'high' | 'low';
+
 export interface ThumbQueueJob {
   key: string;
+  priority?: ThumbPriority;
   run: () => Promise<void>;
 }
 
 /**
- * Concurrency-limited, scroll-velocity-aware job scheduler for gallery thumbnails.
- * Jobs are viewport-ordered and cancellable when a card scrolls back out of view.
+ * Concurrency-limited, scroll-velocity-aware two-tier job scheduler for gallery thumbnails.
+ * High-priority visible cards always drain before low-priority lookahead prefetches,
+ * and queued jobs can be promoted or cancelled when cards scroll in or out of range.
  */
 export class ThumbLoadScheduler {
   private readonly maxConcurrent: number;
   private readonly fastVelocityThreshold: number;
   private readonly settleDelayMs: number;
-  private readonly queue = new Map<string, ThumbQueueJob>();
+  private readonly highQueue = new Map<string, ThumbQueueJob>();
+  private readonly lowQueue = new Map<string, ThumbQueueJob>();
   private activeCount = 0;
   private pausedForFastScroll = false;
   private lastScrollTop = 0;
@@ -325,7 +330,7 @@ export class ThumbLoadScheduler {
   }
 
   pendingCount(): number {
-    return this.queue.size;
+    return this.highQueue.size + this.lowQueue.size;
   }
 
   notifyScroll(scrollTop: number, nowMs: number = Date.now()): void {
@@ -351,15 +356,22 @@ export class ThumbLoadScheduler {
   }
 
   enqueue(job: ThumbQueueJob): void {
-    this.queue.delete(job.key);
-    this.queue.set(job.key, job);
+    const priority = job.priority ?? 'high';
+    this.highQueue.delete(job.key);
+    this.lowQueue.delete(job.key);
+    if (priority === 'low') {
+      this.lowQueue.set(job.key, job);
+    } else {
+      this.highQueue.set(job.key, job);
+    }
     if (!this.disposed) {
       this.schedulePump();
     }
   }
 
   cancel(key: string): void {
-    this.queue.delete(key);
+    this.highQueue.delete(key);
+    this.lowQueue.delete(key);
   }
 
   activate(): void {
@@ -372,7 +384,8 @@ export class ThumbLoadScheduler {
   dispose(): void {
     this.disposed = true;
     this.pumpScheduled = false;
-    this.queue.clear();
+    this.highQueue.clear();
+    this.lowQueue.clear();
     if (this.settleTimer !== null) {
       clearTimeout(this.settleTimer);
       this.settleTimer = null;
@@ -381,7 +394,7 @@ export class ThumbLoadScheduler {
 
   private schedulePump(): void {
     if (this.disposed || this.pausedForFastScroll || this.pumpScheduled) return;
-    if (this.activeCount >= this.maxConcurrent || this.queue.size === 0) return;
+    if (this.activeCount >= this.maxConcurrent || this.pendingCount() === 0) return;
     this.pumpScheduled = true;
 
     const trigger = () => {
@@ -398,11 +411,12 @@ export class ThumbLoadScheduler {
 
   private pump(): void {
     if (this.disposed || this.pausedForFastScroll) return;
-    while (this.activeCount < this.maxConcurrent && this.queue.size > 0) {
-      const firstKey = this.queue.keys().next().value as string | undefined;
+    while (this.activeCount < this.maxConcurrent && this.pendingCount() > 0) {
+      const targetQueue = this.highQueue.size > 0 ? this.highQueue : this.lowQueue;
+      const firstKey = targetQueue.keys().next().value as string | undefined;
       if (!firstKey) break;
-      const job = this.queue.get(firstKey);
-      this.queue.delete(firstKey);
+      const job = targetQueue.get(firstKey);
+      targetQueue.delete(firstKey);
       if (!job) continue;
 
       this.activeCount += 1;

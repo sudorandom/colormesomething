@@ -469,7 +469,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
   const restoredScrollRef = useRef(false);
   const initialScrollTopRef = useRef(viewState.scrollTop);
   const [visibleSheetCount, setVisibleSheetCount] = useState(() =>
-    Math.max(48, Math.ceil(viewState.scrollTop / 180) * 6 + 48),
+    Math.max(72, Math.ceil(viewState.scrollTop / 180) * 6 + 72),
   );
 
   const attachSheetsBody = useCallback((el: HTMLDivElement | null) => {
@@ -499,11 +499,13 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
 
   const observeSheetVisibility = useViewportLoader(sheetsBodyEl, {
     continuous: true,
-    rootMargin: '120px 0px 280px 0px',
+    rootMargin: '160px 0px 320px 0px',
+    prefetchRootMargin: '480px 0px 1600px 0px',
   });
   const observeSavedVisibility = useViewportLoader(savedBodyEl, {
     continuous: true,
-    rootMargin: '120px 0px 280px 0px',
+    rootMargin: '160px 0px 320px 0px',
+    prefetchRootMargin: '480px 0px 1600px 0px',
   });
 
   // Fall back to 'all' if a previously remembered custom category was deleted
@@ -522,7 +524,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
     const key = `${category}::${searchQuery}`;
     if (prevFilterKeyRef.current !== key) {
       prevFilterKeyRef.current = key;
-      setVisibleSheetCount(48);
+      setVisibleSheetCount(72);
       if (sheetsBodyEl) sheetsBodyEl.scrollTop = 0;
     }
   }, [category, searchQuery, sheetsBodyEl]);
@@ -688,11 +690,11 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
       (entries) => {
         if (entries.some((entry) => entry.isIntersecting)) {
           startTransition(() => {
-            setVisibleSheetCount((prev) => Math.min(filteredSheets.length, prev + 24));
+            setVisibleSheetCount((prev) => Math.min(filteredSheets.length, prev + 48));
           });
         }
       },
-      { root, rootMargin: '0px 0px 900px 0px' },
+      { root, rootMargin: '0px 0px 1800px 0px' },
     );
     obs.observe(sentinel);
     return () => obs.disconnect();

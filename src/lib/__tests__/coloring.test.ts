@@ -5097,6 +5097,27 @@ describe('Compact stroke compression, delta packing, and legacy PNG compatibilit
     expect(started).toContain('after-strictmode-remount');
     scheduler.dispose();
 
+    // Two-tier priority queue: high-priority visible cards run before low-priority lookahead prefetches,
+    // and promoting a queued prefetch card to high priority moves it ahead of remaining prefetches.
+    const prioOrder: string[] = [];
+    const prioScheduler = new ThumbLoadScheduler({ maxConcurrent: 1, settleDelayMs: 10 });
+    const makePrioJob = (id: string, priority: 'high' | 'low') => ({
+      key: id,
+      priority,
+      run: async () => {
+        prioOrder.push(id);
+        await new Promise((r) => setTimeout(r, 5));
+      },
+    });
+    prioScheduler.enqueue(makePrioJob('prefetch-1', 'low'));
+    prioScheduler.enqueue(makePrioJob('prefetch-2', 'low'));
+    prioScheduler.enqueue(makePrioJob('visible-first', 'high'));
+    // Promote prefetch-2 to high priority
+    prioScheduler.enqueue(makePrioJob('prefetch-2', 'high'));
+    await new Promise((r) => setTimeout(r, 60));
+    expect(prioOrder).toEqual(['visible-first', 'prefetch-2', 'prefetch-1']);
+    prioScheduler.dispose();
+
     // 3. Pages gallery renders placeholder icons immediately for unloaded cards
     clearSheetThumbCacheForTests();
     const noop = () => {};

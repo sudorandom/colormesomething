@@ -261,7 +261,10 @@ async function findFillTargetsWithBg(cdp, maxRegions = 110) {
   return evalJs(
     cdp,
     `(() => {
-      const outline = document.querySelectorAll('canvas')[0];
+      const outline =
+        document.querySelector('canvas.canvas-layer-line') ||
+        document.querySelectorAll('canvas')[2] ||
+        document.querySelectorAll('canvas')[0];
       if (!outline) return { interior: [], background: [] };
       const rect = outline.getBoundingClientRect();
       const w = outline.width;
@@ -435,7 +438,10 @@ async function sampleSvgTraceStrokes(cdp, svgPathUrl) {
   return evalJs(
     cdp,
     `(async () => {
-      const outline = document.querySelectorAll('canvas')[0];
+      const outline =
+        document.querySelector('canvas.canvas-layer-line') ||
+        document.querySelectorAll('canvas')[2] ||
+        document.querySelectorAll('canvas')[0];
       if (!outline) return [];
       const rect = outline.getBoundingClientRect();
       const resp = await fetch(${JSON.stringify(svgPathUrl)});
@@ -584,7 +590,9 @@ async function readCornerAlpha(cdp) {
   return evalJs(
     cdp,
     `(() => {
-      const paint = document.querySelectorAll('canvas')[1];
+      const paint =
+        document.querySelector('canvas.canvas-layer-paint') ||
+        document.querySelectorAll('canvas')[0];
       if (!paint) return 0;
       const ctx = paint.getContext('2d', { willReadFrequently: true });
       if (!ctx) return 0;
@@ -1018,7 +1026,10 @@ async function captureViewportSuite(cdp, baseUrl, profile) {
     cdp,
     `(() => {
       const pills = Array.from(document.querySelectorAll('.category-pill'));
-      const allPill = pills.find((el) => /^all$/i.test((el.textContent || '').trim()));
+      const allPill = pills.find((el) => {
+        const label = el.querySelector('.category-pill-label');
+        return /^all$/i.test(((label ? label.textContent : el.textContent) || '').trim());
+      });
       if (allPill) allPill.click();
     })()`,
   );
@@ -1169,7 +1180,10 @@ async function captureReadmeScreenshots(cdp, baseUrl) {
     cdp,
     `(() => {
       const pills = Array.from(document.querySelectorAll('.category-pill'));
-      const allPill = pills.find((el) => /^all$/i.test((el.textContent || '').trim()));
+      const allPill = pills.find((el) => {
+        const label = el.querySelector('.category-pill-label');
+        return /^all$/i.test(((label ? label.textContent : el.textContent) || '').trim());
+      });
       if (allPill) allPill.click();
     })()`,
   );

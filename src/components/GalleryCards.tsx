@@ -9,6 +9,7 @@ import {
   readPersistentThumbBlob,
   writePersistentThumbBlob,
   type ThumbLoadScheduler,
+  type ThumbPriority,
 } from '../lib/sheetThumbCache';
 import {
   computeThumbnailKey,
@@ -20,39 +21,68 @@ import {
   type ColoringSheet,
 } from '../types/sheets';
 
-export type VisibilitySubscriber = (visible: boolean) => void;
+export type VisibilityState = 'visible' | 'prefetch' | 'hidden';
+export type VisibilitySubscriber = (state: VisibilityState) => void;
 
 /**
- * Shared scroll-container IntersectionObserver so hundreds of cards never spawn
- * hundreds of separate observers. When `continuous` is true, subscribers receive
- * both enter (`true`) and leave (`false`) notifications so fast-scrolled-past cards
- * can cancel queued decodes immediately.
+ * Shared two-band scroll-container IntersectionObserver so hundreds of cards never spawn
+ * hundreds of separate observers:
+ * - Near band (`rootMargin`) marks cards `'visible'` for immediate high-priority decoding.
+ * - Lookahead band (`prefetchRootMargin`) marks upcoming cards `'prefetch'` so rows further
+ *   down the page warm up in the background without blocking visible thumbnails.
  */
 export function useViewportLoader(
   scrollRoot: HTMLElement | null,
-  options?: { continuous?: boolean; rootMargin?: string },
+  options?: { continuous?: boolean; rootMargin?: string; prefetchRootMargin?: string },
 ) {
   const continuous = Boolean(options?.continuous);
-  const rootMargin = options?.rootMargin ?? '120px 0px 280px 0px';
+  const rootMargin = options?.rootMargin ?? '160px 0px 320px 0px';
+  const prefetchRootMargin = options?.prefetchRootMargin ?? '480px 0px 1600px 0px';
   const callbacksRef = useRef(new Map<Element, VisibilitySubscriber>());
-  const observerRef = useRef<IntersectionObserver | null>(null);
+  const visibleObserverRef = useRef<IntersectionObserver | null>(null);
+  const prefetchObserverRef = useRef<IntersectionObserver | null>(null);
+  const visibleSetRef = useRef(new Set<Element>());
+  const prefetchSetRef = useRef(new Set<Element>());
+  const lastStateRef = useRef(new Map<Element, VisibilityState>());
 
   useEffect(() => {
     if (typeof IntersectionObserver === 'undefined') return;
-    const obs = new IntersectionObserver(
+    const visibleSet = visibleSetRef.current;
+    const prefetchSet = prefetchSetRef.current;
+    const lastState = lastStateRef.current;
+    visibleSet.clear();
+    prefetchSet.clear();
+    lastState.clear();
+
+    const notify = (el: Element) => {
+      const cb = callbacksRef.current.get(el);
+      if (!cb) return;
+      const next: VisibilityState = visibleSet.has(el)
+        ? 'visible'
+        : prefetchSet.has(el)
+          ? 'prefetch'
+          : 'hidden';
+      if (lastState.get(el) === next) return;
+      lastState.set(el, next);
+      if (next !== 'hidden' || continuous) {
+        cb(next);
+      }
+      if (!continuous && next === 'visible') {
+        visibleObs.unobserve(el);
+        prefetchObs.unobserve(el);
+        callbacksRef.current.delete(el);
+        visibleSet.delete(el);
+        prefetchSet.delete(el);
+        lastState.delete(el);
+      }
+    };
+
+    const visibleObs = new IntersectionObserver(
       (entries) => {
         for (const entry of entries) {
-          const cb = callbacksRef.current.get(entry.target);
-          if (!cb) continue;
-          if (entry.isIntersecting) {
-            cb(true);
-            if (!continuous) {
-              obs.unobserve(entry.target);
-              callbacksRef.current.delete(entry.target);
-            }
-          } else if (continuous) {
-            cb(false);
-          }
+          if (entry.isIntersecting) visibleSet.add(entry.target);
+          else visibleSet.delete(entry.target);
+          notify(entry.target);
         }
       },
       {
@@ -61,26 +91,54 @@ export function useViewportLoader(
         threshold: 0.01,
       },
     );
-    observerRef.current = obs;
+
+    const prefetchObs = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) prefetchSet.add(entry.target);
+          else prefetchSet.delete(entry.target);
+          notify(entry.target);
+        }
+      },
+      {
+        root: scrollRoot,
+        rootMargin: prefetchRootMargin,
+        threshold: 0.01,
+      },
+    );
+
+    visibleObserverRef.current = visibleObs;
+    prefetchObserverRef.current = prefetchObs;
     for (const el of callbacksRef.current.keys()) {
-      obs.observe(el);
+      visibleObs.observe(el);
+      prefetchObs.observe(el);
     }
     return () => {
-      obs.disconnect();
-      observerRef.current = null;
+      visibleObs.disconnect();
+      prefetchObs.disconnect();
+      visibleObserverRef.current = null;
+      prefetchObserverRef.current = null;
+      visibleSet.clear();
+      prefetchSet.clear();
+      lastState.clear();
     };
-  }, [scrollRoot, continuous, rootMargin]);
+  }, [scrollRoot, continuous, rootMargin, prefetchRootMargin]);
 
   const observe = useCallback((el: Element, cb: VisibilitySubscriber) => {
     if (typeof IntersectionObserver === 'undefined') {
-      cb(true);
+      cb('visible');
       return () => {};
     }
     callbacksRef.current.set(el, cb);
-    observerRef.current?.observe(el);
+    visibleObserverRef.current?.observe(el);
+    prefetchObserverRef.current?.observe(el);
     return () => {
       callbacksRef.current.delete(el);
-      observerRef.current?.unobserve(el);
+      visibleSetRef.current.delete(el);
+      prefetchSetRef.current.delete(el);
+      lastStateRef.current.delete(el);
+      visibleObserverRef.current?.unobserve(el);
+      prefetchObserverRef.current?.unobserve(el);
     };
   }, []);
 
@@ -142,7 +200,7 @@ export const SheetThumbImg: React.FC<{
     let done = false;
     const jobKey = `sheet:${src}`;
 
-    const startDecode = () => {
+    const startDecode = (priority: ThumbPriority) => {
       if (cancelled || done) return;
       const quickHit = getCachedSheetThumbSrc(src);
       if (quickHit) {
@@ -153,6 +211,7 @@ export const SheetThumbImg: React.FC<{
       }
       scheduler.enqueue({
         key: jobKey,
+        priority,
         run: async () => {
           if (cancelled || done) return;
           try {
@@ -171,13 +230,15 @@ export const SheetThumbImg: React.FC<{
       });
     };
 
-    const unobserve = observeVisibility(el, (visible) => {
+    const unobserve = observeVisibility(el, (state) => {
       if (done) {
         unobserve();
         return;
       }
-      if (visible) {
-        startDecode();
+      if (state === 'visible') {
+        startDecode('high');
+      } else if (state === 'prefetch') {
+        startDecode('low');
       } else {
         scheduler.cancel(jobKey);
       }
@@ -633,7 +694,7 @@ export const SavedArtworkThumb: React.FC<{
       let activeAbort: AbortController | null = null;
       const jobKey = `saved:${artwork.id}:${rawSourceUrl ?? 'render'}`;
 
-      const enqueueWork = () => {
+      const enqueueWork = (priority: ThumbPriority) => {
         if (cancelled || done) return;
         if (rawSourceUrl && trimWhitespace) {
           const hit = getCachedTrimmedThumb(rawSourceUrl);
@@ -645,6 +706,7 @@ export const SavedArtworkThumb: React.FC<{
           }
           scheduler.enqueue({
             key: jobKey,
+            priority,
             run: async () => {
               if (cancelled || done) return;
               const result = await trimImageDataUrl(rawSourceUrl);
@@ -665,6 +727,7 @@ export const SavedArtworkThumb: React.FC<{
         // No provided image URL yet: lazily replay artwork strokes into a Retina-sharp 720px thumbnail
         scheduler.enqueue({
           key: jobKey,
+          priority,
           run: async () => {
             if (cancelled || done) return;
             const abortController = new AbortController();
@@ -718,13 +781,15 @@ export const SavedArtworkThumb: React.FC<{
         });
       };
 
-      const unobserve = observeVisibility(el, (visible) => {
+      const unobserve = observeVisibility(el, (state) => {
         if (done) {
           unobserve();
           return;
         }
-        if (visible) {
-          enqueueWork();
+        if (state === 'visible') {
+          enqueueWork('high');
+        } else if (state === 'prefetch') {
+          enqueueWork('low');
         } else {
           scheduler.cancel(jobKey);
         }
