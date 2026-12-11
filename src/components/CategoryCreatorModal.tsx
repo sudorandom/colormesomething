@@ -14,6 +14,7 @@ import {
   type TemplateImportProgress,
 } from '../lib/customPacks';
 import { reportAppError } from '../lib/errorReporter';
+import { useI18n } from '../lib/i18n';
 import { TEMPLATE_IMPORT_ACCEPT } from '../lib/importFormats';
 
 export interface CategoryCreatorModalProps {
@@ -31,6 +32,7 @@ export const CategoryCreatorModal: React.FC<CategoryCreatorModalProps> = ({
   onCategoryCreated,
   onSkippedFilesMessage,
 }) => {
+  const { t, tPlural } = useI18n();
   const [creatorMode, setCreatorMode] = useState<'local' | 'url'>('local');
   const [packName, setPackName] = useState('');
   const [packUrl, setPackUrl] = useState('');
@@ -90,10 +92,10 @@ export const CategoryCreatorModal: React.FC<CategoryCreatorModalProps> = ({
     e.preventDefault();
     if (creatorMode === 'local') {
       if (selectedFiles.length === 0) {
-        setPackError('Choose at least one image first.');
+        setPackError(t('categoryModal.errorNoFiles'));
         return;
       }
-      const label = packName.trim() || 'My Category';
+      const label = packName.trim() || t('categoryModal.defaultName');
       const id = slugifyCategoryId(label);
       const pendingTitles = selectedFiles.map((f) => humanizeFilename(f.name) || 'Custom Page');
       const reqId = ++requestIdRef.current;
@@ -153,7 +155,7 @@ export const CategoryCreatorModal: React.FC<CategoryCreatorModalProps> = ({
         if (isImportAbortError(err) || requestIdRef.current !== reqId) return;
         const detail =
           err instanceof Error && err.message ? err.message : 'Could not read those files.';
-        setPackError(`Could not import files: ${detail}`);
+        setPackError(t('categoryModal.errorReadFiles', { detail }));
         reportAppError('Category Import', err);
       } finally {
         if (localAbortRef.current === controller) {
@@ -168,7 +170,7 @@ export const CategoryCreatorModal: React.FC<CategoryCreatorModalProps> = ({
     }
 
     if (!packUrl.trim()) {
-      setPackError('Paste a link to a folder of images.');
+      setPackError(t('categoryModal.errorNoUrl'));
       return;
     }
     const reqId = ++requestIdRef.current;
@@ -183,7 +185,7 @@ export const CategoryCreatorModal: React.FC<CategoryCreatorModalProps> = ({
       resetAndClose();
     } catch (err) {
       if (requestIdRef.current !== reqId) return;
-      setPackError(err instanceof Error ? err.message : 'Could not load images from that link.');
+      setPackError(err instanceof Error ? err.message : t('categoryModal.errorRemote'));
     } finally {
       if (requestIdRef.current === reqId) {
         setBusy(false);
@@ -206,13 +208,13 @@ export const CategoryCreatorModal: React.FC<CategoryCreatorModalProps> = ({
       >
         <div className="category-modal-header">
           <h2 id="new-category-title" className="category-modal-title">
-            New Category
+            {t('categoryModal.title')}
           </h2>
           <button
             type="button"
             className="ios-close-circle"
             onClick={resetAndClose}
-            aria-label="Close"
+            aria-label={t('common.close')}
           >
             <X size={14} />
           </button>
@@ -220,19 +222,19 @@ export const CategoryCreatorModal: React.FC<CategoryCreatorModalProps> = ({
 
         <div className="category-modal-body">
           <label className="category-modal-field">
-            <span className="category-modal-label">Name</span>
+            <span className="category-modal-label">{t('categoryModal.nameLabel')}</span>
             <input
               type="text"
               className="custom-pack-input"
               value={packName}
               onChange={(e) => setPackName(e.target.value)}
-              placeholder="e.g. Dinosaurs, Family Photos"
+              placeholder={t('categoryModal.namePlaceholder')}
               autoFocus
             />
           </label>
 
           <div className="category-modal-field">
-            <span className="category-modal-label">Images</span>
+            <span className="category-modal-label">{t('categoryModal.imagesLabel')}</span>
             <div className="custom-pack-mode-tabs category-modal-tabs" role="tablist">
               <button
                 type="button"
@@ -245,7 +247,7 @@ export const CategoryCreatorModal: React.FC<CategoryCreatorModalProps> = ({
                 }}
               >
                 <FolderPlus size={14} />
-                <span>From Files</span>
+                <span>{t('categoryModal.fromFiles')}</span>
               </button>
               <button
                 type="button"
@@ -258,7 +260,7 @@ export const CategoryCreatorModal: React.FC<CategoryCreatorModalProps> = ({
                 }}
               >
                 <Link2 size={14} />
-                <span>From Link</span>
+                <span>{t('categoryModal.fromLink')}</span>
               </button>
             </div>
           </div>
@@ -281,13 +283,11 @@ export const CategoryCreatorModal: React.FC<CategoryCreatorModalProps> = ({
                 <Upload size={16} />
                 <span>
                   {selectedFiles.length > 0
-                    ? `${selectedFiles.length} file${selectedFiles.length === 1 ? '' : 's'} chosen · Change`
-                    : 'Choose Files'}
+                    ? tPlural('categoryModal.filesChosen', selectedFiles.length)
+                    : t('categoryModal.chooseFiles')}
                 </span>
               </button>
-              <span className="custom-pack-hint">
-                Supports images, SVG, PDF, PSD, Procreate, Krita, OpenRaster, and HEIC.
-              </span>
+              <span className="custom-pack-hint">{t('categoryModal.filesHint')}</span>
             </div>
           ) : (
             <div className="category-modal-link-box">
@@ -296,11 +296,11 @@ export const CategoryCreatorModal: React.FC<CategoryCreatorModalProps> = ({
                 className="custom-pack-input"
                 value={packUrl}
                 onChange={(e) => setPackUrl(e.target.value)}
-                placeholder="Paste a link to a folder of images"
-                aria-label="Link to images"
+                placeholder={t('categoryModal.linkPlaceholder')}
+                aria-label={t('categoryModal.linkAria')}
               />
               <div className="custom-pack-presets">
-                <span className="custom-pack-hint">Examples:</span>
+                <span className="custom-pack-hint">{t('categoryModal.examples')}</span>
                 {SAMPLE_GITHUB_PACK_PRESETS.map((preset) => (
                   <button
                     key={preset.url}
@@ -332,7 +332,7 @@ export const CategoryCreatorModal: React.FC<CategoryCreatorModalProps> = ({
             className="icon-btn"
             onClick={resetAndClose}
           >
-            Cancel
+            {t('common.cancel')}
           </button>
           <button
             type="submit"
@@ -344,8 +344,8 @@ export const CategoryCreatorModal: React.FC<CategoryCreatorModalProps> = ({
               {busy
                 ? localImportProgress
                   ? formatTemplateImportProgressLabel(localImportProgress)
-                  : 'Adding...'
-                : 'Add Category'}
+                  : t('categoryModal.adding')
+                : t('categoryModal.addCategory')}
             </span>
           </button>
         </div>

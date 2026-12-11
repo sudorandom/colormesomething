@@ -1,0 +1,15 @@
+Color Me Something est un atelier de coloriage et de dessin pensé pour les enfants et les familles. Ouvre une page, dessine librement ou transforme tes propres photos en nouveaux coloriages.
+
+POINTS FORTS
+- Remplissage au toucher & outils naturels : Remplis des zones nettement sans bord blanc, ou dessine au Crayon à papier, Stylo, Feutre, Pastel et Gomme en gardant des contours noirs nets.
+- Mode Décalquer (table lumineuse) : Transforme n'importe quel coloriage en guide bleu réglable sous tes traits, avec pression et inclinaison stylet et export PNG sans guide.
+- Revoir chaque trait : Chaque remplissage et chaque trait est conservé dans l'ordre. Ouvre Revoir pour regarder ton dessin se construire étape par étape, parcourir la chronologie ou toucher Restaurer ici pour créer une copie sans toucher à l'original.
+- PNG modifiables & sauvegarde facile : Chaque PNG exporté embarque tout l'historique des traits dans le fichier image. Ouvre ce PNG sur un autre appareil pour continuer, imprime en un clic ou sauvegarde tout Mon livre en archive ZIP.
+- Plus de 1 000 pages & tes propres photos : Parcours Fêtes, Nature, Nourriture, Espace, Personnages, Imaginaire, Formes, Open Archive et Pastelki, ouvre une Page blanche ou importe tes photos et SVG.
+- Privé & hors ligne : Fonctionne en mode avion avec stockage local, sans publicité et sans compte.
+
+CONÇU POUR LE TACTILE & LE STYLET
+- Zoom fluide au pincement, déplacement et rotation de la feuille à deux doigts.
+- Toucher à deux doigts pour Annuler, à trois doigts pour Rétablir.
+- Mode Stylet uniquement pour déplacer avec le doigt tout en dessinant au stylet.
+- Couleurs récentes, sélecteur HSB, harmonies et pipette directe sur le dessin.

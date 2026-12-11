@@ -1,0 +1,1 @@
+Tilføjet sprogunderstøttelse for dansk, spansk, tysk og fransk, visuel guide, sortering i Min bog og hurtigere indlæsning.

@@ -8,6 +8,7 @@ import {
   INK_NIB_ASPECT,
 } from '../lib/strokeRenderer';
 import { getQuickShapeHint, getQuickShapeLabel, type QuickShapeKind } from '../lib/quickShape';
+import { formatLocalizedNumber, useI18n } from '../lib/i18n';
 
 export interface CanvasRenderProgressState {
   visible: boolean;
@@ -42,6 +43,7 @@ export function CanvasStatusOverlay({
   onRetry: () => void;
   onOpenPages?: () => void;
 }) {
+  const { t } = useI18n();
   return (
     <>
       {loading && (
@@ -51,11 +53,11 @@ export function CanvasStatusOverlay({
           onPointerDown={(e) => e.stopPropagation()}
         >
           <div className="spinner" />
-          <span>{isBlankPage ? 'Preparing blank page...' : 'Preparing coloring sheet...'}</span>
+          <span>{isBlankPage ? t('canvas.preparingBlank') : t('canvas.preparingSheet')}</span>
           {slowLoad && (
             <>
               <span className="stage-loading-hint">
-                Still loading {sheetTitle || sheetId} ({sheetId})
+                {t('canvas.stillLoading', { title: sheetTitle || sheetId, id: sheetId })}
               </span>
               {onOpenPages && (
                 <div className="stage-loading-actions">
@@ -64,7 +66,7 @@ export function CanvasStatusOverlay({
                     className="stage-loading-btn"
                     onClick={onOpenPages}
                   >
-                    Open Pages
+                    {t('canvas.openPages')}
                   </button>
                 </div>
               )}
@@ -86,7 +88,7 @@ export function CanvasStatusOverlay({
               className="stage-loading-btn primary"
               onClick={onRetry}
             >
-              Retry
+              {t('common.retry')}
             </button>
             {onOpenPages && (
               <button
@@ -94,7 +96,7 @@ export function CanvasStatusOverlay({
                 className="stage-loading-btn"
                 onClick={onOpenPages}
               >
-                Open Pages
+                {t('canvas.openPages')}
               </button>
             )}
           </div>
@@ -115,6 +117,7 @@ export function CanvasRenderProgressPill({
   onCancel: () => void;
   onOpenPages?: () => void;
 }) {
+  const { t, locale } = useI18n();
   return (
     <div
       className="stage-render-progress"
@@ -131,11 +134,11 @@ export function CanvasRenderProgressPill({
         <span className="stage-render-progress-label">{progress.label}</span>
         <span className="stage-render-progress-meta">
           {progress.total > 0
-            ? `${Math.min(progress.completed, progress.total).toLocaleString()} / ${progress.total.toLocaleString()} (${Math.min(
+            ? `${formatLocalizedNumber(Math.min(progress.completed, progress.total), locale)} / ${formatLocalizedNumber(progress.total, locale)} (${Math.min(
                 100,
                 Math.round((progress.completed / progress.total) * 100),
               )}%)`
-            : 'Working...'}
+            : t('common.working')}
         </span>
       </div>
       {!progress.cancelled && (
@@ -159,7 +162,7 @@ export function CanvasRenderProgressPill({
               className="stage-render-btn primary"
               onClick={onResume}
             >
-              Resume
+              {t('common.resume')}
             </button>
             {onOpenPages && (
               <button
@@ -167,7 +170,7 @@ export function CanvasRenderProgressPill({
                 className="stage-render-btn"
                 onClick={onOpenPages}
               >
-                Open Pages
+                {t('canvas.openPages')}
               </button>
             )}
           </>
@@ -177,7 +180,7 @@ export function CanvasRenderProgressPill({
             className="stage-render-btn"
             onClick={onCancel}
           >
-            Cancel
+            {t('common.cancel')}
           </button>
         )}
       </div>
@@ -186,10 +189,11 @@ export function CanvasRenderProgressPill({
 }
 
 export function CanvasPencilBadge() {
+  const { t } = useI18n();
   return (
     <div className="pencil-badge active" aria-live="polite">
       <PenTool size={14} />
-      <span>Pencil draws · Finger pans</span>
+      <span>{t('canvas.pencilBadge')}</span>
     </div>
   );
 }
@@ -201,6 +205,7 @@ export function CanvasQuickShapeBadge({
   kind: QuickShapeKind;
   constrained?: boolean;
 }) {
+  useI18n();
   return (
     <div className="quick-shape-badge" role="status" aria-live="polite">
       <span>{getQuickShapeLabel(kind, constrained)}</span>
@@ -224,6 +229,7 @@ export function CanvasZoomPill({
   onFitToStage: () => void;
   onResetRotation: () => void;
 }) {
+  const { t } = useI18n();
   const zoomPercent = Math.round(scale * 100);
   const rotationDeg = Math.round((rotation * 180) / Math.PI);
   const isRotated = Math.abs(rotation) > 0.005;
@@ -234,7 +240,7 @@ export function CanvasZoomPill({
         type="button"
         className="zoom-btn"
         onClick={onZoomOut}
-        aria-label="Zoom out"
+        aria-label={t('canvas.zoomOut')}
       >
         <Minus size={16} />
       </button>
@@ -242,8 +248,8 @@ export function CanvasZoomPill({
         type="button"
         className="zoom-btn"
         onClick={onFitToStage}
-        aria-label="Fit page to screen"
-        title="Reset zoom"
+        aria-label={t('canvas.fitToScreen')}
+        title={t('canvas.resetZoom')}
       >
         {zoomPercent}%
       </button>
@@ -251,7 +257,7 @@ export function CanvasZoomPill({
         type="button"
         className="zoom-btn"
         onClick={onZoomIn}
-        aria-label="Zoom in"
+        aria-label={t('canvas.zoomIn')}
       >
         <Plus size={16} />
       </button>
@@ -260,8 +266,8 @@ export function CanvasZoomPill({
           type="button"
           className="zoom-btn"
           onClick={onResetRotation}
-          aria-label="Reset rotation to upright"
-          title="Straighten page"
+          aria-label={t('canvas.resetRotation')}
+          title={t('canvas.straightenPage')}
         >
           <RotateCcw size={13} />
           <span style={{ marginLeft: 3 }}>{rotationDeg}°</span>
@@ -271,7 +277,7 @@ export function CanvasZoomPill({
         type="button"
         className="zoom-btn"
         onClick={onFitToStage}
-        aria-label="Center page"
+        aria-label={t('canvas.centerPage')}
       >
         <Maximize2 size={15} />
       </button>

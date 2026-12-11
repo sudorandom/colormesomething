@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from
 import { createPortal } from 'react-dom';
 import { FileDown, Image, Layers, Spline, X } from 'lucide-react';
 import { readViewportRect } from '../lib/dockLayout';
+import { useI18n, type MessageKey } from '../lib/i18n';
 import { getElementAnchor, type PopoverAnchor } from '../lib/nativeBridge';
 import { penInteraction, shouldIgnoreControlTouch } from '../lib/pencilInteraction';
 import { computeAnchoredPopoverPosition } from '../lib/popoverPosition';
@@ -142,9 +143,9 @@ export function useHoldExportMenu<T = undefined>(options: {
 
 interface FormatOption<T extends string> {
   id: T;
-  title: string;
-  desc: string;
-  badge?: string;
+  titleKey: MessageKey;
+  descKey: MessageKey;
+  badgeKey?: MessageKey;
   Icon: typeof Layers;
 }
 
@@ -154,21 +155,21 @@ const POPOVER_ESTIMATED_HEIGHT = 216;
 const FORMAT_OPTIONS: ReadonlyArray<FormatOption<ExportFormat>> = [
   {
     id: 'png-editable',
-    title: 'Editable PNG',
-    desc: 'Keeps history to reopen later',
-    badge: 'Default',
+    titleKey: 'export.editablePngTitle',
+    descKey: 'export.editablePngDesc',
+    badgeKey: 'common.default',
     Icon: Layers,
   },
   {
     id: 'png-plain',
-    title: 'Plain PNG',
-    desc: 'Image only, no edit data',
+    titleKey: 'export.plainPngTitle',
+    descKey: 'export.plainPngDesc',
     Icon: Image,
   },
   {
     id: 'svg',
-    title: 'Vector SVG',
-    desc: 'Scalable graphic, no edit data',
+    titleKey: 'export.svgTitle',
+    descKey: 'export.svgDesc',
     Icon: Spline,
   },
 ];
@@ -176,40 +177,41 @@ const FORMAT_OPTIONS: ReadonlyArray<FormatOption<ExportFormat>> = [
 const SHEET_FORMAT_OPTIONS: ReadonlyArray<FormatOption<SheetExportFormat>> = [
   {
     id: 'original',
-    title: 'Original File',
-    desc: 'Unmodified source artwork',
-    badge: 'Default',
+    titleKey: 'export.originalTitle',
+    descKey: 'export.originalDesc',
+    badgeKey: 'common.default',
     Icon: FileDown,
   },
   {
     id: 'lineart-png',
-    title: 'Line Art PNG',
-    desc: 'Printable line art image',
+    titleKey: 'export.lineartPngTitle',
+    descKey: 'export.lineartPngDesc',
     Icon: Image,
   },
   {
     id: 'lineart-svg',
-    title: 'Line Art SVG',
-    desc: 'Scalable line art vector',
+    titleKey: 'export.lineartSvgTitle',
+    descKey: 'export.lineartSvgDesc',
     Icon: Spline,
   },
 ];
 
 function FormatOptionPopover<T extends string>({
-  heading,
-  ariaLabel,
+  headingKey,
+  ariaLabelKey,
   options,
   anchor,
   onSelect,
   onClose,
 }: {
-  heading: string;
-  ariaLabel: string;
+  headingKey: MessageKey;
+  ariaLabelKey: MessageKey;
   options: ReadonlyArray<FormatOption<T>>;
   anchor: PopoverAnchor;
   onSelect: (format: T) => void;
   onClose: () => void;
 }) {
+  const { t } = useI18n();
   const popoverRef = useRef<HTMLDivElement>(null);
   const [measuredHeight, setMeasuredHeight] = useState(POPOVER_ESTIMATED_HEIGHT);
 
@@ -255,24 +257,24 @@ function FormatOptionPopover<T extends string>({
         ref={popoverRef}
         className="ios-popover export-format-popover"
         role="menu"
-        aria-label={ariaLabel}
+        aria-label={t(ariaLabelKey)}
         style={{ left, top, width, transformOrigin }}
         onPointerDown={(e) => e.stopPropagation()}
       >
         <div className="popover-header">
-          <h2 className="popover-title">{heading}</h2>
+          <h2 className="popover-title">{t(headingKey)}</h2>
           <button
             type="button"
             className="ios-close-circle"
             onClick={onClose}
-            aria-label="Close download options"
+            aria-label={t('export.closeOptions')}
           >
             <X size={15} />
           </button>
         </div>
 
         <div className="export-format-list">
-          {options.map(({ id, title, desc, badge, Icon }) => (
+          {options.map(({ id, titleKey, descKey, badgeKey, Icon }) => (
             <button
               key={id}
               type="button"
@@ -285,10 +287,10 @@ function FormatOptionPopover<T extends string>({
               </span>
               <span className="export-format-copy">
                 <span className="export-format-title-row">
-                  <span className="export-format-title">{title}</span>
-                  {badge && <span className="export-format-badge">{badge}</span>}
+                  <span className="export-format-title">{t(titleKey)}</span>
+                  {badgeKey && <span className="export-format-badge">{t(badgeKey)}</span>}
                 </span>
-                <span className="export-format-desc">{desc}</span>
+                <span className="export-format-desc">{t(descKey)}</span>
               </span>
             </button>
           ))}
@@ -312,8 +314,8 @@ export const ExportFormatPopover: React.FC<ExportFormatPopoverProps> = ({
   onClose,
 }) => (
   <FormatOptionPopover
-    heading="Save As"
-    ariaLabel="Save format options"
+    headingKey="export.saveAs"
+    ariaLabelKey="export.saveFormatAria"
     options={FORMAT_OPTIONS}
     anchor={anchor}
     onSelect={onSelect}
@@ -333,8 +335,8 @@ export const SheetExportPopover: React.FC<SheetExportPopoverProps> = ({
   onClose,
 }) => (
   <FormatOptionPopover
-    heading="Download As"
-    ariaLabel="Template download format options"
+    headingKey="export.downloadAs"
+    ariaLabelKey="export.sheetFormatAria"
     options={SHEET_FORMAT_OPTIONS}
     anchor={anchor}
     onSelect={onSelect}

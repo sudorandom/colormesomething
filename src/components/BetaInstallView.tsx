@@ -12,6 +12,7 @@ import {
   detectVisitorMobilePlatform,
   IOS_BETA_URL,
 } from '../lib/betaLinks';
+import { useI18n } from '../lib/i18n';
 import { getStaticSitePageUrl } from '../lib/webDataReset';
 import { BetaStoreBadges } from './BetaStoreBadges';
 
@@ -26,6 +27,7 @@ export const BetaInstallView: React.FC<BetaInstallViewProps> = ({
   onOpenAbout,
   onClose,
 }) => {
+  const { t } = useI18n();
   const bodyRef = useRef<HTMLDivElement>(null);
   const visitorPlatform = useMemo(() => detectVisitorMobilePlatform(), []);
 
@@ -79,7 +81,7 @@ export const BetaInstallView: React.FC<BetaInstallViewProps> = ({
     <div
       className="gallery-view beta-view"
       role="region"
-      aria-label="Color Me Something Beta Apps"
+      aria-label={t('beta.regionAria')}
     >
       <header className="gallery-header">
         <div className="gallery-header-inner">
@@ -90,17 +92,17 @@ export const BetaInstallView: React.FC<BetaInstallViewProps> = ({
               className="beta-header-icon"
               aria-hidden="true"
             />
-            <span className="gallery-title">Color Me Something</span>
-            <span className="beta-header-pill">Beta</span>
+            <span className="gallery-title">{t('common.appName')}</span>
+            <span className="beta-header-pill">{t('common.beta')}</span>
           </div>
           <div className="gallery-header-right">
             <button
               type="button"
               className="gallery-done-btn"
               onClick={onClose}
-              aria-label="Back to web coloring studio"
+              aria-label={t('beta.backToWebAria')}
             >
-              Open Web App
+              {t('beta.openWebApp')}
             </button>
           </div>
         </div>
@@ -111,15 +113,8 @@ export const BetaInstallView: React.FC<BetaInstallViewProps> = ({
           {/* Asymmetric Editorial Hero */}
           <section className="beta-hero">
             <div className="beta-hero-copy">
-              <h1 className="beta-hero-title">
-                Get the beta on iPad, iPhone, and Android.
-              </h1>
-              <p className="beta-hero-lead">
-                The web version works fine, though a real app is a lot nicer on a tablet.
-                Everything gets bundled so it works with no internet connection, Apple Pencil
-                behaves properly, and drawings save straight to a folder on your device. It&apos;s
-                free.
-              </p>
+              <h1 className="beta-hero-title">{t('beta.heroTitle')}</h1>
+              <p className="beta-hero-lead">{t('beta.heroLead')}</p>
 
               <BetaStoreBadges
                 size="lg"
@@ -128,7 +123,7 @@ export const BetaInstallView: React.FC<BetaInstallViewProps> = ({
               />
 
               <button type="button" className="beta-web-fallback-link" onClick={onClose}>
-                <span>Keep using the web app</span>
+                <span>{t('beta.keepWebApp')}</span>
                 <ArrowRight size={15} aria-hidden="true" />
               </button>
             </div>
@@ -156,53 +151,51 @@ export const BetaInstallView: React.FC<BetaInstallViewProps> = ({
           {/* How to Join */}
           <section className="beta-join-section" aria-labelledby="beta-join-heading">
             <h2 id="beta-join-heading" className="beta-section-heading">
-              How to get it
+              {t('beta.howToHeading')}
             </h2>
             <div className="beta-join-columns">
               <div className="beta-join-block">
                 <div className="beta-join-head">
-                  <h3>iPad &amp; iPhone</h3>
-                  <span className="beta-join-tag">Apple TestFlight</span>
+                  <h3>{t('beta.iosCardTitle')}</h3>
+                  <span className="beta-join-tag">{t('beta.iosCardTag')}</span>
                 </div>
                 <ol className="beta-step-list">
-                  <li>Apple requires TestFlight for betas, so install that from the App Store first.</li>
+                  <li>{t('beta.iosStep1')}</li>
                   <li>
-                    Open the{' '}
+                    {t('beta.iosStep2Before')}
                     <a
                       href={IOS_BETA_URL}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="credit-link"
                     >
-                      TestFlight invite link
-                    </a>{' '}
-                    on your iPad or iPhone and accept the invite.
+                      {t('beta.iosStep2Link')}
+                    </a>
+                    {t('beta.iosStep2After')}
                   </li>
-                  <li>TestFlight handles updates from there whenever I ship a fix.</li>
+                  <li>{t('beta.iosStep3')}</li>
                 </ol>
               </div>
 
               <div className="beta-join-block">
                 <div className="beta-join-head">
-                  <h3>Android</h3>
-                  <span className="beta-join-tag">Google Play Beta</span>
+                  <h3>{t('beta.androidCardTitle')}</h3>
+                  <span className="beta-join-tag">{t('beta.androidCardTag')}</span>
                 </div>
                 <ol className="beta-step-list">
                   <li>
-                    Google makes closed betas jump through an extra hoop: join the{' '}
+                    {t('beta.androidStep1Before')}
                     <a
                       href={ANDROID_BETA_URL}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="credit-link"
                     >
-                      testers Google Group
-                    </a>{' '}
-                    with the same account you use for the Play Store.
+                      {t('beta.androidStep1Link')}
+                    </a>
+                    {t('beta.androidStep1After')}
                   </li>
-                  <li>
-                    Follow the opt-in link inside that post to install the app from Google Play.
-                  </li>
+                  <li>{t('beta.androidStep2')}</li>
                 </ol>
               </div>
             </div>
@@ -211,71 +204,55 @@ export const BetaInstallView: React.FC<BetaInstallViewProps> = ({
           {/* Clean Editorial Benefits List */}
           <section className="beta-benefits-section" aria-labelledby="beta-benefits-heading">
             <h2 id="beta-benefits-heading" className="beta-section-heading">
-              What&apos;s better in the app
+              {t('beta.benefitsHeading')}
             </h2>
             <dl className="beta-benefits-list">
               <div className="beta-benefit-row">
                 <dt>
                   <WifiOff size={18} aria-hidden="true" />
-                  <span>Works offline</span>
+                  <span>{t('beta.benefitOfflineTitle')}</span>
                 </dt>
-                <dd>
-                  All the coloring pages and brushes live inside the app bundle. Hand an iPad to a
-                  kid in airplane mode and everything still opens right away.
-                </dd>
+                <dd>{t('beta.benefitOfflineBody')}</dd>
               </div>
 
               <div className="beta-benefit-row">
                 <dt>
                   <PenTool size={18} aria-hidden="true" />
-                  <span>Better Apple Pencil support</span>
+                  <span>{t('beta.benefitPencilTitle')}</span>
                 </dt>
-                <dd>
-                  Drawing inside Safari on iPad gets annoying pretty fast. Pages bounce, palms
-                  trigger stray zooms, and Apple Pencil shortcuts never reach the browser. The
-                  native app gets around most of that mess and hooks up Pencil squeeze and
-                  double-tap directly.
-                </dd>
+                <dd>{t('beta.benefitPencilBody')}</dd>
               </div>
 
               <div className="beta-benefit-row">
                 <dt>
                   <FolderCheck size={18} aria-hidden="true" />
-                  <span>Real files in a folder you pick</span>
+                  <span>{t('beta.benefitFilesTitle')}</span>
                 </dt>
-                <dd>
-                  Point it at a folder in Files or iCloud Drive and your drawings live there as
-                  regular PNG files. The stroke history is stored right inside the PNG metadata, so
-                  reopening an old file lets you keep coloring or undo strokes from months ago.
-                </dd>
+                <dd>{t('beta.benefitFilesBody')}</dd>
               </div>
 
               <div className="beta-benefit-row">
                 <dt>
                   <ShieldCheck size={18} aria-hidden="true" />
-                  <span>Local imports, no accounts</span>
+                  <span>{t('beta.benefitLocalTitle')}</span>
                 </dt>
-                <dd>
-                  Drop in photos, PDFs, PSDs, or Procreate files to trace them into coloring pages.
-                  All of that runs on your device, not on some remote server. And I don&apos;t run
-                  ads or ask for an account.
-                </dd>
+                <dd>{t('beta.benefitLocalBody')}</dd>
               </div>
             </dl>
           </section>
 
           <footer className="beta-footer">
             <p className="beta-footer-note">
-              Bugs happen in a beta. You can file them on{' '}
+              {t('beta.footerBefore')}
               <a
                 href="https://github.com/sudorandom/colormesomething/issues"
                 target="_blank"
                 rel="noopener noreferrer"
                 className="credit-link"
               >
-                GitHub Issues
+                {t('beta.footerGithubLink')}
               </a>
-              , or just ping me over at{' '}
+              {t('beta.footerMiddle')}
               <a
                 href="https://kmcd.dev"
                 target="_blank"
@@ -284,19 +261,19 @@ export const BetaInstallView: React.FC<BetaInstallViewProps> = ({
               >
                 kmcd.dev
               </a>
-              .
+              {t('beta.footerAfter')}
             </p>
             <div className="beta-footer-links">
               <button type="button" className="about-link-pill" onClick={onClose}>
-                <span>Open Web App</span>
+                <span>{t('beta.openWebApp')}</span>
               </button>
               {onOpenGuide && (
                 <button type="button" className="about-link-pill" onClick={onOpenGuide}>
-                  <span>Guide</span>
+                  <span>{t('menu.guide')}</span>
                 </button>
               )}
               <button type="button" className="about-link-pill" onClick={onOpenAbout}>
-                <span>About</span>
+                <span>{t('menu.about')}</span>
               </button>
               <a
                 href={getStaticSitePageUrl('/support/')}
@@ -304,7 +281,7 @@ export const BetaInstallView: React.FC<BetaInstallViewProps> = ({
                 rel="noopener noreferrer"
                 className="about-link-pill"
               >
-                <span>Support</span>
+                <span>{t('beta.support')}</span>
                 <ExternalLink size={13} aria-hidden="true" />
               </a>
               <a
@@ -313,7 +290,7 @@ export const BetaInstallView: React.FC<BetaInstallViewProps> = ({
                 rel="noopener noreferrer"
                 className="about-link-pill"
               >
-                <span>Privacy</span>
+                <span>{t('beta.privacy')}</span>
                 <ExternalLink size={13} aria-hidden="true" />
               </a>
             </div>

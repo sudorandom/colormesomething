@@ -23,6 +23,7 @@ import {
   type ColorPickerMode,
   type ColorSuggestion,
 } from '../lib/color';
+import { useI18n, type MessageKey } from '../lib/i18n';
 import {
   penInteraction,
   shouldIgnoreControlTouch,
@@ -142,12 +143,12 @@ const DISC_SV_LUT = (() => {
   return { sArr, vArr, alphaArr };
 })();
 
-const COLOR_PICKER_TABS = [
-  { id: 'grid', label: 'Grid', Icon: Grid3x3 },
-  { id: 'spectrum', label: 'Disc', Icon: Disc },
-  { id: 'sliders', label: 'Sliders', Icon: SlidersHorizontal },
-  { id: 'suggested', label: 'Harmonies', Icon: Blend },
-] as const;
+const COLOR_PICKER_TABS: readonly { id: 'grid' | 'spectrum' | 'sliders' | 'suggested'; labelKey: MessageKey; Icon: typeof Grid3x3 }[] = [
+  { id: 'grid', labelKey: 'colorPicker.tabGrid', Icon: Grid3x3 },
+  { id: 'spectrum', labelKey: 'colorPicker.tabDisc', Icon: Disc },
+  { id: 'sliders', labelKey: 'colorPicker.tabSliders', Icon: SlidersHorizontal },
+  { id: 'suggested', labelKey: 'colorPicker.tabHarmonies', Icon: Blend },
+];
 
 export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
   color,
@@ -366,12 +367,13 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
     applyColor(norm, true, origin);
   };
 
+  const { t } = useI18n();
   const closeButton = (
     <button
       type="button"
       className={`ios-close-circle color-header-action-btn${recentColorsAtBottom ? '' : ' color-top-close-btn'}`}
       onClick={onClose}
-      aria-label="Close color palette"
+      aria-label={t('colorPicker.close')}
     >
       <X size={20} strokeWidth={2.4} />
     </button>
@@ -379,7 +381,7 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
 
   const recentColorsSection = (
     <div className={`color-top-bar${recentColorsAtBottom ? ' is-bottom' : ''}`}>
-      <div className="color-disc-swatches" role="radiogroup" aria-label="Recent colors">
+      <div className="color-disc-swatches" role="radiogroup" aria-label={t('colorPicker.recentColors')}>
         {autoSwatches.map((hex) => {
           const active = hex === currentHex;
           const light = isLightColor(hex);
@@ -389,7 +391,7 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
               type="button"
               role="radio"
               aria-checked={active}
-              aria-label={`Select color ${hex}`}
+              aria-label={t('colorPicker.selectColor', { hex })}
               title={hex}
               className={`color-disc-swatch ${active ? 'active' : ''}`}
               style={{
@@ -433,7 +435,7 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
             className="color-header-hex-input"
             value={hexDraft}
             maxLength={7}
-            aria-label="Hex color code"
+            aria-label={t('colorPicker.hexInputAria')}
             onChange={(e) => {
               const val = e.target.value;
               setHexDraft(val);
@@ -459,8 +461,8 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
           <button
             type="button"
             className="color-header-hex-btn"
-            aria-label={`Selected color ${currentHex}, tap to edit hex code`}
-            title="Selected color (tap to edit hex)"
+            aria-label={t('colorPicker.selectedHexAria', { hex: currentHex })}
+            title={t('colorPicker.selectedHexTitle')}
             onClick={() => {
               setHexDraft(currentHex);
               setEditingHex(true);
@@ -475,8 +477,8 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
         type="button"
         className="ios-close-circle color-header-action-btn color-eyedropper-btn"
         onClick={onStartEyedropper}
-        aria-label="Sample color from canvas"
-        title="Sample color from canvas"
+        aria-label={t('colorPicker.eyedropper')}
+        title={t('colorPicker.eyedropper')}
       >
         <Pipette size={20} strokeWidth={2.2} />
       </button>
@@ -489,7 +491,7 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
     <div
       className="ios-popover color-popover color-disc-popover"
       role="dialog"
-      aria-label="Colors"
+      aria-label={t('colorPicker.title')}
       style={style}
       onDragStart={(e) => e.preventDefault()}
       onPointerDown={(e) => e.stopPropagation()}
@@ -502,7 +504,7 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
           className="color-mode-seg"
           role="tablist"
           aria-orientation="vertical"
-          aria-label="Color picker mode"
+          aria-label={t('colorPicker.modeAria')}
           style={
             {
               '--active-tab-index': Math.max(
@@ -513,20 +515,23 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
           }
         >
           <span className="color-mode-indicator" aria-hidden="true" />
-          {COLOR_PICKER_TABS.map(({ id, label, Icon }) => (
-            <button
-              key={id}
-              type="button"
-              role="tab"
-              aria-selected={pickerMode === id}
-              aria-label={label}
-              title={label}
-              className={`color-mode-tab ${pickerMode === id ? 'active' : ''}`}
-              onClick={() => setPickerMode(id)}
-            >
-              <Icon size={21} strokeWidth={2.2} aria-hidden="true" />
-            </button>
-          ))}
+          {COLOR_PICKER_TABS.map(({ id, labelKey, Icon }) => {
+            const label = t(labelKey);
+            return (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                aria-selected={pickerMode === id}
+                aria-label={label}
+                title={label}
+                className={`color-mode-tab ${pickerMode === id ? 'active' : ''}`}
+                onClick={() => setPickerMode(id)}
+              >
+                <Icon size={21} strokeWidth={2.2} aria-hidden="true" />
+              </button>
+            );
+          })}
         </div>
 
         <div className="color-disc-panel">
@@ -535,7 +540,7 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
               ref={discStageRef}
               className="color-disc-stage"
               role="application"
-              aria-label="Circular color disc: outer ring adjusts hue, inner disc adjusts shade"
+              aria-label={t('colorPicker.discAria')}
               onMouseDown={(e) => e.preventDefault()}
               onDragStart={(e) => e.preventDefault()}
               onPointerDown={(e) => {
@@ -650,7 +655,7 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
           )}
 
           {pickerMode === 'grid' && (
-            <div className="color-grid-board" role="radiogroup" aria-label="Color swatch grid">
+            <div className="color-grid-board" role="radiogroup" aria-label={t('colorPicker.gridAria')}>
               {ROTATED_COLOR_PICKER_GRID.map((hex) => {
                 const active = hex === currentHex;
                 return (
@@ -659,7 +664,7 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
                     type="button"
                     role="radio"
                     aria-checked={active}
-                    aria-label={`Select color ${hex}`}
+                    aria-label={t('colorPicker.selectColor', { hex })}
                     title={hex}
                     className={`color-grid-cell ${active ? 'active' : ''}`}
                     style={{ backgroundColor: hex }}
@@ -674,7 +679,7 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
             <div className="color-sliders-panel">
               <div className="color-slider-field">
                 <div className="ios-slider-header">
-                  <span className="ios-slider-caption">Hue</span>
+                  <span className="ios-slider-caption">{t('colorPicker.hue')}</span>
                   <span className="ios-slider-readout">{Math.round(hsv.h)}°</span>
                 </div>
                 <PointerRangeSlider
@@ -683,7 +688,7 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
                   step={1}
                   value={Math.round(hsv.h)}
                   pencilOnly={pencilOnly}
-                  ariaLabel="Hue"
+                  ariaLabel={t('colorPicker.hue')}
                   variant="color"
                   fillGradient={HUE_GRADIENT}
                   thumbColor={pureHueHex}
@@ -695,7 +700,7 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
 
               <div className="color-slider-field">
                 <div className="ios-slider-header">
-                  <span className="ios-slider-caption">Saturation</span>
+                  <span className="ios-slider-caption">{t('colorPicker.saturation')}</span>
                   <span className="ios-slider-readout">{Math.round(hsv.s)}%</span>
                 </div>
                 <PointerRangeSlider
@@ -704,7 +709,7 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
                   step={1}
                   value={Math.round(hsv.s)}
                   pencilOnly={pencilOnly}
-                  ariaLabel="Saturation"
+                  ariaLabel={t('colorPicker.saturation')}
                   variant="color"
                   fillGradient={`linear-gradient(to right, ${satStartHex}, ${satEndHex})`}
                   thumbColor={currentHex}
@@ -716,7 +721,7 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
 
               <div className="color-slider-field">
                 <div className="ios-slider-header">
-                  <span className="ios-slider-caption">Brightness</span>
+                  <span className="ios-slider-caption">{t('colorPicker.brightness')}</span>
                   <span className="ios-slider-readout">{Math.round(hsv.v)}%</span>
                 </div>
                 <PointerRangeSlider
@@ -725,7 +730,7 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
                   step={1}
                   value={Math.round(hsv.v)}
                   pencilOnly={pencilOnly}
-                  ariaLabel="Brightness"
+                  ariaLabel={t('colorPicker.brightness')}
                   variant="color"
                   fillGradient={`linear-gradient(to right, #000000, ${valEndHex})`}
                   thumbColor={currentHex}
@@ -741,7 +746,7 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
             <div
               className="color-grid-board suggested-grid-board"
               role="radiogroup"
-              aria-label="Harmonious color suggestions"
+              aria-label={t('colorPicker.harmoniesAria')}
             >
               {suggestedGrid.map((item, idx) => {
                 const active = item.hex === currentHex;

@@ -1,0 +1,15 @@
+Color Me Something er et male- og tegneværksted bygget til børn og familier. Åbn en malebogside, tegn frit fra bunden, eller forvandl dine egne fotos til nye malebogsider.
+
+HØJDEPUNKTER
+- Tryk for at fylde & naturlige værktøjer: Fyld felter rent uden hvide kanter, eller tegn frit med Blyant, Blækpen, Tusch, Farvekridt og Viskelæder, mens de sorte konturer forbliver skarpe.
+- Tegn af-tilstand (lysbordsguide): Forvandl enhver malebogside til en justerbar lyseblå tegneguide under dine streger med tryk- og hældningsstøtte til Apple Pencil og eksport uden guide.
+- Afspil hver streg: Hvert fyld og hver streg gemmes som kompakt historik. Åbn Afspil for at se din tegning blive til trin for trin, spol i tidslinjen, eller tryk på Gendan her for at lave en ny kopi uden at miste originalen.
+- Redigerbare PNG-filer & nem sikkerhedskopi: Hver eksporteret PNG gemmer hele streghistorikken inde i billedfilen. Åbn PNG-filen igen på en anden enhed for at fortsætte, udskriv med ét klik, eller gem hele Min bog i én ZIP-fil.
+- 1.000+ sider & dine egne fotos: Udforsk Højtider, Natur, Mad, Rummet, Mennesker, Eventyr, Former, Open Archive og Pastelki, tegn på en Tom side, eller importer fotos og SVG-filer.
+- Privat & offline: Virker i flytilstand med lokal lagring, uden reklamer og uden brugerkonto.
+
+BYGGET TIL TOUCH & APPLE PENCIL
+- Glidende knib-zoom, panorering og tofinger-drejning af arket.
+- Tryk med to fingre for at fortryde og tre fingre for at gentage.
+- Valgfri Kun pen-tilstand, så fingre flytter arket mens Apple Pencil tegner.
+- Seneste farver, HSB-farvevælger, harmonier og live pipette direkte på lærredet.

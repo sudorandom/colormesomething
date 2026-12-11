@@ -285,7 +285,6 @@ export const COLORING_SHEETS: ColoringSheet[] = buildInterleavedSheets(RAW_COLOR
 
 export const SHEET_CATEGORIES: { id: BuiltInCategory; label: string }[] = [
   { id: 'all', label: 'All Pages' },
-  ...(INCLUDE_POKEMON ? [{ id: 'pokemon' as const, label: 'Pokémon' }] : []),
   { id: 'shapes', label: 'Shapes' },
   { id: 'holidays', label: 'Holidays' },
   { id: 'nature', label: 'Nature' },
@@ -296,6 +295,7 @@ export const SHEET_CATEGORIES: { id: BuiltInCategory; label: string }[] = [
   { id: 'mythical', label: 'Mythical' },
   { id: 'open-archive', label: 'Open Archive' },
   { id: 'pastelki', label: 'Pastelki' },
+  ...(INCLUDE_POKEMON ? [{ id: 'pokemon' as const, label: 'Pokémon' }] : []),
 ];
 
 export interface PaletteSwatch {

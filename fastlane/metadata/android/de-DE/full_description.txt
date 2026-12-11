@@ -1,0 +1,15 @@
+Color Me Something ist ein Mal- und Zeichenstudio für Kinder und Familien. Öffne ein Ausmalbild, zeichne frei auf einer leeren Seite oder mach aus eigenen Fotos neue Malvorlagen.
+
+HIGHLIGHTS
+- Tippen zum Füllen & natürliche Werkzeuge: Fülle Flächen sauber ohne weiße Ränder oder male mit Bleistift, Füller, Filzstift, Wachsmalstift und Radierer, während die schwarzen Konturen klar bleiben.
+- Abpausen-Modus (Leuchttisch-Vorlage): Blende jedes Ausmalbild als einstellbare hellblaue Hilfslinie unter deinen Strichen ein, inklusive Druck- und Neigungsunterstützung für Stylus und Export ohne Vorlage.
+- Jeden Strich abspielen: Jede Füllung und jeder Strich wird kompakt gespeichert. Öffne Wiedergabe, spule durch den Verlauf oder tippe auf Hier wiederherstellen, um ab jedem Schritt eine neue Kopie anzulegen.
+- Bearbeitbare PNGs & einfache Sicherung: Jedes exportierte PNG trägt deinen gesamten Strichverlauf in der Bilddatei. Öffne das PNG auf einem anderen Gerät zum Weiterzeichnen, drucke direkt oder sichere dein ganzes Mein Buch als ZIP.
+- Über 1.000 Seiten & eigene Fotos: Entdecke Feiertage, Natur, Essen, Weltraum, Menschen, Fabelwesen, Formen, Open Archive und Pastelki, nutze eine Leere Seite oder importiere eigene Fotos und SVGs.
+- Privat & offline: Läuft im Flugmodus mit lokalem Speicher, ohne Werbung und ohne Konto.
+
+GEMACHT FÜR TOUCH & STYLUS
+- Flüssiges Zoomen, Verschieben und Drehen des Blattes mit zwei Fingern.
+- Mit zwei Fingern tippen für Rückgängig, mit drei Fingern für Wiederholen.
+- Optionaler Nur-Stift-Modus, damit Finger verschieben, während der Stift zeichnet.
+- Zuletzt verwendete Farben, HSB-Farbauswahl, Harmonien und Live-Pipette.

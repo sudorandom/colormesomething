@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ChevronDown, ExternalLink, RotateCcw } from 'lucide-react';
 import type { SavedArtwork } from '../gen/coloring/v1/artwork_pb';
+import { formatLocalizedNumber, useI18n } from '../lib/i18n';
 import { measureCompressedArtworkMetadataBytes } from '../lib/pngArtwork';
 import { countArtworkOps, type SavedArtworkListItem } from '../lib/storage';
 import type { ColoringSheet } from '../types/sheets';
@@ -43,6 +44,7 @@ export const CanvasInfoDetails: React.FC<CanvasInfoDetailsProps> = ({
   onToggleExpanded,
   onRegenerateCanvas,
 }) => {
+  const { t, tPlural, locale } = useI18n();
   const [measuredMetaBytes, setMeasuredMetaBytes] = useState<number | null>(null);
 
   const { strokes, fills } = useMemo(() => countArtworkOps(artwork), [artwork]);
@@ -105,7 +107,7 @@ export const CanvasInfoDetails: React.FC<CanvasInfoDetailsProps> = ({
         onClick={onToggleExpanded}
         aria-expanded={expanded}
       >
-        <span>Details</span>
+        <span>{t('info.details')}</span>
         <ChevronDown size={14} strokeWidth={2.2} aria-hidden="true" />
       </button>
 
@@ -114,24 +116,20 @@ export const CanvasInfoDetails: React.FC<CanvasInfoDetailsProps> = ({
           {/* Live drawing stats */}
           <div className="artwork-info-stats">
             <div className="artwork-info-stat">
-              <span className="artwork-info-stat-value">{strokes.toLocaleString()}</span>
-              <span className="artwork-info-stat-label">
-                Stroke{strokes === 1 ? '' : 's'}
-              </span>
+              <span className="artwork-info-stat-value">{formatLocalizedNumber(strokes, locale)}</span>
+              <span className="artwork-info-stat-label">{tPlural('info.stroke', strokes)}</span>
             </div>
             <div className="artwork-info-stat-divider" aria-hidden="true" />
             <div className="artwork-info-stat">
-              <span className="artwork-info-stat-value">{fills.toLocaleString()}</span>
-              <span className="artwork-info-stat-label">
-                Fill{fills === 1 ? '' : 's'}
-              </span>
+              <span className="artwork-info-stat-value">{formatLocalizedNumber(fills, locale)}</span>
+              <span className="artwork-info-stat-label">{tPlural('info.fill', fills)}</span>
             </div>
             {redoSteps > 0 && (
               <>
                 <div className="artwork-info-stat-divider" aria-hidden="true" />
                 <div className="artwork-info-stat">
-                  <span className="artwork-info-stat-value">{redoSteps.toLocaleString()}</span>
-                  <span className="artwork-info-stat-label">Redo</span>
+                  <span className="artwork-info-stat-value">{formatLocalizedNumber(redoSteps, locale)}</span>
+                  <span className="artwork-info-stat-label">{t('info.redo')}</span>
                 </div>
               </>
             )}
@@ -143,7 +141,7 @@ export const CanvasInfoDetails: React.FC<CanvasInfoDetailsProps> = ({
               {hasImageBreakdown ? (
                 <>
                   <div className="artwork-info-row artwork-info-row-strong">
-                    <span className="artwork-info-label">Total size</span>
+                    <span className="artwork-info-label">{t('info.totalSize')}</span>
                     <span className="artwork-info-value">{formatByteSize(totalBytes)}</span>
                   </div>
                   <div className="artwork-size-bar" aria-hidden="true">
@@ -160,7 +158,7 @@ export const CanvasInfoDetails: React.FC<CanvasInfoDetailsProps> = ({
                     <div className="artwork-info-row">
                       <span className="artwork-info-legend">
                         <span className="artwork-size-dot is-image" aria-hidden="true" />
-                        <span>Image (PNG)</span>
+                        <span>{t('info.imagePng')}</span>
                       </span>
                       <span className="artwork-info-value">
                         {formatByteSize(imageBytes)}{' '}
@@ -172,7 +170,7 @@ export const CanvasInfoDetails: React.FC<CanvasInfoDetailsProps> = ({
                     <div className="artwork-info-row">
                       <span className="artwork-info-legend">
                         <span className="artwork-size-dot is-meta" aria-hidden="true" />
-                        <span>Edit data</span>
+                        <span>{t('info.editData')}</span>
                       </span>
                       <span className="artwork-info-value">
                         {formatByteSize(metadataBytes)}{' '}
@@ -185,7 +183,7 @@ export const CanvasInfoDetails: React.FC<CanvasInfoDetailsProps> = ({
                 </>
               ) : (
                 <div className="artwork-info-row">
-                  <span className="artwork-info-label">Edit data (compressed)</span>
+                  <span className="artwork-info-label">{t('info.editDataCompressed')}</span>
                   <span className="artwork-info-value">{formatByteSize(totalBytes)}</span>
                 </div>
               )}
@@ -196,14 +194,14 @@ export const CanvasInfoDetails: React.FC<CanvasInfoDetailsProps> = ({
           {(Number(updatedMs) > 0 || Number(createdMs) > 0) && (
             <div className="artwork-info-section">
               <div className="artwork-info-time-row">
-                <span className="artwork-info-label">Modified</span>
+                <span className="artwork-info-label">{t('info.modified')}</span>
                 <span className="artwork-info-time-val">
                   <span className="artwork-info-date">{formatFullDateTime(updatedMs)}</span>
                   <span className="artwork-info-rel">{formatRelativeTime(updatedMs)}</span>
                 </span>
               </div>
               <div className="artwork-info-time-row">
-                <span className="artwork-info-label">Created</span>
+                <span className="artwork-info-label">{t('info.created')}</span>
                 <span className="artwork-info-time-val">
                   <span className="artwork-info-date">{formatFullDateTime(createdMs)}</span>
                   <span className="artwork-info-rel">{formatRelativeTime(createdMs)}</span>
@@ -217,13 +215,13 @@ export const CanvasInfoDetails: React.FC<CanvasInfoDetailsProps> = ({
             <div className="artwork-info-section">
               {categoryLabel && (
                 <div className="artwork-info-row artwork-info-row-align-top">
-                  <span className="artwork-info-label">Category</span>
+                  <span className="artwork-info-label">{t('info.category')}</span>
                   <span className="artwork-info-mode-pill">{categoryLabel}</span>
                 </div>
               )}
               {sheet.license && (
                 <div className="artwork-info-row">
-                  <span className="artwork-info-label">License</span>
+                  <span className="artwork-info-label">{t('info.license')}</span>
                   {licenseUrl ? (
                     <a
                       href={licenseUrl.href}
@@ -241,13 +239,13 @@ export const CanvasInfoDetails: React.FC<CanvasInfoDetailsProps> = ({
               )}
               {cleanAuthor && (
                 <div className="artwork-info-row">
-                  <span className="artwork-info-label">Author</span>
+                  <span className="artwork-info-label">{t('info.author')}</span>
                   <span className="artwork-info-value">{cleanAuthor}</span>
                 </div>
               )}
               {externalSourceUrl && (
                 <div className="artwork-info-row artwork-info-row-align-top">
-                  <span className="artwork-info-label">Source</span>
+                  <span className="artwork-info-label">{t('info.source')}</span>
                   <a
                     href={externalSourceUrl.href}
                     target="_blank"
@@ -262,7 +260,7 @@ export const CanvasInfoDetails: React.FC<CanvasInfoDetailsProps> = ({
               )}
               {originalSourceUrl && (
                 <div className="artwork-info-row artwork-info-row-align-top">
-                  <span className="artwork-info-label">Original</span>
+                  <span className="artwork-info-label">{t('info.original')}</span>
                   <a
                     href={originalSourceUrl.href}
                     target="_blank"
@@ -285,10 +283,10 @@ export const CanvasInfoDetails: React.FC<CanvasInfoDetailsProps> = ({
                 className="canvas-info-action-btn"
                 disabled={activeOpsCount === 0}
                 onClick={onRegenerateCanvas}
-                title="Clear cached render snapshot and replay all strokes from scratch"
+                title={t('info.reRenderTitle')}
               >
                 <RotateCcw size={13} strokeWidth={2.1} aria-hidden="true" />
-                <span>Re-render from scratch</span>
+                <span>{t('info.reRender')}</span>
               </button>
             </div>
           )}

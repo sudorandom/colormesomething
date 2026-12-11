@@ -1,0 +1,15 @@
+Color Me Something es un estudio de colorear y aprender a dibujar creado para niños y familias. Abre una página, dibuja desde cero o convierte tus propias fotos en nuevas páginas para colorear.
+
+DESTACADOS
+- Relleno al toque y herramientas naturales: Rellena zonas limpiamente sin bordes blancos, o pinta con Lápiz, Pluma, Marcador, Crayón y Borrador mientras los contornos negros siguen nítidos.
+- Modo Calcar (guía de mesa de luz): Convierte cualquier página en una guía azul ajustable debajo de tus trazos, con presión e inclinación de Apple Pencil y exportación PNG sin guía.
+- Reproduce cada trazo: Cada relleno y trazo se guarda en orden como historial compacto. Abre Reproducir para ver tu dibujo paso a paso, recorre la línea de tiempo o toca Restaurar aquí para crear una nueva copia sin perder el original.
+- PNG editables y copias fáciles: Cada PNG exportado guarda dentro del archivo todo tu historial de trazos. Ábrelo en otro dispositivo para seguir coloreando, imprime con un toque o respalda todo Mi libro en un archivo ZIP.
+- Más de 1.000 páginas y tus fotos: Explora Fiestas, Naturaleza, Comida, Espacio, Personas, Fantasía, Formas, Open Archive y Pastelki, dibuja en una Página en blanco o importa tus fotos y SVG.
+- Privada y sin conexión: Funciona en modo avión con almacenamiento local, sin anuncios y sin cuentas.
+
+PENSADA PARA TÁCTIL Y APPLE PENCIL
+- Zoom suave al pellizcar, desplazamiento y rotación con dos dedos.
+- Toque con dos dedos para Deshacer y con tres dedos para Rehacer.
+- Modo Solo stylus opcional para que el dedo mueva el papel mientras el Apple Pencil dibuja.
+- Colores recientes, selector HSB, armonías y cuentagotas directo en el lienzo.

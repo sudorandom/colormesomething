@@ -24,6 +24,7 @@ import {
   isWebBetaBannerDismissed,
 } from '../lib/betaLinks';
 import { isWebBrowserRuntime } from '../lib/webDataReset';
+import { formatLocalizedNumber, useI18n } from '../lib/i18n';
 import { BetaStoreBadges } from './BetaStoreBadges';
 import type { SavedArtwork } from '../gen/coloring/v1/artwork_pb';
 import {
@@ -343,6 +344,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
   onOpenBeta,
   onClose,
 }) => {
+  const { t, tPlural, tCategory, locale } = useI18n();
   const isWeb = isWebBrowserRuntime();
   const visitorPlatform = useMemo(() => detectVisitorMobilePlatform(), []);
   const [betaBannerDismissed, setBetaBannerDismissed] = useState<boolean>(() =>
@@ -815,11 +817,14 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
 
   const categoryLabelMap = useMemo(() => {
     const map = new Map<string, string>();
-    for (const c of SHEET_CATEGORIES) map.set(c.id, c.label);
-    map.set(CUSTOM_TEMPLATES_CATEGORY_ID, CUSTOM_TEMPLATES_CATEGORY_LABEL);
-    for (const c of customCategories) map.set(c.id, c.label);
+    for (const c of SHEET_CATEGORIES) map.set(c.id, tCategory(c.id, c.label));
+    map.set(
+      CUSTOM_TEMPLATES_CATEGORY_ID,
+      tCategory(CUSTOM_TEMPLATES_CATEGORY_ID, CUSTOM_TEMPLATES_CATEGORY_LABEL),
+    );
+    for (const c of customCategories) map.set(c.id, tCategory(c.id, c.label));
     return map;
-  }, [customCategories]);
+  }, [customCategories, tCategory]);
 
   const customSheetLookup = useMemo(() => {
     const map = new Map<string, ColoringSheet>();
@@ -849,7 +854,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
     const items: Array<{ id: string; label: string; count: number; isRemoteCustom?: boolean }> = [
       ...SHEET_CATEGORIES.slice(1).map((cat) => ({
         id: cat.id,
-        label: cat.label,
+        label: tCategory(cat.id, cat.label),
         count: categoryCounts.get(cat.id) ?? 0,
       })),
       ...customCategories
@@ -862,7 +867,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
         })),
     ];
     return sortCategoriesByRecency(items, effectiveCategoryRecency);
-  }, [customCategories, categoryCounts, effectiveCategoryRecency]);
+  }, [customCategories, categoryCounts, effectiveCategoryRecency, tCategory]);
 
   useEffect(() => {
     return () => {
@@ -1412,7 +1417,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
   }, [collageWidth]);
 
   return (
-    <div className="gallery-view" role="region" aria-label="Coloring pages and saved book">
+    <div className="gallery-view" role="region" aria-label={t('gallery.libraryAria')}>
       <header className="gallery-header">
         <div className="gallery-header-inner">
           <div className="gallery-tabs" role="tablist">
@@ -1421,22 +1426,22 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
               role="tab"
               aria-selected={tab === 'sheets'}
               className={`gallery-tab ${tab === 'sheets' ? 'active' : ''}`}
-              title={tab === 'sheets' ? 'Back to drawing' : 'Browse coloring pages'}
+              title={tab === 'sheets' ? t('gallery.backToDrawing') : t('nav.openPages')}
               onClick={() => (tab === 'sheets' ? onClose() : setTab('sheets'))}
             >
               <BookOpen size={15} />
-              <span>Pages</span>
+              <span>{t('nav.pages')}</span>
             </button>
             <button
               type="button"
               role="tab"
               aria-selected={tab === 'saved'}
               className={`gallery-tab ${tab === 'saved' ? 'active' : ''}`}
-              title={tab === 'saved' ? 'Back to drawing' : 'Open My Book'}
+              title={tab === 'saved' ? t('gallery.backToDrawing') : t('nav.openMyBook')}
               onClick={() => (tab === 'saved' ? onClose() : setTab('saved'))}
             >
               <FolderHeart size={15} />
-              <span>My Book</span>
+              <span>{t('nav.myBook')}</span>
             </button>
           </div>
 
@@ -1448,15 +1453,15 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                 className="gallery-search-input"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search pages..."
-                aria-label="Search coloring pages"
+                placeholder={t('gallery.searchPlaceholder')}
+                aria-label={t('gallery.searchAria')}
               />
               {searchQuery && (
                 <button
                   type="button"
                   className="gallery-search-clear"
                   onClick={() => setSearchQuery('')}
-                  aria-label="Clear search"
+                  aria-label={t('gallery.clearSearch')}
                 >
                   <X size={13} />
                 </button>
@@ -1469,11 +1474,11 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
               type="button"
               className="icon-btn gallery-blank-btn"
               onClick={onStartBlankPage}
-              title="Start a blank drawing page (draw anything)"
-              aria-label="Blank Page"
+              title={t('gallery.blankPage')}
+              aria-label={t('gallery.blankPage')}
             >
               <FilePlus2 size={15} />
-              <span>Blank Page</span>
+              <span>{t('gallery.blankPage')}</span>
             </button>
             {tab === 'sheets' ? (
               <>
@@ -1490,15 +1495,17 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                   className="icon-btn gallery-import-btn"
                   disabled={uploading || Boolean(activeImportProgress)}
                   onClick={() => sheetFileRef.current?.click()}
-                  title="Import coloring page templates into My Pages"
-                  aria-label="Import templates"
+                  title={t('gallery.importTitle')}
+                  aria-label={t('gallery.import')}
                 >
                   {uploading || activeImportProgress ? (
                     <Loader2 size={15} className="gallery-btn-spin" />
                   ) : (
                     <Upload size={15} />
                   )}
-                  <span>{uploading || activeImportProgress ? 'Importing...' : 'Import'}</span>
+                  <span>
+                    {uploading || activeImportProgress ? t('gallery.importing') : t('gallery.import')}
+                  </span>
                 </button>
               </>
             ) : (
@@ -1518,11 +1525,11 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                   type="button"
                   className="icon-btn gallery-import-btn"
                   onClick={() => archiveFileRef.current?.click()}
-                  title="Import saved drawings or backup (.zip, .png)"
-                  aria-label="Import drawings"
+                  title={t('gallery.importTitle')}
+                  aria-label={t('gallery.importBackup')}
                 >
                   <Upload size={15} />
-                  <span>Import</span>
+                  <span>{t('gallery.importBackup')}</span>
                 </button>
               </>
             )}
@@ -1531,9 +1538,9 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
               type="button"
               className="gallery-done-btn"
               onClick={onClose}
-              aria-label="Back to drawing"
+              aria-label={t('gallery.backToDrawing')}
             >
-              Done
+              {t('common.done')}
             </button>
           </div>
         </div>
@@ -1541,8 +1548,8 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
 
       {tab === 'sheets' && (
         <div className="gallery-sheets-shell">
-          <aside className="gallery-sidebar" aria-label="Categories">
-            <div className="category-pills" role="group" aria-label="Filter by category">
+          <aside className="gallery-sidebar" aria-label={t('gallery.categoriesAria')}>
+            <div className="category-pills" role="group" aria-label={t('gallery.categoriesAria')}>
               {SHEET_CATEGORIES.slice(0, 1).map((cat) => (
                 <button
                   key={cat.id}
@@ -1551,8 +1558,10 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                   onClick={() => setCategory(cat.id)}
                 >
                   <CategoryIcon id={cat.id} />
-                  <span className="category-pill-label">All</span>
-                  <span className="category-pill-count">{categoryCounts.get('all') ?? 0}</span>
+                  <span className="category-pill-label">{t('categories.all')}</span>
+                  <span className="category-pill-count">
+                    {formatLocalizedNumber(categoryCounts.get('all') ?? 0, locale)}
+                  </span>
                 </button>
               ))}
 
@@ -1564,10 +1573,10 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                 onClick={() => setCategory(CUSTOM_TEMPLATES_CATEGORY_ID)}
               >
                 <CategoryIcon id={CUSTOM_TEMPLATES_CATEGORY_ID} />
-                <span className="category-pill-label">{CUSTOM_TEMPLATES_CATEGORY_LABEL}</span>
+                <span className="category-pill-label">{t('categories.myPages')}</span>
                 {(categoryCounts.get(CUSTOM_TEMPLATES_CATEGORY_ID) ?? 0) > 0 && (
                   <span className="category-pill-count">
-                    {categoryCounts.get(CUSTOM_TEMPLATES_CATEGORY_ID)}
+                    {formatLocalizedNumber(categoryCounts.get(CUSTOM_TEMPLATES_CATEGORY_ID) ?? 0, locale)}
                   </span>
                 )}
               </button>
@@ -1583,7 +1592,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                 >
                   <CategoryIcon id={cat.id} isRemoteCustom={cat.isRemoteCustom} />
                   <span className="category-pill-label">{cat.label}</span>
-                  <span className="category-pill-count">{cat.count}</span>
+                  <span className="category-pill-count">{formatLocalizedNumber(cat.count, locale)}</span>
                 </button>
               ))}
 
@@ -1595,7 +1604,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                 onClick={() => setCreatorOpen(true)}
               >
                 <Plus size={14} aria-hidden="true" />
-                <span className="category-pill-label">New Category</span>
+                <span className="category-pill-label">{t('gallery.newCategory')}</span>
               </button>
             </div>
           </aside>
@@ -1605,11 +1614,8 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
             <div className="custom-pack-toolbar">
               <div className="gallery-inner custom-pack-toolbar-inner">
                 <div className="custom-pack-toolbar-meta">
-                  <strong>{activeCustomCategory.label}</strong>
-                  <span>
-                    {activeCustomCategory.sheets.length} image
-                    {activeCustomCategory.sheets.length === 1 ? '' : 's'}
-                  </span>
+                  <strong>{tCategory(activeCustomCategory.id, activeCustomCategory.label)}</strong>
+                  <span>{tPlural('gallery.imageCount', activeCustomCategory.sheets.length)}</span>
                 </div>
                 <div className="custom-pack-toolbar-actions">
                   {activeCustomCategory.sourceUrl ? (
@@ -1620,7 +1626,9 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                       onClick={handleRefreshRemoteCategory}
                     >
                       <RefreshCw size={14} />
-                      <span>{refreshingPack ? 'Updating...' : 'Refresh'}</span>
+                      <span>
+                        {refreshingPack ? t('gallery.refreshingPack') : t('gallery.refreshPack')}
+                      </span>
                     </button>
                   ) : (
                     <>
@@ -1643,7 +1651,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                         ) : (
                           <Plus size={14} />
                         )}
-                        <span>{packBusy ? 'Importing...' : 'Add Images'}</span>
+                        <span>{packBusy ? t('gallery.importing') : t('gallery.addImages')}</span>
                       </button>
                     </>
                   )}
@@ -1664,7 +1672,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                       }}
                     >
                       <Trash2 size={14} />
-                      <span>Remove</span>
+                      <span>{t('gallery.remove')}</span>
                     </button>
                   )}
                 </div>
@@ -1684,7 +1692,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                   className="gallery-import-cancel-btn"
                   onClick={handleCancelActiveImport}
                 >
-                  Cancel
+                  {t('common.cancel')}
                 </button>
               </div>
               <div className="gallery-import-progress-track">
@@ -1740,11 +1748,11 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
           )}
 
           {isWeb && !betaBannerDismissed && !activeImportProgress && (
-            <div className="gallery-beta-banner" role="region" aria-label="Beta mobile apps">
+            <div className="gallery-beta-banner" role="region" aria-label={t('beta.regionAria')}>
               <div className="gallery-beta-banner-copy">
                 <Smartphone size={16} aria-hidden="true" className="gallery-beta-banner-icon" />
                 <span>
-                  <strong>Try the offline beta app</strong> on iPad, iPhone, and Android.
+                  <strong>{t('gallery.betaBannerLead')}</strong> {t('gallery.betaBannerBody')}
                 </span>
                 {onOpenBeta && (
                   <button
@@ -1752,7 +1760,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                     className="gallery-beta-more-btn"
                     onClick={onOpenBeta}
                   >
-                    Learn more
+                    {t('gallery.betaBannerMore')}
                   </button>
                 )}
               </div>
@@ -1765,8 +1773,8 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                     dismissWebBetaBanner();
                     setBetaBannerDismissed(true);
                   }}
-                  aria-label="Dismiss beta app banner"
-                  title="Dismiss"
+                  aria-label={t('gallery.dismissBanner')}
+                  title={t('gallery.dismissBanner')}
                 >
                   <X size={14} />
                 </button>
@@ -1796,30 +1804,25 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
               {(() => {
                 const activeStageLabel =
                   activeImportProgress?.stage === 'reading'
-                    ? 'Reading file...'
+                    ? t('gallery.readingFile')
                     : activeImportProgress?.stage === 'tracing'
-                      ? 'Tracing outlines...'
+                      ? t('gallery.tracingOutlines')
                       : activeImportProgress?.stage === 'vectorizing'
-                        ? 'Vectorizing paths...'
-                        : 'Preparing image...';
+                        ? t('gallery.vectorizingPaths')
+                        : t('gallery.preparingImage');
 
                 if (totalVirtualSheetItems === 0) {
                   return (
                     <div className="empty-state">
                       <h3>
                         {category === CUSTOM_TEMPLATES_CATEGORY_ID && !searchQuery.trim()
-                          ? 'No saved templates yet'
-                          : 'No matching pages'}
+                          ? t('gallery.myPagesEmptyTitle')
+                          : t('gallery.noSearchMatches', { query: searchQuery.trim() })}
                       </h3>
                       <p>
                         {category === CUSTOM_TEMPLATES_CATEGORY_ID && !searchQuery.trim()
-                          ? 'Use "Import" above or "Save as Template" in the menu to add any page here.'
-                          : (
-                              <>
-                                No coloring pages matched &ldquo;{searchQuery.trim()}&rdquo;
-                                {category !== 'all' ? ' in this category' : ''}.
-                              </>
-                            )}
+                          ? t('gallery.myPagesEmptyBody')
+                          : t('gallery.noSearchMatches', { query: searchQuery.trim() })}
                       </p>
                       <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
                         {category !== 'all' && (
@@ -1829,8 +1832,8 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                             onClick={() => setCategory('all')}
                           >
                             {category === CUSTOM_TEMPLATES_CATEGORY_ID && !searchQuery.trim()
-                              ? 'Browse All Pages'
-                              : 'Search All Pages'}
+                              ? t('gallery.browseAllPages')
+                              : t('gallery.searchAllPages')}
                           </button>
                         )}
                         {searchQuery.trim() && (
@@ -1842,7 +1845,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                               setCategory('all');
                             }}
                           >
-                            Clear Search
+                            {t('gallery.clearFilters')}
                           </button>
                         )}
                       </div>
@@ -1866,12 +1869,12 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                           <div className="blank-sheet-paper" aria-hidden="true">
                             <span className="blank-sheet-corner" />
                             <FilePlus2 size={28} strokeWidth={1.6} />
-                            <span className="blank-sheet-hint">Draw anything</span>
+                            <span className="blank-sheet-hint">{t('gallery.drawAnything')}</span>
                           </div>
-                          <span className="difficulty-tag blank-tag">Free Draw</span>
+                          <span className="difficulty-tag blank-tag">{t('info.freeDraw')}</span>
                         </div>
                         <div className="sheet-card-info">
-                          <span className="sheet-card-name">Blank Page</span>
+                          <span className="sheet-card-name">{t('gallery.blankPage')}</span>
                         </div>
                       </button>,
                     );
@@ -1889,7 +1892,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                             <div className="sheet-card-importing-body">
                               <Loader2 size={24} className="gallery-btn-spin" />
                               <span className="sheet-card-importing-status">
-                                {importIdx === 0 ? activeStageLabel : 'Waiting...'}
+                                {importIdx === 0 ? activeStageLabel : t('gallery.waiting')}
                               </span>
                               {importIdx === 0 && (
                                 <button
@@ -1897,7 +1900,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                                   className="sheet-card-importing-cancel"
                                   onClick={handleCancelActiveImport}
                                 >
-                                  Cancel
+                                  {t('common.cancel')}
                                 </button>
                               )}
                             </div>
@@ -1967,7 +1970,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
               <div className="gallery-saved-meta">
                 {typeof resolvedSavedCount === 'number' && (
                   <span className="gallery-saved-count">
-                    {resolvedSavedCount} {resolvedSavedCount === 1 ? 'drawing' : 'drawings'}
+                    {tPlural('gallery.drawingCount', resolvedSavedCount)}
                   </span>
                 )}
                 {storageLocation ? (
@@ -1979,68 +1982,66 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                     onRefreshStorage={onRefreshStorage}
                   />
                 ) : (
-                  <span className="gallery-saved-note">
-                    Saved on this device. Back up or import your drawings anytime.
-                  </span>
+                  <span className="gallery-saved-note">{t('gallery.savedOnDeviceNote')}</span>
                 )}
               </div>
               <div className="gallery-saved-actions">
                 <div
                   className="saved-layout-toggle saved-sort-toggle"
                   role="radiogroup"
-                  aria-label="Sort drawings by"
+                  aria-label={t('gallery.sortAria')}
                 >
                   <button
                     type="button"
                     role="radio"
                     aria-checked={savedSort === 'opened'}
                     className={`saved-layout-btn ${savedSort === 'opened' ? 'active' : ''}`}
-                    title="Sort by last opened"
+                    title={t('gallery.sortLastOpened')}
                     onClick={() => setSavedSort('opened')}
                   >
                     <Clock size={14} />
-                    <span>Last Opened</span>
+                    <span>{t('gallery.sortLastOpened')}</span>
                   </button>
                   <button
                     type="button"
                     role="radio"
                     aria-checked={savedSort === 'modified'}
                     className={`saved-layout-btn ${savedSort === 'modified' ? 'active' : ''}`}
-                    title="Sort by last modified"
+                    title={t('gallery.sortLastModified')}
                     onClick={() => setSavedSort('modified')}
                   >
                     <Pencil size={14} />
-                    <span>Last Modified</span>
+                    <span>{t('gallery.sortLastModified')}</span>
                   </button>
                 </div>
                 <div
                   className="saved-layout-toggle"
                   role="radiogroup"
-                  aria-label="My Book view"
+                  aria-label={t('gallery.layoutAria')}
                 >
                   <button
                     type="button"
                     role="radio"
                     aria-checked={savedLayout === 'grid'}
                     className={`saved-layout-btn ${savedLayout === 'grid' ? 'active' : ''}`}
-                    title="Grid view"
-                    aria-label="Grid view"
+                    title={t('gallery.layoutGrid')}
+                    aria-label={t('gallery.layoutGrid')}
                     onClick={() => setSavedLayout('grid')}
                   >
                     <LayoutGrid size={14} />
-                    <span>Grid</span>
+                    <span>{t('gallery.layoutGrid')}</span>
                   </button>
                   <button
                     type="button"
                     role="radio"
                     aria-checked={savedLayout === 'collage'}
                     className={`saved-layout-btn ${savedLayout === 'collage' ? 'active' : ''}`}
-                    title="Collage view"
-                    aria-label="Collage view"
+                    title={t('gallery.layoutCollage')}
+                    aria-label={t('gallery.layoutCollage')}
                     onClick={() => setSavedLayout('collage')}
                   >
                     <CollageIcon size={14} />
-                    <span>Collage</span>
+                    <span>{t('gallery.layoutCollage')}</span>
                   </button>
                 </div>
                 <button
@@ -2050,7 +2051,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                   onClick={(e) => onExportArchive(getElementAnchor(e.currentTarget))}
                 >
                   <Download size={16} />
-                  <span>Backup (.zip)</span>
+                  <span>{t('gallery.backupZip')}</span>
                 </button>
               </div>
             </div>
@@ -2058,10 +2059,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
               <div className="gallery-inner storage-banner storage-banner-warn" role="alert">
                 <div className="storage-banner-text">
                   <AlertTriangle size={16} />
-                  <span>
-                    Can&apos;t access <strong>{storageLocation.label}</strong>. Your latest edits
-                    are safe on this device.
-                  </span>
+                  <span>{t('gallery.cantAccessFolder', { label: storageLocation.label })}</span>
                 </div>
                 <div className="storage-banner-actions">
                   {onPickStorageFolder && (
@@ -2071,7 +2069,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                       disabled={storageBusy}
                       onClick={(e) => onPickStorageFolder(getElementAnchor(e.currentTarget))}
                     >
-                      Reconnect Folder...
+                      {t('gallery.reconnectFolder')}
                     </button>
                   )}
                   {storageLocation.isCustom && onResetStorageFolder && (
@@ -2081,7 +2079,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                       disabled={storageBusy}
                       onClick={() => onResetStorageFolder()}
                     >
-                      Use Default Storage
+                      {t('gallery.useDefaultStorage')}
                     </button>
                   )}
                 </div>
@@ -2092,10 +2090,10 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                 <div className="storage-banner-text">
                   <FolderOpen size={16} />
                   <span>
-                    Copy {pendingFolderMigration.previousCount}{' '}
-                    {pendingFolderMigration.previousCount === 1 ? 'drawing' : 'drawings'} from{' '}
-                    <strong>{pendingFolderMigration.previousLabel}</strong> to{' '}
-                    <strong>{pendingFolderMigration.targetLabel}</strong>?
+                    {tPlural('gallery.copyPreviousPrompt', pendingFolderMigration.previousCount, {
+                      previous: pendingFolderMigration.previousLabel,
+                      target: pendingFolderMigration.targetLabel,
+                    })}
                   </span>
                 </div>
                 <div className="storage-banner-actions">
@@ -2106,7 +2104,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                       disabled={storageBusy}
                       onClick={() => onCopyPreviousFolder()}
                     >
-                      {storageBusy ? 'Copying...' : 'Copy Drawings'}
+                      {storageBusy ? t('gallery.copying') : t('gallery.copyDrawings')}
                     </button>
                   )}
                   {onDismissFolderMigration && (
@@ -2116,7 +2114,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                       disabled={storageBusy}
                       onClick={() => onDismissFolderMigration()}
                     >
-                      Keep Separate
+                      {t('gallery.keepSeparate')}
                     </button>
                   )}
                 </div>
@@ -2201,17 +2199,15 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                 )
               ) : savedArtworks.length === 0 ? (
                 <div className="empty-state">
-                  <h3>Your coloring book is empty</h3>
-                  <p>
-                    Start coloring any page and your progress saves automatically on this device.
-                  </p>
+                  <h3>{t('gallery.emptyBookTitle')}</h3>
+                  <p>{t('gallery.emptyBookBody')}</p>
                   <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
                     <button
                       type="button"
                       className="brand-pages-btn"
                       onClick={() => setTab('sheets')}
                     >
-                      Browse Coloring Pages
+                      {t('gallery.browsePages')}
                     </button>
                     <button
                       type="button"
@@ -2220,7 +2216,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                       onClick={onStartBlankPage}
                     >
                       <FilePlus2 size={16} />
-                      <span>Start Blank Page</span>
+                      <span>{t('gallery.startBlankPage')}</span>
                     </button>
                   </div>
                 </div>
@@ -2230,7 +2226,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                   className="saved-collage"
                   style={{ height: savedCollageLayout.totalHeight }}
                   role="list"
-                  aria-label="Saved coloring pages on refrigerator"
+                  aria-label={t('nav.myBook')}
                 >
                   {sortedSavedArtworks.map((item, idx) => {
                     const { artwork, thumbnailDataUrl } = item;
@@ -2243,7 +2239,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                         key={artwork.id}
                         type="button"
                         role="listitem"
-                        aria-label={`Open ${artwork.sheetTitle}`}
+                        aria-label={t('gallery.openItem', { title: artwork.sheetTitle })}
                         className={`collage-page ${isCurrent ? 'collage-page-current' : ''}`}
                         style={
                           {

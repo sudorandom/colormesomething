@@ -2,6 +2,7 @@ import React, { useCallback, useRef } from 'react';
 import { History, Pause, Play, SkipBack, SkipForward } from 'lucide-react';
 import { StrokeTool, type DrawingOperation } from '../gen/coloring/v1/artwork_pb';
 import type { ReplayFilmstripFrame } from '../lib/artworkEngine';
+import { useI18n, type MessageKey } from '../lib/i18n';
 
 interface ReplayTimelineProps {
   step: number;
@@ -17,21 +18,21 @@ interface ReplayTimelineProps {
   onClose: () => void;
 }
 
-function describeStepOp(op: DrawingOperation | undefined): { label: string; color?: string } {
-  if (!op) return { label: 'Start' };
+function describeStepOp(op: DrawingOperation | undefined): { labelKey: MessageKey; color?: string } {
+  if (!op) return { labelKey: 'tools.start' };
   if (op.action.case === 'fill') {
-    return { label: 'Fill', color: op.action.value.color };
+    return { labelKey: 'tools.fill', color: op.action.value.color };
   }
   if (op.action.case === 'stroke') {
     const tool = op.action.value.tool;
     const color = tool === StrokeTool.ERASER ? undefined : op.action.value.color;
-    if (tool === StrokeTool.PENCIL) return { label: 'Pencil', color };
-    if (tool === StrokeTool.PEN) return { label: 'Ink Pen', color };
-    if (tool === StrokeTool.CRAYON) return { label: 'Crayon', color };
-    if (tool === StrokeTool.ERASER) return { label: 'Eraser' };
-    return { label: 'Marker', color };
+    if (tool === StrokeTool.PENCIL) return { labelKey: 'tools.pencil', color };
+    if (tool === StrokeTool.PEN) return { labelKey: 'tools.pen', color };
+    if (tool === StrokeTool.CRAYON) return { labelKey: 'tools.crayon', color };
+    if (tool === StrokeTool.ERASER) return { labelKey: 'tools.eraser' };
+    return { labelKey: 'tools.marker', color };
   }
-  return { label: 'Edit' };
+  return { labelKey: 'tools.edit' };
 }
 
 export const ReplayTimeline: React.FC<ReplayTimelineProps> = ({
@@ -47,6 +48,7 @@ export const ReplayTimeline: React.FC<ReplayTimelineProps> = ({
   onRestoreStep,
   onClose,
 }) => {
+  const { t } = useI18n();
   const trackRef = useRef<HTMLDivElement>(null);
   const scrubbingPointerRef = useRef<number | null>(null);
 
@@ -65,7 +67,8 @@ export const ReplayTimeline: React.FC<ReplayTimelineProps> = ({
 
   const progressPct = total > 0 ? (step / total) * 100 : 0;
   const activeOp = step > 0 ? operations[step - 1] : undefined;
-  const { label: opLabel, color: opColor } = describeStepOp(activeOp);
+  const { labelKey: opLabelKey, color: opColor } = describeStepOp(activeOp);
+  const opLabel = t(opLabelKey);
   const canRestoreHere = step < total;
 
   return (
@@ -73,7 +76,7 @@ export const ReplayTimeline: React.FC<ReplayTimelineProps> = ({
       className="replay-timeline-wrap"
       onPointerDown={(e) => e.stopPropagation()}
       role="region"
-      aria-label="Drawing timeline replay"
+      aria-label={t('replay.regionAria')}
     >
       <div className="replay-timeline-card">
         <div className="replay-timeline-header">
@@ -82,8 +85,14 @@ export const ReplayTimeline: React.FC<ReplayTimelineProps> = ({
               type="button"
               className="replay-play-btn"
               onClick={onTogglePlay}
-              aria-label={playing ? 'Pause replay' : 'Play replay'}
-              title={playing ? 'Pause (Space)' : step >= total ? 'Play from start (Space)' : 'Play (Space)'}
+              aria-label={playing ? t('replay.pause') : t('replay.play')}
+              title={
+                playing
+                  ? t('replay.pauseTitle')
+                  : step >= total
+                    ? t('replay.playFromStartTitle')
+                    : t('replay.playTitle')
+              }
             >
               {playing ? (
                 <Pause size={15} fill="currentColor" />
@@ -97,8 +106,8 @@ export const ReplayTimeline: React.FC<ReplayTimelineProps> = ({
               className="replay-step-btn"
               disabled={step <= 0}
               onClick={() => onSeek(Math.max(0, step - 1))}
-              aria-label="Previous step"
-              title="Previous step (Left Arrow)"
+              aria-label={t('replay.prevStep')}
+              title={t('replay.prevStepTitle')}
             >
               <SkipBack size={14} />
             </button>
@@ -108,8 +117,8 @@ export const ReplayTimeline: React.FC<ReplayTimelineProps> = ({
               className="replay-step-btn"
               disabled={step >= total}
               onClick={() => onSeek(Math.min(total, step + 1))}
-              aria-label="Next step"
-              title="Next step (Right Arrow)"
+              aria-label={t('replay.nextStep')}
+              title={t('replay.nextStepTitle')}
             >
               <SkipForward size={14} />
             </button>
@@ -118,7 +127,7 @@ export const ReplayTimeline: React.FC<ReplayTimelineProps> = ({
               type="button"
               className="replay-speed-btn"
               onClick={onCycleSpeed}
-              title="Playback speed"
+              title={t('replay.playbackSpeed')}
             >
               {speed}x
             </button>
@@ -146,19 +155,19 @@ export const ReplayTimeline: React.FC<ReplayTimelineProps> = ({
                 type="button"
                 className="replay-restore-btn"
                 onClick={() => onRestoreStep(step)}
-                title={`Create a new drawing copy from step ${step}`}
+                title={t('replay.restoreHereTitle', { step })}
               >
                 <History size={14} />
-                <span>Restore Here</span>
+                <span>{t('replay.restoreHere')}</span>
               </button>
             )}
             <button
               type="button"
               className="replay-done-btn"
               onClick={onClose}
-              aria-label="Exit replay"
+              aria-label={t('replay.exitReplay')}
             >
-              Done
+              {t('common.done')}
             </button>
           </div>
         </div>
@@ -169,11 +178,11 @@ export const ReplayTimeline: React.FC<ReplayTimelineProps> = ({
           className="replay-filmstrip-track"
           role="slider"
           tabIndex={0}
-          aria-label="Scrub drawing history"
+          aria-label={t('replay.scrubAria')}
           aria-valuemin={0}
           aria-valuemax={total}
           aria-valuenow={step}
-          aria-valuetext={`Step ${step} of ${total}: ${opLabel}`}
+          aria-valuetext={t('replay.stepValueText', { step, total, label: opLabel })}
           onPointerDown={(e) => {
             if (e.pointerType === 'mouse' && e.button !== 0) return;
             e.preventDefault();

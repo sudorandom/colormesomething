@@ -4,6 +4,7 @@ import {
   IOS_BETA_URL,
   type VisitorMobilePlatform,
 } from '../lib/betaLinks';
+import { useI18n } from '../lib/i18n';
 
 const AppleStoreGlyph: React.FC<{ size?: number }> = ({ size = 24 }) => (
   <svg
@@ -57,6 +58,7 @@ export const BetaStoreBadges: React.FC<BetaStoreBadgesProps> = ({
   highlightPlatform = 'desktop',
   className = '',
 }) => {
+  const { t } = useI18n();
   const glyphSize = size === 'compact' ? 19 : 25;
 
   const iosBadge = (
@@ -68,14 +70,14 @@ export const BetaStoreBadges: React.FC<BetaStoreBadgesProps> = ({
       className={`store-badge-btn store-badge-ios ${size === 'compact' ? 'is-compact' : ''} ${
         highlightPlatform === 'ios' ? 'is-recommended' : ''
       }`}
-      aria-label="Join the iOS and iPadOS beta on Apple TestFlight"
+      aria-label={t('beta.iosBadgeAria')}
     >
       <AppleStoreGlyph size={glyphSize} />
       <span className="store-badge-copy">
-        <span className="store-badge-sub">TestFlight · iOS &amp; iPad</span>
+        <span className="store-badge-sub">{t('beta.iosBadgeSub')}</span>
         <span className="store-badge-title">App Store</span>
       </span>
-      <span className="store-beta-tag">Beta</span>
+      <span className="store-beta-tag">{t('common.beta')}</span>
     </a>
   );
 
@@ -88,14 +90,14 @@ export const BetaStoreBadges: React.FC<BetaStoreBadgesProps> = ({
       className={`store-badge-btn store-badge-android ${size === 'compact' ? 'is-compact' : ''} ${
         highlightPlatform === 'android' ? 'is-recommended' : ''
       }`}
-      aria-label="Join the Android closed beta for Google Play"
+      aria-label={t('beta.androidBadgeAria')}
     >
       <GooglePlayGlyph size={glyphSize - 2} />
       <span className="store-badge-copy">
-        <span className="store-badge-sub">Closed Beta · Android</span>
+        <span className="store-badge-sub">{t('beta.androidBadgeSub')}</span>
         <span className="store-badge-title">Google Play</span>
       </span>
-      <span className="store-beta-tag">Beta</span>
+      <span className="store-beta-tag">{t('common.beta')}</span>
     </a>
   );
 

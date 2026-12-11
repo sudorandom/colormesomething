@@ -1,3 +1,4 @@
+import { translate } from './i18n';
 import type { StrokePointLike } from './strokeRenderer';
 
 export type QuickShapeKind =
@@ -1256,21 +1257,21 @@ export function buildQuickShapeStrokePoints(
 }
 
 export function getQuickShapeLabel(kind: QuickShapeKind, constrained = false): string {
-  if (kind === 'line') return constrained ? 'Line (15°)' : 'Line';
-  if (kind === 'arc') return constrained ? 'Circular Arc' : 'Arc';
-  if (kind === 'circle') return 'Circle';
-  if (kind === 'ellipse') return constrained ? 'Circle' : 'Oval';
-  if (kind === 'square') return 'Square';
-  if (kind === 'rectangle') return constrained ? 'Square' : 'Rectangle';
-  return constrained ? 'Equilateral Triangle' : 'Triangle';
+  if (kind === 'line') return translate(constrained ? 'quickShape.lineConstrained' : 'quickShape.line');
+  if (kind === 'arc') return translate(constrained ? 'quickShape.arcConstrained' : 'quickShape.arc');
+  if (kind === 'circle') return translate('quickShape.circle');
+  if (kind === 'ellipse') return translate(constrained ? 'quickShape.circle' : 'quickShape.oval');
+  if (kind === 'square') return translate('quickShape.square');
+  if (kind === 'rectangle') return translate(constrained ? 'quickShape.square' : 'quickShape.rectangle');
+  return translate(constrained ? 'quickShape.triangleConstrained' : 'quickShape.triangle');
 }
 
 export function getQuickShapeHint(kind: QuickShapeKind, constrained = false): string {
-  if (constrained) return 'Drag to adjust';
-  if (kind === 'ellipse') return 'Tap finger or Shift for Circle';
-  if (kind === 'rectangle') return 'Tap finger or Shift for Square';
-  if (kind === 'triangle') return 'Tap finger or Shift for Equilateral';
-  if (kind === 'line') return 'Tap finger or Shift for 15° snap';
-  if (kind === 'arc') return 'Tap finger or Shift for Circular Arc';
-  return 'Drag to adjust';
+  if (constrained) return translate('quickShape.hintDrag');
+  if (kind === 'ellipse') return translate('quickShape.hintCircle');
+  if (kind === 'rectangle') return translate('quickShape.hintSquare');
+  if (kind === 'triangle') return translate('quickShape.hintEquilateral');
+  if (kind === 'line') return translate('quickShape.hintAngle');
+  if (kind === 'arc') return translate('quickShape.hintCircularArc');
+  return translate('quickShape.hintDrag');
 }

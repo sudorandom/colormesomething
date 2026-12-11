@@ -1,3 +1,4 @@
+import { translate, translatePlural } from './i18n';
 import type { ColoringSheet } from '../types/sheets';
 
 export interface CreditCollectionGroup {
@@ -81,11 +82,11 @@ export function groupSheetCredits(sheets: readonly ColoringSheet[]): CreditColle
       const fanArtCount = list.filter((s) => s.license === 'Fan Art').length;
       const note =
         fanArtCount > 0
-          ? `Original illustrations created for Color Me Something are dedicated to the public domain under CC0-1.0. Includes ${fanArtCount} hand-drawn fan-art ${fanArtCount === 1 ? 'sheet' : 'sheets'} for personal, non-commercial use.`
-          : 'Original illustrations created for Color Me Something are dedicated to the public domain under CC0-1.0.';
+          ? translatePlural('credits.originalsNoteFanArt', fanArtCount)
+          : translate('credits.originalsNote');
       groups.push({
         id,
-        name: 'Color Me Something Originals',
+        name: translate('credits.originalsName'),
         count: list.length,
         authors: ['colormesomething.com'],
         license: 'CC0-1.0',
@@ -97,56 +98,54 @@ export function groupSheetCredits(sheets: readonly ColoringSheet[]): CreditColle
     } else if (id === 'pastelki') {
       groups.push({
         id,
-        name: 'Pastelki Assets',
+        name: translate('credits.pastelkiName'),
         count: list.length,
         authors: ['tobob / Pastelki Assets'],
         license: 'MIT',
         licenseUrl: 'https://github.com/tobob/pastelki-assets/blob/main/LICENSE',
         sourceLabel: 'tobob/pastelki-assets',
         sourceUrl: 'https://github.com/tobob/pastelki-assets',
-        note: 'MIT-licensed vector coloring sheets. The Pastelki name and logo belong to pastelki.club.',
+        note: translate('credits.pastelkiNote'),
       });
     } else if (id === 'open-archive') {
       const sortedSheets = [...list].sort((a, b) => a.title.localeCompare(b.title));
       groups.push({
         id,
-        name: 'Open Coloring Archive',
+        name: translate('credits.openArchiveName'),
         count: list.length,
         authors: collectSortedAuthors(list, true),
         license: 'CC-BY-SA-4.0 / Public Domain',
         licenseUrl: 'https://creativecommons.org/licenses/by-sa/4.0/',
         sourceLabel: 'pavelkukov/coloring-pages',
         sourceUrl: 'https://github.com/pavelkukov/coloring-pages',
-        note: 'Public domain and CC-BY-SA-4.0 vector drawings adapted into coloring sheets.',
+        note: translate('credits.openArchiveNote'),
         expandableSheets: sortedSheets,
       });
     } else if (id === 'pokeapi') {
       groups.push({
         id,
-        name: 'Pokémon Artwork (via PokéAPI)',
+        name: translate('credits.pokeapiName'),
         count: list.length,
         authors: ['Nintendo, Creatures Inc., and GAME FREAK inc.'],
         license: 'Fan / Non-Commercial',
         licenseUrl: 'https://github.com/PokeAPI/sprites',
         sourceLabel: 'PokeAPI/sprites',
         sourceUrl: 'https://github.com/PokeAPI/sprites',
-        copyrightNotice:
-          'Pokémon and Pokémon character names and artwork are trademarks and copyright of Nintendo, Creatures Inc., and GAME FREAK inc. Color Me Something is unofficial and is not affiliated with or endorsed by them.',
-        note: 'Vector sprites sourced via PokéAPI and adapted on-device into line art for personal, non-commercial coloring.',
+        copyrightNotice: translate('credits.pokemonCopyright'),
+        note: translate('credits.pokeapiNote'),
       });
     } else if (id === 'pokemon-tcg') {
       groups.push({
         id,
-        name: 'Pokémon TCG Card Art',
+        name: translate('credits.pokemonTcgName'),
         count: list.length,
         authors: ['Nintendo, Creatures Inc., and GAME FREAK inc.'],
         license: 'Fan / Non-Commercial',
         licenseUrl: 'https://github.com/PokemonTCG/pokemon-tcg-data',
         sourceLabel: 'PokemonTCG/pokemon-tcg-data',
         sourceUrl: 'https://github.com/PokemonTCG/pokemon-tcg-data',
-        copyrightNotice:
-          'Pokémon and Pokémon character names and artwork are trademarks and copyright of Nintendo, Creatures Inc., and GAME FREAK inc. Color Me Something is unofficial and is not affiliated with or endorsed by them.',
-        note: 'Trading card illustrations adapted into line art for personal, non-commercial coloring.',
+        copyrightNotice: translate('credits.pokemonCopyright'),
+        note: translate('credits.pokemonTcgNote'),
       });
     } else {
       const first = list[0];

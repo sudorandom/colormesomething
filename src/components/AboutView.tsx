@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   BookOpen,
   ExternalLink,
+  Globe,
   Heart,
   Palette,
   ShieldCheck,
@@ -15,6 +16,7 @@ import { groupSheetCredits } from '../lib/sheetCredits';
 import { detectVisitorMobilePlatform } from '../lib/betaLinks';
 import { formatAppVersionDisplay } from '../lib/appVersion';
 import { reportAppError } from '../lib/errorReporter';
+import { LOCALE_META, useI18n, type LanguagePreference } from '../lib/i18n';
 import {
   clearAllWebAppData,
   getStaticSitePageUrl,
@@ -39,9 +41,10 @@ export const AboutView: React.FC<AboutViewProps> = ({
   onOpenBeta,
   onClose,
 }) => {
+  const { t, tPlural, locale, preference, setPreference, systemLocale } = useI18n();
   const bodyRef = useRef<HTMLDivElement>(null);
   const creditsSectionRef = useRef<HTMLElement>(null);
-  const creditGroups = useMemo(() => groupSheetCredits(COLORING_SHEETS), []);
+  const creditGroups = useMemo(() => groupSheetCredits(COLORING_SHEETS), [locale]);
   const isWeb = isWebBrowserRuntime();
   const visitorPlatform = detectVisitorMobilePlatform();
   const versionInfo = formatAppVersionDisplay();
@@ -49,6 +52,13 @@ export const AboutView: React.FC<AboutViewProps> = ({
   const [resetAcknowledged, setResetAcknowledged] = useState(false);
   const [clearingData, setClearingData] = useState(false);
   const [resetError, setResetError] = useState<string | null>(null);
+  const systemMeta = LOCALE_META.find((m) => m.code === systemLocale);
+  const selectValue: LanguagePreference =
+    preference === 'system' && locale !== 'pseudo' && locale !== systemLocale
+      ? locale
+      : preference === 'pseudo'
+        ? 'system'
+        : preference;
 
   const handleConfirmClearWebData = async () => {
     if (!resetAcknowledged || clearingData) return;
@@ -60,7 +70,7 @@ export const AboutView: React.FC<AboutViewProps> = ({
       window.location.replace('/');
     } catch (err) {
       reportAppError('Reset data', err);
-      setResetError(err instanceof Error ? err.message : 'Could not clear browser data');
+      setResetError(err instanceof Error ? err.message : t('about.clearFailed'));
       setClearingData(false);
     }
   };
@@ -120,18 +130,18 @@ export const AboutView: React.FC<AboutViewProps> = ({
   }, []);
 
   return (
-    <div className="gallery-view about-view" role="region" aria-label="About Color Me Something">
+    <div className="gallery-view about-view" role="region" aria-label={t('about.regionAria')}>
       <header className="gallery-header">
         <div className="gallery-header-inner">
-          <h1 className="gallery-title">About</h1>
+          <h1 className="gallery-title">{t('about.title')}</h1>
           <div className="gallery-header-right">
             <button
               type="button"
               className="gallery-done-btn"
               onClick={onClose}
-              aria-label="Back to drawing"
+              aria-label={t('gallery.backToDrawing')}
             >
-              Done
+              {t('common.done')}
             </button>
           </div>
         </div>
@@ -140,17 +150,17 @@ export const AboutView: React.FC<AboutViewProps> = ({
       <div ref={bodyRef} className="gallery-body" tabIndex={-1}>
         <div className="gallery-inner about-inner">
           <section className="about-hero">
-            <img src="/icon-192.png" alt="Color Me Something app icon" className="about-hero-icon" />
+            <img src="/icon-192.png" alt={t('common.appName')} className="about-hero-icon" />
             <div className="about-hero-text">
               <div className="about-hero-heading">
-                <h2 className="about-hero-title">Color Me Something</h2>
+                <h2 className="about-hero-title">{t('common.appName')}</h2>
                 {versionInfo.commitUrl ? (
                   <a
                     href={versionInfo.commitUrl}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="about-version-badge"
-                    title={`View commit ${versionInfo.commit} on GitHub`}
+                    title={versionInfo.commit ?? undefined}
                   >
                     <code>{versionInfo.label}</code>
                   </a>
@@ -161,28 +171,50 @@ export const AboutView: React.FC<AboutViewProps> = ({
                 )}
               </div>
               <p className="about-hero-subtitle">
-                {isWeb
-                  ? 'A simple, free coloring and drawing app built for kids and families.'
-                  : 'A simple, free, offline coloring and drawing app built for kids and families.'}
+                {isWeb ? t('about.subtitleWeb') : t('about.subtitleApp')}
               </p>
             </div>
           </section>
 
+          <section className="about-card about-lang-card" aria-label={t('common.language')}>
+            <div className="about-lang-row">
+              <label htmlFor="about-lang-select" className="about-lang-label">
+                <Globe size={16} aria-hidden="true" />
+                <span>{t('common.language')}</span>
+              </label>
+              <select
+                id="about-lang-select"
+                className="about-lang-select"
+                value={selectValue}
+                onChange={(e) => setPreference(e.target.value as LanguagePreference)}
+                aria-label={t('common.language')}
+              >
+                <option value="system">
+                  {t('common.systemLanguage', {
+                    language: systemMeta?.nativeName ?? 'English',
+                  })}
+                </option>
+                {LOCALE_META.map((item) => (
+                  <option key={item.code} value={item.code}>
+                    {item.nativeName}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </section>
+
           {isWeb && (
-            <section className="about-card about-beta-card" aria-label="Download beta apps">
+            <section className="about-card about-beta-card" aria-label={t('about.betaHeading')}>
               <h3 className="about-section-title">
                 <Smartphone size={16} aria-hidden="true" />
-                <span>Try the Offline Beta Apps</span>
+                <span>{t('about.betaHeading')}</span>
               </h3>
-              <p>
-                Works offline in airplane mode with proper Apple Pencil support on iPad, iPhone,
-                and Android. Free, with no ads or accounts.
-              </p>
+              <p>{t('about.betaBody')}</p>
               <BetaStoreBadges size="compact" highlightPlatform={visitorPlatform} />
               {onOpenBeta && (
                 <div className="about-links">
                   <button type="button" className="about-link-pill" onClick={onOpenBeta}>
-                    <span>How to join the beta</span>
+                    <span>{t('about.betaJoinLink')}</span>
                   </button>
                 </div>
               )}
@@ -192,43 +224,29 @@ export const AboutView: React.FC<AboutViewProps> = ({
           <section className="about-card">
             <h3 className="about-section-title">
               <Heart size={16} aria-hidden="true" />
-              <span>Why It Exists</span>
+              <span>{t('about.whyHeading')}</span>
             </h3>
-            <p>
-              I built Color Me Something for my daughter. Most coloring apps on the App Store are
-              buried in ads, subscription popups, account screens, and upsells that interrupt a kid
-              every two minutes.
-            </p>
-            <p>
-              {isWeb
-                ? 'I wanted something quiet and dependable instead. Open a picture or a blank page and start drawing right away. No logins, no ads, and no upsells.'
-                : 'I wanted something quiet and dependable instead. Open the app, pick a picture or a blank page, and start drawing right away. No login, no Wi-Fi required, and nothing phoning home.'}
-            </p>
+            <p>{t('about.whyP1')}</p>
+            <p>{isWeb ? t('about.whyP2Web') : t('about.whyP2App')}</p>
           </section>
 
           <section className="about-card">
             <h3 className="about-section-title">
               <Palette size={16} aria-hidden="true" />
-              <span>What You Can Do</span>
+              <span>{t('about.featuresHeading')}</span>
             </h3>
             <ul className="about-list">
               <li>
-                <strong>Color &amp; Free Draw</strong>: Tap to fill shapes cleanly inside the lines,
-                or sketch with Pencil, Ink Pen, Marker, and Crayon on any coloring sheet or blank
-                page.
+                <strong>{t('about.featureColorTitle')}</strong>: {t('about.featureColorBody')}
               </li>
               <li>
-                <strong>Trace Mode</strong>: Fade any coloring page into a light blue tracing guide
-                to practice hand-eye coordination and learn to draw outlines from scratch.
+                <strong>{t('about.featureTraceTitle')}</strong>: {t('about.featureTraceBody')}
               </li>
               <li>
-                <strong>Editable PNG Saves</strong>: Saved pictures carry their full stroke history
-                inside the PNG file itself, so you can share a drawing or reopen it later and keep
-                going.
+                <strong>{t('about.featurePngTitle')}</strong>: {t('about.featurePngBody')}
               </li>
               <li>
-                <strong>Print &amp; Import</strong>: Print any page straight to paper, or turn your
-                own photos and SVGs into fresh coloring pages on-device.
+                <strong>{t('about.featurePrintTitle')}</strong>: {t('about.featurePrintBody')}
               </li>
             </ul>
           </section>
@@ -236,34 +254,17 @@ export const AboutView: React.FC<AboutViewProps> = ({
           <section className="about-card">
             <h3 className="about-section-title">
               <ShieldCheck size={16} aria-hidden="true" />
-              <span>{isWeb ? 'Private & Local' : 'Private & Offline'}</span>
+              <span>{isWeb ? t('about.privacyHeadingWeb') : t('about.privacyHeadingApp')}</span>
             </h3>
-            <p>
-              {isWeb
-                ? 'Every drawing stays in your own browser. There are no accounts, no ads, and no cloud uploads. The website needs an internet connection to load pages, while the native iOS and Android apps work completely offline in airplane mode.'
-                : 'Every drawing stays on your own device. There are no accounts, no ads, no trackers, and no cloud uploads. You can hand an iPad or phone to a child in airplane mode and everything works offline.'}
-            </p>
+            <p>{isWeb ? t('about.privacyBodyWeb') : t('about.privacyBodyApp')}</p>
           </section>
 
           <section className="about-card">
             <h3 className="about-section-title">
               <Sparkles size={16} aria-hidden="true" />
-              <span>About the Maker</span>
+              <span>{t('about.makerHeading')}</span>
             </h3>
-            <p>
-              Made by <strong>Kevin McDonald</strong>, a software engineer and dad who likes
-              building fast, focused tools for the web and Apple platforms. You can find my other
-              projects, writing, and contact links at{' '}
-              <a
-                href="https://kmcd.dev"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="credit-link"
-              >
-                kmcd.dev
-              </a>
-              .
-            </p>
+            <p>{t('about.makerBody')}</p>
             <div className="about-links">
               <a
                 href="https://kmcd.dev"
@@ -271,13 +272,13 @@ export const AboutView: React.FC<AboutViewProps> = ({
                 rel="noopener noreferrer"
                 className="about-link-pill primary"
               >
-                <span>Visit kmcd.dev</span>
+                <span>{t('about.visitSite')}</span>
                 <ExternalLink size={14} aria-hidden="true" />
               </a>
               {onOpenGuide && (
                 <button type="button" className="about-link-pill" onClick={onOpenGuide}>
                   <BookOpen size={14} aria-hidden="true" />
-                  <span>Visual Guide</span>
+                  <span>{t('about.visualGuide')}</span>
                 </button>
               )}
               <button
@@ -287,7 +288,7 @@ export const AboutView: React.FC<AboutViewProps> = ({
                   creditsSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
                 }
               >
-                <span>Credits &amp; Licenses</span>
+                <span>{t('about.creditsLink')}</span>
               </button>
               <a
                 href={getStaticSitePageUrl('/privacy/')}
@@ -295,7 +296,7 @@ export const AboutView: React.FC<AboutViewProps> = ({
                 rel="noopener noreferrer"
                 className="about-link-pill"
               >
-                <span>Privacy Policy</span>
+                <span>{t('about.privacyPolicy')}</span>
                 <ExternalLink size={13} aria-hidden="true" />
               </a>
               <a
@@ -304,7 +305,7 @@ export const AboutView: React.FC<AboutViewProps> = ({
                 rel="noopener noreferrer"
                 className="about-link-pill"
               >
-                <span>Support &amp; Shortcuts</span>
+                <span>{t('about.supportLink')}</span>
                 <ExternalLink size={13} aria-hidden="true" />
               </a>
               <a
@@ -313,7 +314,7 @@ export const AboutView: React.FC<AboutViewProps> = ({
                 rel="noopener noreferrer"
                 className="about-link-pill"
               >
-                <span>Source on GitHub</span>
+                <span>{t('about.sourceGithub')}</span>
                 <ExternalLink size={13} aria-hidden="true" />
               </a>
             </div>
@@ -327,12 +328,9 @@ export const AboutView: React.FC<AboutViewProps> = ({
           >
             <h3 id="about-credits-heading" className="about-section-title">
               <Sparkles size={16} aria-hidden="true" />
-              <span>Sheet Credits &amp; Licenses</span>
+              <span>{t('about.creditsHeading')}</span>
             </h3>
-            <p>
-              Coloring pages come from the collections below. Individual page details and source
-              links also show up in each sheet&apos;s info panel on the canvas.
-            </p>
+            <p>{t('about.creditsLead')}</p>
             <div className="credits-list about-credits-list">
               {creditGroups.map((group) => (
                 <div key={group.id} className="credit-group-card">
@@ -340,7 +338,7 @@ export const AboutView: React.FC<AboutViewProps> = ({
                     <div className="credit-group-title-wrap">
                       <h4 className="credit-group-title">{group.name}</h4>
                       <span className="credit-group-count">
-                        {group.count} {group.count === 1 ? 'page' : 'pages'}
+                        {tPlural('about.pageCount', group.count)}
                       </span>
                     </div>
                     {group.licenseUrl ? (
@@ -359,7 +357,7 @@ export const AboutView: React.FC<AboutViewProps> = ({
 
                   {group.copyrightNotice && (
                     <p className="credit-group-note">
-                      <strong>Copyright &amp; Trademarks:</strong> {group.copyrightNotice}
+                      <strong>{t('about.copyrightTrademarks')}</strong> {group.copyrightNotice}
                     </p>
                   )}
 
@@ -367,7 +365,7 @@ export const AboutView: React.FC<AboutViewProps> = ({
 
                   <div className="credit-group-meta">
                     <span>
-                      Source:{' '}
+                      {t('about.sourcePrefix')}{' '}
                       {group.sourceUrl ? (
                         <a
                           href={group.sourceUrl}
@@ -385,14 +383,14 @@ export const AboutView: React.FC<AboutViewProps> = ({
 
                   {group.authors.length > 1 && (
                     <p className="credit-group-authors">
-                      <strong>Contributors:</strong> {group.authors.join(', ')}
+                      <strong>{t('about.contributorsPrefix')}</strong> {group.authors.join(', ')}
                     </p>
                   )}
 
                   {group.expandableSheets && group.expandableSheets.length > 0 && (
                     <details className="credit-group-details">
                       <summary>
-                        View individual page attributions ({group.expandableSheets.length})
+                        {t('about.viewAttributions', { count: group.expandableSheets.length })}
                       </summary>
                       <ul className="credit-sublist">
                         {group.expandableSheets.map((sheet) => (
@@ -411,7 +409,10 @@ export const AboutView: React.FC<AboutViewProps> = ({
                             )}
                             <span className="credit-meta">
                               {' '}
-                              by {sheet.author} ({sheet.license})
+                              {t('about.byAuthor', {
+                                author: sheet.author,
+                                license: sheet.license,
+                              })}
                             </span>
                           </li>
                         ))}
@@ -424,16 +425,12 @@ export const AboutView: React.FC<AboutViewProps> = ({
           </section>
 
           {isWeb && (
-            <section className="about-card about-danger-card" aria-label="Browser storage reset">
+            <section className="about-card about-danger-card" aria-label={t('about.storageHeading')}>
               <h3 className="about-section-title">
                 <Trash2 size={16} aria-hidden="true" />
-                <span>Browser Storage</span>
+                <span>{t('about.storageHeading')}</span>
               </h3>
-              <p>
-                Your drawings, custom pages, and tool settings are stored locally in this browser.
-                Clear browser data to reset the app to a fresh state if a saved session ever gets
-                stuck.
-              </p>
+              <p>{t('about.storageBody')}</p>
 
               {!confirmingReset ? (
                 <div className="about-links">
@@ -447,26 +444,19 @@ export const AboutView: React.FC<AboutViewProps> = ({
                     }}
                   >
                     <Trash2 size={14} aria-hidden="true" />
-                    <span>Clear Browser Data...</span>
+                    <span>{t('about.clearBrowserData')}</span>
                   </button>
                 </div>
               ) : (
                 <div className="about-confirm-box" role="alert">
                   <div className="about-confirm-heading">
                     <AlertTriangle size={16} aria-hidden="true" />
-                    <span>Permanently clear all data in this browser?</span>
+                    <span>{t('about.confirmClearHeading')}</span>
                   </div>
                   <p>
-                    This removes{' '}
-                    {savedCount > 0 ? (
-                      <strong>
-                        {savedCount} saved {savedCount === 1 ? 'drawing' : 'drawings'}
-                      </strong>
-                    ) : (
-                      <strong>all saved drawings</strong>
-                    )}
-                    , custom categories, imported pages, and tool preferences on this browser. Export
-                    a backup from My Book first if you want to keep your artwork.
+                    {savedCount > 0
+                      ? tPlural('about.confirmClearBodyCount', savedCount)
+                      : t('about.confirmClearBodyAll')}
                   </p>
                   <label className="about-confirm-check">
                     <input
@@ -475,7 +465,7 @@ export const AboutView: React.FC<AboutViewProps> = ({
                       disabled={clearingData}
                       onChange={(e) => setResetAcknowledged(e.target.checked)}
                     />
-                    <span>I understand this cannot be undone.</span>
+                    <span>{t('about.confirmAcknowledge')}</span>
                   </label>
                   {resetError && <p className="about-confirm-error">{resetError}</p>}
                   <div className="about-links">
@@ -489,7 +479,7 @@ export const AboutView: React.FC<AboutViewProps> = ({
                         setResetError(null);
                       }}
                     >
-                      Cancel
+                      {t('common.cancel')}
                     </button>
                     <button
                       type="button"
@@ -500,7 +490,7 @@ export const AboutView: React.FC<AboutViewProps> = ({
                       }}
                     >
                       <Trash2 size={14} aria-hidden="true" />
-                      <span>{clearingData ? 'Clearing...' : 'Erase All Data & Reload'}</span>
+                      <span>{clearingData ? t('about.clearing') : t('about.eraseAll')}</span>
                     </button>
                   </div>
                 </div>

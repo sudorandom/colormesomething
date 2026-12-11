@@ -1637,8 +1637,8 @@ describe('Color and deterministic RNG helpers', () => {
       expect(counts.get(cat) ?? 0).toBeGreaterThanOrEqual(20);
     }
     if (INCLUDE_POKEMON) {
-      expect(SHEET_CATEGORIES[1].id).toBe('pokemon');
-      expect(SHEET_CATEGORIES[2].id).toBe('shapes');
+      expect(SHEET_CATEGORIES[1].id).toBe('shapes');
+      expect(SHEET_CATEGORIES[SHEET_CATEGORIES.length - 1].id).toBe('pokemon');
       const pikachu = getSheetById('pokemon-dw-25');
       expect(pikachu?.title).toBe('Pikachu');
       expect(pikachu?.svgUrl).toContain('PokeAPI/sprites/master/sprites/pokemon/other/dream-world/25.svg');

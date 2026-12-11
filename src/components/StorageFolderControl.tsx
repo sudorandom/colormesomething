@@ -7,6 +7,7 @@ import {
   RefreshCw,
   RotateCcw,
 } from 'lucide-react';
+import { useI18n } from '../lib/i18n';
 import {
   getElementAnchor,
   type NativeStorageLocation,
@@ -28,6 +29,7 @@ export const StorageFolderControl: React.FC<StorageFolderControlProps> = ({
   onResetStorageFolder,
   onRefreshStorage,
 }) => {
+  const { t } = useI18n();
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
@@ -62,7 +64,7 @@ export const StorageFolderControl: React.FC<StorageFolderControlProps> = ({
         disabled={storageBusy}
         aria-expanded={menuOpen}
         aria-haspopup="menu"
-        title={`Storage folder: ${storageLocation.label}`}
+        title={t('gallery.storageFolderTitle', { label: storageLocation.label })}
         onClick={() => setMenuOpen((open) => !open)}
       >
         {storageLocation.available ? <FolderOpen size={14} /> : <AlertTriangle size={14} />}
@@ -74,8 +76,8 @@ export const StorageFolderControl: React.FC<StorageFolderControlProps> = ({
           type="button"
           className={`storage-refresh-btn${storageBusy ? ' is-spinning' : ''}`}
           disabled={storageBusy}
-          title="Refresh folder"
-          aria-label="Refresh folder"
+          title={t('gallery.refreshFolder')}
+          aria-label={t('gallery.refreshFolder')}
           onClick={() => onRefreshStorage()}
         >
           <RefreshCw size={13} />
@@ -84,7 +86,7 @@ export const StorageFolderControl: React.FC<StorageFolderControlProps> = ({
       {(storageLocation.pendingDownloads ?? 0) > 0 && (
         <span className="storage-sync-note" role="status">
           <CloudDownload size={13} />
-          <span>Downloading {storageLocation.pendingDownloads} from iCloud...</span>
+          <span>{t('gallery.downloadingCloud', { count: storageLocation.pendingDownloads ?? 0 })}</span>
         </span>
       )}
       {menuOpen && (
@@ -93,8 +95,8 @@ export const StorageFolderControl: React.FC<StorageFolderControlProps> = ({
             <div className="storage-folder-menu-title">{storageLocation.label}</div>
             <div className="storage-folder-menu-sub">
               {storageLocation.available
-                ? 'Drawings save here as PNG files you can open or sync anywhere.'
-                : 'This folder is currently unavailable. Edits stay safe on this device.'}
+                ? t('gallery.storageAvailableDesc')
+                : t('gallery.storageUnavailableDesc')}
             </div>
           </div>
           {onPickStorageFolder && (
@@ -112,7 +114,7 @@ export const StorageFolderControl: React.FC<StorageFolderControlProps> = ({
               }}
             >
               <FolderOpen size={15} />
-              <span>Choose Folder...</span>
+              <span>{t('gallery.chooseFolder')}</span>
             </button>
           )}
           {storageLocation.isCustom && onResetStorageFolder && (
@@ -127,7 +129,7 @@ export const StorageFolderControl: React.FC<StorageFolderControlProps> = ({
               }}
             >
               <RotateCcw size={15} />
-              <span>Use Default Storage</span>
+              <span>{t('gallery.useDefaultStorage')}</span>
             </button>
           )}
         </div>

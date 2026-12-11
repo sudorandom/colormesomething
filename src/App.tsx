@@ -21,6 +21,7 @@ import {
 import { AboutView } from './components/AboutView';
 import { BetaInstallView } from './components/BetaInstallView';
 import { isWebBrowserRuntime } from './lib/webDataReset';
+import { translate, translateCategoryLabel, useI18n } from './lib/i18n';
 import { trackActiveSheetUsage } from './lib/analytics';
 import { ColoringCanvas, type ColoringCanvasHandle } from './components/ColoringCanvas';
 import { ColorPickerPopover } from './components/ColorPickerPopover';
@@ -218,6 +219,7 @@ import {
 } from './types/sheets';
 
 export function App() {
+  const { t, tCategory } = useI18n();
   const canvasRef = useRef<ColoringCanvasHandle>(null);
   const initialStartupRef = useRef<InitialStartupState | null>(null);
   if (!initialStartupRef.current) {
@@ -2405,7 +2407,7 @@ export function App() {
         else if (k === 't' && !isBlankPage) {
           const nextTrace = !traceMode;
           switchTraceMode(nextTrace, { keepPopoverOpen: sheetModeOpen });
-          showToast(nextTrace ? 'Trace Mode' : 'Color Mode');
+          showToast(nextTrace ? translate('toasts.traceMode') : translate('toasts.colorMode'));
         }
         else if (k === 'g' && traceMode && !isBlankPage) setGuideVisible((prev) => !prev);
         else if (k === 'i') setEyedropperActive((prev) => !prev);
@@ -2797,7 +2799,7 @@ export function App() {
           }
         }
       }
-      showToast('Removed saved page');
+      showToast(translate('toasts.drawingDeleted'));
     },
     [
       savedArtworks,
@@ -2828,7 +2830,7 @@ export function App() {
       setGuideVisible(true);
       setGuideOpacity((prev) => (prev < 0.08 ? 0.28 : prev));
     }
-    showToast('Page cleared (tap Redo to restore)');
+    showToast(translate('toasts.pageCleared'));
   }, [artwork, traceMode, persistArtwork, showToast]);
 
   const handleDownloadPng = useCallback(
@@ -2996,7 +2998,7 @@ export function App() {
       );
       await saveCustomCategory(updatedCategory);
       setCustomCategories(nextCategories);
-      showToast(`Saved "${title}" to My Pages`);
+      showToast(translate('toasts.savedTemplate'));
     } catch {
       showToast('Could not save drawing as a template');
     } finally {
@@ -3749,7 +3751,7 @@ export function App() {
     if (next) {
       instrumentSound.playToolSelectSound(activeDockTool);
     }
-    showToast(next ? 'Instrument sounds: ON' : 'Instrument sounds: OFF');
+    showToast(next ? translate('toasts.soundsOn') : translate('toasts.soundsOff'));
   }, [soundEnabled, activeDockTool, showToast]);
 
   const currentSheet = resolveSheetById(artwork.sheetId);
@@ -3760,10 +3762,10 @@ export function App() {
   const currentSheetCategoryLabel = useMemo(() => {
     if (!currentSheet) return undefined;
     const builtIn = SHEET_CATEGORIES.find((c) => c.id === currentSheet.category);
-    if (builtIn) return builtIn.label;
+    if (builtIn) return tCategory(builtIn.id, builtIn.label);
     const custom = customCategories.find((c) => c.id === currentSheet.category);
     return custom?.label ?? currentSheet.category;
-  }, [currentSheet, customCategories]);
+  }, [currentSheet, customCategories, tCategory]);
 
   const launchColorFlight = useCallback(
     (hex: string, origin?: { x: number; y: number }, toastMessage?: string) => {
@@ -4053,29 +4055,29 @@ export function App() {
           <div
             className="gallery-tabs notes-nav-tabs"
             role="navigation"
-            aria-label="Pages and My Book"
+            aria-label={`${t('nav.pages')} & ${t('nav.myBook')}`}
           >
             <button
               type="button"
               className="gallery-tab notes-pages-btn"
               onClick={() => openGallery('sheets')}
-              aria-label="Browse coloring pages"
+              aria-label={t('nav.openPages')}
               aria-haspopup="dialog"
               aria-expanded={galleryOpen && galleryView.tab === 'sheets'}
             >
               <BookOpen size={15} />
-              <span>Pages</span>
+              <span>{t('nav.pages')}</span>
             </button>
             <button
               type="button"
               className="gallery-tab"
               onClick={() => openGallery('saved')}
-              aria-label="Open My Book"
+              aria-label={t('nav.openMyBook')}
               aria-haspopup="dialog"
               aria-expanded={galleryOpen && galleryView.tab === 'saved'}
             >
               <FolderHeart size={15} />
-              <span>My Book</span>
+              <span>{t('nav.myBook')}</span>
             </button>
           </div>
 
@@ -4084,9 +4086,9 @@ export function App() {
             className={`notes-circle-btn ${infoPanelOpen ? 'active' : ''}`}
             onPointerDown={(e) => e.stopPropagation()}
             onClick={() => setInfoPanelOpen((prev) => !prev)}
-            aria-label={infoPanelOpen ? 'Hide template info' : 'Show template info'}
+            aria-label={t('nav.templateInfo')}
             aria-expanded={infoPanelOpen}
-            title="Template preview & title"
+            title={t('nav.templateInfo')}
           >
             <Info size={18} strokeWidth={2.1} />
           </button>
@@ -4103,17 +4105,19 @@ export function App() {
                 setMenuOpen(false);
                 setSheetModeOpen((prev) => !prev);
               }}
-              aria-label={traceMode ? 'Sheet mode: Trace' : 'Sheet mode: Color'}
+              aria-label={t('nav.sheetMode', {
+                mode: traceMode ? t('sheetMode.trace') : t('sheetMode.color'),
+              })}
               aria-haspopup="dialog"
               aria-expanded={sheetModeOpen}
-              title={
-                traceMode
-                  ? 'Sheet mode: Trace (T to switch, G to toggle guide)'
-                  : 'Sheet mode: Color (T to switch)'
-              }
+              title={t('nav.sheetMode', {
+                mode: traceMode ? t('sheetMode.trace') : t('sheetMode.color'),
+              })}
             >
               <SheetModeGlyph traceMode={traceMode} size={17} />
-              <span className="notes-sheet-mode-label">{traceMode ? 'Trace' : 'Color'}</span>
+              <span className="notes-sheet-mode-label">
+                {traceMode ? t('sheetMode.trace') : t('sheetMode.color')}
+              </span>
               <ChevronDown
                 size={13}
                 strokeWidth={2.3}
@@ -4132,8 +4136,8 @@ export function App() {
               className="notes-icon-btn"
               disabled={!canUndo}
               onClick={handleUndo}
-              aria-label="Undo"
-              title="Undo (Cmd+Z or 2-finger tap)"
+              aria-label={t('nav.undo')}
+              title={t('nav.undoHint')}
             >
               <Undo2 size={18} strokeWidth={2.1} />
             </button>
@@ -4143,8 +4147,8 @@ export function App() {
               className="notes-icon-btn"
               disabled={!canRedo}
               onClick={handleRedo}
-              aria-label="Redo"
-              title="Redo (Cmd+Shift+Z or 3-finger tap)"
+              aria-label={t('nav.redo')}
+              title={t('nav.redoHint')}
             >
               <Redo2 size={18} strokeWidth={2.1} />
             </button>
@@ -4156,20 +4160,20 @@ export function App() {
               className="notes-beta-pill hide-on-phone"
               onPointerDown={(e) => e.stopPropagation()}
               onClick={openBeta}
-              aria-label="Get the iPad, iPhone, and Android beta app"
-              title="Get the offline iOS, iPadOS & Android beta app"
+              aria-label={t('nav.getAppBeta')}
+              title={t('nav.getAppBeta')}
             >
               <Smartphone size={14} strokeWidth={2.1} aria-hidden="true" />
-              <span>Get App</span>
-              <span className="notes-beta-tag">Beta</span>
+              <span>{t('nav.getApp')}</span>
+              <span className="notes-beta-tag">{t('common.beta')}</span>
             </button>
           )}
 
           <button
             type="button"
             className={`notes-circle-btn hide-on-phone ${exportMenuAnchor ? 'active' : ''}`}
-            aria-label="Share or save image"
-            title="Save or share image (Cmd+S, hold or right-click for formats)"
+            aria-label={t('nav.saveImage')}
+            title={t('nav.saveImageHint')}
             {...bindCanvasExportHold(undefined)}
           >
             <Share size={17} strokeWidth={2} />
@@ -4185,7 +4189,7 @@ export function App() {
               setSheetModeOpen(false);
               setMenuOpen((prev) => !prev);
             }}
-            aria-label="More options"
+            aria-label={t('nav.moreOptions')}
             aria-expanded={menuOpen}
           >
             <MoreHorizontal size={19} strokeWidth={2.2} />
@@ -4222,13 +4226,13 @@ export function App() {
           onUndoGesture={() => {
             if (canUndo) {
               handleUndo();
-              showToast('Undo');
+              showToast(t('toasts.undo'));
             }
           }}
           onRedoGesture={() => {
             if (canRedo) {
               handleRedo();
-              showToast('Redo');
+              showToast(t('toasts.redo'));
             }
           }}
           onPenDetected={() => {
@@ -4507,19 +4511,23 @@ export function App() {
           <div className="file-drop-card">
             {shouldDropCreateTemplate(galleryOpen, galleryView.tab) ? (
               <>
-                <strong>Drop images to create coloring page templates</strong>
+                <strong>{t('canvas.dropTemplateTitle')}</strong>
                 <span>
-                  Saves directly to{' '}
-                  {
-                    resolveEditableTemplateTargetCategory(customCategories, galleryView.category)
-                      .label
-                  }
+                  {t('canvas.dropTemplateSub', {
+                    category: (() => {
+                      const target = resolveEditableTemplateTargetCategory(
+                        customCategories,
+                        galleryView.category,
+                      );
+                      return translateCategoryLabel(target.id, target.label);
+                    })(),
+                  })}
                 </span>
               </>
             ) : (
               <>
-                <strong>Drop PNGs, ZIP backups, or images to open</strong>
-                <span>Drop multiple files to save them all to My Book</span>
+                <strong>{t('canvas.dropCanvasTitle')}</strong>
+                <span>{t('canvas.dropCanvasSub')}</span>
               </>
             )}
           </div>

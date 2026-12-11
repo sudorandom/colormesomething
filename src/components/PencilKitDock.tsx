@@ -11,6 +11,7 @@ import {
   Undo2,
 } from 'lucide-react';
 import { StrokeTool } from '../gen/coloring/v1/artwork_pb';
+import { useI18n, type MessageKey } from '../lib/i18n';
 import {
   penInteraction,
   shouldIgnoreControlTouch,
@@ -487,13 +488,13 @@ const EraserToolSvg: React.FC = () => (
   </svg>
 );
 
-const TOOLS: { id: DockToolId; label: string }[] = [
-  { id: 'fill', label: 'Fill' },
-  { id: 'pencil', label: 'Pencil' },
-  { id: 'pen', label: 'Ink Pen' },
-  { id: 'marker', label: 'Marker' },
-  { id: 'crayon', label: 'Crayon' },
-  { id: 'eraser', label: 'Eraser' },
+const TOOLS: { id: DockToolId; labelKey: MessageKey }[] = [
+  { id: 'fill', labelKey: 'tools.fill' },
+  { id: 'pencil', labelKey: 'tools.pencil' },
+  { id: 'pen', labelKey: 'tools.pen' },
+  { id: 'marker', labelKey: 'tools.marker' },
+  { id: 'crayon', labelKey: 'tools.crayon' },
+  { id: 'eraser', labelKey: 'tools.eraser' },
 ];
 
 export function strokeToolToDockId(tool: StrokeTool): DockToolId {
@@ -525,6 +526,7 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
   onUndo,
   onRedo,
 }) => {
+  const { t } = useI18n();
   const longPressTimerRef = useRef<number | null>(null);
   const longPressPointerIdRef = useRef<number | null>(null);
   const longPressTriggeredRef = useRef(false);
@@ -1114,8 +1116,8 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
             }
             onToggleCollapsed();
           }}
-          aria-label="Show drawing tools (drag to move)"
-          title="Tap to show tools, drag near any edge to move"
+          aria-label={t('tools.showTools')}
+          title={t('tools.showToolsTitle')}
         >
           <span
             className="pk-minimized-dot"
@@ -1140,7 +1142,7 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
         className={`pk-capsule ${isVertical ? 'vertical' : 'horizontal'} ${isDragging ? 'dragging' : ''}`}
         style={pressStyle}
         role="toolbar"
-        aria-label="Drawing tools and colors"
+        aria-label={t('tools.dockAria')}
         aria-orientation={effectiveOrientation}
         onPointerDown={(e) => {
           const target = e.target as HTMLElement | null;
@@ -1155,16 +1157,17 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
         {/* Dedicated drag handle (bubbles to .pk-capsule so capture & move/up share one element) */}
         <div
           className="pk-drag-handle"
-          aria-label="Drag to move palette"
-          title="Drag to move (touch any edge to switch vertical or horizontal)"
+          aria-label={t('tools.dragDockAria')}
+          title={t('tools.dragDockTitle')}
         >
           {isVertical ? <GripHorizontal size={15} /> : <GripVertical size={15} />}
         </div>
 
         {/* Illustrated PencilKit tools (point inward toward the canvas on all 4 edges) */}
-        <div className="pk-tools-group" role="group" aria-label="Tools">
+        <div className="pk-tools-group" role="group" aria-label={t('tools.toolsGroup')}>
           {TOOLS.map((tool) => {
             const isSelected = activeTool === tool.id && !eyedropperActive;
+            const toolLabel = t(tool.labelKey);
             return (
               <button
                 key={tool.id}
@@ -1173,13 +1176,13 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
                 aria-pressed={isSelected}
                 aria-label={
                   isSelected
-                    ? `${tool.label} selected. Tap again or hold for size and opacity`
-                    : `Select ${tool.label} (hold for options)`
+                    ? t('tools.toolSelectedAria', { tool: toolLabel })
+                    : toolLabel
                 }
                 title={
                   isSelected
-                    ? `${tool.label} (tap again or hold for options)`
-                    : `${tool.label} (hold for options)`
+                    ? t('tools.toolSelectedTitle', { tool: toolLabel })
+                    : toolLabel
                 }
                 onPointerDown={(e) => startLongPress(e, () => onOpenToolOptions(tool.id))}
                 onPointerMove={moveLongPress}
@@ -1234,10 +1237,10 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
               type="button"
               className={`pk-wheel-btn ${colorPickerOpen ? 'active' : ''}`}
               onClick={onOpenColorMixer}
-              aria-label={`Colors (current ${color})`}
+              aria-label={t('tools.colorsAria', { color })}
               aria-haspopup="dialog"
               aria-expanded={colorPickerOpen}
-              title={`Colors (${color})`}
+              title={t('tools.colorsTitle', { color })}
             >
               <span className="pk-wheel-ring" aria-hidden="true" />
               <span
@@ -1250,14 +1253,14 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
             <div className="pk-divider pk-tail-divider" aria-hidden="true" />
 
             {/* Undo / Redo on the far right (or bottom in vertical mode) */}
-            <div className="pk-history-group" role="group" aria-label="History">
+            <div className="pk-history-group" role="group" aria-label={t('tools.historyGroup')}>
               <button
                 type="button"
                 className="pk-mini-btn"
                 disabled={!canUndo}
                 onClick={onUndo}
-                aria-label="Undo"
-                title="Undo (Cmd+Z or 2-finger tap)"
+                aria-label={t('nav.undo')}
+                title={t('nav.undoHint')}
               >
                 <Undo2 size={15} strokeWidth={2.1} />
               </button>
@@ -1266,8 +1269,8 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
                 className="pk-mini-btn"
                 disabled={!canRedo}
                 onClick={onRedo}
-                aria-label="Redo"
-                title="Redo (Cmd+Shift+Z or 3-finger tap)"
+                aria-label={t('nav.redo')}
+                title={t('nav.redoHint')}
               >
                 <Redo2 size={15} strokeWidth={2.1} />
               </button>
@@ -1320,8 +1323,8 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
                 }
                 onToggleCollapsed();
               }}
-              aria-label="Minimize tool palette"
-              title="Minimize tool palette"
+              aria-label={t('tools.minimizePalette')}
+              title={t('tools.minimizePalette')}
             >
               {collapseIcon}
             </button>

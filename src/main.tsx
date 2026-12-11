@@ -2,6 +2,7 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { App } from './App';
 import { formatAppError, installGlobalErrorHandlers } from './lib/errorReporter';
+import { I18nProvider } from './lib/i18n';
 import './index.css';
 
 installGlobalErrorHandlers();
@@ -140,7 +141,9 @@ class AppErrorBoundary extends React.Component<
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <AppErrorBoundary>
-      <App />
+      <I18nProvider>
+        <App />
+      </I18nProvider>
     </AppErrorBoundary>
   </React.StrictMode>,
 );

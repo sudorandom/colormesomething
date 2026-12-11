@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef } from 'react';
 import { X } from 'lucide-react';
 import { StrokeTool } from '../gen/coloring/v1/artwork_pb';
 import { hexToRgb } from '../lib/color';
+import { useI18n, type MessageKey } from '../lib/i18n';
 import {
   getStrokePreviewDiameterPx,
   INK_NIB_ANGLE,
@@ -30,12 +31,12 @@ const MAX_MARK_DIAMETER_PX = 54;
 const INK_COS = Math.abs(Math.cos(INK_NIB_ANGLE));
 const INK_SIN = Math.abs(Math.sin(INK_NIB_ANGLE));
 
-const SIZE_MARKS = [
-  { label: 'Extra Fine', value: 0.01 },
-  { label: 'Fine', value: 0.022 },
-  { label: 'Medium', value: 0.038 },
-  { label: 'Bold', value: 0.058 },
-  { label: 'Jumbo', value: 0.082 },
+const SIZE_MARKS: { labelKey: MessageKey; value: number }[] = [
+  { labelKey: 'tools.presetExtraFine', value: 0.01 },
+  { labelKey: 'tools.presetFine', value: 0.022 },
+  { labelKey: 'tools.presetMedium', value: 0.038 },
+  { labelKey: 'tools.presetBold', value: 0.058 },
+  { labelKey: 'tools.presetJumbo', value: 0.082 },
 ];
 
 const DOCK_TO_STROKE_TOOL: Record<Exclude<DockToolId, 'fill'>, StrokeTool> = {
@@ -52,15 +53,6 @@ const OPACITY_MARKS: readonly SliderMark[] = [
   { value: 0.75, label: '75%', tolerance: 0.03 },
   { value: 1, label: '100%', tolerance: 0.03 },
 ];
-
-const TOOL_TITLES: Record<DockToolId, string> = {
-  fill: 'Fill Opacity',
-  pencil: 'Pencil',
-  pen: 'Ink Pen',
-  marker: 'Marker',
-  crayon: 'Crayon',
-  eraser: 'Eraser',
-};
 
 function parseCssColorToRgb(
   color: string,
@@ -275,6 +267,7 @@ export const ToolOptionsPopover: React.FC<ToolOptionsPopoverProps> = ({
   onChangeOpacity,
   onClose,
 }) => {
+  const { t } = useI18n();
   const opacityPct = Math.round(opacity * 100);
   const previewTint = tool === 'eraser' ? '#8E8E93' : color;
 
@@ -300,7 +293,7 @@ export const ToolOptionsPopover: React.FC<ToolOptionsPopoverProps> = ({
 
     const marks: SliderMark[] = SIZE_MARKS.map((preset) => ({
       value: preset.value,
-      label: preset.label,
+      label: t(preset.labelKey),
       tolerance: 0.006,
       render: (active) => (
         <ToolSizePreview
@@ -319,23 +312,25 @@ export const ToolOptionsPopover: React.FC<ToolOptionsPopoverProps> = ({
       sizeMarks: marks,
       sizeMarksHeightPx: Math.max(32, Math.ceil(maxHeight) + 12),
     };
-  }, [tool, previewTint, canvasWidth, canvasScale]);
+  }, [tool, previewTint, canvasWidth, canvasScale, t]);
+
+  const toolTitle = t(`tools.${tool}` as MessageKey);
 
   return (
     <div
       className="ios-popover tool-options-popover"
       role="dialog"
-      aria-label={`${TOOL_TITLES[tool]} options`}
+      aria-label={t('tools.optionsAria', { tool: toolTitle })}
       style={style}
       onPointerDown={(e) => e.stopPropagation()}
     >
       <div className="popover-header">
-        <h2 className="popover-title">{TOOL_TITLES[tool]}</h2>
+        <h2 className="popover-title">{toolTitle}</h2>
         <button
           type="button"
           className="ios-close-circle"
           onClick={onClose}
-          aria-label="Close tool options"
+          aria-label={t('tools.closeOptions')}
         >
           <X size={15} />
         </button>
@@ -345,7 +340,7 @@ export const ToolOptionsPopover: React.FC<ToolOptionsPopoverProps> = ({
       {tool !== 'fill' && (
         <div className="tool-size-section">
           <div className="ios-slider-header">
-            <span className="ios-slider-caption">Size</span>
+            <span className="ios-slider-caption">{t('tools.size')}</span>
             <span className="ios-slider-readout">{Math.round(brushSize * 1000)}</span>
           </div>
           <PointerRangeSlider
@@ -354,7 +349,7 @@ export const ToolOptionsPopover: React.FC<ToolOptionsPopoverProps> = ({
             step={0.002}
             value={brushSize}
             pencilOnly={pencilOnly}
-            ariaLabel="Stroke size"
+            ariaLabel={t('tools.strokeSizeAria')}
             marks={sizeMarks}
             marksVariant="visual"
             marksHeightPx={sizeMarksHeightPx}
@@ -366,7 +361,7 @@ export const ToolOptionsPopover: React.FC<ToolOptionsPopoverProps> = ({
       {/* Unified Opacity Slider with tappable 25 / 50 / 75 / 100% reference points */}
       <div className="tool-opacity-section">
         <div className="ios-slider-header">
-          <span className="ios-slider-caption">Opacity</span>
+          <span className="ios-slider-caption">{t('tools.opacity')}</span>
           <span className="ios-slider-readout">{opacityPct}%</span>
         </div>
         <PointerRangeSlider
@@ -375,7 +370,7 @@ export const ToolOptionsPopover: React.FC<ToolOptionsPopoverProps> = ({
           step={0.05}
           value={opacity}
           pencilOnly={pencilOnly}
-          ariaLabel="Color opacity"
+          ariaLabel={t('tools.colorOpacityAria')}
           variant="opacity"
           fillGradient={`linear-gradient(to right, transparent, ${previewTint})`}
           marks={OPACITY_MARKS}

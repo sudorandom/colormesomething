@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Check, FilePlus2, Pencil, X } from 'lucide-react';
 import type { SavedArtwork } from '../gen/coloring/v1/artwork_pb';
 import { rgbToHex } from '../lib/color';
+import { useI18n } from '../lib/i18n';
 import { MAX_ARTWORK_TITLE_LENGTH, type SavedArtworkListItem } from '../lib/storage';
 import type { ColoringSheet } from '../types/sheets';
 import { CanvasInfoDetails } from './CanvasInfoDetails';
@@ -34,6 +35,7 @@ export const CanvasInfoPanel: React.FC<CanvasInfoPanelProps> = ({
   onToast,
   onClose,
 }) => {
+  const { t } = useI18n();
   const [detailsExpanded, setDetailsExpanded] = useState(false);
   const [titleEditing, setTitleEditing] = useState(false);
   const [titleDraft, setTitleDraft] = useState(artwork.sheetTitle);
@@ -159,7 +161,7 @@ export const CanvasInfoPanel: React.FC<CanvasInfoPanelProps> = ({
     <>
       <aside
         className={`canvas-info-panel ${detailsExpanded ? 'is-expanded' : ''}`}
-        aria-label="Template preview and details"
+        aria-label={t('info.templatePreviewAria')}
         onPointerDown={(e) => e.stopPropagation()}
       >
         <div className="canvas-info-header">
@@ -178,8 +180,8 @@ export const CanvasInfoPanel: React.FC<CanvasInfoPanelProps> = ({
                 className="artwork-title-input"
                 value={titleDraft}
                 maxLength={MAX_ARTWORK_TITLE_LENGTH}
-                aria-label="Drawing title"
-                placeholder={isBlankPage ? 'Blank Page' : sheet?.title || artwork.sheetTitle}
+                aria-label={t('info.drawingTitleAria')}
+                placeholder={isBlankPage ? t('gallery.blankPage') : sheet?.title || artwork.sheetTitle}
                 onChange={(e) => setTitleDraft(e.target.value)}
                 onBlur={() => {
                   setTitleEditing(false);
@@ -197,7 +199,7 @@ export const CanvasInfoPanel: React.FC<CanvasInfoPanelProps> = ({
               <button
                 type="submit"
                 className="artwork-title-save-btn"
-                aria-label="Save title"
+                aria-label={t('common.saveTitle')}
                 onMouseDown={(e) => e.preventDefault()}
               >
                 <Check size={13} strokeWidth={2.4} />
@@ -213,7 +215,7 @@ export const CanvasInfoPanel: React.FC<CanvasInfoPanelProps> = ({
                     setTitleDraft(artwork.sheetTitle);
                     setTitleEditing(true);
                   }}
-                  title={`${artwork.sheetTitle} (click to rename)`}
+                  title={`${artwork.sheetTitle} (${t('common.clickToRename')})`}
                 >
                   <span className="canvas-info-title">{artwork.sheetTitle}</span>
                 </button>
@@ -224,8 +226,8 @@ export const CanvasInfoPanel: React.FC<CanvasInfoPanelProps> = ({
                     setTitleDraft(artwork.sheetTitle);
                     setTitleEditing(true);
                   }}
-                  aria-label="Rename drawing"
-                  title="Rename"
+                  aria-label={t('info.renameDrawing')}
+                  title={t('common.rename')}
                 >
                   <Pencil size={12} strokeWidth={2.2} />
                 </button>
@@ -234,7 +236,7 @@ export const CanvasInfoPanel: React.FC<CanvasInfoPanelProps> = ({
                 type="button"
                 className="ios-close-circle"
                 onClick={onClose}
-                aria-label="Dismiss template info"
+                aria-label={t('info.dismissInfo')}
               >
                 <X size={13} />
               </button>
@@ -292,7 +294,7 @@ export const CanvasInfoPanel: React.FC<CanvasInfoPanelProps> = ({
             if (hex) {
               onPickColor(hex, { x: e.clientX, y: e.clientY });
             } else {
-              onToast('Could not sample color from this remote image');
+              onToast(t('info.remoteSampleFailed'));
             }
           }}
           onPointerCancel={(e) => {
@@ -334,7 +336,7 @@ export const CanvasInfoPanel: React.FC<CanvasInfoPanelProps> = ({
           ) : (
             <div className="canvas-info-blank">
               <FilePlus2 size={24} strokeWidth={1.6} aria-hidden="true" />
-              <span>Blank Page</span>
+              <span>{t('gallery.blankPage')}</span>
             </div>
           )}
         </div>

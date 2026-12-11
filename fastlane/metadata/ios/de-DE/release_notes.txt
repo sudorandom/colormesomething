@@ -1,0 +1,1 @@
+Erste App-Store-Version von Color Me Something mit über 1.000 Ausmalbildern, Abpausen-Modus, Wiedergabe-Zeitleiste, Apple-Pencil-Unterstützung und bearbeitbaren PNGs.

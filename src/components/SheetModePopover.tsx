@@ -1,5 +1,6 @@
 import React, { useId } from 'react';
 import { Check, Eye, EyeOff, X } from 'lucide-react';
+import { useI18n, type MessageKey } from '../lib/i18n';
 import type { ColorLineMode } from '../lib/studioPrefs';
 import { PointerRangeSlider, type SliderMark } from './PointerRangeSlider';
 
@@ -23,13 +24,6 @@ const GUIDE_OPACITY_MARKS: readonly SliderMark[] = [
   { value: 0.25, label: '25%', tolerance: 0.03 },
   { value: 0.5, label: '50%', tolerance: 0.03 },
   { value: 0.75, label: '75%', tolerance: 0.03 },
-];
-
-const GUIDE_STROKE_MARKS: readonly SliderMark[] = [
-  { value: -3, label: 'Thin', tolerance: 0.35 },
-  { value: 0, label: 'Normal', tolerance: 0.35, emphasis: true },
-  { value: 3, label: 'Thick', tolerance: 0.35 },
-  { value: 6, label: 'Bold', tolerance: 0.35 },
 ];
 
 function formatStrokeDelta(delta: number): string {
@@ -208,18 +202,13 @@ const TraceSheetPreview: React.FC<{
 
 const COLOR_LINE_MODE_OPTIONS: readonly {
   mode: ColorLineMode;
-  label: string;
+  labelKey: MessageKey;
+  descKey: MessageKey;
 }[] = [
-  { mode: 'under', label: 'Under' },
-  { mode: 'inside', label: 'Inside' },
-  { mode: 'over', label: 'Over' },
+  { mode: 'under', labelKey: 'sheetMode.under', descKey: 'sheetMode.descUnder' },
+  { mode: 'inside', labelKey: 'sheetMode.inside', descKey: 'sheetMode.descInside' },
+  { mode: 'over', labelKey: 'sheetMode.over', descKey: 'sheetMode.descOver' },
 ];
-
-const COLOR_LINE_MODE_DESCRIPTIONS: Record<ColorLineMode, string> = {
-  inside: 'Clips brush strokes inside the starting shape',
-  under: 'Colors freely behind the black outlines',
-  over: 'Draws paint on top of the black outlines',
-};
 
 /**
  * Miniature visual preview showing how brush strokes interact with black outlines
@@ -281,30 +270,39 @@ export const SheetModePopover: React.FC<SheetModePopoverProps> = ({
   onChangeGuideStrokeDelta,
   onClose,
 }) => {
+  const { t } = useI18n();
   const pct = Math.round(guideOpacity * 100);
+  const strokeMarks: readonly SliderMark[] = [
+    { value: -3, label: t('sheetMode.markThin'), tolerance: 0.35 },
+    { value: 0, label: t('sheetMode.markNormal'), tolerance: 0.35, emphasis: true },
+    { value: 3, label: t('sheetMode.markThick'), tolerance: 0.35 },
+    { value: 6, label: t('sheetMode.markBold'), tolerance: 0.35 },
+  ];
+  const activeLineOption =
+    COLOR_LINE_MODE_OPTIONS.find((opt) => opt.mode === colorLineMode) ?? COLOR_LINE_MODE_OPTIONS[0];
 
   return (
     <div
       className="ios-popover sheet-mode-popover"
       role="dialog"
-      aria-label="Sheet mode and tracing guide"
+      aria-label={t('sheetMode.dialogAria')}
       style={style}
       onPointerDown={(e) => e.stopPropagation()}
     >
       <div className="popover-header">
-        <h2 className="popover-title">Sheet Mode</h2>
+        <h2 className="popover-title">{t('sheetMode.title')}</h2>
         <button
           type="button"
           className="ios-close-circle"
           onClick={onClose}
-          aria-label="Close sheet mode options"
+          aria-label={t('sheetMode.close')}
         >
           <X size={15} />
         </button>
       </div>
 
       {/* Tactile Color vs. Trace visual cards */}
-      <div className="sheet-mode-cards" role="radiogroup" aria-label="Sheet mode">
+      <div className="sheet-mode-cards" role="radiogroup" aria-label={t('sheetMode.radiogroupAria')}>
         <button
           type="button"
           role="radio"
@@ -319,8 +317,8 @@ export const SheetModePopover: React.FC<SheetModePopoverProps> = ({
             </span>
           </div>
           <div className="sheet-mode-card-copy">
-            <span className="sheet-mode-card-title">Color</span>
-            <span className="sheet-mode-card-desc">Fill inside lines</span>
+            <span className="sheet-mode-card-title">{t('sheetMode.color')}</span>
+            <span className="sheet-mode-card-desc">{t('sheetMode.colorDesc')}</span>
           </div>
         </button>
 
@@ -342,8 +340,8 @@ export const SheetModePopover: React.FC<SheetModePopoverProps> = ({
             </span>
           </div>
           <div className="sheet-mode-card-copy">
-            <span className="sheet-mode-card-title">Trace</span>
-            <span className="sheet-mode-card-desc">Draw over guide</span>
+            <span className="sheet-mode-card-title">{t('sheetMode.trace')}</span>
+            <span className="sheet-mode-card-desc">{t('sheetMode.traceDesc')}</span>
           </div>
         </button>
       </div>
@@ -358,14 +356,14 @@ export const SheetModePopover: React.FC<SheetModePopoverProps> = ({
 
           <div className="sheet-line-mode-section">
             <div className="ios-slider-header">
-              <span className="ios-slider-caption">Lines</span>
+              <span className="ios-slider-caption">{t('sheetMode.lines')}</span>
             </div>
             <div
               className="sheet-line-mode-cards"
               role="radiogroup"
-              aria-label="Coloring line behavior"
+              aria-label={t('sheetMode.lineBehaviorAria')}
             >
-              {COLOR_LINE_MODE_OPTIONS.map(({ mode, label }) => {
+              {COLOR_LINE_MODE_OPTIONS.map(({ mode, labelKey }) => {
                 const isSelected = colorLineMode === mode;
                 return (
                   <button
@@ -383,14 +381,14 @@ export const SheetModePopover: React.FC<SheetModePopoverProps> = ({
                         <Check size={10} strokeWidth={3} />
                       </span>
                     </div>
-                    <span className="sheet-line-mode-label">{label}</span>
+                    <span className="sheet-line-mode-label">{t(labelKey)}</span>
                   </button>
                 );
               })}
             </div>
           </div>
 
-          <p className="sheet-guide-footnote">{COLOR_LINE_MODE_DESCRIPTIONS[colorLineMode]}</p>
+          <p className="sheet-guide-footnote">{t(activeLineOption.descKey)}</p>
         </div>
       </div>
 
@@ -412,14 +410,16 @@ export const SheetModePopover: React.FC<SheetModePopoverProps> = ({
             <span className="sheet-guide-toggle-icon" aria-hidden="true">
               {guideVisible ? <Eye size={15} /> : <EyeOff size={15} />}
             </span>
-            <span className="sheet-guide-toggle-label">Blue Guide</span>
+            <span className="sheet-guide-toggle-label">{t('sheetMode.blueGuide')}</span>
             <span className={`menu-switch trace-switch ${guideVisible ? 'on' : ''}`} aria-hidden="true" />
           </button>
 
           <div className={`tool-opacity-section ${!guideVisible ? 'is-muted' : ''}`}>
             <div className="ios-slider-header">
-              <span className="ios-slider-caption">Strength</span>
-              <span className="ios-slider-readout">{guideVisible ? `${pct}%` : 'Off'}</span>
+              <span className="ios-slider-caption">{t('sheetMode.strength')}</span>
+              <span className="ios-slider-readout">
+                {guideVisible ? `${pct}%` : t('common.off')}
+              </span>
             </div>
             <PointerRangeSlider
               min={0.08}
@@ -428,7 +428,7 @@ export const SheetModePopover: React.FC<SheetModePopoverProps> = ({
               value={guideOpacity}
               disabled={!guideVisible || !traceMode}
               pencilOnly={pencilOnly}
-              ariaLabel="Tracing guide opacity"
+              ariaLabel={t('sheetMode.guideOpacityAria')}
               variant="opacity"
               fillGradient="linear-gradient(to right, rgba(37, 99, 235, 0.1), #2563eb)"
               marks={GUIDE_OPACITY_MARKS}
@@ -439,9 +439,9 @@ export const SheetModePopover: React.FC<SheetModePopoverProps> = ({
 
           <div className={`tool-opacity-section ${!guideVisible ? 'is-muted' : ''}`}>
             <div className="ios-slider-header">
-              <span className="ios-slider-caption">Lines</span>
+              <span className="ios-slider-caption">{t('sheetMode.lines')}</span>
               <span className="ios-slider-readout">
-                {guideVisible ? formatStrokeDelta(guideStrokeDelta) : 'Off'}
+                {guideVisible ? formatStrokeDelta(guideStrokeDelta) : t('common.off')}
               </span>
             </div>
             <PointerRangeSlider
@@ -451,14 +451,14 @@ export const SheetModePopover: React.FC<SheetModePopoverProps> = ({
               value={guideStrokeDelta}
               disabled={!guideVisible || !traceMode}
               pencilOnly={pencilOnly}
-              ariaLabel="Tracing guide line thickness"
-              marks={GUIDE_STROKE_MARKS}
+              ariaLabel={t('sheetMode.guideThicknessAria')}
+              marks={strokeMarks}
               accentColor="var(--trace-blue-text)"
               onChange={onChangeGuideStrokeDelta}
             />
           </div>
 
-          <p className="sheet-guide-footnote">Saved images omit the blue guide</p>
+          <p className="sheet-guide-footnote">{t('sheetMode.savedOmitGuide')}</p>
         </div>
       </div>
     </div>

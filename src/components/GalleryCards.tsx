@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Download, Info, Trash2 } from 'lucide-react';
 import type { SavedArtwork } from '../gen/coloring/v1/artwork_pb';
 import { renderArtworkPreviewCanvasAsync } from '../lib/artworkEngine';
+import { useI18n } from '../lib/i18n';
 import { prepareLineArt, resolveLineArtCacheSpec } from '../lib/lineArt';
 import {
   decodeAndCacheSheetThumb,
@@ -178,6 +179,7 @@ export const SheetThumbImg: React.FC<{
   scheduler: ThumbLoadScheduler;
 }> = React.memo(({ src, alt, observeVisibility, scheduler }) => {
   const holderRef = useRef<HTMLDivElement>(null);
+  const { t } = useI18n();
   const initialCached = getCachedSheetThumbSrc(src);
   const [resolvedSrc, setResolvedSrc] = useState<string | null>(() => initialCached);
   const [imgReady, setImgReady] = useState<boolean>(() => Boolean(initialCached));
@@ -265,7 +267,7 @@ export const SheetThumbImg: React.FC<{
       className="sheet-thumb-stage"
     >
       {failed ? (
-        <span className="thumb-error-label">Offline</span>
+        <span className="thumb-error-label">{t('gallery.offline')}</span>
       ) : (
         <>
           {!imgReady && <ThumbPlaceholderGraphic />}
@@ -315,7 +317,9 @@ export const SheetCardItem: React.FC<SheetCardItemProps> = React.memo(
     onInfoHoverStart,
     onInfoHoverEnd,
     onInfoToggle,
-  }) => (
+  }) => {
+    const { t } = useI18n();
+    return (
     <div className="sheet-card-wrap">
       <button
         type="button"
@@ -339,8 +343,8 @@ export const SheetCardItem: React.FC<SheetCardItemProps> = React.memo(
           <button
             type="button"
             className="sheet-card-action-btn sheet-card-delete-btn"
-            aria-label={`Delete ${sheet.title}`}
-            title={`Delete "${sheet.title}"`}
+            aria-label={t('gallery.deleteItem', { title: sheet.title })}
+            title={t('gallery.deleteItem', { title: sheet.title })}
             onClick={() => onDeleteCustomSheet(sheet)}
           >
             <Trash2 size={14} />
@@ -350,8 +354,8 @@ export const SheetCardItem: React.FC<SheetCardItemProps> = React.memo(
           type="button"
           className="sheet-card-action-btn"
           disabled={isDownloading}
-          aria-label={`Download ${sheet.title}`}
-          title={`Download "${sheet.title}" (hold or right-click for line art formats)`}
+          aria-label={t('gallery.downloadItem', { title: sheet.title })}
+          title={t('gallery.downloadHint')}
           {...(bindDownloadHold(sheet) as React.ButtonHTMLAttributes<HTMLButtonElement>)}
         >
           <Download size={13} />
@@ -359,7 +363,7 @@ export const SheetCardItem: React.FC<SheetCardItemProps> = React.memo(
         <button
           type="button"
           className={`sheet-card-action-btn sheet-card-info-btn ${isSheetInfoOpen ? 'active' : ''}`}
-          aria-label={`Details for ${sheet.title}`}
+          aria-label={t('gallery.detailsItem', { title: sheet.title })}
           aria-expanded={isSheetInfoOpen}
           aria-haspopup="dialog"
           onPointerEnter={(e) => {
@@ -379,7 +383,8 @@ export const SheetCardItem: React.FC<SheetCardItemProps> = React.memo(
         </button>
       </div>
     </div>
-  ),
+    );
+  },
 );
 
 /**
@@ -936,6 +941,7 @@ export const SavedGridCardItem: React.FC<SavedGridCardItemProps> = React.memo(
     onInfoToggle,
     onCacheThumbnail,
   }) => {
+    const { t } = useI18n();
     const { artwork, thumbnailDataUrl } = item;
     return (
       <div className="sheet-card-wrap">
@@ -963,8 +969,8 @@ export const SavedGridCardItem: React.FC<SavedGridCardItemProps> = React.memo(
           <button
             type="button"
             className="sheet-card-action-btn sheet-card-delete-btn"
-            aria-label={`Delete saved ${artwork.sheetTitle}`}
-            title={`Delete "${artwork.sheetTitle}"`}
+            aria-label={t('gallery.deleteItem', { title: artwork.sheetTitle })}
+            title={t('gallery.deleteItem', { title: artwork.sheetTitle })}
             onClick={() => onDeleteSavedCard(artwork.id)}
           >
             <Trash2 size={14} />
@@ -973,8 +979,8 @@ export const SavedGridCardItem: React.FC<SavedGridCardItemProps> = React.memo(
             type="button"
             className="sheet-card-action-btn"
             disabled={isDownloading}
-            aria-label={`Download ${artwork.sheetTitle}`}
-            title={`Download "${artwork.sheetTitle}" (hold or right-click for formats)`}
+            aria-label={t('gallery.downloadItem', { title: artwork.sheetTitle })}
+            title={t('gallery.downloadHint')}
             {...(bindDownloadHold(item) as React.ButtonHTMLAttributes<HTMLButtonElement>)}
           >
             <Download size={13} />
@@ -982,7 +988,7 @@ export const SavedGridCardItem: React.FC<SavedGridCardItemProps> = React.memo(
           <button
             type="button"
             className={`sheet-card-action-btn sheet-card-info-btn ${isInfoOpen ? 'active' : ''}`}
-            aria-label={`Details for ${artwork.sheetTitle}`}
+            aria-label={t('gallery.detailsItem', { title: artwork.sheetTitle })}
             aria-expanded={isInfoOpen}
             aria-haspopup="dialog"
             onPointerEnter={(e) => {

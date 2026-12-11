@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Check, ExternalLink, ImagePlus, Loader2, Pencil, X } from 'lucide-react';
 import type { PopoverAnchor } from '../lib/nativeBridge';
 import { readViewportRect } from '../lib/dockLayout';
+import { useI18n } from '../lib/i18n';
 import { computeAnchoredPopoverPosition } from '../lib/popoverPosition';
 import { MAX_ARTWORK_TITLE_LENGTH, normalizeArtworkTitle } from '../lib/storage';
 import type { ColoringSheet } from '../types/sheets';
@@ -79,6 +80,7 @@ export const SheetInfoPopover: React.FC<SheetInfoPopoverProps> = ({
   onPointerEnterPopover,
   onPointerLeavePopover,
 }) => {
+  const { t } = useI18n();
   const popoverRef = useRef<HTMLDivElement>(null);
   const titleInputRef = useRef<HTMLInputElement>(null);
   const [measuredHeight, setMeasuredHeight] = useState(POPOVER_ESTIMATED_HEIGHT);
@@ -177,7 +179,7 @@ export const SheetInfoPopover: React.FC<SheetInfoPopoverProps> = ({
       ref={popoverRef}
       className="ios-popover artwork-info-popover sheet-info-popover"
       role={pinned ? 'dialog' : 'tooltip'}
-      aria-label={`Details for ${sheet.title}`}
+      aria-label={t('info.detailsFor', { title: sheet.title })}
       style={{ left, top, width, transformOrigin }}
       onPointerDown={(e) => e.stopPropagation()}
       onPointerEnter={onPointerEnterPopover}
@@ -199,7 +201,7 @@ export const SheetInfoPopover: React.FC<SheetInfoPopoverProps> = ({
                 className="artwork-title-input"
                 value={draftTitle}
                 maxLength={MAX_ARTWORK_TITLE_LENGTH}
-                aria-label="Page title"
+                aria-label={t('info.pageTitleAria')}
                 placeholder={sheet.title}
                 onChange={(e) => setDraftTitle(e.target.value)}
                 onBlur={commitTitleEdit}
@@ -214,7 +216,7 @@ export const SheetInfoPopover: React.FC<SheetInfoPopoverProps> = ({
               <button
                 type="submit"
                 className="artwork-title-save-btn"
-                aria-label="Save title"
+                aria-label={t('common.saveTitle')}
                 onMouseDown={(e) => e.preventDefault()}
               >
                 <Check size={13} strokeWidth={2.4} />
@@ -228,7 +230,7 @@ export const SheetInfoPopover: React.FC<SheetInfoPopoverProps> = ({
                     type="button"
                     className="artwork-info-title-btn"
                     onClick={startEditingTitle}
-                    title="Click to rename"
+                    title={t('common.clickToRename')}
                   >
                     <h3 className="artwork-info-title">{sheet.title}</h3>
                   </button>
@@ -236,8 +238,8 @@ export const SheetInfoPopover: React.FC<SheetInfoPopoverProps> = ({
                     type="button"
                     className="artwork-title-edit-btn"
                     onClick={startEditingTitle}
-                    aria-label="Rename page"
-                    title="Rename"
+                    aria-label={t('info.renamePage')}
+                    title={t('common.rename')}
                   >
                     <Pencil size={12} strokeWidth={2.2} />
                   </button>
@@ -253,7 +255,7 @@ export const SheetInfoPopover: React.FC<SheetInfoPopoverProps> = ({
             type="button"
             className="ios-close-circle"
             onClick={onClose}
-            aria-label="Close page details"
+            aria-label={t('info.closePageDetails')}
           >
             <X size={14} />
           </button>
@@ -263,7 +265,7 @@ export const SheetInfoPopover: React.FC<SheetInfoPopoverProps> = ({
       <div className="artwork-info-section">
         <div className="artwork-info-row artwork-info-row-align-top">
           <span className="artwork-info-label">
-            {categories.length > 1 ? 'Categories' : 'Category'}
+            {categories.length > 1 ? t('info.categories') : t('info.category')}
           </span>
           <span className="sheet-info-pills">
             {categories.map((cat) => (
@@ -276,7 +278,7 @@ export const SheetInfoPopover: React.FC<SheetInfoPopoverProps> = ({
 
         {sheet.license && (
           <div className="artwork-info-row">
-            <span className="artwork-info-label">License</span>
+            <span className="artwork-info-label">{t('info.license')}</span>
             {licenseUrl ? (
               <a
                 href={licenseUrl.href}
@@ -295,7 +297,7 @@ export const SheetInfoPopover: React.FC<SheetInfoPopoverProps> = ({
 
         {cleanAuthor && (
           <div className="artwork-info-row">
-            <span className="artwork-info-label">Author</span>
+            <span className="artwork-info-label">{t('info.author')}</span>
             <span className="artwork-info-value">{cleanAuthor}</span>
           </div>
         )}
@@ -305,7 +307,7 @@ export const SheetInfoPopover: React.FC<SheetInfoPopoverProps> = ({
         <div className="artwork-info-section">
           {externalSourceUrl && (
             <div className="artwork-info-row artwork-info-row-align-top">
-              <span className="artwork-info-label">Source</span>
+              <span className="artwork-info-label">{t('info.source')}</span>
               <a
                 href={externalSourceUrl.href}
                 target="_blank"
@@ -320,7 +322,7 @@ export const SheetInfoPopover: React.FC<SheetInfoPopoverProps> = ({
           )}
           {originalSourceUrl && (
             <div className="artwork-info-row artwork-info-row-align-top">
-              <span className="artwork-info-label">Original</span>
+              <span className="artwork-info-label">{t('info.original')}</span>
               <a
                 href={originalSourceUrl.href}
                 target="_blank"
@@ -351,7 +353,7 @@ export const SheetInfoPopover: React.FC<SheetInfoPopoverProps> = ({
             ) : (
               <ImagePlus size={14} aria-hidden="true" />
             )}
-            <span>{replacingImage ? 'Updating image...' : 'Replace Image'}</span>
+            <span>{replacingImage ? t('info.updatingImage') : t('info.replaceImage')}</span>
           </button>
         </div>
       )}
