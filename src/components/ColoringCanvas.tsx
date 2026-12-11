@@ -22,6 +22,7 @@ import type { FloodFillResult } from '../lib/floodFill';
 import {
   CanvasEyedropperLoupe,
   CanvasPencilBadge,
+  CanvasQuickShapeBadge,
   CanvasRenderProgressPill,
   CanvasStatusOverlay,
   CanvasToolCursor,
@@ -69,10 +70,15 @@ import {
   createSeededRng,
   INK_DEFAULT_SPEED,
   renderLiveSegmentToScratch,
-  shouldSnapStrokeToLine,
   stabilizeStrokePoint,
   type StrokePointLike,
 } from '../lib/strokeRenderer';
+import {
+  buildQuickShapeStrokePoints,
+  recognizeQuickShape,
+  type QuickShapeKind,
+  type RecognizedQuickShape,
+} from '../lib/quickShape';
 import { isBlankSheetId, type CardCropPreset } from '../types/sheets';
 
 export interface ColoringCanvasHandle {
@@ -111,7 +117,7 @@ interface ColoringCanvasProps {
   controlsOpen?: boolean;
   suspended?: boolean;
   onCommitOperation: (op: DrawingOperation) => void;
-  onPickColor: (hex: string) => void;
+  onPickColor: (hex: string, origin?: { x: number; y: number }) => void;
   onUndoGesture: () => void;
   onRedoGesture: () => void;
   onPenDetected: () => void;
@@ -138,8 +144,13 @@ interface ActiveStrokeState {
   points: StrokePointLike[];
   lastDrawnIndex: number;
   straightAnchorIndex: number | null;
+  quickShape: RecognizedQuickShape | null;
+  quickShapeTarget: { x: number; y: number } | null;
+  quickShapeConstraintLocked: boolean;
+  quickShapeShiftHeldForConstraint: boolean;
+  quickShapeShiftDownAt: number;
+  quickShapeShiftInitialSnap: boolean;
   quickShapeSnapped: boolean;
-  quickShapeDisqualified: boolean;
   pathLengthPx: number;
   needsFullRedraw: boolean;
   clipRegion: FloodFillResult | null;
@@ -161,8 +172,6 @@ interface GesturePoint {
 const MAX_SCALE = 6.0;
 const TOUCH_EYEDROPPER_HOLD_MS = 420;
 const TOUCH_EYEDROPPER_MOVE_TOL_PX = 9;
-const QUICK_SHAPE_HOLD_MS = 440;
-const QUICK_SHAPE_STILL_PX = 5.5;
 
 export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCanvasProps>(
   (
@@ -310,8 +319,14 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
     // Active pointer, rAF stroke batching, & multi-touch gesture refs
     const activeStrokeRef = useRef<ActiveStrokeState | null>(null);
     const strokeRafRef = useRef<number | null>(null);
-    const quickShapeTimerRef = useRef<number | null>(null);
-    const quickShapeStillAnchorRef = useRef<{ x: number; y: number } | null>(null);
+    const quickShapeConstraintTouchesRef = useRef<
+      Map<number, { startX: number; startY: number; startTime: number; isInitialSnap: boolean }>
+    >(new Map());
+    const lastQuickShapeToggleAtRef = useRef(0);
+    const [activeQuickShapeState, setActiveQuickShapeState] = useState<{
+      kind: QuickShapeKind;
+      constrained: boolean;
+    } | null>(null);
     const touchEyedropperTimerRef = useRef<number | null>(null);
     const touchEyedropperPendingRef = useRef<{
       pointerId: number;
@@ -1184,7 +1199,75 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       ],
     );
 
-    // Spacebar drag-pan and Arrow-key panning on desktop
+    const hasActiveTouchConstraint = useCallback(() => {
+      for (const entry of quickShapeConstraintTouchesRef.current.values()) {
+        if (!entry.isInitialSnap) return true;
+      }
+      return false;
+    }, []);
+
+    const refreshActiveQuickShape = useCallback(
+      (targetOverride?: { x: number; y: number } | null) => {
+        const cur = activeStrokeRef.current;
+        const engine = engineRef.current;
+        if (!cur || !cur.quickShape || !engine) return;
+        if (targetOverride !== undefined) {
+          cur.quickShapeTarget = targetOverride;
+        }
+        const constrained =
+          cur.quickShapeShiftHeldForConstraint ||
+          hasActiveTouchConstraint() ||
+          cur.quickShapeConstraintLocked;
+        cur.points = buildQuickShapeStrokePoints(
+          cur.quickShape,
+          engine.lineArt.width,
+          engine.lineArt.height,
+          cur.quickShapeTarget ?? undefined,
+          { constrainPerfect: constrained },
+        );
+        cur.needsFullRedraw = true;
+        setActiveQuickShapeState((prev) =>
+          prev && prev.kind === cur.quickShape!.kind && prev.constrained === constrained
+            ? prev
+            : { kind: cur.quickShape!.kind, constrained },
+        );
+        if (strokeRafRef.current === null) {
+          strokeRafRef.current = requestAnimationFrame(flushPendingStrokePoints);
+        }
+      },
+      [flushPendingStrokePoints, hasActiveTouchConstraint],
+    );
+
+    const trySnapActiveQuickShape = useCallback((): boolean => {
+      const cur = activeStrokeRef.current;
+      const engine = engineRef.current;
+      if (!cur || !engine || cur.quickShape) return false;
+      const recognized = recognizeQuickShape(cur.points, engine.lineArt.width, engine.lineArt.height);
+      if (!recognized) return false;
+      cur.quickShape = recognized;
+      cur.quickShapeTarget = null;
+      cur.quickShapeConstraintLocked = false;
+      cur.quickShapeShiftHeldForConstraint = false;
+      cur.quickShapeSnapped = true;
+      if (recognized.kind === 'line') {
+        cur.straightAnchorIndex = 0;
+      }
+      cur.points = buildQuickShapeStrokePoints(
+        recognized,
+        engine.lineArt.width,
+        engine.lineArt.height,
+        undefined,
+        { constrainPerfect: false },
+      );
+      cur.needsFullRedraw = true;
+      setActiveQuickShapeState({ kind: recognized.kind, constrained: false });
+      if (strokeRafRef.current === null) {
+        strokeRafRef.current = requestAnimationFrame(flushPendingStrokePoints);
+      }
+      return true;
+    }, [flushPendingStrokePoints]);
+
+    // Spacebar drag-pan, Shift QuickShape snap/constraint, and Arrow-key panning on desktop
     useEffect(() => {
       const isTextTarget = (target: EventTarget | null) =>
         target instanceof HTMLInputElement ||
@@ -1219,7 +1302,23 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         }
 
         if (e.key === 'Shift') {
+          const isNewPress = !shiftPressedRef.current;
           shiftPressedRef.current = true;
+          if (isNewPress) {
+            const cur = activeStrokeRef.current;
+            if (cur) {
+              if (cur.quickShape) {
+                cur.quickShapeShiftInitialSnap = false;
+                cur.quickShapeShiftHeldForConstraint = true;
+                cur.quickShapeShiftDownAt = performance.now();
+                refreshActiveQuickShape();
+              } else if (cur.straightAnchorIndex === null && cur.pathLengthPx >= 24) {
+                if (trySnapActiveQuickShape()) {
+                  cur.quickShapeShiftInitialSnap = true;
+                }
+              }
+            }
+          }
         }
         if (e.code === 'Space') {
           if (isInteractiveControl(e.target)) return;
@@ -1247,7 +1346,21 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       };
       const onKeyUp = (e: KeyboardEvent) => {
         if (e.key === 'Shift') {
+          const wasPressed = shiftPressedRef.current;
           shiftPressedRef.current = false;
+          const cur = activeStrokeRef.current;
+          if (wasPressed && cur?.quickShape) {
+            if (cur.quickShapeShiftInitialSnap) {
+              cur.quickShapeShiftInitialSnap = false;
+            } else if (cur.quickShapeShiftHeldForConstraint) {
+              const heldMs = performance.now() - cur.quickShapeShiftDownAt;
+              cur.quickShapeShiftHeldForConstraint = false;
+              if (heldMs < 280) {
+                cur.quickShapeConstraintLocked = !cur.quickShapeConstraintLocked;
+              }
+              refreshActiveQuickShape();
+            }
+          }
         }
         if (e.code === 'Space') {
           setSpacePressed(false);
@@ -1256,6 +1369,12 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       const onWindowBlur = () => {
         shiftPressedRef.current = false;
         setSpacePressed(false);
+        const cur = activeStrokeRef.current;
+        if (cur?.quickShape && (cur.quickShapeShiftHeldForConstraint || cur.quickShapeShiftInitialSnap)) {
+          cur.quickShapeShiftHeldForConstraint = false;
+          cur.quickShapeShiftInitialSnap = false;
+          refreshActiveQuickShape();
+        }
       };
       window.addEventListener('keydown', onKeyDown);
       window.addEventListener('keyup', onKeyUp);
@@ -1265,7 +1384,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         window.removeEventListener('keyup', onKeyUp);
         window.removeEventListener('blur', onWindowBlur);
       };
-    }, [suspended, toggleReplayPlayback, seekReplay]);
+    }, [suspended, toggleReplayPlayback, seekReplay, refreshActiveQuickShape, trySnapActiveQuickShape]);
 
     const refreshStageRect = useCallback(() => {
       const stage = stageRef.current;
@@ -1355,20 +1474,11 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       touchEyedropperPendingRef.current = null;
     }, []);
 
-    const clearQuickShapeTimer = useCallback(() => {
-      if (quickShapeTimerRef.current !== null) {
-        window.clearTimeout(quickShapeTimerRef.current);
-        quickShapeTimerRef.current = null;
-      }
-      quickShapeStillAnchorRef.current = null;
-    }, []);
-
     useEffect(() => {
       return () => {
         clearTouchEyedropperTimer();
-        clearQuickShapeTimer();
       };
-    }, [clearTouchEyedropperTimer, clearQuickShapeTimer]);
+    }, [clearTouchEyedropperTimer]);
 
     const resetTouchGestures = useCallback(() => {
       clearTouchEyedropperTimer();
@@ -1386,7 +1496,8 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
     }, [clearTouchEyedropperTimer]);
 
     const cancelActiveStroke = useCallback(() => {
-      clearQuickShapeTimer();
+      quickShapeConstraintTouchesRef.current.clear();
+      setActiveQuickShapeState(null);
       instrumentSound.endStroke();
       const engine = engineRef.current;
       if (strokeRafRef.current !== null) {
@@ -1403,7 +1514,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           engine.scratchCtx.clearRect(0, 0, engine.lineArt.width, engine.lineArt.height);
         }
       }
-    }, [clearQuickShapeTimer]);
+    }, []);
 
     // Non-passive Safari gesture, touchmove, and trackpad-pinch wheel listeners so iPadOS/iOS Safari
     // never hijacks 2-finger pinch-to-zoom or cancels our touch pointers.
@@ -1754,6 +1865,48 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
 
       if (native.pointerType === 'touch') {
         const now = performance.now();
+        // Explicit second-finger QuickShape snap & constraint (Procreate-style, zero accidental hold snaps):
+        // - 1st tap of a non-palm finger while drawing snaps the stroke into Line/Arc/Circle/Oval/Square/Rectangle/Triangle.
+        // - 2nd tap or hold constrains Oval->Circle, Rectangle->Square, Triangle->Equilateral, Line->15deg, Arc->Circular Arc.
+        const activeQuick = activeStrokeRef.current;
+        if (
+          activeQuick &&
+          activeQuick.pointerId !== native.pointerId &&
+          !isPalmLikeTouch('touch', native.width, native.height, RELAXED_PALM_CONTACT_PX)
+        ) {
+          if (activeQuick.quickShape) {
+            quickShapeConstraintTouchesRef.current.set(native.pointerId, {
+              startX: native.clientX,
+              startY: native.clientY,
+              startTime: now,
+              isInitialSnap: false,
+            });
+            try {
+              e.currentTarget.setPointerCapture(native.pointerId);
+            } catch {
+              // Ignore synthetic capture errors
+            }
+            refreshActiveQuickShape();
+            return;
+          }
+          if (activeQuick.pointerType === 'pen' || activeQuick.pathLengthPx >= 32) {
+            if (trySnapActiveQuickShape()) {
+              quickShapeConstraintTouchesRef.current.set(native.pointerId, {
+                startX: native.clientX,
+                startY: native.clientY,
+                startTime: now,
+                isInitialSnap: true,
+              });
+              try {
+                e.currentTarget.setPointerCapture(native.pointerId);
+              } catch {
+                // Ignore synthetic capture errors
+              }
+              return;
+            }
+          }
+        }
+
         // A primary touch pointerdown means zero other fingers are physically down on iOS/WebKit,
         // so any lingering entries in touchPointersRef are dead ghost pointers from a dropped pointerup.
         if (
@@ -2140,8 +2293,13 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         points: [firstPt],
         lastDrawnIndex: 0,
         straightAnchorIndex: native.shiftKey || shiftPressedRef.current ? 0 : null,
+        quickShape: null,
+        quickShapeTarget: null,
+        quickShapeConstraintLocked: false,
+        quickShapeShiftHeldForConstraint: false,
+        quickShapeShiftDownAt: 0,
+        quickShapeShiftInitialSnap: false,
         quickShapeSnapped: false,
-        quickShapeDisqualified: false,
         pathLengthPx: 0,
         needsFullRedraw: false,
         clipRegion,
@@ -2151,8 +2309,6 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         usesLiveComposite,
         soundStarted: native.pointerType !== 'touch',
       };
-      clearQuickShapeTimer();
-      quickShapeStillAnchorRef.current = { x: native.clientX, y: native.clientY };
       // Defer touch stroke audio until finger drag commits so 2-finger pinches and hold-eyedropper stay silent
       if (native.pointerType !== 'touch') {
         instrumentSound.beginStroke(freehandTool, brushSize, pressure);
@@ -2163,6 +2319,10 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       const native = e.nativeEvent;
       if (native.pointerType !== 'touch') {
         updateBrushCursor(e);
+      }
+
+      if (quickShapeConstraintTouchesRef.current.has(native.pointerId)) {
+        return;
       }
 
       if (native.pointerType === 'touch' && touchPointersRef.current.has(native.pointerId)) {
@@ -2336,17 +2496,65 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         list.length > 1 && list[list.length - 1].timeStamp > list[0].timeStamp;
 
       const shiftHeld = native.shiftKey || shiftPressedRef.current;
-      if (shiftHeld || active.quickShapeSnapped) {
-        if (active.straightAnchorIndex === null) {
-          active.straightAnchorIndex = active.quickShapeSnapped ? 0 : active.points.length - 1;
-        }
-        clearQuickShapeTimer();
+      if (active.quickShape) {
         const ev = list[list.length - 1];
         const coords = clientToCanvas(ev.clientX, ev.clientY);
         if (!coords) return;
 
-        const rawNx = clamp(coords.nx, -0.02, 1.02);
-        const rawNy = clamp(coords.ny, -0.02, 1.02);
+        const rawNx = clamp(coords.nx, -2, 3);
+        const rawNy = clamp(coords.ny, -2, 3);
+        const constrained =
+          active.quickShapeShiftHeldForConstraint ||
+          hasActiveTouchConstraint() ||
+          active.quickShapeConstraintLocked;
+        const nextPoints = buildQuickShapeStrokePoints(
+          active.quickShape,
+          lineArt.width,
+          lineArt.height,
+          { x: rawNx, y: rawNy },
+          { constrainPerfect: constrained },
+        );
+        const prevEnd = active.points[active.points.length - 1];
+        const nextEnd = nextPoints[nextPoints.length - 1];
+        const movePx = Math.hypot(
+          (nextEnd.x - prevEnd.x) * lineArt.width,
+          (nextEnd.y - prevEnd.y) * lineArt.height,
+        );
+        if (movePx < 0.5 && (active.quickShape.kind === 'line' || active.quickShape.kind === 'arc')) {
+          return;
+        }
+
+        active.quickShapeTarget = { x: rawNx, y: rawNy };
+        active.points = nextPoints;
+        setActiveQuickShapeState((prev) =>
+          prev && prev.kind === active.quickShape!.kind && prev.constrained === constrained
+            ? prev
+            : { kind: active.quickShape!.kind, constrained },
+        );
+        const { pressure } = extractPressureAndTilt(ev);
+        const dtMs = clamp(batchNow - active.lastPointTime, 1, 250);
+        active.lastPointTime = batchNow;
+        if (active.soundStarted) {
+          instrumentSound.updateStroke((movePx / Math.max(4, dtMs)) * 1000, pressure, active.size);
+        }
+
+        active.needsFullRedraw = true;
+        if (strokeRafRef.current === null) {
+          strokeRafRef.current = requestAnimationFrame(flushPendingStrokePoints);
+        }
+        return;
+      }
+
+      if (shiftHeld) {
+        if (active.straightAnchorIndex === null) {
+          active.straightAnchorIndex = active.points.length - 1;
+        }
+        const ev = list[list.length - 1];
+        const coords = clientToCanvas(ev.clientX, ev.clientY);
+        if (!coords) return;
+
+        const rawNx = clamp(coords.nx, -2, 3);
+        const rawNy = clamp(coords.ny, -2, 3);
         const anchor = active.points[active.straightAnchorIndex];
         const snapped = computeStraightLineEndpoint(
           anchor,
@@ -2398,8 +2606,8 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         const coords = clientToCanvas(ev.clientX, ev.clientY);
         if (!coords) continue;
 
-        const rawNx = clamp(coords.nx, -0.02, 1.02);
-        const rawNy = clamp(coords.ny, -0.02, 1.02);
+        const rawNx = clamp(coords.nx, -2, 3);
+        const rawNy = clamp(coords.ny, -2, 3);
         const prev = active.points[active.points.length - 1];
         const { pressure, tilt, twist, azimuth } = extractPressureAndTilt(ev);
         active.lastRawPoint = { x: rawNx, y: rawNy, pressure, tilt, dtMs: 0, twist, azimuth };
@@ -2450,80 +2658,6 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         added = true;
       }
 
-      // Hold-at-end QuickShape: if pointer pauses still at the end of a line-like stroke,
-      // snap it cleanly into a straight line and let the user pivot the endpoint until release.
-      // Once a stroke has clearly curved/scribbled, disqualify QuickShape so long strokes do zero timer churn.
-      if (!active.quickShapeDisqualified && active.pathLengthPx > 220) {
-        const startPt = active.points[0];
-        const endPt = active.points[active.points.length - 1];
-        const chordPx = Math.hypot(
-          (endPt.x - startPt.x) * lineArt.width,
-          (endPt.y - startPt.y) * lineArt.height,
-        );
-        if (chordPx / active.pathLengthPx < 0.65) {
-          active.quickShapeDisqualified = true;
-          clearQuickShapeTimer();
-        }
-      }
-
-      if (!active.quickShapeDisqualified) {
-        const stillAnchor = quickShapeStillAnchorRef.current;
-        const movedFromStill =
-          !stillAnchor ||
-          Math.hypot(native.clientX - stillAnchor.x, native.clientY - stillAnchor.y) >
-            QUICK_SHAPE_STILL_PX;
-        if (movedFromStill) {
-          quickShapeStillAnchorRef.current = { x: native.clientX, y: native.clientY };
-          if (quickShapeTimerRef.current !== null) {
-            window.clearTimeout(quickShapeTimerRef.current);
-          }
-          const snapPointerId = active.pointerId;
-          quickShapeTimerRef.current = window.setTimeout(() => {
-            quickShapeTimerRef.current = null;
-            const cur = activeStrokeRef.current;
-            if (
-              !cur ||
-              cur.pointerId !== snapPointerId ||
-              cur.quickShapeSnapped ||
-              cur.quickShapeDisqualified ||
-              cur.straightAnchorIndex !== null
-            ) {
-              return;
-            }
-            if (!shouldSnapStrokeToLine(cur.points, lineArt.width, lineArt.height)) {
-              return;
-            }
-            const startPt = cur.points[0];
-            const endPt = cur.points[cur.points.length - 1];
-            const snappedEnd = computeStraightLineEndpoint(
-              startPt,
-              endPt.x,
-              endPt.y,
-              lineArt.width,
-              lineArt.height,
-            );
-            cur.quickShapeSnapped = true;
-            cur.straightAnchorIndex = 0;
-            cur.points = [
-              startPt,
-              {
-                x: snappedEnd.x,
-                y: snappedEnd.y,
-                pressure: endPt.pressure,
-                tilt: endPt.tilt,
-                dtMs: 0,
-                twist: endPt.twist,
-                azimuth: endPt.azimuth,
-              },
-            ];
-            cur.needsFullRedraw = true;
-            if (strokeRafRef.current === null) {
-              strokeRafRef.current = requestAnimationFrame(flushPendingStrokePoints);
-            }
-          }, QUICK_SHAPE_HOLD_MS);
-        }
-      }
-
       if (added) {
         if (
           !active.soundStarted &&
@@ -2550,6 +2684,38 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
 
     const finishPointer = (e: React.PointerEvent<HTMLDivElement>, cancelled: boolean) => {
       const native = e.nativeEvent;
+
+      if (quickShapeConstraintTouchesRef.current.has(native.pointerId)) {
+        const info = quickShapeConstraintTouchesRef.current.get(native.pointerId)!;
+        quickShapeConstraintTouchesRef.current.delete(native.pointerId);
+        try {
+          if (e.currentTarget.hasPointerCapture(native.pointerId)) {
+            e.currentTarget.releasePointerCapture(native.pointerId);
+          }
+        } catch {
+          // Ignore synthetic capture errors
+        }
+        const activeQuick = activeStrokeRef.current;
+        if (activeQuick?.quickShape && !info.isInitialSnap) {
+          const now = performance.now();
+          const duration = now - info.startTime;
+          const moveDist = Math.hypot(native.clientX - info.startX, native.clientY - info.startY);
+          // Quick single-finger or double-finger tap toggles the Perfect Shape lock on/off
+          // (coalesced by 140ms so a 2-finger tap toggles once instead of twice).
+          // Holding a finger down (>300ms) acts as a temporary constraint while held.
+          if (
+            !cancelled &&
+            duration < 300 &&
+            moveDist < 22 &&
+            now - lastQuickShapeToggleAtRef.current > 140
+          ) {
+            activeQuick.quickShapeConstraintLocked = !activeQuick.quickShapeConstraintLocked;
+            lastQuickShapeToggleAtRef.current = now;
+          }
+          refreshActiveQuickShape();
+        }
+        return;
+      }
 
       if (native.pointerType === 'touch') {
         suppressedTouchIdsRef.current.delete(native.pointerId);
@@ -2638,7 +2804,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         }
         const currentLoupe = loupeRef.current;
         if (!cancelled && currentLoupe) {
-          onPickColor(currentLoupe.hex);
+          onPickColor(currentLoupe.hex, { x: currentLoupe.x, y: currentLoupe.y });
         }
         loupeRef.current = null;
         setLoupe(null);
@@ -2649,7 +2815,8 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       const active = activeStrokeRef.current;
       const engine = engineRef.current;
       if (active && engine && active.pointerId === native.pointerId) {
-        clearQuickShapeTimer();
+        quickShapeConstraintTouchesRef.current.clear();
+        setActiveQuickShapeState(null);
         instrumentSound.endStroke();
         if (strokeRafRef.current !== null) {
           cancelAnimationFrame(strokeRafRef.current);
@@ -2853,6 +3020,14 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
             onCycleSpeed={cycleReplaySpeed}
             onRestoreStep={handleRestoreReplayStep}
             onClose={stopReplay}
+          />
+        )}
+
+        {/* QuickShape snap indicator while holding/adjusting */}
+        {activeQuickShapeState && (
+          <CanvasQuickShapeBadge
+            kind={activeQuickShapeState.kind}
+            constrained={activeQuickShapeState.constrained}
           />
         )}
 

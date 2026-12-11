@@ -1,5 +1,6 @@
 import { StrokeTool, type StrokeOperation } from '../gen/coloring/v1/artwork_pb';
 import { hexToRgb, normalizeHex } from './color';
+import { isStraightLineStroke } from './quickShape';
 
 const MAX_PENCIL_SEGMENT_STEPS = 2048;
 const PENCIL_FLUSH_INTERVAL = 64;
@@ -1328,24 +1329,10 @@ export function shouldSnapStrokeToLine(
   points: readonly Pick<StrokePointLike, 'x' | 'y'>[],
   width: number,
   height: number,
-  minChordPx = 24,
-  minStraightness = 0.78,
+  minChordPx = 32,
+  minStraightness = 0.62,
 ): boolean {
-  if (points.length < 4 || width <= 0 || height <= 0) return false;
-  const first = points[0];
-  const last = points[points.length - 1];
-  const chordPx = Math.hypot((last.x - first.x) * width, (last.y - first.y) * height);
-  if (chordPx < minChordPx) return false;
-
-  let pathPx = 0;
-  for (let i = 1; i < points.length; i++) {
-    pathPx += Math.hypot(
-      (points[i].x - points[i - 1].x) * width,
-      (points[i].y - points[i - 1].y) * height,
-    );
-  }
-  if (pathPx <= 0) return false;
-  return chordPx / pathPx >= minStraightness;
+  return isStraightLineStroke(points, width, height, minChordPx, minStraightness);
 }
 
 /**

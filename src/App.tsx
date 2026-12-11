@@ -24,6 +24,7 @@ import { ColorPickerPopover } from './components/ColorPickerPopover';
 import { AppOverflowMenu } from './components/AppOverflowMenu';
 import { CanvasInfoPanel } from './components/CanvasInfoPanel';
 import { CreditsView } from './components/CreditsView';
+import { EyedropperFlight, type EyedropperFlightEvent } from './components/EyedropperFlight';
 import { GalleryModal, type GalleryTab, type GalleryViewState } from './components/GalleryModal';
 import { PencilKitDock, type DockToolId } from './components/PencilKitDock';
 import { ToolOptionsPopover } from './components/ToolOptionsPopover';
@@ -83,7 +84,7 @@ import {
   type NativePencilAction,
 } from './lib/pencilInteraction';
 import { renderArtworkPreviewCanvasAsync } from './lib/artworkEngine';
-import { normalizeHex } from './lib/color';
+import { buildAutoPaletteSwatches, normalizeHex } from './lib/color';
 import {
   extractFileFromClipboardData,
   extractFilesFromTransferData,
@@ -286,6 +287,9 @@ export function App() {
 
   // Popovers & UI state
   const [eyedropperActive, setEyedropperActive] = useState(false);
+  const [eyedropperFlight, setEyedropperFlight] = useState<EyedropperFlightEvent | null>(null);
+  const eyedropperFlightIdRef = useRef(0);
+  const pendingEyedropperFlightIdRef = useRef<number | null>(null);
   const [colorPickerOpen, setColorPickerOpen] = useState(false);
   const [toolOptionsOpen, setToolOptionsOpen] = useState(false);
   const [sheetModeOpen, setSheetModeOpen] = useState(false);
@@ -2039,7 +2043,7 @@ export function App() {
 
   const pushRecentColor = useCallback((hex: string) => {
     const norm = normalizeHex(hex);
-    setRecentColors((prev) => [norm, ...prev.filter((c) => c !== norm)].slice(0, 10));
+    setRecentColors((prev) => [norm, ...prev.filter((c) => c !== norm)].slice(0, 16));
   }, []);
 
   useEffect(() => {
@@ -2055,6 +2059,7 @@ export function App() {
   const selectColor = useCallback(
     (hex: string, addToRecent = false, swatchIndex?: number | null) => {
       userInteractedRef.current = true;
+      pendingEyedropperFlightIdRef.current = null;
       const norm = normalizeHex(hex);
       setColor(norm);
       setEyedropperActive(false);
@@ -3494,11 +3499,53 @@ export function App() {
     return custom?.label ?? currentSheet.category;
   }, [currentSheet, customCategories]);
 
-  const handleEyedropperPick = useCallback(
-    (hex: string) => {
-      setEyedropperActive(false);
+  const launchColorFlight = useCallback(
+    (hex: string, origin?: { x: number; y: number }, toastMessage?: string) => {
+      if (origin && typeof document !== 'undefined') {
+        const target = document.querySelector<HTMLElement>('.pk-wheel-btn, .pk-collapsed-pill');
+        if (target) {
+          const rect = target.getBoundingClientRect();
+          const toX = rect.left + rect.width * 0.5;
+          const toY = rect.top + rect.height * 0.5;
+          const nextId = eyedropperFlightIdRef.current + 1;
+          eyedropperFlightIdRef.current = nextId;
+          pendingEyedropperFlightIdRef.current = nextId;
+          setEyedropperFlight({
+            id: nextId,
+            hex,
+            fromX: origin.x,
+            fromY: origin.y,
+            toX,
+            toY,
+            toastMessage,
+          });
+          return;
+        }
+      }
       selectColor(hex, true);
-      showToast(`Picked ${hex}`);
+      if (toastMessage) {
+        showToast(toastMessage);
+      }
+    },
+    [selectColor, showToast],
+  );
+
+  const handleEyedropperPick = useCallback(
+    (hex: string, origin?: { x: number; y: number }) => {
+      setEyedropperActive(false);
+      launchColorFlight(hex, origin, `Picked ${hex}`);
+    },
+    [launchColorFlight],
+  );
+
+  const handleEyedropperFlightArrive = useCallback(
+    (flight: EyedropperFlightEvent) => {
+      if (pendingEyedropperFlightIdRef.current !== flight.id) return;
+      pendingEyedropperFlightIdRef.current = null;
+      selectColor(flight.hex, true);
+      if (flight.toastMessage) {
+        showToast(flight.toastMessage);
+      }
     },
     [selectColor, showToast],
   );
@@ -3509,12 +3556,28 @@ export function App() {
     () => extractArtworkUsedColors(artwork),
     [artwork.operations, artwork.cursor],
   );
+  const colorPickerRecentAtBottom = (dockRect?.edge ?? dockAnchor.edge) === 'bottom';
+  const colorPickerHasTwoRecentRows = useMemo(() => {
+    const maxSwatches = colorPickerRecentAtBottom ? 16 : 15;
+    const firstRowCapacity = colorPickerRecentAtBottom ? 8 : 7;
+    return (
+      buildAutoPaletteSwatches(recentColors, activePalette, pictureColors, maxSwatches).length >
+      firstRowCapacity
+    );
+  }, [recentColors, activePalette, pictureColors, colorPickerRecentAtBottom]);
 
   const popoverViewport = readViewportRect();
 
   const makeDockedPopoverStyle = (width: number, height: number): React.CSSProperties | undefined => {
+    const clampedWidth = Math.min(width, Math.max(240, popoverViewport.width - 20));
+    const clampedHeight = Math.min(height, Math.max(240, popoverViewport.height - 108));
     if (popoverAnchorPoint) {
-      const pos = computePopoverStyleForPoint(popoverAnchorPoint, width, height, popoverViewport);
+      const pos = computePopoverStyleForPoint(
+        popoverAnchorPoint,
+        clampedWidth,
+        clampedHeight,
+        popoverViewport,
+      );
       return {
         left: pos.left,
         top: pos.top,
@@ -3524,7 +3587,13 @@ export function App() {
       };
     }
     if (!dockRect) return undefined;
-    const pos = computePopoverStyleForDock(dockRect, dockRect.edge, width, height, popoverViewport);
+    const pos = computePopoverStyleForDock(
+      dockRect,
+      dockRect.edge,
+      clampedWidth,
+      clampedHeight,
+      popoverViewport,
+    );
     return {
       left: pos.left,
       top: pos.top,
@@ -3984,13 +4053,14 @@ export function App() {
           paletteColors={activePalette}
           pictureColors={pictureColors}
           recentColors={recentColors}
+          recentColorsAtBottom={colorPickerRecentAtBottom}
           pencilOnly={pencilOnly}
-          style={makeDockedPopoverStyle(336, 316)}
-          onChange={(hex, commitAndClose) => {
+          style={makeDockedPopoverStyle(424, colorPickerHasTwoRecentRows ? 512 : 462)}
+          onChange={(hex, commitAndClose, origin) => {
             if (commitAndClose) {
               colorChangedInPickerRef.current = false;
-              selectColor(hex, true);
               setColorPickerOpen(false);
+              launchColorFlight(hex, origin);
             } else {
               colorChangedInPickerRef.current = true;
               selectColor(hex, false);
@@ -4153,6 +4223,17 @@ export function App() {
           }
         }}
       />
+
+      {eyedropperFlight && (
+        <EyedropperFlight
+          key={eyedropperFlight.id}
+          flight={eyedropperFlight}
+          onArrive={handleEyedropperFlightArrive}
+          onComplete={(id) =>
+            setEyedropperFlight((curr) => (curr && curr.id === id ? null : curr))
+          }
+        />
+      )}
 
       <div className="print-sheet-stage" aria-hidden="true">
         <img ref={printImgRef} alt={artwork.sheetTitle} />

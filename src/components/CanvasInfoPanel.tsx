@@ -15,7 +15,7 @@ export interface CanvasInfoPanelProps {
   isBlankPage: boolean;
   eyedropperActive: boolean;
   onRenameArtwork: (artworkId: string, rawTitle: string) => void | Promise<void>;
-  onPickColor: (hex: string) => void;
+  onPickColor: (hex: string, origin?: { x: number; y: number }) => void;
   onToast: (message: string) => void;
   onClose: () => void;
 }
@@ -287,7 +287,7 @@ export const CanvasInfoPanel: React.FC<CanvasInfoPanelProps> = ({
             const hex = samplePreviewColor(e.clientX, e.clientY) ?? loupe?.hex ?? null;
             setLoupe(null);
             if (hex) {
-              onPickColor(hex);
+              onPickColor(hex, { x: e.clientX, y: e.clientY });
             } else {
               onToast('Could not sample color from this remote image');
             }

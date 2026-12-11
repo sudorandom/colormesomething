@@ -7,6 +7,7 @@ import {
   INK_NIB_ANGLE,
   INK_NIB_ASPECT,
 } from '../lib/strokeRenderer';
+import { getQuickShapeHint, getQuickShapeLabel, type QuickShapeKind } from '../lib/quickShape';
 
 export interface CanvasRenderProgressState {
   visible: boolean;
@@ -189,6 +190,21 @@ export function CanvasPencilBadge() {
     <div className="pencil-badge active" aria-live="polite">
       <PenTool size={14} />
       <span>Pencil draws · Finger pans</span>
+    </div>
+  );
+}
+
+export function CanvasQuickShapeBadge({
+  kind,
+  constrained = false,
+}: {
+  kind: QuickShapeKind;
+  constrained?: boolean;
+}) {
+  return (
+    <div className="quick-shape-badge" role="status" aria-live="polite">
+      <span>{getQuickShapeLabel(kind, constrained)}</span>
+      <span className="quick-shape-badge-hint">{getQuickShapeHint(kind, constrained)}</span>
     </div>
   );
 }

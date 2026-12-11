@@ -255,6 +255,7 @@ import {
   shouldSnapStrokeToLine,
   stabilizeStrokePoint,
 } from '../strokeRenderer';
+import { buildQuickShapeStrokePoints, recognizeQuickShape } from '../quickShape';
 import {
   BLANK_SHEET,
   BLANK_SHEET_ID,
@@ -7196,5 +7197,357 @@ describe('Broad import formats: PDF, AI, PSD, Procreate, Krita, OpenRaster, HEIC
         stage: 'reading',
       }),
     ).toBe('Reading file (1 of 3)');
+  });
+});
+
+describe('QuickShape recognition and live adjustment', () => {
+  const W = 1000;
+  const H = 1000;
+
+  function samplePolygon(
+    vertices: Array<{ x: number; y: number }>,
+    stepsPerEdge = 16,
+    wobblePx = 0,
+    opts?: { underCloseRatio?: number; overdrawEdges?: number },
+  ) {
+    const pts: Array<{ x: number; y: number; pressure: number }> = [];
+    const n = vertices.length;
+    const totalEdges = n + (opts?.overdrawEdges ?? 0);
+    for (let e = 0; e < totalEdges; e++) {
+      const a = vertices[e % n];
+      const b = vertices[(e + 1) % n];
+      const isLast = e === totalEdges - 1;
+      const limit = isLast && opts?.underCloseRatio ? Math.floor(stepsPerEdge * (1 - opts.underCloseRatio)) : stepsPerEdge;
+      for (let s = 0; s < limit; s++) {
+        const t = s / stepsPerEdge;
+        const idx = pts.length;
+        const jx = wobblePx * Math.sin(idx * 1.7);
+        const jy = wobblePx * Math.cos(idx * 2.3);
+        pts.push({
+          x: (a.x + (b.x - a.x) * t + jx) / W,
+          y: (a.y + (b.y - a.y) * t + jy) / H,
+          pressure: 0.65,
+        });
+      }
+    }
+    if (!opts?.underCloseRatio && !opts?.overdrawEdges) {
+      pts.push({ x: vertices[0].x / W, y: vertices[0].y / H, pressure: 0.65 });
+    }
+    return pts;
+  }
+
+  it('reliably recognizes wobbly, mildly bowed, and jittery straight lines while rejecting curves and L-shapes', () => {
+    // Mildly bowed + hand-jittered freehand line (previously failed strict 0.78 path ratio)
+    const wobblyLine = Array.from({ length: 40 }, (_, i) => {
+      const t = i / 39;
+      const x = 150 + t * 500;
+      const bow = Math.sin(t * Math.PI) * 32; // ~6.4% arc sag
+      const jitter = (i % 2 === 0 ? 1 : -1) * 7; // high-frequency hand tremor
+      return { x: x / W, y: (300 + bow + jitter) / H, pressure: 0.6 };
+    });
+    expect(shouldSnapStrokeToLine(wobblyLine, W, H)).toBe(true);
+    const recognized = recognizeQuickShape(wobblyLine, W, H);
+    expect(recognized?.kind).toBe('line');
+
+    // Live endpoint drag adjustment snaps near-horizontal cleanly
+    const adjusted = buildQuickShapeStrokePoints(recognized!, W, H, { x: 0.85, y: 0.305 });
+    expect(adjusted).toHaveLength(2);
+    expect(adjusted[0].y).toBeCloseTo(adjusted[1].y, 3);
+
+    // Semicircle arc must NOT snap to a straight line (it recognizes as a clean circular arc!)
+    const semicircle = Array.from({ length: 32 }, (_, i) => {
+      const ang = (i / 31) * Math.PI;
+      return { x: (500 + Math.cos(ang) * 180) / W, y: (500 + Math.sin(ang) * 180) / H };
+    });
+    expect(shouldSnapStrokeToLine(semicircle, W, H)).toBe(false);
+    const semiShape = recognizeQuickShape(semicircle, W, H);
+    expect(semiShape?.kind).toBe('arc');
+
+    // S-curve with inflection must NOT snap to a line or arc
+    const sCurve = Array.from({ length: 40 }, (_, i) => {
+      const t = i / 39;
+      return {
+        x: (150 + t * 500) / W,
+        y: (500 + Math.sin(t * Math.PI * 2) * 90) / H,
+      };
+    });
+    expect(shouldSnapStrokeToLine(sCurve, W, H)).toBe(false);
+    expect(recognizeQuickShape(sCurve, W, H)).toBeNull();
+
+    // 90-degree L-shape must NOT snap to a straight line or arc
+    const lShape = [
+      ...Array.from({ length: 16 }, (_, i) => ({ x: 0.2, y: 0.2 + (i / 15) * 0.3 })),
+      ...Array.from({ length: 16 }, (_, i) => ({ x: 0.2 + (i / 15) * 0.3, y: 0.5 })),
+    ];
+    expect(shouldSnapStrokeToLine(lShape, W, H)).toBe(false);
+    expect(recognizeQuickShape(lShape, W, H)).toBeNull();
+  });
+
+  it('recognizes ovals and arcs and applies Procreate Shift/finger perfect-shape constraints', () => {
+    // 1. Wide 2:1 Oval recognizes as 'ellipse', and constrainPerfect turns it into a perfect Circle
+    const ovalPts = Array.from({ length: 56 }, (_, i) => {
+      const a = (i / 55) * Math.PI * 2;
+      const wobble = 4 * Math.sin(a * 3);
+      return {
+        x: (500 + Math.cos(a) * 210 + wobble) / W,
+        y: (480 + Math.sin(a) * 105 + wobble) / H,
+        pressure: 0.7,
+      };
+    });
+    const oval = recognizeQuickShape(ovalPts, W, H);
+    expect(oval?.kind).toBe('ellipse');
+    if (oval?.kind === 'ellipse') {
+      const freePts = buildQuickShapeStrokePoints(oval, W, H);
+      const freeXs = freePts.map((p) => p.x * W);
+      const freeYs = freePts.map((p) => p.y * H);
+      const freeW = Math.max(...freeXs) - Math.min(...freeXs);
+      const freeH = Math.max(...freeYs) - Math.min(...freeYs);
+      expect(freeW / freeH).toBeGreaterThan(1.7);
+
+      const perfectCirclePts = buildQuickShapeStrokePoints(oval, W, H, undefined, {
+        constrainPerfect: true,
+      });
+      const cXs = perfectCirclePts.map((p) => p.x * W);
+      const cYs = perfectCirclePts.map((p) => p.y * H);
+      const cW = Math.max(...cXs) - Math.min(...cXs);
+      const cH = Math.max(...cYs) - Math.min(...cYs);
+      expect(Math.abs(cW - cH)).toBeLessThan(2);
+    }
+
+    // 2. Rectangle with constrainPerfect snaps into a perfect Square
+    const rectPts = samplePolygon(
+      [
+        { x: 180, y: 340 },
+        { x: 640, y: 344 },
+        { x: 638, y: 545 },
+        { x: 182, y: 540 },
+      ],
+      16,
+      5,
+    );
+    const rect = recognizeQuickShape(rectPts, W, H);
+    expect(rect?.kind).toBe('rectangle');
+    const constrainedSquare = buildQuickShapeStrokePoints(rect!, W, H, undefined, {
+      constrainPerfect: true,
+    });
+    expect(constrainedSquare).toHaveLength(5);
+    const sqSideA = Math.hypot(
+      (constrainedSquare[1].x - constrainedSquare[0].x) * W,
+      (constrainedSquare[1].y - constrainedSquare[0].y) * H,
+    );
+    const sqSideB = Math.hypot(
+      (constrainedSquare[2].x - constrainedSquare[1].x) * W,
+      (constrainedSquare[2].y - constrainedSquare[1].y) * H,
+    );
+    expect(Math.abs(sqSideA - sqSideB)).toBeLessThan(1.5);
+
+    // 3. Triangle with constrainPerfect snaps into an Equilateral Triangle
+    const triPts = samplePolygon(
+      [
+        { x: 420, y: 220 },
+        { x: 680, y: 560 },
+        { x: 260, y: 556 },
+      ],
+      18,
+      5,
+    );
+    const tri = recognizeQuickShape(triPts, W, H);
+    expect(tri?.kind).toBe('triangle');
+    const eqPts = buildQuickShapeStrokePoints(tri!, W, H, undefined, { constrainPerfect: true });
+    const e0 = Math.hypot((eqPts[1].x - eqPts[0].x) * W, (eqPts[1].y - eqPts[0].y) * H);
+    const e1 = Math.hypot((eqPts[2].x - eqPts[1].x) * W, (eqPts[2].y - eqPts[1].y) * H);
+    const e2 = Math.hypot((eqPts[3].x - eqPts[2].x) * W, (eqPts[3].y - eqPts[2].y) * H);
+    expect(Math.abs(e0 - e1)).toBeLessThan(2);
+    expect(Math.abs(e1 - e2)).toBeLessThan(2);
+
+    // 4. Line with constrainPerfect snaps to exact 15-degree increments (e.g. ~33 deg -> 30 deg)
+    const linePts = [
+      { x: 0.2, y: 0.2 },
+      { x: 0.45, y: 0.36 },
+    ];
+    const line = recognizeQuickShape(linePts, W, H);
+    expect(line?.kind).toBe('line');
+    const snapped15 = buildQuickShapeStrokePoints(
+      line!,
+      W,
+      H,
+      { x: 0.2 + 0.3 * Math.cos((33 * Math.PI) / 180), y: 0.2 + 0.3 * Math.sin((33 * Math.PI) / 180) },
+      { constrainPerfect: true },
+    );
+    const angleDeg =
+      (Math.atan2((snapped15[1].y - snapped15[0].y) * H, (snapped15[1].x - snapped15[0].x) * W) *
+        180) /
+      Math.PI;
+    expect(angleDeg).toBeCloseTo(30, 1);
+
+    // 5. Open smile arc recognizes as 'arc' and adjusts smoothly when dragging endpoint
+    const smileArc = Array.from({ length: 36 }, (_, i) => {
+      const a = Math.PI * 0.2 + (i / 35) * Math.PI * 0.6;
+      return {
+        x: (500 + Math.cos(a) * 200) / W,
+        y: (350 + Math.sin(a) * 200) / H,
+        pressure: 0.6,
+      };
+    });
+    const arc = recognizeQuickShape(smileArc, W, H);
+    expect(arc?.kind).toBe('arc');
+    const arcPts = buildQuickShapeStrokePoints(arc!, W, H, { x: 0.72, y: 0.5 });
+    expect(arcPts.length).toBeGreaterThan(20);
+
+    // 6. Shapes extending beyond the page edge keep their true geometry (never squished flat onto x=0 or x=1)
+    const edgeCircle = recognizeQuickShape(
+      Array.from({ length: 48 }, (_, i) => {
+        const a = (i / 47) * Math.PI * 2;
+        return { x: (80 + Math.cos(a) * 140) / W, y: (500 + Math.sin(a) * 140) / H, pressure: 0.6 };
+      }),
+      W,
+      H,
+    );
+    expect(edgeCircle?.kind).toBe('circle');
+    const edgePts = buildQuickShapeStrokePoints(edgeCircle!, W, H);
+    const minX = Math.min(...edgePts.map((p) => p.x));
+    expect(minX).toBeLessThan(-0.04);
+  });
+
+  it('recognizes hand-drawn circles (including slight wobble, under-closure, and over-draw) and adjusts radius live', () => {
+    const makeCircle = (opts?: { wobble?: number; rx?: number; ry?: number; endAngle?: number }) => {
+      const rx = opts?.rx ?? 140;
+      const ry = opts?.ry ?? 140;
+      const wobble = opts?.wobble ?? 7;
+      const endAngle = opts?.endAngle ?? Math.PI * 2;
+      return Array.from({ length: 56 }, (_, i) => {
+        const a = (i / 55) * endAngle;
+        const rMod = 1 + (wobble / rx) * Math.sin(a * 3.5);
+        return {
+          x: (500 + Math.cos(a) * rx * rMod) / W,
+          y: (480 + Math.sin(a) * ry * rMod) / H,
+          pressure: 0.7,
+        };
+      });
+    };
+
+    // Standard wobbly circle
+    const c1 = recognizeQuickShape(makeCircle({ wobble: 9 }), W, H);
+    expect(c1?.kind).toBe('circle');
+    if (c1?.kind === 'circle') {
+      expect(c1.radius).toBeGreaterThan(125);
+      expect(c1.radius).toBeLessThan(155);
+      // Zero-jump live radius adjustment outward by +60px
+      const grown = buildQuickShapeStrokePoints(c1, W, H, {
+        x: (c1.center.x + c1.dragRefDist + 60) / W,
+        y: c1.center.y / H,
+      });
+      expect(grown.length).toBeGreaterThan(60);
+      const firstDist = Math.hypot(
+        grown[0].x * W - c1.center.x,
+        grown[0].y * H - c1.center.y,
+      );
+      expect(firstDist).toBeCloseTo(c1.radius + 60, 0);
+    }
+
+    // Slightly under-closed circle (ends 25 deg short)
+    const c2 = recognizeQuickShape(makeCircle({ endAngle: Math.PI * 1.86 }), W, H);
+    expect(c2?.kind).toBe('circle');
+
+    // Over-drawn circle (loops 45 deg past start)
+    const c3 = recognizeQuickShape(makeCircle({ endAngle: Math.PI * 2.25 }), W, H);
+    expect(c3?.kind).toBe('circle');
+  });
+
+  it('recognizes hand-drawn squares, rectangles, and triangles and supports center scale + rotate adjustment', () => {
+    // 1. Hand-drawn upright Square (slightly soft/wobbly)
+    const squarePts = samplePolygon(
+      [
+        { x: 300, y: 300 },
+        { x: 520, y: 308 },
+        { x: 515, y: 518 },
+        { x: 296, y: 512 },
+      ],
+      16,
+      5,
+    );
+    const sq = recognizeQuickShape(squarePts, W, H);
+    expect(sq?.kind).toBe('square');
+    if (sq?.kind === 'square') {
+      const sqOut = buildQuickShapeStrokePoints(sq, W, H);
+      expect(sqOut).toHaveLength(5);
+      // Equal side lengths
+      const sideA = Math.hypot((sqOut[1].x - sqOut[0].x) * W, (sqOut[1].y - sqOut[0].y) * H);
+      const sideB = Math.hypot((sqOut[2].x - sqOut[1].x) * W, (sqOut[2].y - sqOut[1].y) * H);
+      expect(Math.abs(sideA - sideB)).toBeLessThan(1.5);
+    }
+
+    // 2. Hand-drawn wide Rectangle (2.2:1)
+    const rectPts = samplePolygon(
+      [
+        { x: 180, y: 340 },
+        { x: 640, y: 346 },
+        { x: 636, y: 545 },
+        { x: 184, y: 540 },
+      ],
+      16,
+      6,
+    );
+    const rect = recognizeQuickShape(rectPts, W, H);
+    expect(rect?.kind).toBe('rectangle');
+    if (rect?.kind === 'rectangle') {
+      // Scale up by 1.5x along drag direction without tilting
+      const scaled = buildQuickShapeStrokePoints(rect, W, H, {
+        x: (rect.center.x + Math.cos(rect.dragRefAngle) * rect.dragRefDist * 1.5) / W,
+        y: (rect.center.y + Math.sin(rect.dragRefAngle) * rect.dragRefDist * 1.5) / H,
+      });
+      const basePts = buildQuickShapeStrokePoints(rect, W, H);
+      const baseW = Math.hypot((basePts[1].x - basePts[0].x) * W, (basePts[1].y - basePts[0].y) * H);
+      const scaledW = Math.hypot((scaled[1].x - scaled[0].x) * W, (scaled[1].y - scaled[0].y) * H);
+      expect(scaledW / baseW).toBeCloseTo(1.5, 1);
+    }
+
+    // 3. Hand-drawn Triangle (equilateral + right triangle)
+    const triPts = samplePolygon(
+      [
+        { x: 500, y: 220 },
+        { x: 690, y: 560 },
+        { x: 310, y: 552 },
+      ],
+      18,
+      6,
+    );
+    const tri = recognizeQuickShape(triPts, W, H);
+    expect(tri?.kind).toBe('triangle');
+    if (tri?.kind === 'triangle') {
+      const triOut = buildQuickShapeStrokePoints(tri, W, H);
+      expect(triOut).toHaveLength(4);
+      // Base edge within ±6° of horizontal is leveled cleanly
+      const minEdgeDy = Math.min(
+        Math.abs(triOut[0].y - triOut[1].y) * H,
+        Math.abs(triOut[1].y - triOut[2].y) * H,
+        Math.abs(triOut[2].y - triOut[0].y) * H,
+      );
+      expect(minEdgeDy).toBeLessThan(2);
+    }
+
+    const rightTriPts = samplePolygon(
+      [
+        { x: 250, y: 260 },
+        { x: 254, y: 580 },
+        { x: 560, y: 575 },
+      ],
+      18,
+      5,
+    );
+    expect(recognizeQuickShape(rightTriPts, W, H)?.kind).toBe('triangle');
+
+    // 4. Tilted 35° Square still recognized cleanly as Square
+    const angle = (35 * Math.PI) / 180;
+    const cos = Math.cos(angle);
+    const sin = Math.sin(angle);
+    const tiltedVerts = [
+      { x: -110, y: -110 },
+      { x: 110, y: -110 },
+      { x: 110, y: 110 },
+      { x: -110, y: 110 },
+    ].map((v) => ({ x: 500 + v.x * cos - v.y * sin, y: 500 + v.x * sin + v.y * cos }));
+    const tiltedSquare = recognizeQuickShape(samplePolygon(tiltedVerts, 16, 4), W, H);
+    expect(tiltedSquare?.kind).toBe('square');
   });
 });

@@ -2,11 +2,14 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Blend, Check, Disc, Grid3x3, Pipette, SlidersHorizontal, X } from 'lucide-react';
 import {
   buildAutoPaletteSwatches,
+  clamp,
   COLOR_PICKER_GRID,
   discToSv,
   getHarmoniesForColor,
+  hexToHsl,
   hexToHsv,
   hexToRgb,
+  hslToHex,
   hsvToHex,
   hueToRingPoint,
   isLightColor,
@@ -32,9 +35,10 @@ interface ColorPickerPopoverProps {
   paletteColors: readonly string[];
   pictureColors: readonly string[];
   recentColors: readonly string[];
+  recentColorsAtBottom?: boolean;
   pencilOnly?: boolean;
   style?: React.CSSProperties;
-  onChange: (hex: string, commitAndClose?: boolean) => void;
+  onChange: (hex: string, commitAndClose?: boolean, origin?: { x: number; y: number }) => void;
   onStartEyedropper: () => void;
   onClose: () => void;
 }
@@ -42,12 +46,28 @@ interface ColorPickerPopoverProps {
 const HUE_GRADIENT =
   'linear-gradient(to right, #ff0000 0%, #ffff00 17%, #00ff00 33%, #00ffff 50%, #0000ff 67%, #ff00ff 83%, #ff0000 100%)';
 
-const DISC_SIZE_PX = 208;
-const DISC_CENTER = DISC_SIZE_PX / 2; // 104
-const RING_MID_RADIUS = 93; // outer ring 82..104 (22px thick)
-const INNER_DISC_RADIUS = 75; // inner circular shade disc (150px diameter, 7px breathing gap)
+const DISC_SIZE_PX = 280;
+const DISC_CENTER = DISC_SIZE_PX / 2; // 140
+const RING_MID_RADIUS = 126; // outer ring 112..140 (28px thick)
+const INNER_DISC_RADIUS = 104; // inner circular shade disc (208px diameter, 8px breathing gap)
 const INNER_CANVAS_SIZE = INNER_DISC_RADIUS * 2;
 const RING_HIT_THRESHOLD = INNER_DISC_RADIUS + 4;
+
+const GRID_SOURCE_COLS = 10;
+const GRID_SOURCE_ROWS = 7;
+
+// Rotate the 10-col x 7-row color grid into 7 columns x 10 rows:
+// Column 0 is the neutral ramp (white -> black); columns 1..6 step from light tint to deep shade
+// across each of the 10 hue rows.
+const ROTATED_COLOR_PICKER_GRID: readonly string[] = (() => {
+  const rotated: string[] = [];
+  for (let row = 0; row < GRID_SOURCE_COLS; row++) {
+    for (let col = 0; col < GRID_SOURCE_ROWS; col++) {
+      rotated.push(COLOR_PICKER_GRID[col * GRID_SOURCE_COLS + row]);
+    }
+  }
+  return rotated;
+})();
 
 function getContrastingTextColor(hex: string): string {
   const { r, g, b } = hexToRgb(hex);
@@ -127,6 +147,7 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
   paletteColors,
   pictureColors,
   recentColors,
+  recentColorsAtBottom = false,
   pencilOnly = false,
   style,
   onChange,
@@ -205,10 +226,10 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
     ctx.putImageData(img, 0, 0);
   }, [hsv.h, pickerMode]);
 
-  const applyColor = (hex: string, commitAndClose = false) => {
+  const applyColor = (hex: string, commitAndClose = false, origin?: { x: number; y: number }) => {
     const norm = normalizeHex(hex);
     setHexDraft(norm);
-    onChange(norm, commitAndClose);
+    onChange(norm, commitAndClose, origin);
   };
 
   const applyHsv = (next: { h: number; s: number; v: number }) => {
@@ -250,47 +271,212 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
   const discThumbX = DISC_CENTER + discThumbNorm.u * INNER_DISC_RADIUS;
   const discThumbY = DISC_CENTER + discThumbNorm.v * INNER_DISC_RADIUS;
 
+  const maxRecentSwatches = recentColorsAtBottom ? 16 : 15;
   const autoSwatches = useMemo(
-    () => buildAutoPaletteSwatches(recentColors, paletteColors, pictureColors, 12),
-    [recentColors, paletteColors, pictureColors],
+    () => buildAutoPaletteSwatches(recentColors, paletteColors, pictureColors, maxRecentSwatches),
+    [recentColors, paletteColors, pictureColors, maxRecentSwatches],
   );
 
+  // Build 4 full harmony columns x 8 rows (rotated from the previous 8-col x 4-row layout):
+  // Col 0: Current color harmonies | Col 1: Page/palette complements
+  // Col 2: Soft tints of those harmonies | Col 3: Deep shades of those harmonies
   const suggestedGrid = useMemo((): ColorSuggestion[] => {
     const combinedSources =
       pictureColors.length > 0 ? [...pictureColors, ...paletteColors] : paletteColors;
     const baseExclude = [...pictureColors, ...paletteColors];
 
-    const row1 = suggestComplementaryColors(combinedSources, {
+    const ensureEight = (items: ColorSuggestion[], fallback: ColorSuggestion[]): ColorSuggestion[] => {
+      const out = items.slice(0, 8);
+      for (const cand of fallback) {
+        if (out.length >= 8) break;
+        if (!out.some((x) => x.hex === cand.hex)) {
+          out.push(cand);
+        }
+      }
+      // Guarantee 8 items even in degenerate monochrome cases
+      while (out.length < 8) {
+        const hue = (out.length * 45) % 360;
+        out.push({ hex: hslToHex(hue, 72, 54), relation: 'Balanced accent' });
+      }
+      return out;
+    };
+
+    const rawCurrentHarmonies = getHarmoniesForColor(currentHex);
+    const rawPageComplements = suggestComplementaryColors(combinedSources, {
       excludeColors: baseExclude,
       count: 8,
     });
-    const row1Hexes = row1.map((c) => c.hex);
-
-    const row2 = suggestComplementaryColors(paletteColors, {
-      excludeColors: [...paletteColors, ...row1Hexes],
+    const rawPaletteFallback = suggestComplementaryColors(paletteColors, {
+      excludeColors: [],
       count: 8,
     });
-    const row2Hexes = row2.map((c) => c.hex);
 
-    const row3 = suggestComplementaryColors(
-      pictureColors.length > 0 ? pictureColors : paletteColors,
-      {
-        excludeColors: [...baseExclude, ...row1Hexes, ...row2Hexes],
-        count: 8,
-      },
-    );
+    const col0 = ensureEight(rawCurrentHarmonies, [...rawPageComplements, ...rawPaletteFallback]);
+    const col1 = ensureEight(rawPageComplements, [...rawPaletteFallback, ...rawCurrentHarmonies]);
 
-    const row4 = getHarmoniesForColor(currentHex).slice(0, 8);
-    return [...row1, ...row2, ...row3, ...row4];
+    const col2: ColorSuggestion[] = col0.map((item, idx) => {
+      const source = idx % 2 === 0 ? item : col1[idx];
+      const { h, s, l } = hexToHsl(source.hex);
+      const tintL = clamp(Math.max(l + 20, 74), 72, 88);
+      const tintS = clamp(s - 6, 36, 86);
+      return {
+        hex: hslToHex(h, tintS, tintL),
+        relation: `Light tint (${source.relation})`,
+      };
+    });
+
+    const col3: ColorSuggestion[] = col1.map((item, idx) => {
+      const source = idx % 2 === 0 ? item : col0[idx];
+      const { h, s, l } = hexToHsl(source.hex);
+      const shadeL = clamp(Math.min(l - 20, 34), 20, 38);
+      const shadeS = clamp(s + 4, 42, 90);
+      return {
+        hex: hslToHex(h, shadeS, shadeL),
+        relation: `Deep shade (${source.relation})`,
+      };
+    });
+
+    const cols = [col0, col1, col2, col3];
+    const transposed: ColorSuggestion[] = [];
+    for (let row = 0; row < 8; row++) {
+      for (let col = 0; col < 4; col++) {
+        transposed.push(cols[col][row]);
+      }
+    }
+    return transposed;
   }, [paletteColors, pictureColors, currentHex]);
 
-  const handleSelectSwatchAndClose = (hex: string) => {
+  const handleSelectSwatchAndClose = (hex: string, targetEl?: HTMLElement | null) => {
     const norm = normalizeHex(hex);
     const next = hexToHsv(norm);
     hsvRef.current = next;
     setHsv(next);
-    applyColor(norm, true);
+    let origin: { x: number; y: number } | undefined;
+    if (targetEl) {
+      const rect = targetEl.getBoundingClientRect();
+      origin = { x: rect.left + rect.width * 0.5, y: rect.top + rect.height * 0.5 };
+    }
+    applyColor(norm, true, origin);
   };
+
+  const closeButton = (
+    <button
+      type="button"
+      className={`ios-close-circle color-header-action-btn${recentColorsAtBottom ? '' : ' color-top-close-btn'}`}
+      onClick={onClose}
+      aria-label="Close color palette"
+    >
+      <X size={20} strokeWidth={2.4} />
+    </button>
+  );
+
+  const recentColorsSection = (
+    <div className={`color-top-bar${recentColorsAtBottom ? ' is-bottom' : ''}`}>
+      <div className="color-disc-swatches" role="radiogroup" aria-label="Recent colors">
+        {autoSwatches.map((hex) => {
+          const active = hex === currentHex;
+          const light = isLightColor(hex);
+          return (
+            <button
+              key={hex}
+              type="button"
+              role="radio"
+              aria-checked={active}
+              aria-label={`Select color ${hex}`}
+              title={hex}
+              className={`color-disc-swatch ${active ? 'active' : ''}`}
+              style={{
+                backgroundColor: hex,
+                boxShadow: light
+                  ? 'inset 0 0 0 1.5px rgba(0, 0, 0, 0.28)'
+                  : 'inset 0 0 0 1.5px rgba(0, 0, 0, 0.16)',
+              }}
+              onClick={(e) => handleSelectSwatchAndClose(hex, e.currentTarget)}
+            >
+              {active && (
+                <Check
+                  size={15}
+                  strokeWidth={3.2}
+                  color={light ? '#111113' : '#ffffff'}
+                  aria-hidden="true"
+                />
+              )}
+            </button>
+          );
+        })}
+      </div>
+
+      {!recentColorsAtBottom && closeButton}
+    </div>
+  );
+
+  const hexAndActionsRow = (
+    <div className={`color-bottom-pill-row${recentColorsAtBottom ? ' is-top' : ''}`}>
+      <div
+        className="color-header-pill"
+        style={{
+          backgroundColor: currentHex,
+          color: getContrastingTextColor(currentHex),
+        }}
+      >
+        {editingHex ? (
+          <input
+            ref={hexInputRef}
+            type="text"
+            className="color-header-hex-input"
+            value={hexDraft}
+            maxLength={7}
+            aria-label="Hex color code"
+            onChange={(e) => {
+              const val = e.target.value;
+              setHexDraft(val);
+              if (isValidHex(val)) {
+                const norm = normalizeHex(val);
+                const next = hexToHsv(norm);
+                hsvRef.current = next;
+                setHsv(next);
+                onChange(norm, false);
+              }
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === 'Escape') {
+                e.currentTarget.blur();
+              }
+            }}
+            onBlur={() => {
+              setHexDraft(currentHex);
+              setEditingHex(false);
+            }}
+          />
+        ) : (
+          <button
+            type="button"
+            className="color-header-hex-btn"
+            aria-label={`Selected color ${currentHex}, tap to edit hex code`}
+            title="Selected color (tap to edit hex)"
+            onClick={() => {
+              setHexDraft(currentHex);
+              setEditingHex(true);
+            }}
+          >
+            {hexDraft}
+          </button>
+        )}
+      </div>
+
+      <button
+        type="button"
+        className="ios-close-circle color-header-action-btn color-eyedropper-btn"
+        onClick={onStartEyedropper}
+        aria-label="Sample color from canvas"
+        title="Sample color from canvas"
+      >
+        <Pipette size={20} strokeWidth={2.2} />
+      </button>
+
+      {recentColorsAtBottom && closeButton}
+    </div>
+  );
 
   return (
     <div
@@ -301,110 +487,41 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
       onDragStart={(e) => e.preventDefault()}
       onPointerDown={(e) => e.stopPropagation()}
     >
-      <div className="popover-header color-disc-header">
-        <button
-          type="button"
-          className="ios-close-circle"
-          onClick={onStartEyedropper}
-          aria-label="Sample color from canvas"
-          title="Sample color from canvas"
-        >
-          <Pipette size={15} />
-        </button>
+      {recentColorsAtBottom ? hexAndActionsRow : recentColorsSection}
 
-        {/* Bold full-color selected swatch pill + tap-to-edit hex readout */}
+      {/* Left Vertical Mode Tabs + Active Color Picker Panel */}
+      <div className="color-disc-body">
         <div
-          className="color-header-pill"
-          style={{
-            backgroundColor: currentHex,
-            color: getContrastingTextColor(currentHex),
-          }}
+          className="color-mode-seg"
+          role="tablist"
+          aria-orientation="vertical"
+          aria-label="Color picker mode"
         >
-          {editingHex ? (
-            <input
-              ref={hexInputRef}
-              type="text"
-              className="color-header-hex-input"
-              value={hexDraft}
-              maxLength={7}
-              aria-label="Hex color code"
-              onChange={(e) => {
-                const val = e.target.value;
-                setHexDraft(val);
-                if (isValidHex(val)) {
-                  const norm = normalizeHex(val);
-                  const next = hexToHsv(norm);
-                  hsvRef.current = next;
-                  setHsv(next);
-                  onChange(norm, false);
-                }
-              }}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === 'Escape') {
-                  e.currentTarget.blur();
-                }
-              }}
-              onBlur={() => {
-                setHexDraft(currentHex);
-                setEditingHex(false);
-              }}
-            />
-          ) : (
+          {(
+            [
+              { id: 'grid', label: 'Grid', Icon: Grid3x3 },
+              { id: 'spectrum', label: 'Disc', Icon: Disc },
+              { id: 'sliders', label: 'Sliders', Icon: SlidersHorizontal },
+              { id: 'suggested', label: 'Harmonies', Icon: Blend },
+            ] as const
+          ).map(({ id, label, Icon }) => (
             <button
+              key={id}
               type="button"
-              className="color-header-hex-btn"
-              aria-label={`Selected color ${currentHex}, tap to edit hex code`}
-              title="Selected color (tap to edit hex)"
-              onClick={() => {
-                setHexDraft(currentHex);
-                setEditingHex(true);
-              }}
+              role="tab"
+              aria-selected={pickerMode === id}
+              aria-label={label}
+              title={label}
+              className={`color-mode-tab ${pickerMode === id ? 'active' : ''}`}
+              onClick={() => setPickerMode(id)}
             >
-              {hexDraft}
+              <Icon size={21} strokeWidth={2.2} aria-hidden="true" />
             </button>
-          )}
+          ))}
         </div>
 
-        <button
-          type="button"
-          className="ios-close-circle"
-          onClick={onClose}
-          aria-label="Close color palette"
-        >
-          <X size={15} />
-        </button>
-      </div>
-
-      {/* Main Picker Column (Icon Tabs + Picker) + Full-Height Right Swatch Rail */}
-      <div className="color-disc-body">
-        <div className="color-disc-main">
-          {/* Icon Segmented Control (spans only the picker column, never over recent colors) */}
-          <div className="color-mode-seg" role="tablist" aria-label="Color picker mode">
-            {(
-              [
-                { id: 'grid', label: 'Grid', Icon: Grid3x3 },
-                { id: 'spectrum', label: 'Disc', Icon: Disc },
-                { id: 'sliders', label: 'Sliders', Icon: SlidersHorizontal },
-                { id: 'suggested', label: 'Harmonies', Icon: Blend },
-              ] as const
-            ).map(({ id, label, Icon }) => (
-              <button
-                key={id}
-                type="button"
-                role="tab"
-                aria-selected={pickerMode === id}
-                aria-label={label}
-                title={label}
-                className={`color-mode-tab ${pickerMode === id ? 'active' : ''}`}
-                onClick={() => setPickerMode(id)}
-              >
-                <Icon size={15} strokeWidth={2.1} aria-hidden="true" />
-              </button>
-            ))}
-          </div>
-
-          <div className="color-disc-panel">
-            {pickerMode === 'spectrum' && (
+        <div className="color-disc-panel">
+          {pickerMode === 'spectrum' && (
             <div
               ref={discStageRef}
               className="color-disc-stage"
@@ -525,7 +642,7 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
 
           {pickerMode === 'grid' && (
             <div className="color-grid-board" role="radiogroup" aria-label="Color swatch grid">
-              {COLOR_PICKER_GRID.map((hex) => {
+              {ROTATED_COLOR_PICKER_GRID.map((hex) => {
                 const active = hex === currentHex;
                 return (
                   <button
@@ -537,79 +654,79 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
                     title={hex}
                     className={`color-grid-cell ${active ? 'active' : ''}`}
                     style={{ backgroundColor: hex }}
-                    onClick={() => handleSelectSwatchAndClose(hex)}
+                    onClick={(e) => handleSelectSwatchAndClose(hex, e.currentTarget)}
                   />
                 );
               })}
             </div>
           )}
 
-            {pickerMode === 'sliders' && (
-              <div className="color-sliders-panel">
-                <div className="color-slider-field">
-                  <div className="ios-slider-header">
-                    <span className="ios-slider-caption">Hue</span>
-                    <span className="ios-slider-readout">{Math.round(hsv.h)}°</span>
-                  </div>
-                  <PointerRangeSlider
-                    min={0}
-                    max={359}
-                    step={1}
-                    value={Math.round(hsv.h)}
-                    pencilOnly={pencilOnly}
-                    ariaLabel="Hue"
-                    variant="color"
-                    fillGradient={HUE_GRADIENT}
-                    thumbColor={pureHueHex}
-                    onChange={(nextH) =>
-                      applyHsv({ h: nextH, s: hsvRef.current.s, v: hsvRef.current.v })
-                    }
-                  />
+          {pickerMode === 'sliders' && (
+            <div className="color-sliders-panel">
+              <div className="color-slider-field">
+                <div className="ios-slider-header">
+                  <span className="ios-slider-caption">Hue</span>
+                  <span className="ios-slider-readout">{Math.round(hsv.h)}°</span>
                 </div>
-
-                <div className="color-slider-field">
-                  <div className="ios-slider-header">
-                    <span className="ios-slider-caption">Saturation</span>
-                    <span className="ios-slider-readout">{Math.round(hsv.s)}%</span>
-                  </div>
-                  <PointerRangeSlider
-                    min={0}
-                    max={100}
-                    step={1}
-                    value={Math.round(hsv.s)}
-                    pencilOnly={pencilOnly}
-                    ariaLabel="Saturation"
-                    variant="color"
-                    fillGradient={`linear-gradient(to right, ${satStartHex}, ${satEndHex})`}
-                    thumbColor={currentHex}
-                    onChange={(nextS) =>
-                      applyHsv({ h: hsvRef.current.h, s: nextS, v: hsvRef.current.v })
-                    }
-                  />
-                </div>
-
-                <div className="color-slider-field">
-                  <div className="ios-slider-header">
-                    <span className="ios-slider-caption">Brightness</span>
-                    <span className="ios-slider-readout">{Math.round(hsv.v)}%</span>
-                  </div>
-                  <PointerRangeSlider
-                    min={0}
-                    max={100}
-                    step={1}
-                    value={Math.round(hsv.v)}
-                    pencilOnly={pencilOnly}
-                    ariaLabel="Brightness"
-                    variant="color"
-                    fillGradient={`linear-gradient(to right, #000000, ${valEndHex})`}
-                    thumbColor={currentHex}
-                    onChange={(nextV) =>
-                      applyHsv({ h: hsvRef.current.h, s: hsvRef.current.s, v: nextV })
-                    }
-                  />
-                </div>
+                <PointerRangeSlider
+                  min={0}
+                  max={359}
+                  step={1}
+                  value={Math.round(hsv.h)}
+                  pencilOnly={pencilOnly}
+                  ariaLabel="Hue"
+                  variant="color"
+                  fillGradient={HUE_GRADIENT}
+                  thumbColor={pureHueHex}
+                  onChange={(nextH) =>
+                    applyHsv({ h: nextH, s: hsvRef.current.s, v: hsvRef.current.v })
+                  }
+                />
               </div>
-            )}
+
+              <div className="color-slider-field">
+                <div className="ios-slider-header">
+                  <span className="ios-slider-caption">Saturation</span>
+                  <span className="ios-slider-readout">{Math.round(hsv.s)}%</span>
+                </div>
+                <PointerRangeSlider
+                  min={0}
+                  max={100}
+                  step={1}
+                  value={Math.round(hsv.s)}
+                  pencilOnly={pencilOnly}
+                  ariaLabel="Saturation"
+                  variant="color"
+                  fillGradient={`linear-gradient(to right, ${satStartHex}, ${satEndHex})`}
+                  thumbColor={currentHex}
+                  onChange={(nextS) =>
+                    applyHsv({ h: hsvRef.current.h, s: nextS, v: hsvRef.current.v })
+                  }
+                />
+              </div>
+
+              <div className="color-slider-field">
+                <div className="ios-slider-header">
+                  <span className="ios-slider-caption">Brightness</span>
+                  <span className="ios-slider-readout">{Math.round(hsv.v)}%</span>
+                </div>
+                <PointerRangeSlider
+                  min={0}
+                  max={100}
+                  step={1}
+                  value={Math.round(hsv.v)}
+                  pencilOnly={pencilOnly}
+                  ariaLabel="Brightness"
+                  variant="color"
+                  fillGradient={`linear-gradient(to right, #000000, ${valEndHex})`}
+                  thumbColor={currentHex}
+                  onChange={(nextV) =>
+                    applyHsv({ h: hsvRef.current.h, s: hsvRef.current.s, v: nextV })
+                  }
+                />
+              </div>
+            </div>
+          )}
 
           {pickerMode === 'suggested' && (
             <div
@@ -629,52 +746,16 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
                     title={`${item.relation} (${item.hex})`}
                     className={`color-grid-cell suggested-grid-cell ${active ? 'active' : ''}`}
                     style={{ backgroundColor: item.hex }}
-                    onClick={() => handleSelectSwatchAndClose(item.hex)}
+                    onClick={(e) => handleSelectSwatchAndClose(item.hex, e.currentTarget)}
                   />
                 );
               })}
             </div>
           )}
-          </div>
         </div>
-
-        {/* Auto-populated Recent + Page + Sheet Swatches rail on the right (1-tap selects and closes) */}
-        {autoSwatches.length > 0 && (
-          <div className="color-disc-swatches" role="radiogroup" aria-label="Colors">
-            {autoSwatches.map((hex) => {
-              const active = hex === currentHex;
-              const light = isLightColor(hex);
-              return (
-                <button
-                  key={hex}
-                  type="button"
-                  role="radio"
-                  aria-checked={active}
-                  aria-label={`Select color ${hex}`}
-                  title={hex}
-                  className={`color-disc-swatch ${active ? 'active' : ''}`}
-                  style={{
-                    backgroundColor: hex,
-                    boxShadow: light
-                      ? 'inset 0 0 0 1px rgba(0, 0, 0, 0.16)'
-                      : 'inset 0 0 0 1px rgba(255, 255, 255, 0.16)',
-                  }}
-                  onClick={() => handleSelectSwatchAndClose(hex)}
-                >
-                  {active && (
-                    <Check
-                      size={12}
-                      strokeWidth={3}
-                      color={light ? '#1c1c1e' : '#ffffff'}
-                      aria-hidden="true"
-                    />
-                  )}
-                </button>
-              );
-            })}
-          </div>
-        )}
       </div>
+
+      {recentColorsAtBottom ? recentColorsSection : hexAndActionsRow}
     </div>
   );
 };
