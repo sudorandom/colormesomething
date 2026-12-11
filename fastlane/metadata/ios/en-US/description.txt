@@ -1,12 +1,12 @@
-Color Me Something is a calm coloring and learn-to-draw studio with no ads, no upsells, and no account required. Open a page and start coloring right away.
+Color Me Something is a coloring and learn-to-draw studio built for kids and families. Open a page, sketch from scratch, or turn your own photos into fresh coloring sheets.
 
-WHAT MAKES IT DIFFERENT
-- Zero ads, zero subscriptions, and zero popups. Everything stays saved locally on your device.
+HIGHLIGHTS
 - Tap-to-Fill & Natural Drawing Tools: Flood-fill crisp stained-glass cells cleanly with zero white edges, or shade freely with Pencil, calligraphic Ink Pen, Marker, waxy Crayon, and Eraser while black outlines stay sharp on top.
 - Trace Mode (Learn to Draw Lightbox): Switch any coloring page into an adjustable non-photo blue tracing guide underneath your strokes, complete with Apple Pencil pressure and tilt support and guide-free PNG export.
 - Replay Every Stroke: Every fill and brushstroke is recorded as compact vector history. Open Replay Steps to watch your drawing unfold on a visual filmstrip timeline, scrub to any moment, or tap Restore Here to branch a fresh copy without losing your original.
 - Editable PNGs & Easy Backups: Every exported PNG embeds your full vector strokes and base outlines inside the image file itself. Drop that PNG back in on any device to keep coloring, print in one click, or back up your entire My Book collection to a single ZIP archive.
 - 1,000+ Pages & Your Own Photos: Browse Holidays, Nature, Food, Space, People, Mythical, Vehicles, Shapes, Open Archive, and Pastelki, sketch freely on a Blank Page, or import your own photos and SVGs.
+- Private & Offline: Works in airplane mode with local storage, zero ads, and no account required.
 
 BUILT FOR TOUCH & APPLE PENCIL
 - Smooth pinch-to-zoom, pan, and two-finger canvas rotation.

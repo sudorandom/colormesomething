@@ -1239,7 +1239,7 @@ const SLIDES = [
     slug: '01-hero',
     captureSuffix: '1-hero',
     framed: true,
-    eyebrow: 'FREE  ·  NO ADS  ·  NO ACCOUNTS',
+    eyebrow: '1,000+ PAGES  ·  COLOR, TRACE & DRAW',
     headline: 'Just open and\nstart coloring.',
     subtitle: 'Tap to fill, or sketch with pencil, ink, marker, and crayon.',
     bg: 'radial-gradient(circle at 18% 12%, rgba(245, 158, 11, 0.18) 0%, rgba(245, 158, 11, 0) 48%), linear-gradient(180deg, #141519 0%, #0D0E12 100%)',
@@ -1787,7 +1787,7 @@ function buildSocialOgHtml({ width, height, iconDataUri, colorImgUri, sunflowerI
 <body>
   <div class="left">
     <div class="pill">
-      <span>${isFeatureGraphic ? 'Free · No ads · Works offline' : 'colormesomething.com'}</span>
+      <span>${isFeatureGraphic ? '1,000+ Pages · Trace Mode · Works Offline' : 'colormesomething.com'}</span>
     </div>
     <div class="title-lockup">
       <img class="brand-mark" src="${iconDataUri}" alt="" />
@@ -1796,8 +1796,8 @@ function buildSocialOgHtml({ width, height, iconDataUri, colorImgUri, sunflowerI
     <p class="tagline">
       ${
         isFeatureGraphic
-          ? 'Color, trace, and replay across 1,000+ pages. Free and offline.'
-          : 'A calm coloring and drawing book with 1,000+ pages. No ads, no subscriptions, no accounts.'
+          ? 'Color, trace, and draw across 1,000+ pages or import your own photos.'
+          : 'A coloring and drawing studio with 1,000+ pages, natural brushes, trace mode, and custom photo import.'
       }
     </p>
     <div class="chips">
@@ -1966,7 +1966,7 @@ function buildSquareSocialHtml({ width, height, iconDataUri, colorImgUri, traceI
     <img class="brand-mark" src="${iconDataUri}" alt="" />
     <h1>Color Me Something</h1>
   </div>
-  <p class="tagline">A calm coloring and drawing book with 1,000+ pages. No ads, no subscriptions, no accounts.</p>
+  <p class="tagline">A coloring and drawing studio with 1,000+ pages, natural brushes, trace mode, and custom photo import.</p>
   <div class="chips">
     <span class="chip"><span class="dot" style="background:#F97316"></span>1,000+ Pages</span>
     <span class="chip"><span class="dot" style="background:#2563EB"></span>Trace Mode</span>

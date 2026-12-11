@@ -113,9 +113,9 @@ export const BetaInstallView: React.FC<BetaInstallViewProps> = ({
                 Color offline on iPad, iPhone, and Android.
               </h1>
               <p className="beta-hero-lead">
-                The native beta brings every coloring page, trace guide, and brush tool directly
-                to your tablet or phone. It works in airplane mode with zero ads, zero accounts,
-                and native Apple Pencil support.
+                The native beta brings 1,000+ coloring pages, trace guides, custom photo import,
+                and expressive brushes straight to your tablet or phone. Color offline with native
+                Apple Pencil pressure, tilt, and editable PNG saves.
               </p>
 
               <BetaStoreBadges

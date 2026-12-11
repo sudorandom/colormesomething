@@ -1,7 +1,7 @@
 {
   "name": "Color Me Something",
   "short_name": "Color Me",
-  "description": "A simple coloring app with no ads and no upsells. Fill, draw, and trace with Apple Pencil, touch, or mouse.",
+  "description": "Color, trace, and draw across 1,000+ pages or import your own photos with Apple Pencil, touch, or mouse.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#F4F3EF",
