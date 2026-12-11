@@ -33,6 +33,7 @@ import { clamp } from '../lib/color';
 import {
   advancePinchRotation,
   computePinchRotateView,
+  computeZoomAdaptiveRotationThresholds,
   createPinchRotationState,
   normalizeAngle,
   rotateViewAroundPivot,
@@ -48,6 +49,13 @@ import {
   prepareLineArt,
   type PreparedLineArt,
 } from '../lib/lineArt';
+import {
+  canvasToPngBlob,
+  computePaintSnapshotFingerprint,
+  decodePngBlobToDrawable,
+  readPaintSnapshot,
+  writePaintSnapshot,
+} from '../lib/renderCache';
 import { reportAppError } from '../lib/errorReporter';
 import { exportArtworkToSvg } from '../lib/svgExport';
 import {
@@ -207,6 +215,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
     ref,
   ) => {
     const stageRef = useRef<HTMLDivElement>(null);
+    const paperTransformRef = useRef<HTMLDivElement>(null);
     const brushCursorRef = useRef<HTMLDivElement>(null);
     const brushCursorVisibleRef = useRef(false);
     const brushCursorPosRef = useRef<{ x: number; y: number } | null>(null);
@@ -235,6 +244,9 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
     const renderJobKindRef = useRef<'render' | 'filmstrip'>('render');
     const renderShowTimerRef = useRef<number | null>(null);
     const renderActiveRef = useRef(false);
+    const paintHydrationTokenRef = useRef(0);
+    const paintSnapshotTimerRef = useRef<number | null>(null);
+    const lastSavedPaintFingerprintRef = useRef('');
     const [renderProgress, setRenderProgress] = useState<{
       active: boolean;
       visible: boolean;
@@ -251,7 +263,15 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       label: 'Rendering artwork...',
     });
 
+    const clearPaintSnapshotTimer = useCallback(() => {
+      if (paintSnapshotTimerRef.current !== null) {
+        window.clearTimeout(paintSnapshotTimerRef.current);
+        paintSnapshotTimerRef.current = null;
+      }
+    }, []);
+
     const cancelPendingRender = useCallback((hard = false) => {
+      paintHydrationTokenRef.current += 1;
       if (renderShowTimerRef.current !== null) {
         window.clearTimeout(renderShowTimerRef.current);
         renderShowTimerRef.current = null;
@@ -277,9 +297,64 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
 
     // Viewport pan/zoom/rotate transform (CSS pixels inside stageRef)
     const [view, setView] = useState<CanvasView>({ x: 0, y: 0, scale: 1, rotation: 0 });
-    const viewRef = useRef(view);
-    viewRef.current = view;
+    const viewRef = useRef<CanvasView>(view);
+    const viewRafRef = useRef<number | null>(null);
+    const viewSyncTimerRef = useRef<number | null>(null);
     const fitScaleRef = useRef(1);
+
+    const applyPaperTransformDom = useCallback((v: CanvasView, snapToDevicePixel: boolean) => {
+      const el = paperTransformRef.current;
+      if (!el) return;
+      const dpr = typeof window !== 'undefined' ? Math.max(1, window.devicePixelRatio || 1) : 1;
+      const rx =
+        snapToDevicePixel && Math.abs(v.rotation) < 1e-4 ? Math.round(v.x * dpr) / dpr : v.x;
+      const ry =
+        snapToDevicePixel && Math.abs(v.rotation) < 1e-4 ? Math.round(v.y * dpr) / dpr : v.y;
+      el.style.transform = `translate3d(${rx}px, ${ry}px, 0) rotate(${v.rotation}rad) scale(${v.scale})`;
+    }, []);
+
+    const commitLiveView = useCallback(
+      (next?: CanvasView) => {
+        if (viewRafRef.current !== null) {
+          cancelAnimationFrame(viewRafRef.current);
+          viewRafRef.current = null;
+        }
+        if (viewSyncTimerRef.current !== null) {
+          window.clearTimeout(viewSyncTimerRef.current);
+          viewSyncTimerRef.current = null;
+        }
+        const resolved = next ?? viewRef.current;
+        viewRef.current = resolved;
+        applyPaperTransformDom(resolved, true);
+        setView({ ...resolved });
+      },
+      [applyPaperTransformDom],
+    );
+
+    const applyLiveView = useCallback(
+      (next: CanvasView, options?: { syncHud?: boolean }) => {
+        const prev = viewRef.current;
+        const scaleOrRotChanged =
+          Math.abs(next.scale - prev.scale) > 1e-4 ||
+          Math.abs(next.rotation - prev.rotation) > 1e-4;
+        viewRef.current = next;
+
+        if (viewRafRef.current === null) {
+          viewRafRef.current = requestAnimationFrame(() => {
+            viewRafRef.current = null;
+            applyPaperTransformDom(viewRef.current, false);
+          });
+        }
+
+        if (options?.syncHud && scaleOrRotChanged && viewSyncTimerRef.current === null) {
+          viewSyncTimerRef.current = window.setTimeout(() => {
+            viewSyncTimerRef.current = null;
+            setView({ ...viewRef.current });
+          }, 120);
+        }
+      },
+      [applyPaperTransformDom],
+    );
 
     const lineArtWidth = lineArt?.width ?? 0;
     useEffect(() => {
@@ -320,8 +395,11 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
     const activeStrokeRef = useRef<ActiveStrokeState | null>(null);
     const strokeRafRef = useRef<number | null>(null);
     const quickShapeConstraintTouchesRef = useRef<
-      Map<number, { startX: number; startY: number; startTime: number; isInitialSnap: boolean }>
+      Map<string, { startX: number; startY: number; startTime: number; isInitialSnap: boolean }>
     >(new Map());
+    const lastQuickShapeSecondaryDownRef = useRef<{ at: number; x: number; y: number } | null>(
+      null,
+    );
     const lastQuickShapeToggleAtRef = useRef(0);
     const [activeQuickShapeState, setActiveQuickShapeState] = useState<{
       kind: QuickShapeKind;
@@ -387,8 +465,8 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       fitScaleRef.current = scale;
       const x = (rect.width - art.width * scale) * 0.5;
       const y = padTop + (availH - art.height * scale) * 0.5;
-      setView({ x, y, scale, rotation: 0 });
-    }, []);
+      commitLiveView({ x, y, scale, rotation: 0 });
+    }, [commitLiveView]);
 
     // Load & rasterize line art when the underlying sheet changes (avoid reloading on fresh copy of same sheet)
     useEffect(() => {
@@ -459,6 +537,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       engineRef.current = engine;
       setEngineVersion((v) => v + 1);
       return () => {
+        clearPaintSnapshotTimer();
         cancelPendingRender();
         lastArtworkIdRef.current = '';
         activeRenderSignatureRef.current = '';
@@ -467,7 +546,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           engineRef.current = null;
         }
       };
-    }, [lineArt, loading, cancelPendingRender]);
+    }, [lineArt, loading, cancelPendingRender, clearPaintSnapshotTimer]);
 
     // Draw line overlay / trace guide canvas whenever artwork, sheet, mode, or guide line thickness changes
     useEffect(() => {
@@ -609,14 +688,82 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       }
     }, []);
 
+    const schedulePaintSnapshotSave = useCallback(
+      (
+        engine: ArtworkEngine,
+        artworkId: string,
+        sheetKey: string,
+        operations: typeof artwork.operations,
+        cursor: number,
+        delayMs = 950,
+      ) => {
+        clearPaintSnapshotTimer();
+        if (cursor <= 0 || !artworkId) return;
+        const { width, height } = engine.lineArt;
+        const fingerprint = computePaintSnapshotFingerprint({
+          sheetKey,
+          width,
+          height,
+          operations,
+          cursor,
+        });
+        if (lastSavedPaintFingerprintRef.current === fingerprint) return;
+
+        const runSave = () => {
+          paintSnapshotTimerRef.current = null;
+          if (engineRef.current !== engine) return;
+          if (activeStrokeRef.current !== null || renderActiveRef.current) {
+            paintSnapshotTimerRef.current = window.setTimeout(runSave, 500);
+            return;
+          }
+          if (engine.renderedCount !== cursor) return;
+          if (lastSavedPaintFingerprintRef.current === fingerprint) return;
+
+          void canvasToPngBlob(engine.paintCanvas).then((pngBlob) => {
+            if (!pngBlob) return;
+            if (engineRef.current !== engine || engine.renderedCount !== cursor) return;
+            lastSavedPaintFingerprintRef.current = fingerprint;
+            return writePaintSnapshot({
+              artworkId,
+              fingerprint,
+              width,
+              height,
+              cursor,
+              pngBlob,
+              updatedAtMs: Date.now(),
+            });
+          });
+        };
+
+        if (delayMs <= 0) {
+          runSave();
+        } else {
+          paintSnapshotTimerRef.current = window.setTimeout(runSave, delayMs);
+        }
+      },
+      [clearPaintSnapshotTimer],
+    );
+
     const handleResumeCancelledRender = useCallback(() => {
       const engine = engineRef.current;
       if (!engine) return;
-      void runCanvasRender(engine, artwork.operations, artwork.cursor, {
+      const clampedCursor = Math.max(0, Math.min(artwork.cursor, artwork.operations.length));
+      void runCanvasRender(engine, artwork.operations, clampedCursor, {
         forceFull: false,
         label: 'Rendering artwork...',
+      }).then((completed) => {
+        if (completed && clampedCursor > 0) {
+          schedulePaintSnapshotSave(
+            engine,
+            artwork.id,
+            sheetCacheKey,
+            artwork.operations,
+            clampedCursor,
+            0,
+          );
+        }
       });
-    }, [artwork.operations, artwork.cursor, runCanvasRender]);
+    }, [artwork.id, artwork.operations, artwork.cursor, runCanvasRender, schedulePaintSnapshotSave, sheetCacheKey]);
 
     useEffect(() => {
       const engine = engineRef.current;
@@ -648,6 +795,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       }
 
       if (switchedArtwork) {
+        clearPaintSnapshotTimer();
         if (activeStrokeRef.current?.clipMaskCanvas) {
           releaseMaskCanvas(activeStrokeRef.current.clipMaskCanvas);
         }
@@ -665,9 +813,104 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       lastOpsRef.current = artwork.operations;
       activeRenderSignatureRef.current = renderSignature;
 
+      // Fast path on artwork open: hydrate paintCanvas directly from IndexedDB lossless snapshot
+      // so saved drawings with hundreds of strokes/fills open in ~10ms instead of replaying op 0..N.
+      if (switchedArtwork && clampedCursor > 0) {
+        cancelPendingRender();
+        engine.paintCtx.clearRect(0, 0, lineArt.width, lineArt.height);
+        const token = ++paintHydrationTokenRef.current;
+        const snapshotFingerprint = computePaintSnapshotFingerprint({
+          sheetKey: sheetCacheKey,
+          width: lineArt.width,
+          height: lineArt.height,
+          operations: artwork.operations,
+          cursor: clampedCursor,
+        });
+        renderActiveRef.current = true;
+
+        void (async () => {
+          let hydrated = false;
+          try {
+            const cachedBlob = await readPaintSnapshot(artwork.id, snapshotFingerprint);
+            if (
+              token !== paintHydrationTokenRef.current ||
+              engineRef.current !== engine ||
+              activeRenderSignatureRef.current !== renderSignature
+            ) {
+              return;
+            }
+            if (cachedBlob) {
+              const decoded = await decodePngBlobToDrawable(cachedBlob);
+              if (decoded) {
+                try {
+                  if (
+                    token !== paintHydrationTokenRef.current ||
+                    engineRef.current !== engine ||
+                    activeRenderSignatureRef.current !== renderSignature
+                  ) {
+                    return;
+                  }
+                  engine.hydrateFromPaintSnapshot(decoded.source, clampedCursor, artwork.operations);
+                  lastSavedPaintFingerprintRef.current = snapshotFingerprint;
+                  hydrated = true;
+                } finally {
+                  decoded.close();
+                }
+              }
+            }
+          } catch {
+            // Fall through to deterministic operation replay on any decode/IDB error
+          } finally {
+            if (token === paintHydrationTokenRef.current && !renderJobRef.current) {
+              renderActiveRef.current = false;
+            }
+          }
+
+          if (
+            hydrated ||
+            token !== paintHydrationTokenRef.current ||
+            engineRef.current !== engine ||
+            activeRenderSignatureRef.current !== renderSignature
+          ) {
+            return;
+          }
+
+          const completed = await runCanvasRender(engine, artwork.operations, clampedCursor, {
+            forceFull: true,
+            label: 'Rendering artwork...',
+          });
+          if (
+            completed &&
+            engineRef.current === engine &&
+            activeRenderSignatureRef.current === renderSignature
+          ) {
+            schedulePaintSnapshotSave(
+              engine,
+              artwork.id,
+              sheetCacheKey,
+              artwork.operations,
+              clampedCursor,
+              0,
+            );
+          }
+        })();
+        return;
+      }
+
       void runCanvasRender(engine, artwork.operations, clampedCursor, {
         forceFull: artworkChanged,
         label: switchedArtwork ? 'Rendering artwork...' : 'Updating canvas...',
+      }).then((completed) => {
+        if (completed && clampedCursor > 0 && engineRef.current === engine) {
+          schedulePaintSnapshotSave(
+            engine,
+            artwork.id,
+            sheetCacheKey,
+            artwork.operations,
+            clampedCursor,
+            950,
+          );
+        }
       });
     }, [
       artwork.id,
@@ -679,6 +922,10 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       replayProgress.active,
       fitToStage,
       runCanvasRender,
+      cancelPendingRender,
+      clearPaintSnapshotTimer,
+      schedulePaintSnapshotSave,
+      sheetCacheKey,
     ]);
 
     // Flush queued Apple Pencil / finger points to scratchCanvas (or directly via destination-out for Eraser)
@@ -1267,6 +1514,146 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       return true;
     }, [flushPendingStrokePoints]);
 
+    const handleQuickShapeSecondaryDown = useCallback(
+      (key: string, clientX: number, clientY: number): boolean => {
+        const activeQuick = activeStrokeRef.current;
+        if (!activeQuick) return false;
+
+        const now = performance.now();
+        // Deduplicate if both native iOS UIGestureRecognizer bridge and DOM pointerdown fire for the same tap
+        const prevDown = lastQuickShapeSecondaryDownRef.current;
+        if (
+          prevDown &&
+          now - prevDown.at < 80 &&
+          Math.hypot(clientX - prevDown.x, clientY - prevDown.y) < 40
+        ) {
+          return true;
+        }
+
+        if (activeQuick.quickShape) {
+          lastQuickShapeSecondaryDownRef.current = { at: now, x: clientX, y: clientY };
+          quickShapeConstraintTouchesRef.current.set(key, {
+            startX: clientX,
+            startY: clientY,
+            startTime: now,
+            isInitialSnap: false,
+          });
+          refreshActiveQuickShape();
+          return true;
+        }
+
+        if (activeQuick.pointerType === 'pen' || activeQuick.pathLengthPx >= 32) {
+          if (trySnapActiveQuickShape()) {
+            lastQuickShapeSecondaryDownRef.current = { at: now, x: clientX, y: clientY };
+            quickShapeConstraintTouchesRef.current.set(key, {
+              startX: clientX,
+              startY: clientY,
+              startTime: now,
+              isInitialSnap: true,
+            });
+            return true;
+          }
+        }
+
+        return false;
+      },
+      [refreshActiveQuickShape, trySnapActiveQuickShape],
+    );
+
+    const handleQuickShapeSecondaryUp = useCallback(
+      (key: string, clientX: number, clientY: number, cancelled: boolean): boolean => {
+        const info = quickShapeConstraintTouchesRef.current.get(key);
+        if (!info) return false;
+        quickShapeConstraintTouchesRef.current.delete(key);
+
+        const activeQuick = activeStrokeRef.current;
+        if (activeQuick?.quickShape && !info.isInitialSnap) {
+          const now = performance.now();
+          const duration = now - info.startTime;
+          const moveDist = Math.hypot(clientX - info.startX, clientY - info.startY);
+          // Quick single-finger or double-finger tap toggles the Perfect Shape lock on/off
+          // (coalesced by 140ms so a 2-finger tap toggles once instead of twice).
+          // Holding a finger down (>=300ms) acts as a temporary constraint while held.
+          if (
+            !cancelled &&
+            duration < 300 &&
+            moveDist < 22 &&
+            now - lastQuickShapeToggleAtRef.current > 140
+          ) {
+            activeQuick.quickShapeConstraintLocked = !activeQuick.quickShapeConstraintLocked;
+            lastQuickShapeToggleAtRef.current = now;
+          }
+          refreshActiveQuickShape();
+        }
+        return true;
+      },
+      [refreshActiveQuickShape],
+    );
+
+    // Bridge native iOS simultaneous Apple Pencil + finger taps (dispatched by CapacitorView.swift)
+    // and catch secondary finger taps that land outside .canvas-stage while a stroke is active.
+    useEffect(() => {
+      type NativeQuickShapeTouchDetail = {
+        phase?: 'down' | 'up';
+        id?: number;
+        x?: number;
+        y?: number;
+        cancelled?: boolean;
+      };
+
+      const onNativeQuickShapeTouch = (e: Event) => {
+        if (suspended) return;
+        const detail = (e as CustomEvent<NativeQuickShapeTouchDetail>).detail;
+        if (!detail || typeof detail.id !== 'number') return;
+        const key = `native:${detail.id}`;
+        const x = typeof detail.x === 'number' ? detail.x : 0;
+        const y = typeof detail.y === 'number' ? detail.y : 0;
+        if (detail.phase === 'down') {
+          handleQuickShapeSecondaryDown(key, x, y);
+        } else if (detail.phase === 'up') {
+          handleQuickShapeSecondaryUp(key, x, y, Boolean(detail.cancelled));
+        }
+      };
+
+      const onWindowPointerDownCapture = (e: PointerEvent) => {
+        if (suspended || e.pointerType !== 'touch') return;
+        const activeQuick = activeStrokeRef.current;
+        if (!activeQuick || activeQuick.pointerId === e.pointerId) return;
+        // Let stageRef's own handlePointerDown handle touches inside the stage; only catch outside touches here
+        if (stageRef.current && e.target instanceof Node && stageRef.current.contains(e.target)) {
+          return;
+        }
+        if (isPalmLikeTouch('touch', e.width, e.height, RELAXED_PALM_CONTACT_PX)) return;
+        if (handleQuickShapeSecondaryDown(`win:${e.pointerId}`, e.clientX, e.clientY)) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+      };
+
+      const onWindowPointerUpCapture = (e: PointerEvent) => {
+        if (e.pointerType !== 'touch') return;
+        if (handleQuickShapeSecondaryUp(`win:${e.pointerId}`, e.clientX, e.clientY, false)) {
+          e.stopPropagation();
+        }
+      };
+
+      const onWindowPointerCancelCapture = (e: PointerEvent) => {
+        if (e.pointerType !== 'touch') return;
+        handleQuickShapeSecondaryUp(`win:${e.pointerId}`, e.clientX, e.clientY, true);
+      };
+
+      window.addEventListener('colormesomething:quickshapetouch', onNativeQuickShapeTouch);
+      window.addEventListener('pointerdown', onWindowPointerDownCapture, { capture: true });
+      window.addEventListener('pointerup', onWindowPointerUpCapture, { capture: true });
+      window.addEventListener('pointercancel', onWindowPointerCancelCapture, { capture: true });
+      return () => {
+        window.removeEventListener('colormesomething:quickshapetouch', onNativeQuickShapeTouch);
+        window.removeEventListener('pointerdown', onWindowPointerDownCapture, { capture: true });
+        window.removeEventListener('pointerup', onWindowPointerUpCapture, { capture: true });
+        window.removeEventListener('pointercancel', onWindowPointerCancelCapture, { capture: true });
+      };
+    }, [suspended, handleQuickShapeSecondaryDown, handleQuickShapeSecondaryUp]);
+
     // Spacebar drag-pan, Shift QuickShape snap/constraint, and Arrow-key panning on desktop
     useEffect(() => {
       const isTextTarget = (target: EventTarget | null) =>
@@ -1332,16 +1719,16 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         const step = e.shiftKey ? 120 : 48;
         if (e.key === 'ArrowLeft') {
           e.preventDefault();
-          setView((v) => ({ ...v, x: v.x + step }));
+          commitLiveView({ ...viewRef.current, x: viewRef.current.x + step });
         } else if (e.key === 'ArrowRight') {
           e.preventDefault();
-          setView((v) => ({ ...v, x: v.x - step }));
+          commitLiveView({ ...viewRef.current, x: viewRef.current.x - step });
         } else if (e.key === 'ArrowUp') {
           e.preventDefault();
-          setView((v) => ({ ...v, y: v.y + step }));
+          commitLiveView({ ...viewRef.current, y: viewRef.current.y + step });
         } else if (e.key === 'ArrowDown') {
           e.preventDefault();
-          setView((v) => ({ ...v, y: v.y - step }));
+          commitLiveView({ ...viewRef.current, y: viewRef.current.y - step });
         }
       };
       const onKeyUp = (e: KeyboardEvent) => {
@@ -1384,7 +1771,14 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         window.removeEventListener('keyup', onKeyUp);
         window.removeEventListener('blur', onWindowBlur);
       };
-    }, [suspended, toggleReplayPlayback, seekReplay, refreshActiveQuickShape, trySnapActiveQuickShape]);
+    }, [
+      suspended,
+      toggleReplayPlayback,
+      seekReplay,
+      refreshActiveQuickShape,
+      trySnapActiveQuickShape,
+      commitLiveView,
+    ]);
 
     const refreshStageRect = useCallback(() => {
       const stage = stageRef.current;
@@ -1440,31 +1834,32 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       (factor: number, centerClientX?: number, centerClientY?: number) => {
         const stage = stageRef.current;
         if (!stage) return;
-        const rect = stage.getBoundingClientRect();
+        const rect = stageRectRef.current ?? stage.getBoundingClientRect();
         const cx = centerClientX !== undefined ? centerClientX - rect.left : rect.width * 0.5;
         const cy = centerClientY !== undefined ? centerClientY - rect.top : rect.height * 0.5;
         const minScale = Math.min(0.22, fitScaleRef.current * 0.65);
 
-        setView((v) => {
-          const nextScale = clamp(v.scale * factor, minScale, MAX_SCALE);
-          const ratio = nextScale / v.scale;
-          return {
-            ...v,
-            scale: nextScale,
-            x: cx - (cx - v.x) * ratio,
-            y: cy - (cy - v.y) * ratio,
-          };
+        const v = viewRef.current;
+        const nextScale = clamp(v.scale * factor, minScale, MAX_SCALE);
+        const ratio = nextScale / v.scale;
+        commitLiveView({
+          ...v,
+          scale: nextScale,
+          x: cx - (cx - v.x) * ratio,
+          y: cy - (cy - v.y) * ratio,
         });
       },
-      [],
+      [commitLiveView],
     );
 
     const resetRotation = useCallback(() => {
       const stage = stageRef.current;
       if (!stage) return;
-      const rect = stage.getBoundingClientRect();
-      setView((v) => rotateViewAroundPivot(v, 0, rect.width * 0.5, rect.height * 0.5));
-    }, []);
+      const rect = stageRectRef.current ?? stage.getBoundingClientRect();
+      commitLiveView(
+        rotateViewAroundPivot(viewRef.current, 0, rect.width * 0.5, rect.height * 0.5),
+      );
+    }, [commitLiveView]);
 
     const clearTouchEyedropperTimer = useCallback(() => {
       if (touchEyedropperTimerRef.current !== null) {
@@ -1477,6 +1872,14 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
     useEffect(() => {
       return () => {
         clearTouchEyedropperTimer();
+        if (viewRafRef.current !== null) {
+          cancelAnimationFrame(viewRafRef.current);
+          viewRafRef.current = null;
+        }
+        if (viewSyncTimerRef.current !== null) {
+          window.clearTimeout(viewSyncTimerRef.current);
+          viewSyncTimerRef.current = null;
+        }
       };
     }, [clearTouchEyedropperTimer]);
 
@@ -1567,16 +1970,27 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           return;
         }
         const ge = e as SafariGestureEvent;
-        const rect = stage.getBoundingClientRect();
+        const rect = stageRectRef.current ?? stage.getBoundingClientRect();
         const cx = ge.clientX !== undefined ? ge.clientX - rect.left : gestureStartX;
         const cy = ge.clientY !== undefined ? ge.clientY - rect.top : gestureStartY;
 
         const currScale = ge.scale ?? 1;
         const currAngleRad = ((ge.rotation ?? 0) * Math.PI) / 180;
-        const nextRotation = advancePinchRotation(gestureRotationState, currAngleRad, 100);
-
         const minScale = Math.min(0.22, fitScaleRef.current * 0.65);
-        setView(
+        const projectedScale = clamp(
+          gestureStartView.scale * (Math.max(0.01, currScale) / Math.max(0.01, gestureStartScale)),
+          minScale,
+          MAX_SCALE,
+        );
+        const relativeZoom = projectedScale / Math.max(0.01, fitScaleRef.current);
+        const nextRotation = advancePinchRotation(
+          gestureRotationState,
+          currAngleRad,
+          100,
+          relativeZoom,
+        );
+
+        applyLiveView(
           computePinchRotateView({
             startView: gestureStartView,
             startDist: Math.max(0.01, gestureStartScale) * 100,
@@ -1589,11 +2003,15 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
             minScale,
             maxScale: MAX_SCALE,
           }),
+          { syncHud: true },
         );
       };
 
       const onGestureEnd = (e: Event) => {
         e.preventDefault();
+        if (gestureStartView) {
+          commitLiveView();
+        }
         gestureStartView = null;
         gestureRotationState = null;
       };
@@ -1692,11 +2110,13 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           wheelRotateLastTime = now;
           const clamped = clamp(primary, -120, 120);
           wheelRotateRaw = normalizeAngle(wheelRotateRaw + clamped * 0.0045);
-          const snapped = snapCardinalAngle(wheelRotateRaw);
-          const rect = stage.getBoundingClientRect();
+          const relativeZoom = viewRef.current.scale / Math.max(0.01, fitScaleRef.current);
+          const { snapRad } = computeZoomAdaptiveRotationThresholds(relativeZoom);
+          const snapped = snapCardinalAngle(wheelRotateRaw, snapRad);
+          const rect = stageRectRef.current ?? stage.getBoundingClientRect();
           const cx = e.clientX - rect.left;
           const cy = e.clientY - rect.top;
-          setView((v) => rotateViewAroundPivot(v, snapped, cx, cy));
+          commitLiveView(rotateViewAroundPivot(viewRef.current, snapped, cx, cy));
           return;
         }
 
@@ -1730,7 +2150,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         window.removeEventListener('blur', onWindowDeactivate);
         document.removeEventListener('visibilitychange', onVisibilityChange);
       };
-    }, [zoomByFactor, resetTouchGestures, cancelActiveStroke]);
+    }, [zoomByFactor, resetTouchGestures, cancelActiveStroke, applyLiveView, commitLiveView]);
 
     useEffect(() => () => instrumentSound.endStroke(), []);
 
@@ -1874,36 +2294,18 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           activeQuick.pointerId !== native.pointerId &&
           !isPalmLikeTouch('touch', native.width, native.height, RELAXED_PALM_CONTACT_PX)
         ) {
-          if (activeQuick.quickShape) {
-            quickShapeConstraintTouchesRef.current.set(native.pointerId, {
-              startX: native.clientX,
-              startY: native.clientY,
-              startTime: now,
-              isInitialSnap: false,
-            });
-            try {
-              e.currentTarget.setPointerCapture(native.pointerId);
-            } catch {
-              // Ignore synthetic capture errors
-            }
-            refreshActiveQuickShape();
-            return;
-          }
-          if (activeQuick.pointerType === 'pen' || activeQuick.pathLengthPx >= 32) {
-            if (trySnapActiveQuickShape()) {
-              quickShapeConstraintTouchesRef.current.set(native.pointerId, {
-                startX: native.clientX,
-                startY: native.clientY,
-                startTime: now,
-                isInitialSnap: true,
-              });
+          const domKey = `dom:${native.pointerId}`;
+          if (handleQuickShapeSecondaryDown(domKey, native.clientX, native.clientY)) {
+            if (quickShapeConstraintTouchesRef.current.has(domKey)) {
               try {
                 e.currentTarget.setPointerCapture(native.pointerId);
               } catch {
                 // Ignore synthetic capture errors
               }
-              return;
+            } else {
+              suppressedTouchIdsRef.current.add(native.pointerId);
             }
+            return;
           }
         }
 
@@ -1986,7 +2388,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
             const [id1, p1] = entries[1];
             const dist = Math.hypot(p1.x - p0.x, p1.y - p0.y);
             const angle = Math.atan2(p1.y - p0.y, p1.x - p0.x);
-            const stageRect = stageRef.current.getBoundingClientRect();
+            const stageRect = stageRectRef.current ?? refreshStageRect() ?? stageRef.current.getBoundingClientRect();
             const midX = (p0.x + p1.x) * 0.5 - stageRect.left;
             const midY = (p0.y + p1.y) * 0.5 - stageRect.top;
             pinchStartRef.current = {
@@ -2321,7 +2723,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         updateBrushCursor(e);
       }
 
-      if (quickShapeConstraintTouchesRef.current.has(native.pointerId)) {
+      if (quickShapeConstraintTouchesRef.current.has(`dom:${native.pointerId}`)) {
         return;
       }
 
@@ -2349,7 +2751,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           const rawDist = Math.hypot(p1.x - p0.x, p1.y - p0.y);
           const dist = Math.max(8, rawDist);
           const currAngle = Math.atan2(p1.y - p0.y, p1.x - p0.x);
-          const stageRect = stageRef.current.getBoundingClientRect();
+          const stageRect = stageRectRef.current ?? refreshStageRect() ?? stageRef.current.getBoundingClientRect();
           const midX = (p0.x + p1.x) * 0.5 - stageRect.left;
           const midY = (p0.y + p1.y) * 0.5 - stageRect.top;
 
@@ -2372,9 +2774,20 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
             return;
           }
 
-          const nextRotation = advancePinchRotation(start.rotationState, currAngle, rawDist);
           const minScale = Math.min(0.22, fitScaleRef.current * 0.65);
-          setView(
+          const projectedScale = clamp(
+            start.startView.scale * (dist / Math.max(8, start.dist)),
+            minScale,
+            MAX_SCALE,
+          );
+          const relativeZoom = projectedScale / Math.max(0.01, fitScaleRef.current);
+          const nextRotation = advancePinchRotation(
+            start.rotationState,
+            currAngle,
+            rawDist,
+            relativeZoom,
+          );
+          applyLiveView(
             computePinchRotateView({
               startView: start.startView,
               startDist: start.dist,
@@ -2387,6 +2800,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
               minScale,
               maxScale: MAX_SCALE,
             }),
+            { syncHud: true },
           );
           return;
         }
@@ -2441,20 +2855,20 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
               return;
             }
             activePan.activated = true;
-            activePan.startX = native.clientX;
-            activePan.startY = native.clientY;
+            // Re-anchor smoothly right behind the fingertip so motion begins immediately with zero jump
+            activePan.startX = native.clientX - (native.clientX - activePan.startX) * 0.25;
+            activePan.startY = native.clientY - (native.clientY - activePan.startY) * 0.25;
             activePan.viewX = viewRef.current.x;
             activePan.viewY = viewRef.current.y;
-            return;
           }
         }
         const nextX = activePan.viewX + (native.clientX - activePan.startX);
         const nextY = activePan.viewY + (native.clientY - activePan.startY);
-        setView((v) => ({
-          ...v,
+        applyLiveView({
+          ...viewRef.current,
           x: nextX,
           y: nextY,
-        }));
+        });
         return;
       }
 
@@ -2685,9 +3099,8 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
     const finishPointer = (e: React.PointerEvent<HTMLDivElement>, cancelled: boolean) => {
       const native = e.nativeEvent;
 
-      if (quickShapeConstraintTouchesRef.current.has(native.pointerId)) {
-        const info = quickShapeConstraintTouchesRef.current.get(native.pointerId)!;
-        quickShapeConstraintTouchesRef.current.delete(native.pointerId);
+      const domQuickKey = `dom:${native.pointerId}`;
+      if (quickShapeConstraintTouchesRef.current.has(domQuickKey)) {
         try {
           if (e.currentTarget.hasPointerCapture(native.pointerId)) {
             e.currentTarget.releasePointerCapture(native.pointerId);
@@ -2695,25 +3108,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         } catch {
           // Ignore synthetic capture errors
         }
-        const activeQuick = activeStrokeRef.current;
-        if (activeQuick?.quickShape && !info.isInitialSnap) {
-          const now = performance.now();
-          const duration = now - info.startTime;
-          const moveDist = Math.hypot(native.clientX - info.startX, native.clientY - info.startY);
-          // Quick single-finger or double-finger tap toggles the Perfect Shape lock on/off
-          // (coalesced by 140ms so a 2-finger tap toggles once instead of twice).
-          // Holding a finger down (>300ms) acts as a temporary constraint while held.
-          if (
-            !cancelled &&
-            duration < 300 &&
-            moveDist < 22 &&
-            now - lastQuickShapeToggleAtRef.current > 140
-          ) {
-            activeQuick.quickShapeConstraintLocked = !activeQuick.quickShapeConstraintLocked;
-            lastQuickShapeToggleAtRef.current = now;
-          }
-          refreshActiveQuickShape();
-        }
+        handleQuickShapeSecondaryUp(domQuickKey, native.clientX, native.clientY, cancelled);
         return;
       }
 
@@ -2729,6 +3124,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         const moveDist = Math.hypot(info.x - info.startX, info.y - info.startY);
         touchPointersRef.current.delete(native.pointerId);
 
+        const hadActivePinch = pinchStartRef.current !== null;
         if (touchPointersRef.current.size !== 2) {
           pinchStartRef.current = null;
         } else if (pinchStartRef.current) {
@@ -2736,6 +3132,28 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           if (!touchPointersRef.current.has(id0) || !touchPointersRef.current.has(id1)) {
             pinchStartRef.current = null;
           }
+        }
+
+        // Seamless 2-finger pinch -> 1-finger drag handoff in Apple Pencil Only mode
+        if (
+          hadActivePinch &&
+          pencilOnly &&
+          !controlsOpen &&
+          !penInteraction.isPenActive() &&
+          touchPointersRef.current.size === 1
+        ) {
+          const [remainingId, remainingPt] = Array.from(touchPointersRef.current.entries())[0];
+          panDragRef.current = {
+            pointerId: remainingId,
+            startX: remainingPt.x,
+            startY: remainingPt.y,
+            viewX: viewRef.current.x,
+            viewY: viewRef.current.y,
+            activated: true,
+            isTouch: true,
+          };
+        } else if (hadActivePinch && touchPointersRef.current.size < 2) {
+          commitLiveView();
         }
 
         if (touchPointersRef.current.size === 0) {
@@ -2788,8 +3206,12 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       }
 
       if (panDragRef.current && panDragRef.current.pointerId === native.pointerId) {
+        const wasActivated = panDragRef.current.activated;
         panDragRef.current = null;
         setIsPanning(false);
+        if (wasActivated) {
+          commitLiveView();
+        }
       }
 
       if (eyedropperPointerRef.current === native.pointerId) {
@@ -2894,13 +3316,16 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
 
     const lastCursorPos = brushCursorPosRef.current;
     const dpr = typeof window !== 'undefined' ? Math.max(1, window.devicePixelRatio || 1) : 1;
-    const safeScale = Math.max(0.2, view.scale);
+    const liveView = viewRef.current;
+    const safeScale = Math.max(0.2, liveView.scale);
     // Keep the white paper backing ~1.5 physical pixels (1px on 1x displays) inside the canvas edge
     // so fractional zoom transforms never bleed a 1px white seam past painted canvas edges.
     const paperBgInset = (dpr >= 2 ? 0.75 : 1) / safeScale;
-    const paperRadius = Math.min(8, 8 / Math.max(1, view.scale));
-    const renderX = Math.abs(view.rotation) < 1e-4 ? Math.round(view.x * dpr) / dpr : view.x;
-    const renderY = Math.abs(view.rotation) < 1e-4 ? Math.round(view.y * dpr) / dpr : view.y;
+    const paperRadius = Math.min(8, 8 / Math.max(1, liveView.scale));
+    const renderX =
+      Math.abs(liveView.rotation) < 1e-4 ? Math.round(liveView.x * dpr) / dpr : liveView.x;
+    const renderY =
+      Math.abs(liveView.rotation) < 1e-4 ? Math.round(liveView.y * dpr) / dpr : liveView.y;
 
     return (
       <div
@@ -2938,11 +3363,12 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
 
         {lineArt && !loading && (
           <div
+            ref={paperTransformRef}
             className="paper-transform"
             style={{
               width: lineArt.width,
               height: lineArt.height,
-              transform: `translate3d(${renderX}px, ${renderY}px, 0) rotate(${view.rotation}rad) scale(${view.scale})`,
+              transform: `translate3d(${renderX}px, ${renderY}px, 0) rotate(${liveView.rotation}rad) scale(${liveView.scale})`,
             }}
           >
             <div

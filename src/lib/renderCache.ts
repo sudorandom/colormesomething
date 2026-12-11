@@ -1,0 +1,423 @@
+import type { DrawingOperation } from '../gen/coloring/v1/artwork_pb';
+
+export const RENDER_CACHE_DB_NAME = 'squirrel-coloring-render-cache-db';
+const RENDER_CACHE_DB_VERSION = 1;
+const PAINT_SNAPSHOT_STORE = 'paintSnapshots';
+const LINE_ART_CACHE_STORE = 'lineArtCache';
+
+const RENDER_CACHE_SCHEMA_VERSION = 'v1';
+const MAX_PAINT_SNAPSHOTS = 40;
+const MAX_LINE_ART_ENTRIES = 30;
+
+export interface PaintSnapshotRecord {
+  artworkId: string;
+  fingerprint: string;
+  width: number;
+  height: number;
+  cursor: number;
+  pngBlob: Blob;
+  updatedAtMs: number;
+}
+
+export interface CachedLineArtRecord {
+  cacheKey: string;
+  sourceFingerprint: string;
+  width: number;
+  height: number;
+  overlayPngBlob: Blob;
+  packedBoundaryMask: Uint8Array;
+  updatedAtMs: number;
+}
+
+export interface DecodedCachedLineArt {
+  width: number;
+  height: number;
+  overlayPngBlob: Blob;
+  boundaryMask: Uint8Array;
+}
+
+let dbPromise: Promise<IDBDatabase | null> | null = null;
+
+function openRenderCacheDb(): Promise<IDBDatabase | null> {
+  if (typeof indexedDB === 'undefined') {
+    return Promise.resolve(null);
+  }
+  if (dbPromise) return dbPromise;
+
+  dbPromise = new Promise<IDBDatabase | null>((resolve) => {
+    try {
+      const req = indexedDB.open(RENDER_CACHE_DB_NAME, RENDER_CACHE_DB_VERSION);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(PAINT_SNAPSHOT_STORE)) {
+          const store = db.createObjectStore(PAINT_SNAPSHOT_STORE, { keyPath: 'artworkId' });
+          store.createIndex('updatedAtMs', 'updatedAtMs', { unique: false });
+        }
+        if (!db.objectStoreNames.contains(LINE_ART_CACHE_STORE)) {
+          const store = db.createObjectStore(LINE_ART_CACHE_STORE, { keyPath: 'cacheKey' });
+          store.createIndex('updatedAtMs', 'updatedAtMs', { unique: false });
+        }
+      };
+      req.onsuccess = () => {
+        const db = req.result;
+        db.onversionchange = () => {
+          db.close();
+          dbPromise = null;
+        };
+        resolve(db);
+      };
+      req.onerror = () => {
+        dbPromise = null;
+        resolve(null);
+      };
+      req.onblocked = () => {
+        dbPromise = null;
+        resolve(null);
+      };
+    } catch {
+      dbPromise = null;
+      resolve(null);
+    }
+  });
+  return dbPromise;
+}
+
+/**
+ * Fast 32-bit FNV-1a hash for fingerprinting inline SVG text without storing full SVG strings.
+ */
+function fnv1a32(input: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < input.length; i++) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(36);
+}
+
+/**
+ * Packs a binary 0/1 pixel mask into 1 bit per pixel (8x smaller for IndexedDB storage).
+ */
+export function packBinaryMask(mask: Uint8Array): Uint8Array {
+  const byteLen = (mask.length + 7) >>> 3;
+  const packed = new Uint8Array(byteLen);
+  for (let i = 0; i < mask.length; i++) {
+    if (mask[i]) {
+      packed[i >>> 3] |= 1 << (i & 7);
+    }
+  }
+  return packed;
+}
+
+/**
+ * Unpacks a 1-bit-per-pixel packed mask back into a Uint8Array of 0/1 values.
+ */
+export function unpackBinaryMask(packed: Uint8Array, pixelCount: number): Uint8Array {
+  const mask = new Uint8Array(pixelCount);
+  const fullBytes = Math.min(packed.length, pixelCount >>> 3);
+  let p = 0;
+  for (let b = 0; b < fullBytes; b++) {
+    const byte = packed[b];
+    if (byte === 0) {
+      p += 8;
+      continue;
+    }
+    mask[p] = byte & 1;
+    mask[p + 1] = (byte >>> 1) & 1;
+    mask[p + 2] = (byte >>> 2) & 1;
+    mask[p + 3] = (byte >>> 3) & 1;
+    mask[p + 4] = (byte >>> 4) & 1;
+    mask[p + 5] = (byte >>> 5) & 1;
+    mask[p + 6] = (byte >>> 6) & 1;
+    mask[p + 7] = (byte >>> 7) & 1;
+    p += 8;
+  }
+  for (; p < pixelCount; p++) {
+    const byteIdx = p >>> 3;
+    if (byteIdx < packed.length) {
+      mask[p] = (packed[byteIdx] >>> (p & 7)) & 1;
+    }
+  }
+  return mask;
+}
+
+export function computePaintSnapshotFingerprint(params: {
+  sheetKey: string;
+  width: number;
+  height: number;
+  operations: readonly DrawingOperation[];
+  cursor: number;
+}): string {
+  const clamped = Math.max(0, Math.min(params.cursor, params.operations.length));
+  const firstOpId = clamped > 0 ? (params.operations[0]?.id ?? '') : '';
+  const midOpId = clamped > 2 ? (params.operations[clamped >>> 1]?.id ?? '') : '';
+  const lastOpId = clamped > 0 ? (params.operations[clamped - 1]?.id ?? '') : '';
+  return `${RENDER_CACHE_SCHEMA_VERSION}|${params.sheetKey}|${params.width}x${params.height}|${clamped}|${firstOpId}|${midOpId}|${lastOpId}`;
+}
+
+export function computeLineArtSourceFingerprint(source: {
+  svgUrl?: string;
+  inlineSvg?: string;
+  cropPreset?: string;
+}): string {
+  if (source.inlineSvg) {
+    return `${RENDER_CACHE_SCHEMA_VERSION}|svg:${source.inlineSvg.length}:${fnv1a32(source.inlineSvg)}`;
+  }
+  return `${RENDER_CACHE_SCHEMA_VERSION}|url:${source.svgUrl ?? ''}|crop:${source.cropPreset ?? ''}`;
+}
+
+function pruneOldestByIndex(
+  db: IDBDatabase,
+  storeName: string,
+  maxEntries: number,
+): Promise<void> {
+  return new Promise<void>((resolve) => {
+    try {
+      const tx = db.transaction(storeName, 'readwrite');
+      const store = tx.objectStore(storeName);
+      const countReq = store.count();
+      countReq.onsuccess = () => {
+        const excess = countReq.result - maxEntries;
+        if (excess <= 0) return;
+        let removed = 0;
+        const idx = store.index('updatedAtMs');
+        const cursorReq = idx.openCursor(null, 'next');
+        cursorReq.onsuccess = () => {
+          const cursor = cursorReq.result;
+          if (!cursor || removed >= excess) return;
+          cursor.delete();
+          removed += 1;
+          cursor.continue();
+        };
+      };
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+      tx.onabort = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+}
+
+export async function readPaintSnapshot(
+  artworkId: string,
+  expectedFingerprint: string,
+): Promise<Blob | null> {
+  if (!artworkId || !expectedFingerprint) return null;
+  const db = await openRenderCacheDb();
+  if (!db) return null;
+
+  return new Promise<Blob | null>((resolve) => {
+    try {
+      const tx = db.transaction(PAINT_SNAPSHOT_STORE, 'readonly');
+      const req = tx.objectStore(PAINT_SNAPSHOT_STORE).get(artworkId);
+      req.onsuccess = () => {
+        const rec = req.result as PaintSnapshotRecord | undefined;
+        if (
+          rec &&
+          rec.fingerprint === expectedFingerprint &&
+          rec.pngBlob instanceof Blob &&
+          rec.pngBlob.size > 0
+        ) {
+          resolve(rec.pngBlob);
+        } else {
+          resolve(null);
+        }
+      };
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+export async function writePaintSnapshot(record: PaintSnapshotRecord): Promise<void> {
+  if (!record.artworkId || record.cursor <= 0 || record.pngBlob.size === 0) return;
+  const db = await openRenderCacheDb();
+  if (!db) return;
+
+  await new Promise<void>((resolve) => {
+    try {
+      const tx = db.transaction(PAINT_SNAPSHOT_STORE, 'readwrite');
+      tx.objectStore(PAINT_SNAPSHOT_STORE).put(record);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+      tx.onabort = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+  await pruneOldestByIndex(db, PAINT_SNAPSHOT_STORE, MAX_PAINT_SNAPSHOTS);
+}
+
+export async function deletePaintSnapshot(artworkId: string): Promise<void> {
+  if (!artworkId) return;
+  const db = await openRenderCacheDb();
+  if (!db) return;
+
+  await new Promise<void>((resolve) => {
+    try {
+      const tx = db.transaction(PAINT_SNAPSHOT_STORE, 'readwrite');
+      tx.objectStore(PAINT_SNAPSHOT_STORE).delete(artworkId);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+      tx.onabort = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+}
+
+export async function readCachedLineArt(
+  cacheKey: string,
+  expectedSourceFingerprint: string,
+): Promise<DecodedCachedLineArt | null> {
+  if (!cacheKey || !expectedSourceFingerprint) return null;
+  const db = await openRenderCacheDb();
+  if (!db) return null;
+
+  return new Promise<DecodedCachedLineArt | null>((resolve) => {
+    try {
+      const tx = db.transaction(LINE_ART_CACHE_STORE, 'readonly');
+      const req = tx.objectStore(LINE_ART_CACHE_STORE).get(cacheKey);
+      req.onsuccess = () => {
+        const rec = req.result as CachedLineArtRecord | undefined;
+        if (
+          rec &&
+          rec.sourceFingerprint === expectedSourceFingerprint &&
+          rec.width > 0 &&
+          rec.height > 0 &&
+          rec.overlayPngBlob instanceof Blob &&
+          rec.overlayPngBlob.size > 0 &&
+          rec.packedBoundaryMask instanceof Uint8Array
+        ) {
+          const expectedBytes = (rec.width * rec.height + 7) >>> 3;
+          if (rec.packedBoundaryMask.length !== expectedBytes) {
+            resolve(null);
+            return;
+          }
+          resolve({
+            width: rec.width,
+            height: rec.height,
+            overlayPngBlob: rec.overlayPngBlob,
+            boundaryMask: unpackBinaryMask(rec.packedBoundaryMask, rec.width * rec.height),
+          });
+        } else {
+          resolve(null);
+        }
+      };
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+export async function writeCachedLineArt(params: {
+  cacheKey: string;
+  sourceFingerprint: string;
+  width: number;
+  height: number;
+  overlayPngBlob: Blob;
+  boundaryMask: Uint8Array;
+}): Promise<void> {
+  if (!params.cacheKey || params.overlayPngBlob.size === 0) return;
+  const db = await openRenderCacheDb();
+  if (!db) return;
+
+  const record: CachedLineArtRecord = {
+    cacheKey: params.cacheKey,
+    sourceFingerprint: params.sourceFingerprint,
+    width: params.width,
+    height: params.height,
+    overlayPngBlob: params.overlayPngBlob,
+    packedBoundaryMask: packBinaryMask(params.boundaryMask),
+    updatedAtMs: Date.now(),
+  };
+
+  await new Promise<void>((resolve) => {
+    try {
+      const tx = db.transaction(LINE_ART_CACHE_STORE, 'readwrite');
+      tx.objectStore(LINE_ART_CACHE_STORE).put(record);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+      tx.onabort = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+  await pruneOldestByIndex(db, LINE_ART_CACHE_STORE, MAX_LINE_ART_ENTRIES);
+}
+
+export async function deleteCachedLineArtRecord(cacheKey: string): Promise<void> {
+  if (!cacheKey) return;
+  const db = await openRenderCacheDb();
+  if (!db) return;
+
+  await new Promise<void>((resolve) => {
+    try {
+      const tx = db.transaction(LINE_ART_CACHE_STORE, 'readwrite');
+      tx.objectStore(LINE_ART_CACHE_STORE).delete(cacheKey);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+      tx.onabort = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+}
+
+/**
+ * Encodes a canvas to a lossless PNG Blob asynchronously without blocking the main thread.
+ */
+export function canvasToPngBlob(canvas: HTMLCanvasElement): Promise<Blob | null> {
+  if (typeof canvas.toBlob !== 'function' || canvas.width <= 0 || canvas.height <= 0) {
+    return Promise.resolve(null);
+  }
+  return new Promise<Blob | null>((resolve) => {
+    try {
+      canvas.toBlob((blob) => resolve(blob && blob.size > 0 ? blob : null), 'image/png');
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+/**
+ * Decodes a cached PNG Blob into a GPU-drawable source (`ImageBitmap` when available,
+ * falling back to an `HTMLImageElement` via object URL). Always call `close()` after drawing.
+ */
+export async function decodePngBlobToDrawable(
+  blob: Blob,
+): Promise<{ source: CanvasImageSource; close: () => void } | null> {
+  if (typeof createImageBitmap === 'function') {
+    try {
+      const bitmap = await createImageBitmap(blob);
+      if (bitmap.width > 0 && bitmap.height > 0) {
+        return { source: bitmap, close: () => bitmap.close() };
+      }
+      bitmap.close();
+    } catch {
+      // Fall through to HTMLImageElement fallback
+    }
+  }
+  if (typeof Image === 'undefined' || typeof URL === 'undefined' || !URL.createObjectURL) {
+    return null;
+  }
+  const url = URL.createObjectURL(blob);
+  return new Promise<{ source: CanvasImageSource; close: () => void } | null>((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+        resolve({ source: img, close: () => URL.revokeObjectURL(url) });
+      } else {
+        URL.revokeObjectURL(url);
+        resolve(null);
+      }
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      resolve(null);
+    };
+    img.src = url;
+  });
+}

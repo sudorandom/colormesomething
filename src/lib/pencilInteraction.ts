@@ -19,9 +19,9 @@ export const PEN_LOCKOUT_MS = 180;
 
 /**
  * Minimum finger travel (CSS px) before single-finger touch panning starts in Apple Pencil Only mode.
- * Prevents subtle resting-wrist shifts from drifting the canvas.
+ * Small enough for immediate, resistance-free panning while ignoring tiny tap/wrist micro-jitter.
  */
-export const TOUCH_PAN_DEADZONE_PX = 14;
+export const TOUCH_PAN_DEADZONE_PX = 5;
 
 /**
  * Maximum pen tip travel (CSS px) during a tap on a button to still count as an intentional tap.

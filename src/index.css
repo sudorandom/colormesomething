@@ -765,6 +765,9 @@ button:disabled {
 .paper-transform {
   transform-origin: 0 0;
   will-change: transform;
+  contain: layout style;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
   position: absolute;
   top: 0;
   left: 0;

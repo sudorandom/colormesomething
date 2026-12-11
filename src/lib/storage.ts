@@ -25,6 +25,7 @@ import {
   writeStoredPngArtwork,
   type StoredPngArtwork,
 } from './pngStore';
+import { deletePaintSnapshot } from './renderCache';
 import { compactArtworkForStorage, hydrateArtworkFromStorage } from './strokeCompression';
 
 const DB_NAME = 'squirrel-coloring-db';
@@ -932,6 +933,7 @@ export async function deleteArtwork(id: string): Promise<void> {
   await deleteStoredPngById(id).catch(() => {
     // Continue cleaning up any journal entry
   });
+  void deletePaintSnapshot(id);
   if (typeof indexedDB === 'undefined') return;
   const db = await openDb();
   await new Promise<void>((resolve, reject) => {

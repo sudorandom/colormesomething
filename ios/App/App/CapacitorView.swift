@@ -1,6 +1,7 @@
 import ImageIO
 import SwiftUI
 import UIKit
+import UIKit.UIGestureRecognizerSubclass
 import UniformTypeIdentifiers
 import WebKit
 import Capacitor
@@ -1636,6 +1637,124 @@ private final class NativeScribbleDisableDelegate: NSObject, UIScribbleInteracti
     }
 }
 
+/// Non-interfering observer that detects simultaneous finger (.direct) taps/holds while
+/// an Apple Pencil (.pencil) touch is actively drawing. WKWebView's internal touch gesture
+/// recognizer enforces `requiresExclusiveTouchType = true`, which drops finger touches while
+/// a pencil stroke is active; this observer sets `requiresExclusiveTouchType = false` and
+/// bridges those secondary finger touches directly into JS for QuickShape snapping & constraints.
+private final class SimultaneousFingerObserverGestureRecognizer: UIGestureRecognizer, UIGestureRecognizerDelegate {
+    private weak var webView: WKWebView?
+    private var allActiveTouches = Set<UITouch>()
+    private var activePencilTouches = Set<UITouch>()
+    private var trackedFingerTouches: [UITouch: Int] = [:]
+    private var nextTouchId = 1
+
+    init(webView: WKWebView) {
+        self.webView = webView
+        super.init(target: nil, action: nil)
+        cancelsTouchesInView = false
+        delaysTouchesBegan = false
+        delaysTouchesEnded = false
+        requiresExclusiveTouchType = false
+        allowedTouchTypes = [
+            NSNumber(value: UITouch.TouchType.direct.rawValue),
+            NSNumber(value: UITouch.TouchType.pencil.rawValue),
+        ]
+        delegate = self
+    }
+
+    private func dispatchQuickShapeTouch(phase: String, id: Int, location: CGPoint, cancelled: Bool = false) {
+        guard let webView = self.webView else { return }
+        let x = location.x.isFinite ? String(format: "%.1f", Double(location.x)) : "0"
+        let y = location.y.isFinite ? String(format: "%.1f", Double(location.y)) : "0"
+        let cancelledJs = cancelled ? "true" : "false"
+        let js = "window.dispatchEvent(new CustomEvent('colormesomething:quickshapetouch',{detail:{phase:'\(phase)',id:\(id),x:\(x),y:\(y),cancelled:\(cancelledJs)}}));"
+        webView.evaluateJavaScript(js, completionHandler: nil)
+    }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        super.touchesBegan(touches, with: event)
+        for touch in touches {
+            allActiveTouches.insert(touch)
+            if touch.type == .pencil {
+                activePencilTouches.insert(touch)
+            }
+        }
+
+        let hasActivePencil = !activePencilTouches.isEmpty || (event.allTouches?.contains {
+            $0.type == .pencil && $0.phase != .ended && $0.phase != .cancelled
+        } ?? false)
+        guard hasActivePencil, let webView = self.webView else { return }
+
+        for touch in touches where touch.type == .direct {
+            // Reject flat resting palms (majorRadius > 52pt ~= 104pt diameter) while allowing fingertips & thumbs
+            if touch.majorRadius > 52 { continue }
+            let id = nextTouchId
+            nextTouchId += 1
+            trackedFingerTouches[touch] = id
+            let loc = touch.location(in: webView)
+            dispatchQuickShapeTouch(phase: "down", id: id, location: loc)
+        }
+    }
+
+    private func finishTouches(_ touches: Set<UITouch>, with event: UIEvent, cancelled: Bool) {
+        for touch in touches {
+            allActiveTouches.remove(touch)
+            if touch.type == .pencil {
+                activePencilTouches.remove(touch)
+            }
+            if let id = trackedFingerTouches.removeValue(forKey: touch) {
+                let loc = webView.map { touch.location(in: $0) } ?? .zero
+                dispatchQuickShapeTouch(phase: "up", id: id, location: loc, cancelled: cancelled)
+            }
+        }
+        let anyRemaining = event.allTouches?.contains {
+            $0.phase != .ended && $0.phase != .cancelled && !touches.contains($0)
+        } ?? false
+        if allActiveTouches.isEmpty && !anyRemaining {
+            state = .failed
+        }
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+        super.touchesEnded(touches, with: event)
+        finishTouches(touches, with: event, cancelled: false)
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
+        super.touchesCancelled(touches, with: event)
+        finishTouches(touches, with: event, cancelled: true)
+    }
+
+    override func reset() {
+        super.reset()
+        allActiveTouches.removeAll()
+        activePencilTouches.removeAll()
+        trackedFingerTouches.removeAll()
+    }
+
+    func gestureRecognizer(
+        _ gestureRecognizer: UIGestureRecognizer,
+        shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+    ) -> Bool {
+        true
+    }
+
+    func gestureRecognizer(
+        _ gestureRecognizer: UIGestureRecognizer,
+        shouldRequireFailureOf otherGestureRecognizer: UIGestureRecognizer
+    ) -> Bool {
+        false
+    }
+
+    func gestureRecognizer(
+        _ gestureRecognizer: UIGestureRecognizer,
+        shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer
+    ) -> Bool {
+        false
+    }
+}
+
 final class ColorMeSomethingBridgeViewController: CAPBridgeViewController {
     private static let nativeBridgeName = "colorMeNative"
     private static let storageBridgeName = "colorMeStorage"
@@ -1644,6 +1763,7 @@ final class ColorMeSomethingBridgeViewController: CAPBridgeViewController {
     private var dropDelegate: NativeDropInteractionDelegate?
     private var pencilDelegate: NativePencilInteractionDelegate?
     private var scribbleDelegate: NativeScribbleDisableDelegate?
+    private var quickShapeTouchObserver: SimultaneousFingerObserverGestureRecognizer?
 
     private func disableScribble(in view: UIView, delegate: NativeScribbleDisableDelegate) {
         let alreadyAttached = view.interactions.contains { interaction in
@@ -1689,6 +1809,11 @@ final class ColorMeSomethingBridgeViewController: CAPBridgeViewController {
         let scribble = NativeScribbleDisableDelegate()
         scribbleDelegate = scribble
         disableScribble(in: webView, delegate: scribble)
+
+        let quickShapeObserver = SimultaneousFingerObserverGestureRecognizer(webView: webView)
+        quickShapeTouchObserver = quickShapeObserver
+        webView.isMultipleTouchEnabled = true
+        webView.addGestureRecognizer(quickShapeObserver)
     }
 
     override func viewDidAppear(_ animated: Bool) {

@@ -663,6 +663,33 @@ export class ArtworkEngine {
     this.hasNonPureMaskPaint = operations ? hasNonPureMaskOps(operations, target) : true;
   }
 
+  /**
+   * Hydrates `paintCanvas` directly from a cached lossless paint-layer snapshot
+   * (stored in IndexedDB), skipping full operation replay on open while keeping
+   * Undo/Redo and subsequent interactive strokes deterministic.
+   */
+  hydrateFromPaintSnapshot(
+    source: CanvasImageSource,
+    target: number,
+    operations: readonly DrawingOperation[],
+  ): void {
+    this.releaseCheckpoints();
+    this.paintCtx.save();
+    this.paintCtx.globalCompositeOperation = 'copy';
+    this.paintCtx.globalAlpha = 1;
+    this.paintCtx.drawImage(source, 0, 0, this.lineArt.width, this.lineArt.height);
+    this.paintCtx.restore();
+    this.renderedCount = target;
+    this.hasPartialPreview = false;
+    this.hasNonPureMaskPaint = hasNonPureMaskOps(operations, target);
+    this.lastRenderStats = {
+      startIdx: target,
+      target,
+      replayedOps: 0,
+      restoredFrom: 'paint',
+    };
+  }
+
   private planRenderStart(
     operationsLength: number,
     cursor: number,

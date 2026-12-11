@@ -7,10 +7,37 @@ export interface CanvasView {
   rotation: number; // radians
 }
 
-export const ROTATION_UNLOCK_RAD = (14 * Math.PI) / 180; // 14 deg deadzone from upright so pinch-zoom stays level
-export const ROTATION_SNAP_RAD = (5 * Math.PI) / 180; // 5 deg magnetic snap to 0/90/180/-90
+export const ROTATION_UNLOCK_RAD = (8 * Math.PI) / 180; // Gentle 8 deg deadzone at fit-to-screen so pinch-zoom stays level
+export const ROTATION_SNAP_RAD = (2.5 * Math.PI) / 180; // Gentle 2.5 deg magnetic snap at fit-to-screen
+export const ROTATION_SNAP_FADE_START_ZOOM = 1.0; // Full (gentle) snap at or below fit-to-screen
+export const ROTATION_SNAP_FREE_ZOOM = 1.8; // Completely free rotation once zoomed in >= 1.8x fit
 export const PINCH_ROTATION_MIN_DIST_PX = 48; // Freeze angle when fingers pinch tightly together to avoid 180 deg atan2 flips
 export const PINCH_ROTATION_MAX_STEP_RAD = (45 * Math.PI) / 180; // Reject impossible single-frame angle teleports
+
+/**
+ * Scales upright unlock deadzone and cardinal snap strength smoothly down as the user zooms in.
+ * At fit-to-screen (`relativeZoom <= 1`), uses gentle snapping; by `1.8x` fit zoom, snapping
+ * fades to zero so detail work rotates freely without fighting the wrist.
+ */
+export function computeZoomAdaptiveRotationThresholds(relativeZoom = 1): {
+  unlockRad: number;
+  snapRad: number;
+} {
+  if (!Number.isFinite(relativeZoom) || relativeZoom <= ROTATION_SNAP_FADE_START_ZOOM) {
+    return { unlockRad: ROTATION_UNLOCK_RAD, snapRad: ROTATION_SNAP_RAD };
+  }
+  const t = clamp(
+    (relativeZoom - ROTATION_SNAP_FADE_START_ZOOM) /
+      (ROTATION_SNAP_FREE_ZOOM - ROTATION_SNAP_FADE_START_ZOOM),
+    0,
+    1,
+  );
+  const strength = 1 - t;
+  return {
+    unlockRad: ROTATION_UNLOCK_RAD * strength,
+    snapRad: ROTATION_SNAP_RAD * strength,
+  };
+}
 
 export interface PinchRotationState {
   startRotation: number;
@@ -44,7 +71,10 @@ export function advancePinchRotation(
   state: PinchRotationState,
   currAngle: number,
   currDistPx: number,
+  relativeZoom = 1,
 ): number {
+  const { unlockRad, snapRad } = computeZoomAdaptiveRotationThresholds(relativeZoom);
+
   if (currDistPx < PINCH_ROTATION_MIN_DIST_PX) {
     state.anglePaused = true;
   } else if (state.anglePaused) {
@@ -58,13 +88,18 @@ export function advancePinchRotation(
     }
   }
 
-  if (!state.rotationUnlocked && Math.abs(state.accumulatedDelta) >= ROTATION_UNLOCK_RAD) {
-    state.rotationUnlocked = true;
-    state.angleOffset = Math.sign(state.accumulatedDelta) * ROTATION_UNLOCK_RAD;
+  if (!state.rotationUnlocked) {
+    if (unlockRad <= 1e-6) {
+      state.rotationUnlocked = true;
+      state.angleOffset = 0;
+    } else if (Math.abs(state.accumulatedDelta) >= unlockRad) {
+      state.rotationUnlocked = true;
+      state.angleOffset = Math.sign(state.accumulatedDelta) * unlockRad;
+    }
   }
 
   return state.rotationUnlocked
-    ? snapCardinalAngle(state.startRotation + (state.accumulatedDelta - state.angleOffset))
+    ? snapCardinalAngle(state.startRotation + (state.accumulatedDelta - state.angleOffset), snapRad)
     : state.startRotation;
 }
 
@@ -80,6 +115,7 @@ export function normalizeAngle(rad: number): number {
  */
 export function snapCardinalAngle(rad: number, snapThresholdRad = ROTATION_SNAP_RAD): number {
   const norm = normalizeAngle(rad);
+  if (snapThresholdRad <= 1e-6) return norm;
   const cardinals = [0, Math.PI / 2, -Math.PI / 2, Math.PI, -Math.PI];
   for (const target of cardinals) {
     if (Math.abs(norm - target) <= snapThresholdRad) {

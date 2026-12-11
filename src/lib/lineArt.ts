@@ -20,6 +20,14 @@ import {
   type VectorizeStage,
 } from './rasterLineArtCore';
 import {
+  canvasToPngBlob,
+  computeLineArtSourceFingerprint,
+  decodePngBlobToDrawable,
+  deleteCachedLineArtRecord,
+  readCachedLineArt,
+  writeCachedLineArt,
+} from './renderCache';
+import {
   convertColoredSvgToLineArt,
   extractPaletteFromSvg,
   parseSvgAspectRatio,
@@ -65,9 +73,74 @@ const MAX_CACHED_SHEETS = 8;
 const SHEET_FETCH_TIMEOUT_MS = 15_000;
 const IMAGE_LOAD_TIMEOUT_MS = 12_000;
 const IMAGE_DECODE_TIMEOUT_MS = 1500;
+const SVG_IMAGE_DECODE_TIMEOUT_MS = 120;
+const INLINE_DATA_URL_SVG_MAX_CHARS = 262_144;
 const preparedCache = new Map<string, Promise<PreparedLineArt>>();
 const resolvedCache = new Map<string, PreparedLineArt>();
 const svgTextCache = new Map<string, string>();
+const materializedTraceGuides = new WeakMap<PreparedLineArt, HTMLCanvasElement>();
+
+function buildTraceGuideFromOverlay(
+  lineOverlayCanvas: HTMLCanvasElement,
+  width: number,
+  height: number,
+): HTMLCanvasElement {
+  const traceGuideCanvas = document.createElement('canvas');
+  traceGuideCanvas.width = width;
+  traceGuideCanvas.height = height;
+  const guideCtx = traceGuideCanvas.getContext('2d');
+  if (guideCtx && lineOverlayCanvas.width > 0 && lineOverlayCanvas.height > 0) {
+    guideCtx.drawImage(lineOverlayCanvas, 0, 0, width, height);
+    // Tint identical line-art alpha mask to non-photo animator blue (#2563EB) on GPU
+    guideCtx.globalCompositeOperation = 'source-in';
+    guideCtx.fillStyle = '#2563EB';
+    guideCtx.fillRect(0, 0, width, height);
+    guideCtx.globalCompositeOperation = 'source-over';
+  }
+  return traceGuideCanvas;
+}
+
+function createPreparedLineArt(params: {
+  width: number;
+  height: number;
+  lineOverlayCanvas: HTMLCanvasElement;
+  boundaryMask: Uint8Array;
+  sourceSvg?: string;
+}): PreparedLineArt {
+  const art = {
+    width: params.width,
+    height: params.height,
+    lineOverlayCanvas: params.lineOverlayCanvas,
+    boundaryMask: params.boundaryMask,
+    sourceSvg: params.sourceSvg,
+  } as PreparedLineArt;
+
+  Object.defineProperty(art, 'traceGuideCanvas', {
+    enumerable: true,
+    configurable: true,
+    get(): HTMLCanvasElement {
+      let guide = materializedTraceGuides.get(art);
+      if (!guide) {
+        guide = buildTraceGuideFromOverlay(art.lineOverlayCanvas, art.width, art.height);
+        materializedTraceGuides.set(art, guide);
+      }
+      return guide;
+    },
+  });
+
+  return art;
+}
+
+function releasePreparedLineArtCanvases(art: PreparedLineArt): void {
+  art.lineOverlayCanvas.width = 0;
+  art.lineOverlayCanvas.height = 0;
+  const guide = materializedTraceGuides.get(art);
+  if (guide) {
+    guide.width = 0;
+    guide.height = 0;
+    materializedTraceGuides.delete(art);
+  }
+}
 
 async function fetchWithTimeout(
   url: string,
@@ -138,11 +211,9 @@ export function clearCachedLineArt(cacheKey: string): void {
   const evicted = resolvedCache.get(cacheKey);
   resolvedCache.delete(cacheKey);
   if (evicted) {
-    evicted.lineOverlayCanvas.width = 0;
-    evicted.lineOverlayCanvas.height = 0;
-    evicted.traceGuideCanvas.width = 0;
-    evicted.traceGuideCanvas.height = 0;
+    releasePreparedLineArtCanvases(evicted);
   }
+  void deleteCachedLineArtRecord(cacheKey);
 }
 
 export function prepareSvgForImageLoad(svgText: string, width: number, height: number): string {
@@ -166,10 +237,7 @@ function storeCachedLineArt(cacheKey: string, prepared: PreparedLineArt): void {
     resolvedCache.delete(oldestKey);
     preparedCache.delete(oldestKey);
     if (evicted) {
-      evicted.lineOverlayCanvas.width = 0;
-      evicted.lineOverlayCanvas.height = 0;
-      evicted.traceGuideCanvas.width = 0;
-      evicted.traceGuideCanvas.height = 0;
+      releasePreparedLineArtCanvases(evicted);
     }
   }
 }
@@ -178,6 +246,7 @@ async function loadImage(
   src: string,
   timeoutMs = IMAGE_LOAD_TIMEOUT_MS,
   signal?: AbortSignal,
+  decodeTimeoutMs = IMAGE_DECODE_TIMEOUT_MS,
 ): Promise<HTMLImageElement> {
   if (signal?.aborted) throw createImportAbortError();
   const img = await new Promise<HTMLImageElement>((resolve, reject) => {
@@ -216,14 +285,14 @@ async function loadImage(
   });
 
   // Wait briefly for WebKit/Gecko's async SVG rasterizer before ctx.drawImage runs,
-  // but cap decode() because mobile Firefox/WebKit can stall decode() on blob: SVGs.
-  if (typeof img.decode === 'function') {
+  // but cap decode() tightly so mobile WebKit never stalls on blob:/data: SVGs.
+  if (typeof img.decode === 'function' && decodeTimeoutMs > 0) {
     let decodeTimer: ReturnType<typeof setTimeout> | undefined;
     try {
       await Promise.race([
         img.decode(),
         new Promise<void>((resolve) => {
-          decodeTimer = setTimeout(resolve, IMAGE_DECODE_TIMEOUT_MS);
+          decodeTimer = setTimeout(resolve, decodeTimeoutMs);
         }),
       ]);
     } catch {
@@ -380,16 +449,8 @@ function extractLineArtFromRaster(
   const lineCtx = lineOverlayCanvas.getContext('2d');
   if (!lineCtx) throw new Error('2D canvas context unavailable');
 
-  const traceGuideCanvas = document.createElement('canvas');
-  traceGuideCanvas.width = width;
-  traceGuideCanvas.height = height;
-  const guideCtx = traceGuideCanvas.getContext('2d');
-  if (!guideCtx) throw new Error('2D canvas context unavailable');
-
   const overlayImage = lineCtx.createImageData(width, height);
   const dst = overlayImage.data;
-  const guideImage = guideCtx.createImageData(width, height);
-  const gDst = guideImage.data;
   const boundaryMask = new Uint8Array(width * height);
 
   for (let i = 0, p = 0; i < srcData.length; i += 4, p++) {
@@ -405,12 +466,6 @@ function extractLineArtFromRaster(
       dst[i + 1] = 24;
       dst[i + 2] = 27;
       dst[i + 3] = inkStrength;
-
-      // Non-photo animator blue (#2563EB) so traced ink lines stand out immediately against the guide
-      gDst[i] = 37;
-      gDst[i + 1] = 99;
-      gDst[i + 2] = 235;
-      gDst[i + 3] = inkStrength;
     }
 
     // Solid flood-fill boundary threshold (captures both core ink and crisp anti-aliased edge)
@@ -423,9 +478,7 @@ function extractLineArtFromRaster(
     const hollowed = hollowThickDarkRegions(boundaryMask, width, height);
     for (let p = 0; p < hollowed.length; p++) {
       if (hollowed[p]) {
-        const i = p * 4;
-        dst[i + 3] = 0;
-        gDst[i + 3] = 0;
+        dst[p * 4 + 3] = 0;
       }
     }
     // Gentle 1px anti-alias along newly hollowed inner edges
@@ -439,22 +492,19 @@ function extractLineArtFromRaster(
         if (adj >= 2) {
           const i = p * 4;
           dst[i + 3] = Math.min(dst[i + 3], 185);
-          gDst[i + 3] = Math.min(gDst[i + 3], 185);
         }
       }
     }
   }
 
   lineCtx.putImageData(overlayImage, 0, 0);
-  guideCtx.putImageData(guideImage, 0, 0);
 
-  return {
+  return createPreparedLineArt({
     width,
     height,
     lineOverlayCanvas,
-    traceGuideCanvas,
     boundaryMask,
-  };
+  });
 }
 
 /**
@@ -469,17 +519,12 @@ export function createBlankLineArt(
   lineOverlayCanvas.width = width;
   lineOverlayCanvas.height = height;
 
-  const traceGuideCanvas = document.createElement('canvas');
-  traceGuideCanvas.width = width;
-  traceGuideCanvas.height = height;
-
-  return {
+  return createPreparedLineArt({
     width,
     height,
     lineOverlayCanvas,
-    traceGuideCanvas,
     boundaryMask: new Uint8Array(width * height),
-  };
+  });
 }
 
 /**
@@ -502,6 +547,38 @@ export async function prepareLineArt(
   }
 
   const promise = (async () => {
+    const sourceFingerprint = computeLineArtSourceFingerprint(source);
+
+    // Fast path: hydrate pre-rasterized line art & packed boundary mask from IndexedDB cache
+    if (typeof document !== 'undefined') {
+      const cachedRecord = await readCachedLineArt(cacheKey, sourceFingerprint);
+      if (cachedRecord) {
+        const decoded = await decodePngBlobToDrawable(cachedRecord.overlayPngBlob);
+        if (decoded) {
+          try {
+            const lineOverlayCanvas = document.createElement('canvas');
+            lineOverlayCanvas.width = cachedRecord.width;
+            lineOverlayCanvas.height = cachedRecord.height;
+            const lineCtx = lineOverlayCanvas.getContext('2d');
+            if (lineCtx) {
+              lineCtx.drawImage(decoded.source, 0, 0, cachedRecord.width, cachedRecord.height);
+              const prepared = createPreparedLineArt({
+                width: cachedRecord.width,
+                height: cachedRecord.height,
+                lineOverlayCanvas,
+                boundaryMask: cachedRecord.boundaryMask,
+                sourceSvg: source.inlineSvg,
+              });
+              storeCachedLineArt(cacheKey, prepared);
+              return prepared;
+            }
+          } finally {
+            decoded.close();
+          }
+        }
+      }
+    }
+
     let svgText = source.inlineSvg;
     if (!svgText && source.svgUrl) {
       svgText = await resolveSheetSvgText(source.svgUrl, source.cropPreset);
@@ -527,17 +604,31 @@ export async function prepareLineArt(
     let objectUrl: string | null = null;
     try {
       let img: HTMLImageElement;
-      try {
-        const blob = new Blob([sizedSvg], { type: 'image/svg+xml;charset=utf-8' });
-        objectUrl = URL.createObjectURL(blob);
-        img = await loadImage(objectUrl);
-        if (img.naturalWidth === 0 || img.naturalHeight === 0) {
-          throw new Error('SVG decoded with zero dimensions');
+      const preferDataUrl = sizedSvg.length <= INLINE_DATA_URL_SVG_MAX_CHARS;
+      if (preferDataUrl) {
+        try {
+          const dataUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(sizedSvg)}`;
+          img = await loadImage(dataUrl, IMAGE_LOAD_TIMEOUT_MS, undefined, SVG_IMAGE_DECODE_TIMEOUT_MS);
+          if (img.naturalWidth === 0 || img.naturalHeight === 0) {
+            throw new Error('SVG decoded with zero dimensions');
+          }
+        } catch {
+          const blob = new Blob([sizedSvg], { type: 'image/svg+xml;charset=utf-8' });
+          objectUrl = URL.createObjectURL(blob);
+          img = await loadImage(objectUrl, IMAGE_LOAD_TIMEOUT_MS, undefined, SVG_IMAGE_DECODE_TIMEOUT_MS);
         }
-      } catch {
-        // Fallback for mobile Firefox / WebKit sessions where blob: SVG decoding fails or stalls
-        const dataUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(sizedSvg)}`;
-        img = await loadImage(dataUrl);
+      } else {
+        try {
+          const blob = new Blob([sizedSvg], { type: 'image/svg+xml;charset=utf-8' });
+          objectUrl = URL.createObjectURL(blob);
+          img = await loadImage(objectUrl, IMAGE_LOAD_TIMEOUT_MS, undefined, SVG_IMAGE_DECODE_TIMEOUT_MS);
+          if (img.naturalWidth === 0 || img.naturalHeight === 0) {
+            throw new Error('SVG decoded with zero dimensions');
+          }
+        } catch {
+          const dataUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(sizedSvg)}`;
+          img = await loadImage(dataUrl, IMAGE_LOAD_TIMEOUT_MS, undefined, SVG_IMAGE_DECODE_TIMEOUT_MS);
+        }
       }
       const rasterCanvas = document.createElement('canvas');
       rasterCanvas.width = width;
@@ -557,6 +648,20 @@ export async function prepareLineArt(
       const prepared = extractLineArtFromRaster(rasterCanvas, width, height, { hollowThickFills });
       prepared.sourceSvg = svgText;
       storeCachedLineArt(cacheKey, prepared);
+
+      // Persist rasterized overlay & packed boundary mask in IndexedDB in the background
+      void canvasToPngBlob(prepared.lineOverlayCanvas).then((overlayPngBlob) => {
+        if (!overlayPngBlob) return;
+        return writeCachedLineArt({
+          cacheKey,
+          sourceFingerprint,
+          width: prepared.width,
+          height: prepared.height,
+          overlayPngBlob,
+          boundaryMask: prepared.boundaryMask,
+        });
+      });
+
       return prepared;
     } finally {
       if (objectUrl) {

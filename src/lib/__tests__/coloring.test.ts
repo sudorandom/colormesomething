@@ -55,6 +55,13 @@ import {
   svToDisc,
 } from '../color';
 import { formatAppRouteUrl, parseAppRoute } from '../appRoutes';
+import {
+  computeLineArtSourceFingerprint,
+  computePaintSnapshotFingerprint,
+  packBinaryMask,
+  RENDER_CACHE_DB_NAME,
+  unpackBinaryMask,
+} from '../renderCache';
 import { formatAppVersionDisplay } from '../appVersion';
 import { groupSheetCredits } from '../sheetCredits';
 import {
@@ -66,6 +73,7 @@ import {
   advancePinchRotation,
   canvasToStagePoint,
   computePinchRotateView,
+  computeZoomAdaptiveRotationThresholds,
   createPinchRotationState,
   PINCH_ROTATION_MIN_DIST_PX,
   rotateViewAroundPivot,
@@ -1074,22 +1082,32 @@ describe('Color and deterministic RNG helpers', () => {
     expect(afterCanvas.px).toBeCloseTo(beforeCanvas.px, 4);
     expect(afterCanvas.py).toBeCloseTo(beforeCanvas.py, 4);
 
-    // Pinch rotation guardrails: tight pinch crossing, 180-deg flip spikes, and mild wrist twist stay upright
+    // Pinch rotation guardrails: tight pinch crossing, 180-deg flip spikes, and mild wrist twist at fit zoom stay upright
     const state = createPinchRotationState(0, 0, 140);
-    // 10 deg natural wrist drift while zooming stays locked at 0
-    expect(advancePinchRotation(state, (10 * Math.PI) / 180, 120)).toBe(0);
+    // 6 deg natural wrist drift while zooming at fit-to-screen stays locked at 0
+    expect(advancePinchRotation(state, (6 * Math.PI) / 180, 120, 1)).toBe(0);
     // Tight pinch (< 48px) crossing over by 180 deg never flips upside down
-    expect(advancePinchRotation(state, Math.PI, PINCH_ROTATION_MIN_DIST_PX - 12)).toBe(0);
-    expect(advancePinchRotation(state, Math.PI, 120)).toBe(0);
+    expect(advancePinchRotation(state, Math.PI, PINCH_ROTATION_MIN_DIST_PX - 12, 1)).toBe(0);
+    expect(advancePinchRotation(state, Math.PI, 120, 1)).toBe(0);
     // Sudden single-frame 180 deg angle jump (e.g. swapped finger vector) is rejected
-    expect(advancePinchRotation(state, 0, 120)).toBe(0);
-    // Intentional smooth rotation past 14 deg unlocks cleanly without jumping
-    // (+10 deg prior drift + 40 deg smooth twist = 50 deg accumulated, minus 14 deg deadzone = 36 deg)
+    expect(advancePinchRotation(state, 0, 120, 1)).toBe(0);
+    // Intentional smooth rotation past 8 deg unlocks cleanly without jumping
+    // (+6 deg prior drift + 40 deg smooth twist = 46 deg accumulated, minus 8 deg deadzone = 38 deg)
     let rot = 0;
     for (let deg = 5; deg <= 40; deg += 5) {
-      rot = advancePinchRotation(state, (deg * Math.PI) / 180, 140);
+      rot = advancePinchRotation(state, (deg * Math.PI) / 180, 140, 1);
     }
-    expect(rot).toBeCloseTo((36 * Math.PI) / 180, 4);
+    expect(rot).toBeCloseTo((38 * Math.PI) / 180, 4);
+
+    // Zoomed-in rotation (>= 1.8x fit): zero upright deadzone and zero magnetic snap
+    const zoomedThresholds = computeZoomAdaptiveRotationThresholds(2.0);
+    expect(zoomedThresholds.unlockRad).toBe(0);
+    expect(zoomedThresholds.snapRad).toBe(0);
+    const zoomedState = createPinchRotationState(0, 0, 140);
+    expect(advancePinchRotation(zoomedState, (3 * Math.PI) / 180, 140, 2.0)).toBeCloseTo(
+      (3 * Math.PI) / 180,
+      5,
+    );
 
     // Resetting rotation around a pivot keeps that pivot's canvas point stationary
     const straightened = rotateViewAroundPivot(nextView, 0, 500, 400);
@@ -1098,9 +1116,10 @@ describe('Color and deterministic RNG helpers', () => {
     expect(pivotAfter.px).toBeCloseTo(pivotBefore.px, 4);
     expect(pivotAfter.py).toBeCloseTo(pivotBefore.py, 4);
 
-    // Magnetic cardinal snap levels angles within 5 deg of 0/90/180/-90
-    expect(snapCardinalAngle((3 * Math.PI) / 180)).toBe(0);
-    expect(snapCardinalAngle((92 * Math.PI) / 180)).toBeCloseTo(Math.PI / 2, 6);
+    // Gentle magnetic cardinal snap at fit zoom (2.5 deg): snaps 2 deg & 91.5 deg, leaves 4 deg free
+    expect(snapCardinalAngle((2 * Math.PI) / 180)).toBe(0);
+    expect(snapCardinalAngle((91.5 * Math.PI) / 180)).toBeCloseTo(Math.PI / 2, 6);
+    expect(snapCardinalAngle((4 * Math.PI) / 180)).toBeCloseTo((4 * Math.PI) / 180, 6);
     expect(snapCardinalAngle((32 * Math.PI) / 180)).toBeCloseTo((32 * Math.PI) / 180, 6);
   });
 
@@ -7549,5 +7568,234 @@ describe('QuickShape recognition and live adjustment', () => {
     ].map((v) => ({ x: 500 + v.x * cos - v.y * sin, y: 500 + v.x * sin + v.y * cos }));
     const tiltedSquare = recognizeQuickShape(samplePolygon(tiltedVerts, 16, 4), W, H);
     expect(tiltedSquare?.kind).toBe('square');
+  });
+
+  it('packs and unpacks binary boundary masks losslessly and fingerprints snapshots accurately', () => {
+    // Include non-multiple-of-8 pixel count to exercise tail bits
+    const raw = new Uint8Array(1237);
+    for (let i = 0; i < raw.length; i++) {
+      raw[i] = i % 7 === 0 || i % 13 === 0 ? 1 : 0;
+    }
+    const packed = packBinaryMask(raw);
+    expect(packed.length).toBe(Math.ceil(raw.length / 8));
+    const unpacked = unpackBinaryMask(packed, raw.length);
+    expect(unpacked.length).toBe(raw.length);
+    expect(Array.from(unpacked)).toEqual(Array.from(raw));
+
+    const ops: DrawingOperation[] = [
+      createFillOp({ x: 0.25, y: 0.25, color: '#E11D48', opacity: 1 }),
+      createFillOp({ x: 0.75, y: 0.75, color: '#2563EB', opacity: 1 }),
+      createFillOp({ x: 0.5, y: 0.5, color: '#16A34A', opacity: 1 }),
+    ];
+
+    const fpA = computePaintSnapshotFingerprint({
+      sheetKey: 'sheet:cat',
+      width: 1200,
+      height: 1200,
+      operations: ops,
+      cursor: 3,
+    });
+    const fpSame = computePaintSnapshotFingerprint({
+      sheetKey: 'sheet:cat',
+      width: 1200,
+      height: 1200,
+      operations: ops,
+      cursor: 3,
+    });
+    const fpCursorChanged = computePaintSnapshotFingerprint({
+      sheetKey: 'sheet:cat',
+      width: 1200,
+      height: 1200,
+      operations: ops,
+      cursor: 2,
+    });
+    const fpSheetChanged = computePaintSnapshotFingerprint({
+      sheetKey: 'sheet:dog',
+      width: 1200,
+      height: 1200,
+      operations: ops,
+      cursor: 3,
+    });
+    expect(fpA).toBe(fpSame);
+    expect(fpA).not.toBe(fpCursorChanged);
+    expect(fpA).not.toBe(fpSheetChanged);
+
+    const svgFp1 = computeLineArtSourceFingerprint({
+      inlineSvg: '<svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="40"/></svg>',
+    });
+    const svgFp2 = computeLineArtSourceFingerprint({
+      inlineSvg: '<svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="41"/></svg>',
+    });
+    expect(svgFp1).not.toBe(svgFp2);
+    expect(WEB_INDEXED_DB_NAMES).toContain(RENDER_CACHE_DB_NAME);
+  });
+
+  it('hydrates ArtworkEngine from a paint snapshot with zero replayed ops and supports subsequent undo/redo', () => {
+    const w = 16;
+    const h = 16;
+    const boundaryMask = new Uint8Array(w * h);
+    // Vertical wall down x=8 splitting left and right halves
+    for (let y = 0; y < h; y++) {
+      boundaryMask[y * w + 8] = 1;
+    }
+
+    const createMiniCanvas = () => {
+      const buf = new Uint8ClampedArray(w * h * 4);
+      const canvas = {
+        width: w,
+        height: h,
+        _buf: buf,
+        getContext() {
+          return ctx;
+        },
+      };
+      const ctx = {
+        globalCompositeOperation: 'source-over',
+        globalAlpha: 1,
+        fillStyle: '#000000',
+        save() {},
+        restore() {},
+        clearRect() {
+          buf.fill(0);
+        },
+        fillRect(rx: number, ry: number, rw: number, rh: number) {
+          const hex = String(this.fillStyle);
+          const m = /^#?([0-9a-f]{6})$/i.exec(hex);
+          const r = m ? parseInt(m[1].slice(0, 2), 16) : 0;
+          const g = m ? parseInt(m[1].slice(2, 4), 16) : 0;
+          const b = m ? parseInt(m[1].slice(4, 6), 16) : 0;
+          const x0 = Math.max(0, Math.floor(rx));
+          const y0 = Math.max(0, Math.floor(ry));
+          const x1 = Math.min(w, Math.ceil(rx + rw));
+          const y1 = Math.min(h, Math.ceil(ry + rh));
+          for (let y = y0; y < y1; y++) {
+            for (let x = x0; x < x1; x++) {
+              const i = (y * w + x) * 4;
+              buf[i] = r;
+              buf[i + 1] = g;
+              buf[i + 2] = b;
+              buf[i + 3] = 255;
+            }
+          }
+        },
+        createImageData(iw: number, ih: number) {
+          return { width: iw, height: ih, data: new Uint8ClampedArray(iw * ih * 4) };
+        },
+        getImageData() {
+          return { width: w, height: h, data: new Uint8ClampedArray(buf) };
+        },
+        putImageData(img: { width: number; height: number; data: Uint8ClampedArray }, dx = 0, dy = 0) {
+          for (let py = 0; py < img.height; py++) {
+            const ty = dy + py;
+            if (ty < 0 || ty >= h) continue;
+            for (let px = 0; px < img.width; px++) {
+              const tx = dx + px;
+              if (tx < 0 || tx >= w) continue;
+              const s = (py * img.width + px) * 4;
+              const d = (ty * w + tx) * 4;
+              buf[d] = img.data[s];
+              buf[d + 1] = img.data[s + 1];
+              buf[d + 2] = img.data[s + 2];
+              buf[d + 3] = img.data[s + 3];
+            }
+          }
+        },
+        drawImage(src: { _buf?: Uint8ClampedArray }) {
+          if (!src._buf) return;
+          if (this.globalCompositeOperation === 'copy') {
+            buf.set(src._buf);
+            return;
+          }
+          for (let i = 0; i < buf.length; i += 4) {
+            const a = src._buf[i + 3];
+            if (a > 0) {
+              buf[i] = src._buf[i];
+              buf[i + 1] = src._buf[i + 1];
+              buf[i + 2] = src._buf[i + 2];
+              buf[i + 3] = a;
+            }
+          }
+        },
+      };
+      return canvas;
+    };
+
+    const prevDoc = globalThis.document;
+    const prevImageData = globalThis.ImageData;
+    class MiniImageData {
+      data: Uint8ClampedArray;
+      width: number;
+      height: number;
+      constructor(data: Uint8ClampedArray, width: number, height: number) {
+        this.data = data;
+        this.width = width;
+        this.height = height;
+      }
+    }
+    (globalThis as unknown as { ImageData: unknown }).ImageData = MiniImageData;
+    (globalThis as unknown as { document: unknown }).document = {
+      createElement: () => createMiniCanvas(),
+    };
+
+    try {
+      const lineArt = {
+        width: w,
+        height: h,
+        lineOverlayCanvas: createMiniCanvas() as unknown as HTMLCanvasElement,
+        traceGuideCanvas: createMiniCanvas() as unknown as HTMLCanvasElement,
+        boundaryMask,
+      };
+      const ops: DrawingOperation[] = [
+        createFillOp({ x: 0.25, y: 0.5, color: '#E11D48', opacity: 1 }),
+        createFillOp({ x: 0.75, y: 0.5, color: '#2563EB', opacity: 1 }),
+      ];
+
+      // First render deterministically to produce a ground-truth snapshot
+      const refPaint = createMiniCanvas();
+      const refScratch = createMiniCanvas();
+      const refEngine = new ArtworkEngine(
+        lineArt,
+        refPaint as unknown as HTMLCanvasElement,
+        refScratch as unknown as HTMLCanvasElement,
+      );
+      refEngine.renderUpTo(ops, 2);
+      const snapshotCanvas = createMiniCanvas();
+      snapshotCanvas._buf.set(refPaint._buf);
+      refEngine.dispose();
+
+      // Hydrate a fresh engine directly from the cached snapshot (0 replayed ops)
+      const paint = createMiniCanvas();
+      const scratch = createMiniCanvas();
+      const engine = new ArtworkEngine(
+        lineArt,
+        paint as unknown as HTMLCanvasElement,
+        scratch as unknown as HTMLCanvasElement,
+      );
+      engine.hydrateFromPaintSnapshot(snapshotCanvas as unknown as CanvasImageSource, 2, ops);
+      expect(engine.renderedCount).toBe(2);
+      expect(engine.lastRenderStats.replayedOps).toBe(0);
+      expect(engine.lastRenderStats.restoredFrom).toBe('paint');
+      expect(Array.from(paint._buf)).toEqual(Array.from(snapshotCanvas._buf));
+
+      // Undo back to step 1 replays cleanly and preserves step 2 in recentSnapshots for O(1) redo
+      engine.renderUpTo(ops, 1);
+      expect(engine.renderedCount).toBe(1);
+      // Right half (x=12, y=8) should now be clear, left half (x=3, y=8) still red
+      const leftIdx = (8 * w + 3) * 4;
+      const rightIdx = (8 * w + 12) * 4;
+      expect(Array.from(paint._buf.slice(leftIdx, leftIdx + 4))).toEqual([0xe1, 0x1d, 0x48, 255]);
+      expect(paint._buf[rightIdx + 3]).toBe(0);
+
+      // Redo back to step 2 hits recentSnapshots with 0 replayed ops
+      engine.renderUpTo(ops, 2);
+      expect(engine.renderedCount).toBe(2);
+      expect(engine.lastRenderStats.replayedOps).toBe(0);
+      expect(engine.lastRenderStats.restoredFrom).toBe('recent');
+      expect(Array.from(paint._buf.slice(rightIdx, rightIdx + 4))).toEqual([0x25, 0x63, 0xeb, 255]);
+      engine.dispose();
+    } finally {
+      (globalThis as unknown as { document: unknown }).document = prevDoc;
+      (globalThis as unknown as { ImageData: unknown }).ImageData = prevImageData;
+    }
   });
 });

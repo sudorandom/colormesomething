@@ -4,6 +4,7 @@ export const WEB_INDEXED_DB_NAMES = [
   'squirrel-coloring-db',
   'squirrel-coloring-pngs',
   'squirrel-coloring-packs-db',
+  'squirrel-coloring-render-cache-db',
 ] as const;
 
 export const WEB_OPFS_DIR_NAME = 'artworks';
