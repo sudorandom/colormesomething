@@ -128,6 +128,7 @@ import {
   prepareSvgForImageLoad,
   resolveLineArtCacheSpec,
 } from '../lineArt';
+import { SVG_LINE_ART_VERSION } from '../svgLineArt';
 import {
   formatAppError,
   reportAppError,
@@ -7794,6 +7795,10 @@ describe('QuickShape recognition and live adjustment', () => {
       inlineSvg: '<svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="41"/></svg>',
     });
     expect(svgFp1).not.toBe(svgFp2);
+    expect(svgFp1).toContain(`:la${SVG_LINE_ART_VERSION}|`);
+    expect(computeLineArtSourceFingerprint({ svgUrl: 'https://example.com/10162.svg' })).toContain(
+      `:la${SVG_LINE_ART_VERSION}|`,
+    );
     expect(WEB_INDEXED_DB_NAMES).toContain(RENDER_CACHE_DB_NAME);
   });
 

@@ -2,6 +2,12 @@
  * Colored SVG palette extraction and SVG-to-outline coloring sheet conversion.
  */
 
+/**
+ * Bump whenever SVG-to-line-art conversion output changes so cached IndexedDB line-art
+ * rasters and boundary masks automatically invalidate and re-convert.
+ */
+export const SVG_LINE_ART_VERSION = 2;
+
 export function parseSvgAspectRatio(svgMarkup: string): { w: number; h: number } {
   const vbMatch = svgMarkup.match(/viewBox\s*=\s*["']([^"']+)["']/i);
   if (vbMatch) {

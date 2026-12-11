@@ -1,4 +1,5 @@
 import type { DrawingOperation } from '../gen/coloring/v1/artwork_pb';
+import { SVG_LINE_ART_VERSION } from './svgLineArt';
 
 export const RENDER_CACHE_DB_NAME = 'squirrel-coloring-render-cache-db';
 const RENDER_CACHE_DB_VERSION = 1;
@@ -295,19 +296,20 @@ export function computeLineArtSourceFingerprint(source: {
   blank?: boolean;
   cropPreset?: string;
 }): string {
+  const versionTag = `${RENDER_CACHE_SCHEMA_VERSION}:la${SVG_LINE_ART_VERSION}`;
   if (source.blank) {
-    return `${RENDER_CACHE_SCHEMA_VERSION}|blank`;
+    return `${versionTag}|blank`;
   }
   if (source.inlineSvg) {
-    return `${RENDER_CACHE_SCHEMA_VERSION}|svg:${source.inlineSvg.length}:${fnv1a32(source.inlineSvg)}`;
+    return `${versionTag}|svg:${source.inlineSvg.length}:${fnv1a32(source.inlineSvg)}`;
   }
   if (source.svgUrl) {
-    return `${RENDER_CACHE_SCHEMA_VERSION}|url:${source.svgUrl}|crop:${source.cropPreset ?? ''}`;
+    return `${versionTag}|url:${source.svgUrl}|crop:${source.cropPreset ?? ''}`;
   }
   if (source.fallbackInlineSvg) {
-    return `${RENDER_CACHE_SCHEMA_VERSION}|svg:${source.fallbackInlineSvg.length}:${fnv1a32(source.fallbackInlineSvg)}`;
+    return `${versionTag}|svg:${source.fallbackInlineSvg.length}:${fnv1a32(source.fallbackInlineSvg)}`;
   }
-  return `${RENDER_CACHE_SCHEMA_VERSION}|url:|crop:${source.cropPreset ?? ''}`;
+  return `${versionTag}|url:|crop:${source.cropPreset ?? ''}`;
 }
 
 function pruneOldestByIndex(
