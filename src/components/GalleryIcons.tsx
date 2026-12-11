@@ -1,6 +1,8 @@
 import React from 'react';
 import {
+  Car,
   FilePlus2,
+  Flower2,
   FolderPlus,
   Headphones,
   IceCreamCone,
@@ -9,6 +11,7 @@ import {
   Link2,
   Palette,
   PartyPopper,
+  PawPrint,
   Rocket,
   Shapes,
   Trees,
@@ -69,6 +72,12 @@ export const CategoryIcon: React.FC<{ id: SheetCategory; isRemoteCustom?: boolea
   switch (id) {
     case 'all':
       return <LayoutGrid size={14} aria-hidden="true" />;
+    case 'animals':
+      return <PawPrint size={14} aria-hidden="true" />;
+    case 'vehicles':
+      return <Car size={14} aria-hidden="true" />;
+    case 'patterns':
+      return <Flower2 size={14} aria-hidden="true" />;
     case 'holidays':
       return <PartyPopper size={14} aria-hidden="true" />;
     case 'nature':

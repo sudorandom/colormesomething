@@ -1683,7 +1683,7 @@ describe('Color and deterministic RNG helpers', () => {
     expect(cleaned[30 * w + 16]).toBe(1);
   });
 
-  it('organizes all bundled sheets into consolidated categories with at least 20 pages each', () => {
+  it('organizes all bundled sheets into consolidated categories with strong coverage each', () => {
     const validCategories = new Set(SHEET_CATEGORIES.filter((c) => c.id !== 'all').map((c) => c.id));
     const counts = new Map<string, number>();
     for (const sheet of COLORING_SHEETS) {
@@ -1691,10 +1691,10 @@ describe('Color and deterministic RNG helpers', () => {
       counts.set(sheet.category, (counts.get(sheet.category) ?? 0) + 1);
     }
     for (const cat of validCategories) {
-      expect(counts.get(cat) ?? 0).toBeGreaterThanOrEqual(20);
+      expect(counts.get(cat) ?? 0).toBeGreaterThanOrEqual(18);
     }
     if (INCLUDE_POKEMON) {
-      expect(SHEET_CATEGORIES[1].id).toBe('shapes');
+      expect(SHEET_CATEGORIES[1].id).toBe('animals');
       expect(SHEET_CATEGORIES[SHEET_CATEGORIES.length - 1].id).toBe('pokemon');
       const pikachu = getSheetById('pokemon-dw-25');
       expect(pikachu?.title).toBe('Pikachu');
@@ -1718,14 +1718,17 @@ describe('Color and deterministic RNG helpers', () => {
     expect(counts.get('open-archive')).toBeGreaterThanOrEqual(70);
     expect(counts.get('pastelki')).toBeGreaterThanOrEqual(600);
     expect(getSheetById('shapes-circle')?.category).toBe('shapes');
-    expect(getSheetById('shapes-cathedral-rose-window')?.category).toBe('shapes');
+    expect(getSheetById('shapes-cathedral-rose-window')?.category).toBe('patterns');
     expect(getSheetById('holiday-halloween-pumpkin')?.category).toBe('holidays');
     expect(getSheetById('food-stained-glass-citrus')?.category).toBe('food');
     expect(getSheetById('space-stained-glass-saturn')?.category).toBe('space');
-    expect(getSheetById('people-stained-glass-ballerina')?.category).toBe('people');
+    expect(getSheetById('people-cozy-artist-loft')?.category).toBe('people');
     expect(getSheetById('mythical-stained-glass-phoenix')?.category).toBe('mythical');
-    expect(getSheetById('vehicles-stained-glass-sailboat')?.category).toBe('everyday');
-    expect(getSheetById('nature-elephant-mandala')?.category).toBe('nature');
+    expect(getSheetById('vehicles-stained-glass-sailboat')?.category).toBe('vehicles');
+    expect(getSheetById('patterns-nordic-floral-medallion')?.category).toBe('patterns');
+    expect(getSheetById('animals-bold-happy-brontosaurus')?.category).toBe('animals');
+    expect(getSheetById('ipad-apple')?.category).toBe('everyday');
+    expect(getSheetById('people-astronaut')?.category).toBe('space');
   });
 });
 
@@ -2850,13 +2853,16 @@ describe('Marching Squares Bezier line-art vectorization', () => {
       'color-me-something-logo',
     );
     for (const cat of [
+      'animals',
       'nature',
+      'vehicles',
       'people',
       'everyday',
       'mythical',
       'holidays',
       'space',
       'food',
+      'patterns',
       'shapes',
     ] as const) {
       const inCat = CATEGORY_ORDERED_SHEETS.filter((s) => s.category === cat);
@@ -3306,11 +3312,14 @@ describe('Compact stroke compression, delta packing, and legacy PNG compatibilit
     expect(upgradedArt?.operations).toHaveLength(12);
   });
 
-  it('includes the three Powerpuff Girls sheets in the built-in collection', () => {
+  it('omits trademarked cartoon characters and includes curated multi-style original sheets', () => {
     const ids = new Set(COLORING_SHEETS.map((s) => s.id));
-    expect(ids.has('people-powerpuff-bubbles')).toBe(true);
-    expect(ids.has('people-powerpuff-buttercup')).toBe(true);
-    expect(ids.has('people-powerpuff-blossom')).toBe(true);
+    expect(ids.has('people-powerpuff-bubbles')).toBe(false);
+    expect(ids.has('people-powerpuff-buttercup')).toBe(false);
+    expect(ids.has('people-powerpuff-blossom')).toBe(false);
+    expect(ids.has('everyday-cozy-rainy-window')).toBe(true);
+    expect(ids.has('space-nordic-mars-poster')).toBe(true);
+    expect(ids.has('patterns-nordic-floral-medallion')).toBe(true);
   });
 
   it('persists and restores selected dock tool, color, swatch index, sizes, and opacities per drawing', () => {

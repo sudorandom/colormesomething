@@ -248,17 +248,20 @@
   "categories": {
     "all": "Alle",
     "myPages": "Meine Seiten",
-    "pokemon": "Pokémon",
-    "shapes": "Formen",
-    "holidays": "Feiertage",
+    "animals": "Tiere",
     "nature": "Natur",
-    "food": "Essen",
+    "vehicles": "Fahrzeuge",
     "space": "Weltraum",
+    "food": "Essen",
     "people": "Menschen",
     "everyday": "Alltag",
     "mythical": "Fabelwesen",
+    "holidays": "Feiertage",
+    "patterns": "Muster",
+    "shapes": "Formen",
     "open-archive": "Open Archive",
-    "pastelki": "Pastelki"
+    "pastelki": "Pastelki",
+    "pokemon": "Pokémon"
   },
   "gallery": {
     "libraryAria": "Ausmalbilder und gespeicherte Zeichnungen",

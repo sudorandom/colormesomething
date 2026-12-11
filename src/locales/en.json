@@ -248,17 +248,20 @@
   "categories": {
     "all": "All",
     "myPages": "My Pages",
-    "pokemon": "Pokémon",
-    "shapes": "Shapes",
-    "holidays": "Holidays",
+    "animals": "Animals",
     "nature": "Nature",
-    "food": "Food",
+    "vehicles": "Vehicles",
     "space": "Space",
+    "food": "Food",
     "people": "People",
     "everyday": "Everyday",
     "mythical": "Mythical",
+    "holidays": "Holidays",
+    "patterns": "Patterns",
+    "shapes": "Shapes",
     "open-archive": "Open Archive",
-    "pastelki": "Pastelki"
+    "pastelki": "Pastelki",
+    "pokemon": "Pokémon"
   },
   "gallery": {
     "libraryAria": "Coloring pages and saved drawings",

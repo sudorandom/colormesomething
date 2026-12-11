@@ -1,9 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600" viewBox="0 0 600 600">
-  <title>Breezy Day Kite</title>
-  <g fill="#FFFFFF" stroke="#18181B" stroke-width="7" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M280 375 C460 390 180 480 360 535" fill="none"/>
-    <path d="M280 75 L425 205 L280 375 L135 205 Z"/>
-    <path d="M280 75 V375 M135 205 H425" fill="none"/>
-    <path d="M325 414 L290 390 V435 Z M325 414 L360 390 V435 Z M283 477 L250 455 V500 Z M283 477 L318 455 V500 Z"/>
-  </g>
-</svg>

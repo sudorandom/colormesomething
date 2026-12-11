@@ -372,17 +372,20 @@ export function formatLocalizedRelativeTime(
 const BUILTIN_CATEGORY_KEYS: Record<string, MessageKey> = {
   all: 'categories.all',
   'my-pages': 'categories.myPages',
-  pokemon: 'categories.pokemon',
-  shapes: 'categories.shapes',
-  holidays: 'categories.holidays',
+  animals: 'categories.animals',
   nature: 'categories.nature',
-  food: 'categories.food',
+  vehicles: 'categories.vehicles',
   space: 'categories.space',
+  food: 'categories.food',
   people: 'categories.people',
   everyday: 'categories.everyday',
   mythical: 'categories.mythical',
+  holidays: 'categories.holidays',
+  patterns: 'categories.patterns',
+  shapes: 'categories.shapes',
   'open-archive': 'categories.open-archive',
   pastelki: 'categories.pastelki',
+  pokemon: 'categories.pokemon',
 };
 
 export function translateCategoryLabel(

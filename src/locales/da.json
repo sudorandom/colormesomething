@@ -248,17 +248,20 @@
   "categories": {
     "all": "Alle",
     "myPages": "Mine sider",
-    "pokemon": "Pokémon",
-    "shapes": "Former",
-    "holidays": "Højtider",
+    "animals": "Dyr",
     "nature": "Natur",
-    "food": "Mad",
+    "vehicles": "Køretøjer",
     "space": "Rummet",
+    "food": "Mad",
     "people": "Mennesker",
     "everyday": "Hverdag",
     "mythical": "Eventyr",
+    "holidays": "Højtider",
+    "patterns": "Mønstre",
+    "shapes": "Former",
     "open-archive": "Open Archive",
-    "pastelki": "Pastelki"
+    "pastelki": "Pastelki",
+    "pokemon": "Pokémon"
   },
   "gallery": {
     "libraryAria": "Malebogsider og gemte tegninger",

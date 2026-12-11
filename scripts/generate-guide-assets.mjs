@@ -383,7 +383,7 @@ try {
   //    Color/Eyedropper animation, Sheet Modes, Modes Demo, Gestures, Replay
   // =========================================================================
   console.log('1) Capturing Tools, Color Picker, Modes, Gestures, and Replay...');
-  await openUrl('/sheet/astronaut-bear');
+  await openUrl('/sheet/space-bold-moon-rover');
   // Dismiss any web beta banner in storage and mute sounds
   await cdp.eval(`(() => {
     try { localStorage.setItem('cms.webBetaBannerDismissed.v1', '1'); } catch {}

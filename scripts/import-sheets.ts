@@ -41,13 +41,16 @@ const SHEETS_JSON_PATH = path.join(REPO_ROOT, 'src', 'data', 'sheets.json');
 const CREDITS_PATH = path.join(REPO_ROOT, 'CREDITS.md');
 
 const VALID_CATEGORIES = new Set([
+  'animals',
   'nature',
+  'vehicles',
   'food',
   'space',
   'people',
   'everyday',
   'mythical',
   'holidays',
+  'patterns',
   'shapes',
 ]);
 const VALID_DIFFICULTIES = new Set(['easy', 'medium', 'detailed']);
@@ -580,7 +583,7 @@ function runImportMode(
       `catalog total: ${merged.length} sheets`,
   );
   try {
-    execFileSync(process.execPath, [path.join(ROOT, 'scripts', 'generate-sheet-thumbs.mjs')], {
+    execFileSync(process.execPath, [path.join(REPO_ROOT, 'scripts', 'generate-sheet-thumbs.mjs')], {
       stdio: 'inherit',
     });
   } catch (err) {

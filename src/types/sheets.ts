@@ -11,17 +11,20 @@ export const INCLUDE_POKEMON: boolean =
 
 export type BuiltInCategory =
   | 'all'
-  | 'pokemon'
-  | 'shapes'
-  | 'holidays'
+  | 'animals'
   | 'nature'
-  | 'food'
+  | 'vehicles'
   | 'space'
+  | 'food'
   | 'people'
   | 'everyday'
   | 'mythical'
+  | 'holidays'
+  | 'patterns'
+  | 'shapes'
   | 'open-archive'
-  | 'pastelki';
+  | 'pastelki'
+  | 'pokemon';
 
 export type SheetCategory = BuiltInCategory | (string & {});
 
@@ -56,13 +59,16 @@ const LOCAL_SHEETS: ColoringSheet[] = (rawSheets as ColoringSheet[]).filter(
 );
 
 const ALL_ROUND_ROBIN_ORDER: BuiltInCategory[] = [
+  'animals',
   'nature',
+  'vehicles',
   'food',
   'space',
   'holidays',
   'mythical',
   'people',
   'everyday',
+  'patterns',
   'pastelki',
   'open-archive',
   ...(INCLUDE_POKEMON ? (['pokemon'] as BuiltInCategory[]) : []),
@@ -123,14 +129,17 @@ function spreadStainedGlass(list: ColoringSheet[]): ColoringSheet[] {
 }
 
 export const FEATURED_ALL_IDS_BY_CATEGORY: Partial<Record<BuiltInCategory, readonly string[]>> = {
-  food: ['ipad-apple', 'food-sushi-platter'],
+  animals: ['nature-splashing-baby-elephant', 'animals-nordic-ocean-whale'],
+  nature: ['color-me-something-logo', 'nature-stained-glass-sunflower'],
+  vehicles: ['everyday-happy-steam-train', 'vehicles-cozy-pine-camper'],
+  food: ['food-cozy-tiny-bakery', 'food-sushi-platter'],
   ...(INCLUDE_POKEMON ? { pokemon: ['pokemon-dw-25', 'pokemon-dw-471'] } : {}),
-  shapes: ['shapes-octagon', 'shapes-sierpinski-triangle'],
-  holidays: ['gingerbread-man', 'holiday-valentine-bear'],
-  nature: ['color-me-something-logo', 'nature-stained-glass-monarch'],
-  space: ['space-black-hole', 'ringed-planet'],
+  patterns: ['shapes-cathedral-rose-window', 'patterns-nordic-floral-medallion'],
+  shapes: ['shapes-bold-shape-castle', 'shapes-octagon'],
+  holidays: ['holidays-lunar-new-year-dragon', 'holiday-valentine-bear'],
+  space: ['space-nordic-mars-poster', 'space-black-hole'],
   people: ['people-soccer-player', 'chibi-princess'],
-  everyday: ['everyday-hand-fan', 'helicopter'],
+  everyday: ['everyday-cozy-rainy-window', 'everyday-sunny-treehouse'],
   mythical: ['mythical-sleeping-dragon', 'mythical-three-tailed-fox'],
 };
 
@@ -285,14 +294,17 @@ export const COLORING_SHEETS: ColoringSheet[] = buildInterleavedSheets(RAW_COLOR
 
 export const SHEET_CATEGORIES: { id: BuiltInCategory; label: string }[] = [
   { id: 'all', label: 'All Pages' },
-  { id: 'shapes', label: 'Shapes' },
-  { id: 'holidays', label: 'Holidays' },
+  { id: 'animals', label: 'Animals' },
   { id: 'nature', label: 'Nature' },
-  { id: 'food', label: 'Food' },
+  { id: 'vehicles', label: 'Vehicles' },
   { id: 'space', label: 'Space' },
+  { id: 'food', label: 'Food' },
   { id: 'people', label: 'People' },
   { id: 'everyday', label: 'Everyday' },
   { id: 'mythical', label: 'Mythical' },
+  { id: 'holidays', label: 'Holidays' },
+  { id: 'patterns', label: 'Patterns' },
+  { id: 'shapes', label: 'Shapes' },
   { id: 'open-archive', label: 'Open Archive' },
   { id: 'pastelki', label: 'Pastelki' },
   ...(INCLUDE_POKEMON ? [{ id: 'pokemon' as const, label: 'Pokémon' }] : []),

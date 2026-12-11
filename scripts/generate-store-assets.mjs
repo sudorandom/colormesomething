@@ -895,7 +895,7 @@ async function captureViewportSuite(cdp, baseUrl, profile) {
 
   // --- EXTRA ARTWORK 6 (for My Book): Completed Space Pup in Helmet (with cosmic background!) ---
   // Palette: 1=#4A90D9 (space blue), 2=#4B4453 (deep space bg), 3=#C2A692 (pup fur), 4=#BFDDF4 (helmet visor), 5=#E9E3D6 (spacesuit), 6=#E63946 (badge)
-  await cdp.send('Page.navigate', { url: `${baseUrl}/sheet/space-astro-pup` });
+  await cdp.send('Page.navigate', { url: `${baseUrl}/sheet/space-bold-moon-rover` });
   await waitForCanvasReady(cdp);
 
   const pupTargets = await findFillTargetsWithBg(cdp, 70);
@@ -936,7 +936,7 @@ async function captureViewportSuite(cdp, baseUrl, profile) {
 
   // --- EXTRA ARTWORK 8 (for My Book): Completed Backyard Birdhouse (with sky blue background!) ---
   // Palette: 1=#E63946 (roof), 2=#F77F00 (trim), 3=#FFE14D (house), 4=#2B9348 (grass/post), 5=#38BDF8 (sky bg), 6=#9333EA (accent)
-  await cdp.send('Page.navigate', { url: `${baseUrl}/sheet/everyday-birdhouse` });
+  await cdp.send('Page.navigate', { url: `${baseUrl}/sheet/everyday-cozy-rainy-window` });
   await waitForCanvasReady(cdp);
 
   const birdhouseTargets = await findFillTargetsWithBg(cdp, 55);
@@ -957,7 +957,7 @@ async function captureViewportSuite(cdp, baseUrl, profile) {
 
   // --- EXTRA ARTWORK 9 (for My Book): Partially-done Surfer Riding a Big Wave ---
   // Palette: 1=#2563EB (deep wave), 2=#38BDF8 (surf), 3=#00A896 (teal), 4=#F77F00 (surfboard), 5=#FFE14D (sun), 6=#E63946 (swimwear)
-  await cdp.send('Page.navigate', { url: `${baseUrl}/sheet/people-surfer-wave` });
+  await cdp.send('Page.navigate', { url: `${baseUrl}/sheet/people-cozy-artist-loft` });
   await waitForCanvasReady(cdp);
 
   const surferRegions = await findFillTargets(cdp, 95);
@@ -986,7 +986,7 @@ async function captureViewportSuite(cdp, baseUrl, profile) {
   await sleep(460);
 
   // --- EXTRA ARTWORK 10 (for My Book): Partially-done Monarch Butterfly (1 stained-glass accent) ---
-  await cdp.send('Page.navigate', { url: `${baseUrl}/sheet/nature-stained-glass-monarch` });
+  await cdp.send('Page.navigate', { url: `${baseUrl}/sheet/animals-nordic-ocean-whale` });
   await waitForCanvasReady(cdp);
 
   const monarchRegions = await findFillTargets(cdp, 110);
