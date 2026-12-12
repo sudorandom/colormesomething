@@ -1,3 +1,4 @@
+import { translate } from './i18n';
 import { extractZipArchive, isZipBytes } from './zipArchive';
 
 export type ImportFormat =
@@ -281,7 +282,7 @@ export async function extractArtArchivePreviewBlob(
   format: 'procreate' | 'kra' | 'ora',
 ): Promise<Blob> {
   if (!isZipBytes(bytes)) {
-    throw new Error(`This .${format} file is not a valid archive.`);
+    throw new Error(translate('importStudio.errorInvalidArchive', { format }));
   }
 
   const preferredPaths =
@@ -338,7 +339,7 @@ export async function extractArtArchivePreviewBlob(
     return new Blob([copy], { type: largest.mime });
   }
 
-  throw new Error(`No flattened preview image was found inside this .${format} file.`);
+  throw new Error(translate('importStudio.errorNoPreviewInArchive', { format }));
 }
 
 interface PsdLayerLike {
@@ -461,7 +462,7 @@ export async function decodePsdToCanvas(bytes: Uint8Array): Promise<HTMLCanvasEl
     const srcW = Math.max(1, Math.round(psd.width || psd.canvas?.width || 0));
     const srcH = Math.max(1, Math.round(psd.height || psd.canvas?.height || 0));
     if (srcW <= 0 || srcH <= 0) {
-      throw new Error('Could not read dimensions from this PSD file.');
+      throw new Error(translate('importStudio.errorPsdDimensions'));
     }
 
     const maxSrc = Math.max(srcW, srcH);
@@ -494,7 +495,7 @@ export async function decodePsdToCanvas(bytes: Uint8Array): Promise<HTMLCanvasEl
       return out;
     }
 
-    throw new Error('This PSD file has no readable composite image or visible pixel layers.');
+    throw new Error(translate('importStudio.errorPsdComposite'));
   } finally {
     if (psd.canvas) {
       psd.canvas.width = 0;
@@ -615,59 +616,75 @@ async function renderPdfPagesInternal(
     const pageCount = options?.startPage || options?.endPage ? totalDocPages : Math.min(doc.numPages, maxPages);
     options?.onDocumentReady?.(pageCount);
 
+    let renderedPages = 0;
+    let firstPageError: unknown = null;
+
     for (let pageNumber = firstPage; pageNumber <= lastPage; pageNumber++) {
       if (options?.signal?.aborted) {
         throw makeAbortError();
       }
       options?.onPageStart?.(pageNumber, pageCount);
-      const page = await raceWithTimeoutAndAbort(
-        doc.getPage(pageNumber),
-        PDF_PAGE_TIMEOUT_MS,
-        `Timed out reading PDF page ${pageNumber}.`,
-        options?.signal,
-      );
-      const canvas = document.createElement('canvas');
-      let handedOff = false;
       try {
-        const baseViewport = page.getViewport({ scale: 1 });
-        const maxSide = Math.max(1, baseViewport.width, baseViewport.height);
-        const scale = Math.min(3, Math.max(1, PDF_TARGET_MAX_DIM_PX / maxSide));
-        const viewport = page.getViewport({ scale });
-
-        canvas.width = Math.max(1, Math.round(viewport.width));
-        canvas.height = Math.max(1, Math.round(viewport.height));
-        const ctx = canvas.getContext('2d');
-        if (!ctx) throw new Error('2D canvas context unavailable');
-
-        ctx.fillStyle = '#FFFFFF';
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-        const renderTask = page.render({ canvas, canvasContext: ctx, viewport });
-        await raceWithTimeoutAndAbort(
-          renderTask.promise,
+        const page = await raceWithTimeoutAndAbort(
+          doc.getPage(pageNumber),
           PDF_PAGE_TIMEOUT_MS,
-          `Timed out rendering PDF page ${pageNumber}.`,
+          `Timed out reading PDF page ${pageNumber}.`,
           options?.signal,
-          () => {
-            try {
-              renderTask.cancel();
-            } catch {
-              // Ignore cancel errors
-            }
-          },
         );
-        if (options?.signal?.aborted) {
-          throw makeAbortError();
+        const canvas = document.createElement('canvas');
+        let handedOff = false;
+        try {
+          const baseViewport = page.getViewport({ scale: 1 });
+          const maxSide = Math.max(1, baseViewport.width, baseViewport.height);
+          const scale = Math.min(3, Math.max(1, PDF_TARGET_MAX_DIM_PX / maxSide));
+          const viewport = page.getViewport({ scale });
+
+          canvas.width = Math.max(1, Math.round(viewport.width));
+          canvas.height = Math.max(1, Math.round(viewport.height));
+          const ctx = canvas.getContext('2d');
+          if (!ctx) throw new Error('2D canvas context unavailable');
+
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+          const renderTask = page.render({ canvas, canvasContext: ctx, viewport });
+          await raceWithTimeoutAndAbort(
+            renderTask.promise,
+            PDF_PAGE_TIMEOUT_MS,
+            `Timed out rendering PDF page ${pageNumber}.`,
+            options?.signal,
+            () => {
+              try {
+                renderTask.cancel();
+              } catch {
+                // Ignore cancel errors
+              }
+            },
+          );
+          if (options?.signal?.aborted) {
+            throw makeAbortError();
+          }
+          await onPage({ pageNumber, totalPages: pageCount, canvas });
+          handedOff = true;
+          renderedPages += 1;
+        } finally {
+          if (releaseCanvasAfterPage || !handedOff) {
+            canvas.width = 0;
+            canvas.height = 0;
+          }
+          page.cleanup();
         }
-        await onPage({ pageNumber, totalPages: pageCount, canvas });
-        handedOff = true;
-      } finally {
-        if (releaseCanvasAfterPage || !handedOff) {
-          canvas.width = 0;
-          canvas.height = 0;
+      } catch (err) {
+        if (options?.signal?.aborted || (err instanceof Error && err.name === 'AbortError')) {
+          throw err;
         }
-        page.cleanup();
+        // Skip a single corrupted PDF page so remaining pages can still import cleanly
+        if (firstPageError === null) firstPageError = err;
       }
+    }
+
+    if (renderedPages === 0 && firstPageError !== null) {
+      throw firstPageError;
     }
 
     return pageCount;
@@ -739,7 +756,7 @@ export async function decodeHeicToPngBlob(
     signal,
   );
   if (!blob || blob.size === 0) {
-    throw new Error('Could not decode this HEIC image.');
+    throw new Error(translate('importStudio.errorHeicDecode'));
   }
   return blob;
 }

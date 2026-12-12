@@ -21,6 +21,9 @@ export interface ClearWebDataResult {
 }
 
 export function isWebBrowserRuntime(): boolean {
+  if (import.meta.env?.MODE === 'mobile' || import.meta.env?.VITE_MOBILE_BUILD === 'true') {
+    return false;
+  }
   try {
     return !Capacitor.isNativePlatform();
   } catch {

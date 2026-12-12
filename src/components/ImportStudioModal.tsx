@@ -177,7 +177,8 @@ export const ImportStudioModal: React.FC<ImportStudioModalProps> = ({
   const originalCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const stageFrameRef = useRef<HTMLDivElement | null>(null);
   const finalizeAbortRef = useRef<AbortController | null>(null);
-  const pdfExpandedRef = useRef(false);
+  const expandedPdfKeysRef = useRef<Set<string>>(new Set());
+  const copiedAllTimerRef = useRef<number | null>(null);
 
   const activeEntry = queue[Math.min(activeIndex, Math.max(0, queue.length - 1))];
   const isQueue = queue.length > 1;
@@ -214,6 +215,7 @@ export const ImportStudioModal: React.FC<ImportStudioModalProps> = ({
   useEffect(() => {
     if (!activeEntry) return;
     const ac = new AbortController();
+    setDecoded(null);
     setDecoding(true);
     setDecodeError(null);
     setCropEditing(false);
@@ -268,36 +270,39 @@ export const ImportStudioModal: React.FC<ImportStudioModalProps> = ({
       }
       if (src.kind === 'raster') {
         ownedCanvas = src.canvas;
-        // Expand a single multi-page PDF into independent per-page queue items
+        // Expand any multi-page PDF into independent per-page queue items (works for single or multi-file batches)
         if (
-          !pdfExpandedRef.current &&
-          files.length === 1 &&
+          !expandedPdfKeysRef.current.has(activeEntry.key) &&
           src.pdfBytes &&
           src.pdfPageCount &&
           src.pdfPageCount > 1
         ) {
-          pdfExpandedRef.current = true;
+          expandedPdfKeysRef.current.add(activeEntry.key);
           const baseTitle = humanizeFilename(activeEntry.file.name) || defaultTitleFallback;
           const totalPages = src.pdfPageCount;
           const pdfBytes = src.pdfBytes;
+          const entryKey = activeEntry.key;
           setQueue((prev) => {
-            const first = prev[0];
-            return Array.from({ length: totalPages }, (_, pageIdx) => {
+            const idx = prev.findIndex((item) => item.key === entryKey);
+            if (idx < 0) return prev;
+            const current = prev[idx];
+            const expanded: StudioQueueEntry[] = Array.from({ length: totalPages }, (_, pageIdx) => {
               const pageNumber = pageIdx + 1;
               return {
-                key: pageIdx === 0 && first ? first.key : `pdf-${pageNumber}`,
-                file: activeEntry.file,
+                key: pageIdx === 0 ? current.key : `${current.key}-pdf-${pageNumber}`,
+                file: current.file,
                 pdfPageNumber: pageNumber,
                 pdfBytes,
                 title: formatPdfPageSheetTitle(baseTitle, pageNumber, totalPages),
-                tuning: pageIdx === 0 && first ? first.tuning : { ...DEFAULT_VECTORIZE_TUNING },
-                rotateDeg: pageIdx === 0 && first ? first.rotateDeg : 0,
-                cropRect: pageIdx === 0 && first ? first.cropRect : { ...FULL_CROP },
+                tuning: pageIdx === 0 ? current.tuning : { ...DEFAULT_VECTORIZE_TUNING },
+                rotateDeg: pageIdx === 0 ? current.rotateDeg : 0,
+                cropRect: pageIdx === 0 ? current.cropRect : { ...FULL_CROP },
                 // In canvas mode, default to importing just page 1 (user can include more or step to another page)
-                included: mode === 'gallery' ? true : pageNumber === 1,
-                customized: false,
+                included: mode === 'gallery' ? current.included : pageNumber === 1,
+                customized: pageIdx === 0 ? current.customized : false,
               };
             });
+            return [...prev.slice(0, idx), ...expanded, ...prev.slice(idx + 1)];
           });
         }
       }
@@ -322,10 +327,14 @@ export const ImportStudioModal: React.FC<ImportStudioModalProps> = ({
     };
   }, [activeEntry?.key, defaultTitleFallback, files.length, mode, t]);
 
-  // Cleanup any in-flight vectorization on unmount
+  // Cleanup any in-flight vectorization and timers on unmount
   useEffect(() => {
     return () => {
       finalizeAbortRef.current?.abort();
+      if (copiedAllTimerRef.current !== null) {
+        window.clearTimeout(copiedAllTimerRef.current);
+        copiedAllTimerRef.current = null;
+      }
     };
   }, []);
 
@@ -336,7 +345,14 @@ export const ImportStudioModal: React.FC<ImportStudioModalProps> = ({
 
   // Build the scaled rotated (+ cropped when not actively editing crop) preview source canvas
   const previewSourceCanvas = useMemo(() => {
-    if (!decoded || decoded.kind !== 'raster') return null;
+    if (
+      !decoded ||
+      decoded.kind !== 'raster' ||
+      decoded.canvas.width === 0 ||
+      decoded.canvas.height === 0
+    ) {
+      return null;
+    }
     const activeCrop = cropEditing || isFullCrop(cropRect) ? null : cropRect;
     return renderTransformedCanvas(decoded.canvas, rotateDeg, activeCrop, PREVIEW_MAX_DIM);
   }, [decoded, rotateDeg, cropRect, cropEditing]);
@@ -584,7 +600,13 @@ export const ImportStudioModal: React.FC<ImportStudioModalProps> = ({
       })),
     );
     setCopiedAllFlash(true);
-    window.setTimeout(() => setCopiedAllFlash(false), 1600);
+    if (copiedAllTimerRef.current !== null) {
+      window.clearTimeout(copiedAllTimerRef.current);
+    }
+    copiedAllTimerRef.current = window.setTimeout(() => {
+      copiedAllTimerRef.current = null;
+      setCopiedAllFlash(false);
+    }, 1600);
   }, [activeEntry]);
 
   const hasCustomCrop = !isFullCrop(cropRect);
@@ -600,7 +622,7 @@ export const ImportStudioModal: React.FC<ImportStudioModalProps> = ({
       if (isMultiTargetSubmit) {
         const batchItems: StudioBatchImportItem[] = includedEntries.map((entry) => ({
           file: entry.file,
-          title: entry.title.trim() || humanizeFilename(entry.file.name) || 'Custom Page',
+          title: entry.title.trim() || humanizeFilename(entry.file.name) || t('importStudio.defaultTitle'),
           tuning: entry.tuning,
           rotateDeg: entry.rotateDeg,
           cropRect: isFullCrop(entry.cropRect) ? null : entry.cropRect,
@@ -624,7 +646,7 @@ export const ImportStudioModal: React.FC<ImportStudioModalProps> = ({
       if (!singleTarget) return;
       if (singleTarget.key !== activeEntry.key || !decoded) {
         onConfirm({
-          title: singleTarget.title.trim() || humanizeFilename(singleTarget.file.name) || 'Custom Page',
+          title: singleTarget.title.trim() || humanizeFilename(singleTarget.file.name) || t('importStudio.defaultTitle'),
           categoryId,
           tuning: singleTarget.tuning,
           rotateDeg: singleTarget.rotateDeg,
@@ -635,7 +657,7 @@ export const ImportStudioModal: React.FC<ImportStudioModalProps> = ({
               title:
                 singleTarget.title.trim() ||
                 humanizeFilename(singleTarget.file.name) ||
-                'Custom Page',
+                t('importStudio.defaultTitle'),
               tuning: singleTarget.tuning,
               rotateDeg: singleTarget.rotateDeg,
               cropRect: isFullCrop(singleTarget.cropRect) ? null : singleTarget.cropRect,
@@ -649,7 +671,7 @@ export const ImportStudioModal: React.FC<ImportStudioModalProps> = ({
       }
 
       const finalTitle =
-        singleTarget.title.trim() || humanizeFilename(singleTarget.file.name) || 'Custom Page';
+        singleTarget.title.trim() || humanizeFilename(singleTarget.file.name) || t('importStudio.defaultTitle');
       const activeCrop = isFullCrop(singleTarget.cropRect) ? null : singleTarget.cropRect;
 
       if (decoded.kind === 'svg') {
@@ -939,7 +961,7 @@ export const ImportStudioModal: React.FC<ImportStudioModalProps> = ({
                             key={corner}
                             type="button"
                             className={`import-studio-crop-handle is-${corner}`}
-                            aria-label={`Crop ${corner}`}
+                            aria-label={t('importStudio.cropCornerAria', { corner })}
                             onPointerDown={(e) => startCropDrag(corner, e)}
                             onPointerMove={moveCropDrag}
                             onPointerUp={endCropDrag}

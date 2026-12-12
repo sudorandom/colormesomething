@@ -39,42 +39,71 @@ def load_asc_api_key
   )
 end
 
+IOS_SCREENSHOT_LOCALES = {
+  "en-US" => { iphone: "ios-iphone", ipad: "ios-ipad" },
+  "da" => { iphone: "localized/da/ios-iphone", ipad: "localized/da/ios-ipad" },
+  "de-DE" => { iphone: "localized/de/ios-iphone", ipad: "localized/de/ios-ipad" },
+  "es-ES" => { iphone: "localized/es/ios-iphone", ipad: "localized/es/ios-ipad" },
+  "fr-FR" => { iphone: "localized/fr/ios-iphone", ipad: "localized/fr/ios-ipad" }
+}.freeze
+
+ANDROID_SCREENSHOT_LOCALES = {
+  "en-US" => { phone: "android-phone", tablet: "android-tablet", feature: "android-feature-graphic.png" },
+  "da-DK" => { phone: "localized/da/android-phone", tablet: "localized/da/android-tablet", feature: "localized/da/android-feature-graphic.png" },
+  "de-DE" => { phone: "localized/de/android-phone", tablet: "localized/de/android-tablet", feature: "localized/de/android-feature-graphic.png" },
+  "es-ES" => { phone: "localized/es/android-phone", tablet: "localized/es/android-tablet", feature: "localized/es/android-feature-graphic.png" },
+  "fr-FR" => { phone: "localized/fr/android-phone", tablet: "localized/fr/android-tablet", feature: "localized/fr/android-feature-graphic.png" }
+}.freeze
+
 def stage_ios_screenshots
-  stage_dir = File.join(ROOT_DIR, ".cache", "fastlane-ios-screenshots", "en-US")
-  FileUtils.rm_rf(stage_dir)
-  FileUtils.mkdir_p(stage_dir)
+  stage_root = File.join(ROOT_DIR, ".cache", "fastlane-ios-screenshots")
+  FileUtils.rm_rf(stage_root)
+  FileUtils.mkdir_p(stage_root)
 
-  Dir.glob(File.join(ROOT_DIR, "store-assets", "ios-iphone", "*.png")).sort.each_with_index do |src, idx|
-    FileUtils.cp(src, File.join(stage_dir, format("%02d_APP_IPHONE_67.png", idx + 1)))
-  end
-  Dir.glob(File.join(ROOT_DIR, "store-assets", "ios-ipad", "*.png")).sort.each_with_index do |src, idx|
-    FileUtils.cp(src, File.join(stage_dir, format("%02d_APP_IPAD_PRO_3GEN_129.png", idx + 1)))
+  IOS_SCREENSHOT_LOCALES.each do |asc_locale, dirs|
+    iphone_files = Dir.glob(File.join(ROOT_DIR, "store-assets", dirs[:iphone], "*.png")).sort
+    ipad_files = Dir.glob(File.join(ROOT_DIR, "store-assets", dirs[:ipad], "*.png")).sort
+    next if iphone_files.empty? && ipad_files.empty?
+
+    locale_dir = File.join(stage_root, asc_locale)
+    FileUtils.mkdir_p(locale_dir)
+    iphone_files.each_with_index do |src, idx|
+      FileUtils.cp(src, File.join(locale_dir, format("%02d_APP_IPHONE_67.png", idx + 1)))
+    end
+    ipad_files.each_with_index do |src, idx|
+      FileUtils.cp(src, File.join(locale_dir, format("%02d_APP_IPAD_PRO_3GEN_129.png", idx + 1)))
+    end
   end
 
-  File.dirname(stage_dir)
+  stage_root
 end
 
 def stage_android_images
-  images_dir = File.join(ROOT_DIR, "fastlane", "metadata", "android", "en-US", "images")
-  phone_dir = File.join(images_dir, "phoneScreenshots")
-  tablet_dir = File.join(images_dir, "tenInchScreenshots")
-  FileUtils.rm_rf(images_dir)
-  FileUtils.mkdir_p(phone_dir)
-  FileUtils.mkdir_p(tablet_dir)
+  ANDROID_SCREENSHOT_LOCALES.each do |play_locale, paths|
+    phone_files = Dir.glob(File.join(ROOT_DIR, "store-assets", paths[:phone], "*.png")).sort
+    tablet_files = Dir.glob(File.join(ROOT_DIR, "store-assets", paths[:tablet], "*.png")).sort
+    feature_src = File.join(ROOT_DIR, "store-assets", paths[:feature])
+    images_dir = File.join(ROOT_DIR, "fastlane", "metadata", "android", play_locale, "images")
+    FileUtils.rm_rf(images_dir)
+    next if phone_files.empty? && tablet_files.empty?
 
-  FileUtils.cp(
-    File.join(ROOT_DIR, "public", "icon-512.png"),
-    File.join(images_dir, "icon.png")
-  )
-  FileUtils.cp(
-    File.join(ROOT_DIR, "store-assets", "android-feature-graphic.png"),
-    File.join(images_dir, "featureGraphic.png")
-  )
-  Dir.glob(File.join(ROOT_DIR, "store-assets", "android-phone", "*.png")).sort.each do |src|
-    FileUtils.cp(src, File.join(phone_dir, File.basename(src)))
-  end
-  Dir.glob(File.join(ROOT_DIR, "store-assets", "android-tablet", "*.png")).sort.each do |src|
-    FileUtils.cp(src, File.join(tablet_dir, File.basename(src)))
+    phone_dir = File.join(images_dir, "phoneScreenshots")
+    tablet_dir = File.join(images_dir, "tenInchScreenshots")
+    FileUtils.mkdir_p(phone_dir)
+    FileUtils.mkdir_p(tablet_dir)
+
+    FileUtils.cp(
+      File.join(ROOT_DIR, "public", "icon-512.png"),
+      File.join(images_dir, "icon.png")
+    )
+    resolved_feature = File.exist?(feature_src) ? feature_src : File.join(ROOT_DIR, "store-assets", "android-feature-graphic.png")
+    FileUtils.cp(resolved_feature, File.join(images_dir, "featureGraphic.png"))
+    phone_files.each do |src|
+      FileUtils.cp(src, File.join(phone_dir, File.basename(src)))
+    end
+    tablet_files.each do |src|
+      FileUtils.cp(src, File.join(tablet_dir, File.basename(src)))
+    end
   end
 end
 

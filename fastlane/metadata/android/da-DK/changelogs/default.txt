@@ -1,1 +1,1 @@
-Tilføjet sprogunderstøttelse for dansk, spansk, tysk og fransk, visuel guide, sortering i Min bog og hurtigere indlæsning.
+Nyt i 1.0.2: Eksportér afspilninger som video eller animeret GIF med hastighedsskyder op til Maks, ny Indstillinger-skærm med cache- og diagnostikværktøjer, egne skabeloner i .zip-sikkerhedskopier, 5 nye vandmand-sider, fuld oversættelse på 5 sprog og fejlrettelser.

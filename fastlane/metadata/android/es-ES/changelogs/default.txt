@@ -1,1 +1,1 @@
-Soporte para español, danés, alemán y francés, guía visual, opciones de orden en Mi libro y carga más rápida.
+Novedades en 1.0.2: Exporta repeticiones como vídeo o GIF animado con deslizador hasta velocidad Máx, nueva pantalla de Ajustes con caché y diagnóstico, plantillas personalizadas en copias .zip, 5 páginas nuevas de medusas, traducción completa en 5 idiomas y mejoras de estabilidad.

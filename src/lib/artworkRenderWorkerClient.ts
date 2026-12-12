@@ -89,12 +89,38 @@ interface PendingJob {
   onFilmstripChunk?: (chunk: WorkerFilmstripChunk) => void;
 }
 
+const WORKER_INACTIVITY_TIMEOUT_MS = 45_000;
+
 export class ArtworkRenderWorkerClient {
   private worker: Worker | null = null;
   private workerFailed = false;
   private nextJobId = 1;
   private pending: PendingJob | null = null;
   private sentMaskKey = '';
+  private watchdogTimer: ReturnType<typeof setTimeout> | null = null;
+
+  private clearWatchdog(): void {
+    if (this.watchdogTimer !== null) {
+      clearTimeout(this.watchdogTimer);
+      this.watchdogTimer = null;
+    }
+  }
+
+  private armWatchdog(jobId: number): void {
+    this.clearWatchdog();
+    this.watchdogTimer = setTimeout(() => {
+      this.watchdogTimer = null;
+      if (this.pending?.jobId !== jobId) return;
+      const pending = this.pending;
+      this.pending = null;
+      this.sentMaskKey = '';
+      if (this.worker) {
+        this.worker.terminate();
+        this.worker = null;
+      }
+      pending.reject(new Error('Render worker timed out'));
+    }, WORKER_INACTIVITY_TIMEOUT_MS);
+  }
 
   private ensureWorker(): Worker | null {
     if (this.workerFailed || !isRenderWorkerSupported()) return null;
@@ -106,7 +132,18 @@ export class ArtworkRenderWorkerClient {
       worker.onmessage = (event: MessageEvent<RenderWorkerResponse>) => {
         this.handleMessage(event.data);
       };
+      worker.onmessageerror = () => {
+        this.clearWatchdog();
+        const pending = this.pending;
+        this.pending = null;
+        this.workerFailed = true;
+        this.sentMaskKey = '';
+        worker.terminate();
+        this.worker = null;
+        pending?.reject(new Error('Render worker message deserialization failed'));
+      };
       worker.onerror = (err) => {
+        this.clearWatchdog();
         const pending = this.pending;
         this.pending = null;
         this.workerFailed = true;
@@ -149,6 +186,7 @@ export class ArtworkRenderWorkerClient {
     }
 
     if (msg.type === 'progress') {
+      this.armWatchdog(pending.jobId);
       const hasPreview = Boolean(msg.previewBitmap);
       pending.onProgress?.({
         completed: msg.completed,
@@ -172,6 +210,7 @@ export class ArtworkRenderWorkerClient {
     }
 
     if (msg.type === 'filmstrip-chunk' && pending.kind === 'filmstrip') {
+      this.armWatchdog(pending.jobId);
       const frames = msg.frames ?? [];
       const keyframes = msg.keyframes ?? [];
       if (pending.onFilmstripChunk) {
@@ -189,6 +228,7 @@ export class ArtworkRenderWorkerClient {
       return;
     }
 
+    this.clearWatchdog();
     this.pending = null;
 
     if (msg.type === 'error') {
@@ -213,6 +253,7 @@ export class ArtworkRenderWorkerClient {
   }
 
   cancelCurrent(hard = false): void {
+    this.clearWatchdog();
     const prev = this.pending;
     this.pending = null;
     if (hard && this.worker) {
@@ -298,11 +339,13 @@ export class ArtworkRenderWorkerClient {
           };
 
           worker.postMessage(request, transferables);
+          this.armWatchdog(jobId);
           if (sentMaskNow && params.maskKey) {
             this.sentMaskKey = params.maskKey;
           }
         } catch (err) {
           if (this.pending?.jobId === jobId) {
+            this.clearWatchdog();
             this.pending = null;
             reject(err);
           }
@@ -375,11 +418,13 @@ export class ArtworkRenderWorkerClient {
         };
 
         worker.postMessage(request, transferables);
+        this.armWatchdog(jobId);
         if (sentMaskNow && params.maskKey) {
           this.sentMaskKey = params.maskKey;
         }
       } catch (err) {
         if (this.pending?.jobId === jobId) {
+          this.clearWatchdog();
           this.pending = null;
           reject(err);
         }

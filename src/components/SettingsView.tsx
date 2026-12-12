@@ -1,11 +1,14 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
 import {
+  AlertTriangle,
   Archive,
   BookOpen,
   Check,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
+  ClipboardCopy,
   Database,
   FolderHeart,
   FolderOpen,
@@ -16,6 +19,7 @@ import {
   Moon,
   PenTool,
   ShieldAlert,
+  ShieldCheck,
   Sparkles,
   Sun,
   Trash2,
@@ -23,15 +27,26 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { COLORING_SHEETS } from '../types/sheets';
-import { reportAppError } from '../lib/errorReporter';
+import { formatAppVersionDisplay } from '../lib/appVersion';
+import { getRecentAppErrors, reportAppError } from '../lib/errorReporter';
 import { formatLocalizedNumber, LOCALE_META, useI18n, type LanguagePreference } from '../lib/i18n';
 import { clearLineArtMemoryCache } from '../lib/lineArt';
-import type { NativeStorageLocation, PopoverAnchor } from '../lib/nativeBridge';
+import { getElementAnchor, type NativeStorageLocation, type PopoverAnchor } from '../lib/nativeBridge';
+import {
+  deleteUnreadablePngItem,
+  getLastUnreadablePngItems,
+  type UnreadablePngItem,
+} from '../lib/pngStore';
 import {
   clearRenderCache,
   inspectRenderCacheStats,
   type RenderCacheStats,
 } from '../lib/renderCache';
+import {
+  deleteCorruptJournalRecord,
+  getLastUnreadableJournalItems,
+  type UnreadableJournalItem,
+} from '../lib/storage';
 import type { ThemePreference } from '../lib/theme';
 
 export interface SettingsViewProps {
@@ -85,6 +100,19 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [cacheClearedMessage, setCacheClearedMessage] = useState<string | null>(null);
   const [exportingBackup, setExportingBackup] = useState(false);
 
+  // Storage Health & Diagnostics state
+  const [unreadablePngs, setUnreadablePngs] = useState<UnreadablePngItem[]>(() =>
+    getLastUnreadablePngItems(),
+  );
+  const [unreadableJournals, setUnreadableJournals] = useState<UnreadableJournalItem[]>(() =>
+    getLastUnreadableJournalItems(),
+  );
+  const [removingCorruptKey, setRemovingCorruptKey] = useState<string | null>(null);
+  const [corruptError, setCorruptError] = useState<string | null>(null);
+  const [diagnosticsCopied, setDiagnosticsCopied] = useState(false);
+  const [diagnosticsError, setDiagnosticsError] = useState<string | null>(null);
+  const copiedDiagTimerRef = useRef<number | null>(null);
+
   // Hidden Advanced / Danger Zone state (2-step confirmation)
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [gauntletStage, setGauntletStage] = useState<0 | 1 | 2>(0);
@@ -131,6 +159,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   useEffect(() => {
     void refreshCacheStats();
+    setUnreadablePngs(getLastUnreadablePngItems());
+    setUnreadableJournals(getLastUnreadableJournalItems());
+    return () => {
+      if (copiedDiagTimerRef.current !== null) {
+        window.clearTimeout(copiedDiagTimerRef.current);
+      }
+    };
   }, [refreshCacheStats]);
 
   useEffect(() => {
@@ -210,15 +245,130 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     }
   }, [clearingCache, onAfterClearCache, refreshCacheStats, t]);
 
-  const handleExportClick = useCallback(async () => {
-    if (exportingBackup) return;
-    setExportingBackup(true);
+  const handleRemoveUnreadablePng = useCallback(
+    async (item: UnreadablePngItem) => {
+      const key = `${item.source}:${item.filename}`;
+      if (removingCorruptKey) return;
+      setRemovingCorruptKey(key);
+      setCorruptError(null);
+      try {
+        await deleteUnreadablePngItem(item);
+        setUnreadablePngs(getLastUnreadablePngItems());
+      } catch (err) {
+        reportAppError('Remove unreadable PNG', err);
+        setCorruptError(t('settings.removeCorruptFailed'));
+      } finally {
+        setRemovingCorruptKey(null);
+      }
+    },
+    [removingCorruptKey, t],
+  );
+
+  const handleRemoveUnreadableJournal = useCallback(
+    async (item: UnreadableJournalItem) => {
+      const key = `journal:${item.id}`;
+      if (removingCorruptKey) return;
+      setRemovingCorruptKey(key);
+      setCorruptError(null);
+      try {
+        await deleteCorruptJournalRecord(item.id);
+        setUnreadableJournals(getLastUnreadableJournalItems());
+      } catch (err) {
+        reportAppError('Remove unreadable journal record', err);
+        setCorruptError(t('settings.removeCorruptFailed'));
+      } finally {
+        setRemovingCorruptKey(null);
+      }
+    },
+    [removingCorruptKey, t],
+  );
+
+  const handleCopyDiagnostics = useCallback(async () => {
+    setDiagnosticsError(null);
     try {
-      await onExportArchive();
-    } finally {
-      setExportingBackup(false);
+      const versionInfo = formatAppVersionDisplay();
+      let storageEstimate: { usage?: number; quota?: number } | null = null;
+      if (typeof navigator !== 'undefined' && typeof navigator.storage?.estimate === 'function') {
+        try {
+          const est = await navigator.storage.estimate();
+          storageEstimate = { usage: est.usage, quota: est.quota };
+        } catch {
+          storageEstimate = null;
+        }
+      }
+      const recentErrors = getRecentAppErrors().map((entry) => ({
+        at: new Date(entry.timestampMs).toISOString(),
+        source: entry.source,
+        summary: entry.summary,
+      }));
+      const report = {
+        app: 'Color Me Something',
+        version: versionInfo.label,
+        commit: versionInfo.commit ?? null,
+        timestamp: new Date().toISOString(),
+        platform: Capacitor.getPlatform(),
+        native: Capacitor.isNativePlatform(),
+        locale,
+        theme: themePreference,
+        userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : null,
+        library: {
+          savedCount,
+          customTemplateCount,
+          customCategoryCount,
+          storageFolder: storageLocation?.label ?? null,
+        },
+        storageEstimate,
+        renderCache: cacheStats,
+        unreadableFiles: {
+          pngs: unreadablePngs,
+          journals: unreadableJournals,
+        },
+        recentErrors,
+      };
+      const text = JSON.stringify(report, null, 2);
+      if (typeof navigator === 'undefined' || !navigator.clipboard?.writeText) {
+        throw new Error('Clipboard API unavailable');
+      }
+      await navigator.clipboard.writeText(text);
+      setDiagnosticsCopied(true);
+      if (copiedDiagTimerRef.current !== null) {
+        window.clearTimeout(copiedDiagTimerRef.current);
+      }
+      copiedDiagTimerRef.current = window.setTimeout(() => {
+        setDiagnosticsCopied(false);
+        copiedDiagTimerRef.current = null;
+      }, 2200);
+    } catch (err) {
+      reportAppError('Copy diagnostics', err);
+      setDiagnosticsError(t('settings.copyDiagnosticsFailed'));
     }
-  }, [exportingBackup, onExportArchive]);
+  }, [
+    cacheStats,
+    customCategoryCount,
+    customTemplateCount,
+    locale,
+    savedCount,
+    storageLocation,
+    t,
+    themePreference,
+    unreadableJournals,
+    unreadablePngs,
+  ]);
+
+  const totalUnreadableCount = unreadablePngs.length + unreadableJournals.length;
+
+  const handleExportClick = useCallback(
+    async (anchor?: PopoverAnchor) => {
+      if (exportingBackup) return;
+      setExportingBackup(true);
+      try {
+        await onExportArchive(anchor);
+      } finally {
+        setExportingBackup(false);
+      }
+    },
+    [exportingBackup, onExportArchive],
+  );
 
   const executeEraseEverything = useCallback(async () => {
     if (erasingRef.current) return;
@@ -476,9 +626,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <button
                   type="button"
                   className="settings-action-btn primary"
-                  disabled={exportingBackup}
-                  onClick={() => {
-                    void handleExportClick();
+                  disabled={exportingBackup || (savedCount === 0 && customTemplateCount === 0)}
+                  onClick={(e) => {
+                    void handleExportClick(getElementAnchor(e.currentTarget));
                   }}
                 >
                   <Archive size={14} aria-hidden="true" />
@@ -572,6 +722,141 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
           </section>
 
+          {/* Storage Health & Diagnostics */}
+          <section className="settings-section" aria-labelledby="settings-diagnostics-heading">
+            <h2 id="settings-diagnostics-heading" className="settings-group-heading">
+              {t('settings.diagnosticsHeading')}
+            </h2>
+            <div className="settings-group-card">
+              <div className="settings-row">
+                <div className="settings-row-leading">
+                  <span
+                    className={`settings-row-icon ${totalUnreadableCount > 0 ? 'warning' : 'healthy'}`}
+                    aria-hidden="true"
+                  >
+                    {totalUnreadableCount > 0 ? (
+                      <AlertTriangle size={16} />
+                    ) : (
+                      <ShieldCheck size={16} />
+                    )}
+                  </span>
+                  <div className="settings-row-copy">
+                    <span className="settings-row-title">{t('settings.storageHealthTitle')}</span>
+                    <span className="settings-row-sub">
+                      {totalUnreadableCount === 0
+                        ? t('settings.storageHealthOk')
+                        : tPlural('settings.storageHealthIssues', totalUnreadableCount)}
+                    </span>
+                  </div>
+                </div>
+                <span
+                  className={`settings-health-badge ${totalUnreadableCount > 0 ? 'warning' : 'healthy'}`}
+                >
+                  {totalUnreadableCount === 0
+                    ? t('settings.storageHealthOkBadge')
+                    : formatLocalizedNumber(totalUnreadableCount, locale)}
+                </span>
+              </div>
+
+              {totalUnreadableCount > 0 && (
+                <div className="settings-corrupt-list" role="list">
+                  {unreadablePngs.map((item) => {
+                    const key = `${item.source}:${item.filename}`;
+                    return (
+                      <div key={key} className="settings-corrupt-item" role="listitem">
+                        <div className="settings-corrupt-info">
+                          <code className="settings-corrupt-name">{item.filename}</code>
+                          <span className="settings-corrupt-meta">
+                            {item.source.toUpperCase()}
+                            {item.byteSize > 0 ? ` · ${formatByteSize(item.byteSize)}` : ''} ·{' '}
+                            {item.reason}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          className="settings-action-btn danger-outline settings-corrupt-remove"
+                          disabled={removingCorruptKey !== null}
+                          onClick={() => {
+                            void handleRemoveUnreadablePng(item);
+                          }}
+                        >
+                          <Trash2 size={13} aria-hidden="true" />
+                          <span>{t('confirm.remove')}</span>
+                        </button>
+                      </div>
+                    );
+                  })}
+                  {unreadableJournals.map((item) => {
+                    const key = `journal:${item.id}`;
+                    return (
+                      <div key={key} className="settings-corrupt-item" role="listitem">
+                        <div className="settings-corrupt-info">
+                          <code className="settings-corrupt-name">{item.id}</code>
+                          <span className="settings-corrupt-meta">
+                            {'JOURNAL'} · {item.reason}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          className="settings-action-btn danger-outline settings-corrupt-remove"
+                          disabled={removingCorruptKey !== null}
+                          onClick={() => {
+                            void handleRemoveUnreadableJournal(item);
+                          }}
+                        >
+                          <Trash2 size={13} aria-hidden="true" />
+                          <span>{t('confirm.remove')}</span>
+                        </button>
+                      </div>
+                    );
+                  })}
+                  {corruptError && (
+                    <p className="about-confirm-error" role="alert">
+                      {corruptError}
+                    </p>
+                  )}
+                </div>
+              )}
+
+              <div className="settings-row settings-action-row">
+                <div className="settings-row-leading">
+                  <span className="settings-row-icon" aria-hidden="true">
+                    <ClipboardCopy size={16} />
+                  </span>
+                  <div className="settings-row-copy">
+                    <span className="settings-row-title">{t('settings.diagnosticsTitle')}</span>
+                    <span className="settings-row-sub">{t('settings.diagnosticsDesc')}</span>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="settings-action-btn"
+                  onClick={() => {
+                    void handleCopyDiagnostics();
+                  }}
+                >
+                  {diagnosticsCopied ? (
+                    <Check size={14} aria-hidden="true" />
+                  ) : (
+                    <ClipboardCopy size={14} aria-hidden="true" />
+                  )}
+                  <span>
+                    {diagnosticsCopied
+                      ? t('settings.copiedDiagnostics')
+                      : t('settings.copyDiagnosticsBtn')}
+                  </span>
+                </button>
+              </div>
+
+              {diagnosticsError && (
+                <div className="settings-status-banner warning" role="alert">
+                  <AlertTriangle size={15} aria-hidden="true" />
+                  <span>{diagnosticsError}</span>
+                </div>
+              )}
+            </div>
+          </section>
+
           {/* Quietly tucked-away Advanced / Erase Everything section */}
           <section className="settings-section settings-advanced-section">
             <button
@@ -613,9 +898,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     <button
                       type="button"
                       className="settings-action-btn"
-                      disabled={exportingBackup}
-                      onClick={() => {
-                        void handleExportClick();
+                      disabled={exportingBackup || (savedCount === 0 && customTemplateCount === 0)}
+                      onClick={(e) => {
+                        void handleExportClick(getElementAnchor(e.currentTarget));
                       }}
                     >
                       <Archive size={14} aria-hidden="true" />

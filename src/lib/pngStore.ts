@@ -1,6 +1,7 @@
 import { Capacitor } from '@capacitor/core';
 import { create } from '@bufbuild/protobuf';
 import { SavedArtworkSchema, type SavedArtwork } from '../gen/coloring/v1/artwork_pb';
+import { translate } from './i18n';
 import {
   getAndroidNativeStoragePlugin,
   type NativeStorageListEntry,
@@ -94,10 +95,18 @@ const OPFS_DIR_NAME = 'artworks';
 const PNG_FILENAME_INDEX_KEY = 'squirrel-coloring-png-filenames-v1';
 const MAX_CACHED_PNG_FILENAMES = 256;
 
+export interface UnreadablePngItem {
+  source: 'opfs' | 'idb-png' | 'native';
+  filename: string;
+  byteSize: number;
+  reason: string;
+}
+
 const knownFilenameByArtworkId = new Map<string, string>();
 let knownFilenameIndexHydrated = false;
 let lastPendingCloudDownloads = 0;
 let lastNativeListFailed = false;
+let lastUnreadablePngItems: UnreadablePngItem[] = [];
 const objectUrlCache = new Map<string, { modifiedAtMs: number; byteSize: number; url: string }>();
 const artworkPngLockChains = new Map<string, Promise<void>>();
 const artworkDeleteEpochs = new Map<string, number>();
@@ -221,6 +230,47 @@ export function didLastNativeListFail(): boolean {
   return lastNativeListFailed;
 }
 
+export function getLastUnreadablePngItems(): UnreadablePngItem[] {
+  return [...lastUnreadablePngItems];
+}
+
+export async function deleteUnreadablePngItem(item: UnreadablePngItem): Promise<void> {
+  revokeCachedObjectUrl(item.filename);
+
+  if (item.source === 'native') {
+    const native = getNativeStorageHandler();
+    if (native) {
+      await native.postMessage({ action: 'deletePng', filename: item.filename });
+    } else {
+      const androidPlugin = getAndroidNativeStoragePlugin();
+      if (androidPlugin) {
+        await androidPlugin.deletePng({ filename: item.filename });
+      }
+    }
+  } else if (item.source === 'opfs') {
+    await withOpfsDirRetry(async (opfsDir) => {
+      await opfsDir.removeEntry(item.filename);
+      return true;
+    });
+  } else if (item.source === 'idb-png' && typeof indexedDB !== 'undefined') {
+    const db = await openPngFallbackDb();
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction(PNG_STORE_NAME, 'readwrite');
+        tx.objectStore(PNG_STORE_NAME).delete(item.filename);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error ?? new Error('Failed to delete PNG fallback record'));
+      });
+    } finally {
+      db.close();
+    }
+  }
+
+  lastUnreadablePngItems = lastUnreadablePngItems.filter(
+    (entry) => !(entry.source === item.source && entry.filename === item.filename),
+  );
+}
+
 /**
  * When two distinct PNG files in the same folder embed the same `artwork.id`
  * (for example an iCloud Drive offline conflict copy or a file duplicated in Files),
@@ -306,8 +356,8 @@ export function normalizeNativeStorageLocation(raw: unknown): NativeStorageLocat
     typeof obj.label === 'string' && obj.label.trim().length > 0
       ? obj.label.trim()
       : isCustom
-        ? 'Custom Folder'
-        : 'On This Device';
+        ? translate('gallery.storageCustomFolder')
+        : translate('gallery.storageOnDevice');
   const available = typeof obj.available === 'boolean' ? obj.available : true;
   const pendingDownloads =
     typeof obj.pendingDownloads === 'number' && Number.isFinite(obj.pendingDownloads) && obj.pendingDownloads > 0
@@ -732,9 +782,13 @@ export function resetPngStoreCachesForTests(): void {
   knownFilenameByArtworkId.clear();
   knownFilenameIndexHydrated = false;
   opfsDirPromise = null;
+  lastUnreadablePngItems = [];
 }
 
-async function listOpfsPngFiles(dir: OpfsDirectoryHandle): Promise<StoredPngArtwork[]> {
+async function listOpfsPngFiles(
+  dir: OpfsDirectoryHandle,
+  unreadable: UnreadablePngItem[],
+): Promise<StoredPngArtwork[]> {
   const fileHandles: OpfsFileHandle[] = [];
   const iter =
     typeof dir.values === 'function'
@@ -794,7 +848,15 @@ async function listOpfsPngFiles(dir: OpfsDirectoryHandle): Promise<StoredPngArtw
             });
           }
         }
-        if (!artwork) return null;
+        if (!artwork) {
+          unreadable.push({
+            source: 'opfs',
+            filename: handle.name,
+            byteSize,
+            reason: 'Missing or unreadable embedded drawing data',
+          });
+          return null;
+        }
         rememberKnownPngFilename(artwork.id, handle.name, false);
         const effectiveModMs = modifiedAtMs || Number(artwork.updatedAtMs) || Date.now();
         return {
@@ -809,7 +871,13 @@ async function listOpfsPngFiles(dir: OpfsDirectoryHandle): Promise<StoredPngArtw
           previewUrl: getOrCreateObjectUrl(handle.name, effectiveModMs, byteSize, file),
           isLegacyChunk,
         };
-      } catch {
+      } catch (err) {
+        unreadable.push({
+          source: 'opfs',
+          filename: handle.name,
+          byteSize: 0,
+          reason: err instanceof Error ? err.message : 'Failed to decode PNG file',
+        });
         return null;
       }
     }),
@@ -820,6 +888,7 @@ async function listOpfsPngFiles(dir: OpfsDirectoryHandle): Promise<StoredPngArtw
 
 async function listIdbPngFiles(
   excludeFilenames?: ReadonlySet<string>,
+  unreadable?: UnreadablePngItem[],
 ): Promise<StoredPngArtwork[]> {
   if (typeof indexedDB === 'undefined') return [];
   const db = await openPngFallbackDb();
@@ -879,7 +948,15 @@ async function listIdbPngFiles(
             });
           }
         }
-        if (!artwork) return null;
+        if (!artwork) {
+          unreadable?.push({
+            source: 'idb-png',
+            filename: rec.filename,
+            byteSize: bytes.byteLength,
+            reason: 'Missing or unreadable embedded drawing data',
+          });
+          return null;
+        }
         rememberKnownPngFilename(artwork.id, rec.filename, false);
         return {
           filename: rec.filename,
@@ -893,7 +970,13 @@ async function listIdbPngFiles(
           previewUrl: getOrCreateObjectUrl(rec.filename, rec.modifiedAtMs, bytes.byteLength, bytes),
           isLegacyChunk,
         };
-      } catch {
+      } catch (err) {
+        unreadable?.push({
+          source: 'idb-png',
+          filename: rec.filename,
+          byteSize: rec.byteSize || 0,
+          reason: err instanceof Error ? err.message : 'Failed to decode PNG record',
+        });
         return null;
       }
     }),
@@ -929,11 +1012,20 @@ export async function listStoredPngArtworks(): Promise<StoredPngArtwork[]> {
         : 0;
     const rawEntries = Array.isArray(reply?.entries) ? reply.entries : [];
     const decoded: StoredPngArtwork[] = [];
+    const unreadable: UnreadablePngItem[] = [];
     for (const entry of rawEntries) {
       if (!entry.embeddedText) continue;
       try {
         const artwork = await decodeEmbeddedArtworkText(entry.embeddedText);
-        if (!artwork) continue;
+        if (!artwork) {
+          unreadable.push({
+            source: 'native',
+            filename: entry.filename,
+            byteSize: entry.byteSize,
+            reason: 'Corrupt or unrecognized embedded drawing data',
+          });
+          continue;
+        }
         const metadataByteSize = estimateEmbeddedChunkBytesFromText(entry.embeddedText);
         const imageByteSize = Math.max(0, entry.byteSize - metadataByteSize);
         decoded.push({
@@ -946,10 +1038,16 @@ export async function listStoredPngArtworks(): Promise<StoredPngArtwork[]> {
           previewUrl: resolveNativePreviewUrl(entry),
           isLegacyChunk: !entry.embeddedText.startsWith('ztxtb64:'),
         });
-      } catch {
-        // Skip unreadable PNG metadata gracefully
+      } catch (err) {
+        unreadable.push({
+          source: 'native',
+          filename: entry.filename,
+          byteSize: entry.byteSize,
+          reason: err instanceof Error ? err.message : 'Failed to decode PNG metadata',
+        });
       }
     }
+    lastUnreadablePngItems = unreadable;
     const results = disambiguateDuplicateArtworkIds(decoded);
     for (const item of results) {
       rememberKnownPngFilename(item.artwork.id, item.filename, false);
@@ -960,17 +1058,19 @@ export async function listStoredPngArtworks(): Promise<StoredPngArtwork[]> {
 
   // Collect entries from all active web storage tiers before pruning objectUrlCache once
   // so no tier reader can ever revoke live blob: URLs belonging to another tier.
-  const opfsList = await withOpfsDirRetry((dir) => listOpfsPngFiles(dir));
+  const unreadable: UnreadablePngItem[] = [];
+  const opfsList = await withOpfsDirRetry((dir) => listOpfsPngFiles(dir, unreadable));
   let merged: StoredPngArtwork[];
   if (opfsList.ok) {
     const opfsFilenames = new Set(opfsList.value.map((item) => item.filename));
-    const idbFallback = await listIdbPngFiles(opfsFilenames).catch(
+    const idbFallback = await listIdbPngFiles(opfsFilenames, unreadable).catch(
       () => [] as StoredPngArtwork[],
     );
     merged = idbFallback.length === 0 ? opfsList.value : [...opfsList.value, ...idbFallback];
   } else {
-    merged = await listIdbPngFiles();
+    merged = await listIdbPngFiles(undefined, unreadable);
   }
+  lastUnreadablePngItems = unreadable;
 
   const activeFilenames = new Set(merged.map((item) => item.filename));
   pruneObjectUrlCache(activeFilenames);

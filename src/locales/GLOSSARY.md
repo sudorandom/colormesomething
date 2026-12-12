@@ -39,3 +39,15 @@ Canonical terms kept consistent across UI chrome, tooltips, Guide, About, Beta p
 | Done | Færdig | Listo | Fertig | Terminé | Modal close button |
 | Language | Sprog | Idioma | Sprache | Langue | Language selector |
 | System | System | Sistema | System | Système | Follow OS/browser language |
+| Settings | Indstillinger | Ajustes | Einstellungen | Réglages | Settings view (`/settings`) |
+| Appearance | Udseende | Apariencia | Erscheinungsbild | Apparence | System / Light / Dark theme selector |
+| Render Cache | Render-cache | Caché de renderizado | Render-Cache | Cache de rendu | Paint snapshots and line-art masks cache |
+| Re-render from scratch | Gentegn fra bunden | Regenerar desde cero | Von Grund auf neu zeichnen | Recalculer depuis zéro | Info panel cache bypass action |
+| Storage Folder | Lagermappe | Carpeta de almacenamiento | Speicherordner | Dossier de stockage | Native iOS/Android custom folder |
+| Storage Health | Lagertilstand | Estado del almacenamiento | Speicherzustand | État du stockage | Corrupt/unreadable file health indicator |
+| Diagnostics Report | Diagnostikrapport | Informe de diagnóstico | Diagnosebericht | Rapport de diagnostic | Copyable troubleshooting bundle |
+| Erase Everything | Slet alt | Borrar todo | Alles löschen | Tout effacer | Guarded full local reset |
+| Import Coloring Page | Importer malebogsside | Importar página para colorear | Ausmalseite importieren | Importer un coloriage | Import Studio modal title |
+| Export (Replay) | Eksportér | Exportar | Exportieren | Exporter | Replay video / GIF export menu |
+| Max speed | Maks | Máx | Max | Max | Unlimited replay speed (`∞`) |
+| Mixed (sort) | Blandet | Mezclado | Gemischt | Mélangé | Shuffle sort on Pages |

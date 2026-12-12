@@ -1,6 +1,7 @@
 import type { DrawingOperation } from '../gen/coloring/v1/artwork_pb';
 import { ArtworkEngine } from './artworkEngine';
 import { AnimatedGifEncoder, buildAdaptiveGifPalette } from './gifEncoder';
+import { translate } from './i18n';
 import { getAdjustedTraceGuideCanvas, type PreparedLineArt } from './lineArt';
 
 export type ReplayExportFormat = 'video' | 'gif';
@@ -311,7 +312,7 @@ export async function exportReplayMedia(
     exportEngine.dispose();
     exportCanvas.width = 0;
     exportCanvas.height = 0;
-    throw new Error('Could not initialize export canvas');
+    throw new Error(translate('importStudio.errorVideoInit'));
   }
 
   const cleanup = () => {
@@ -392,7 +393,7 @@ export async function exportReplayMedia(
     // Video export via MediaRecorder + captureStream
     const codec = detectSupportedReplayVideoSpec();
     if (!codec) {
-      throw new Error('Video recording is not supported in this browser');
+      throw new Error(translate('importStudio.errorVideoUnsupported'));
     }
 
     // Paint initial frame (step 0) before opening MediaRecorder so frame 0 is never black/blank
@@ -424,6 +425,17 @@ export async function exportReplayMedia(
       recorder = new MediaRecorder(stream);
     }
 
+    const loopAbort = new AbortController();
+    const onExternalAbort = () => loopAbort.abort();
+    if (signal) {
+      if (signal.aborted) {
+        loopAbort.abort();
+      } else {
+        signal.addEventListener('abort', onExternalAbort, { once: true });
+      }
+    }
+
+    let encoderError: Error | null = null;
     const stoppedPromise = new Promise<Blob>((resolve, reject) => {
       recorder.ondataavailable = (e) => {
         if (e.data && e.data.size > 0) {
@@ -431,15 +443,20 @@ export async function exportReplayMedia(
         }
       };
       recorder.onerror = () => {
-        reject(new Error('Video encoder failed'));
+        encoderError = new Error('Video encoder failed');
+        loopAbort.abort();
+        reject(encoderError);
       };
       recorder.onstop = () => {
         const effectiveMime = recorder.mimeType || codec.mimeType;
         resolve(new Blob(chunks, { type: effectiveMime }));
       };
     });
+    // Prevent unhandled promise rejection if MediaRecorder errors mid-sleep before we await stoppedPromise
+    stoppedPromise.catch(() => {});
 
     const stopStreamTracks = () => {
+      signal?.removeEventListener('abort', onExternalAbort);
       for (const track of stream.getTracks()) {
         track.stop();
       }
@@ -451,6 +468,7 @@ export async function exportReplayMedia(
       onProgress?.(0, schedule.length);
 
       for (let i = 0; i < schedule.length; i++) {
+        if (encoderError) throw encoderError;
         if (signal?.aborted) {
           if (recorder.state !== 'inactive') recorder.stop();
           await stoppedPromise.catch(() => {});
@@ -501,7 +519,8 @@ export async function exportReplayMedia(
         }
 
         onProgress?.(i + 1, schedule.length);
-        const keptGoing = await sleepAbortable(entry.holdMs, signal);
+        const keptGoing = await sleepAbortable(entry.holdMs, loopAbort.signal);
+        if (encoderError) throw encoderError;
         if (!keptGoing) {
           if (recorder.state !== 'inactive') recorder.stop();
           await stoppedPromise.catch(() => {});
@@ -509,6 +528,7 @@ export async function exportReplayMedia(
         }
       }
 
+      if (encoderError) throw encoderError;
       if (recorder.state !== 'inactive') {
         recorder.stop();
       }

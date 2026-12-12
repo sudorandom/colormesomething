@@ -148,7 +148,7 @@ export function groupSheetCredits(sheets: readonly ColoringSheet[]): CreditColle
         name: translate('credits.openArchiveName'),
         count: list.length,
         authors: collectSortedAuthors(list, true),
-        license: 'CC-BY-SA-4.0 / Public Domain',
+        license: translate('credits.ccBySaPublicDomain'),
         licenseUrl: 'https://creativecommons.org/licenses/by-sa/4.0/',
         sourceLabel: 'pavelkukov/coloring-pages',
         sourceUrl: 'https://github.com/pavelkukov/coloring-pages',
@@ -158,9 +158,9 @@ export function groupSheetCredits(sheets: readonly ColoringSheet[]): CreditColle
     } else if (id === 'cocomaterial') {
       groups.push({
         id,
-        name: 'CocoMaterial Hand-Drawn Illustrations',
+        name: translate('credits.cocomaterialName'),
         count: list.length,
-        authors: ['CocoMaterial Contributors'],
+        authors: [translate('credits.cocomaterialAuthors')],
         license: 'CC0-1.0',
         licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/',
         sourceLabel: 'cocomaterial.com',
@@ -169,7 +169,7 @@ export function groupSheetCredits(sheets: readonly ColoringSheet[]): CreditColle
     } else if (id === 'open-doodles') {
       groups.push({
         id,
-        name: 'Open Doodles',
+        name: translate('credits.openDoodlesName'),
         count: list.length,
         authors: ['Pablo Stanley'],
         license: 'CC0-1.0',
@@ -180,10 +180,10 @@ export function groupSheetCredits(sheets: readonly ColoringSheet[]): CreditColle
     } else if (id === 'nps-paleontology') {
       groups.push({
         id,
-        name: 'National Park Service: Prehistoric Life',
+        name: translate('credits.npsName'),
         count: list.length,
-        authors: ['National Park Service (US Public Domain)'],
-        license: 'Public Domain',
+        authors: [translate('credits.npsAuthors')],
+        license: translate('credits.publicDomain'),
         licenseUrl: 'https://creativecommons.org/publicdomain/mark/1.0/',
         sourceLabel: 'Wikimedia Commons / NPS',
         sourceUrl: 'https://commons.wikimedia.org/wiki/Category:Coloring_pages',
@@ -191,10 +191,10 @@ export function groupSheetCredits(sheets: readonly ColoringSheet[]): CreditColle
     } else if (id === 'bnf-gallica') {
       groups.push({
         id,
-        name: 'BnF Gallica 1920s French Coloring Books',
+        name: translate('credits.bnfName'),
         count: list.length,
         authors: collectSortedAuthors(list, true),
-        license: 'Public Domain',
+        license: translate('credits.publicDomain'),
         licenseUrl: 'https://creativecommons.org/publicdomain/mark/1.0/',
         sourceLabel: 'BnF Gallica / Wikimedia Commons',
         sourceUrl: 'https://commons.wikimedia.org/wiki/Category:Coloring_books',
@@ -202,10 +202,10 @@ export function groupSheetCredits(sheets: readonly ColoringSheet[]): CreditColle
     } else if (id === 'nasa') {
       groups.push({
         id,
-        name: 'NASA Public Domain Coloring Books',
+        name: translate('credits.nasaName'),
         count: list.length,
-        authors: ['NASA (US Public Domain)'],
-        license: 'Public Domain',
+        authors: [translate('credits.nasaAuthors')],
+        license: translate('credits.publicDomain'),
         licenseUrl: 'https://creativecommons.org/publicdomain/mark/1.0/',
         sourceLabel: 'Wikimedia Commons / NASA',
         sourceUrl: 'https://commons.wikimedia.org/wiki/Category:Coloring_pages_of_NASA',
@@ -213,7 +213,7 @@ export function groupSheetCredits(sheets: readonly ColoringSheet[]): CreditColle
     } else if (id === 'freesvg') {
       groups.push({
         id,
-        name: 'FreeSVG / Coloring Book Gallery',
+        name: translate('credits.freesvgName'),
         count: list.length,
         authors: collectSortedAuthors(list, true),
         license: 'CC0-1.0',
@@ -224,10 +224,10 @@ export function groupSheetCredits(sheets: readonly ColoringSheet[]): CreditColle
     } else if (id === 'classic-storybook') {
       groups.push({
         id,
-        name: 'Classic Storybook Illustrations',
+        name: translate('credits.classicStorybookName'),
         count: list.length,
         authors: collectSortedAuthors(list, true),
-        license: 'Public Domain',
+        license: translate('credits.publicDomain'),
         licenseUrl: 'https://creativecommons.org/publicdomain/mark/1.0/',
         sourceLabel: 'Wikimedia Commons',
         sourceUrl: 'https://commons.wikimedia.org/',
@@ -238,7 +238,7 @@ export function groupSheetCredits(sheets: readonly ColoringSheet[]): CreditColle
         name: translate('credits.pokeapiName'),
         count: list.length,
         authors: ['Nintendo, Creatures Inc., and GAME FREAK inc.'],
-        license: 'Fan / Non-Commercial',
+        license: translate('credits.fanNonCommercial'),
         licenseUrl: 'https://github.com/PokeAPI/sprites',
         sourceLabel: 'PokeAPI/sprites',
         sourceUrl: 'https://github.com/PokeAPI/sprites',
@@ -251,7 +251,7 @@ export function groupSheetCredits(sheets: readonly ColoringSheet[]): CreditColle
         name: translate('credits.pokemonTcgName'),
         count: list.length,
         authors: ['Nintendo, Creatures Inc., and GAME FREAK inc.'],
-        license: 'Fan / Non-Commercial',
+        license: translate('credits.fanNonCommercial'),
         licenseUrl: 'https://github.com/PokemonTCG/pokemon-tcg-data',
         sourceLabel: 'PokemonTCG/pokemon-tcg-data',
         sourceUrl: 'https://github.com/PokemonTCG/pokemon-tcg-data',
@@ -262,12 +262,12 @@ export function groupSheetCredits(sheets: readonly ColoringSheet[]): CreditColle
       const first = list[0];
       groups.push({
         id,
-        name: first.sourceName || 'Other Sources',
+        name: first.sourceName || translate('credits.otherSources'),
         count: list.length,
         authors: collectSortedAuthors(list),
-        license: first.license || 'See source',
+        license: first.license || translate('credits.seeSource'),
         licenseUrl: first.licenseUrl || '',
-        sourceLabel: first.sourceName || first.author || 'Source',
+        sourceLabel: first.sourceName || first.author || translate('credits.sourceFallback'),
         sourceUrl: first.sourceUrl || '',
       });
     }

@@ -1,4 +1,5 @@
 import { getSheetById, isBlankSheetId, type CardCropPreset } from '../types/sheets';
+import { translate } from './i18n';
 import {
   decodeHeicToPngBlob,
   decodePsdToCanvas,
@@ -235,7 +236,9 @@ async function fetchWithTimeout(
     return await fetch(url, { signal: controller.signal });
   } catch (err) {
     if (controller.signal.aborted) {
-      throw new Error(`Timed out loading coloring sheet (${Math.round(timeoutMs / 1000)}s)`);
+      throw new Error(
+        translate('importStudio.errorSheetTimeout', { seconds: Math.round(timeoutMs / 1000) }),
+      );
     }
     throw err;
   } finally {
@@ -267,7 +270,9 @@ export async function resolveSheetSvgText(
     svgText = remote.svg;
   } else {
     const res = await fetchWithTimeout(svgUrl);
-    if (!res.ok) throw new Error(`Failed to load sheet: ${res.status}`);
+    if (!res.ok) {
+      throw new Error(translate('importStudio.errorSheetLoadStatus', { status: res.status }));
+    }
     const rawSvg = await res.text();
     const { svg, converted } = convertColoredSvgToLineArt(rawSvg);
     svgText = converted ? svg : rawSvg;
@@ -685,7 +690,7 @@ export async function prepareLineArt(
     if (!svgText && source.fallbackInlineSvg) {
       svgText = source.fallbackInlineSvg;
     }
-    if (!svgText) throw new Error('This coloring page is no longer available.');
+    if (!svgText) throw new Error(translate('importStudio.errorSheetUnavailable'));
 
     const { w: rawW, h: rawH } = parseSvgAspectRatio(svgText);
     const ratio = rawW / rawH;
@@ -748,6 +753,8 @@ export async function prepareLineArt(
 
       const hollowThickFills = /data-cm-hollow-thick=["']1["']/i.test(svgText);
       const prepared = extractLineArtFromRaster(rasterCanvas, width, height, { hollowThickFills });
+      rasterCanvas.width = 0;
+      rasterCanvas.height = 0;
       prepared.sourceSvg = svgText;
       if (preparedCache.get(cacheKey)?.promise === promise) {
         storeCachedLineArt(cacheKey, prepared, sourceFingerprint);
@@ -1166,7 +1173,7 @@ export async function decodeFileForStudio(
       },
     });
     if (pages.length === 0) {
-      throw new Error('This PDF has no renderable pages.');
+      throw new Error(translate('importStudio.errorPdfNoPages'));
     }
     canvas = pages[0].canvas;
     pdfBytes = bytes;
@@ -1252,7 +1259,7 @@ export async function renderPdfPageCanvasForStudio(
     signal,
   });
   if (pages.length === 0) {
-    throw new Error(`Could not render PDF page ${pageNumber}.`);
+    throw new Error(translate('importStudio.errorPdfRenderPage', { page: pageNumber }));
   }
   return pages[0].canvas;
 }
@@ -1560,6 +1567,15 @@ export async function convertUploadedFileToLineArt(
     options?.onStage?.('vectorizing');
     const rawSvg = new TextDecoder('utf-8').decode(bytes);
     if (options?.signal?.aborted) throw createImportAbortError();
+    if (!/<svg[\s>]/i.test(rawSvg) || !/<\/svg>/i.test(rawSvg)) {
+      throw new Error(translate('importStudio.errorSvgEmpty'));
+    }
+    if (typeof DOMParser !== 'undefined') {
+      const parsed = new DOMParser().parseFromString(rawSvg, 'image/svg+xml');
+      if (parsed.querySelector('parsererror') || !parsed.documentElement || parsed.documentElement.tagName.toLowerCase() !== 'svg') {
+        throw new Error(translate('importStudio.errorSvgInvalidXml'));
+      }
+    }
     const { svg, suggestedColors } = convertColoredSvgToLineArt(rawSvg);
     return {
       svg: options?.rotateDeg ? rotateSvgString(svg, options.rotateDeg) : svg,
@@ -1605,7 +1621,7 @@ export async function convertUploadedFileToLineArt(
       signal: options?.signal,
     });
     if (pages.length === 0) {
-      throw new Error('This PDF has no renderable pages.');
+      throw new Error(translate('importStudio.errorPdfNoPages'));
     }
     const pageCanvas = pages[0].canvas;
     try {

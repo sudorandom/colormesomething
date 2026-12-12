@@ -25,7 +25,7 @@ import { clearAllWebAppData, isWebBrowserRuntime } from './lib/webDataReset';
 import { clearRenderCache } from './lib/renderCache';
 import { clearLineArtMemoryCache } from './lib/lineArt';
 import { normalizeSheetSortMode } from './lib/sheetOrder';
-import { translate, translateCategoryLabel, useI18n } from './lib/i18n';
+import { translate, translateCategoryLabel, translatePlural, useI18n } from './lib/i18n';
 import { trackActiveSheetUsage } from './lib/analytics';
 import { ColoringCanvas, type ColoringCanvasHandle } from './components/ColoringCanvas';
 import { ColorPickerPopover } from './components/ColorPickerPopover';
@@ -140,7 +140,7 @@ import {
   isPngBytes,
 } from './lib/pngArtwork';
 import {
-  extractArtworksFromZipBackup,
+  extractBackupBundleFromZip,
   persistImportedArtworkEntries,
 } from './lib/backupImport';
 import { isZipBytes } from './lib/zipArchive';
@@ -156,6 +156,7 @@ import {
   isImportAbortError,
   isImportableTemplateImageFile,
   listCustomCategories,
+  mergeImportedCustomCategories,
   mergeStreamedBatchIntoCustomCategory,
   resolveEditableTemplateTargetCategory,
   saveCustomCategory,
@@ -848,12 +849,30 @@ export function App() {
         let anyMigrated = false;
         for (const item of pending) {
           if (!isStillActive()) return;
+          const targetId = item.artwork.id;
+          const startDeleteEpoch = getArtworkDeleteEpoch(targetId);
+          // Skip if user already edited this artwork more recently or has an unsaved edit queued
+          if (
+            pendingSavesRef.current.has(targetId) ||
+            (artworkRef.current.id === targetId &&
+              artworkRef.current.updatedAtMs > item.artwork.updatedAtMs)
+          ) {
+            continue;
+          }
           try {
             const { artwork: enriched, pngBytes } = await renderArtworkToEmbeddedPngBytes(
               item.artwork,
               cats,
             );
             if (!isStillActive()) return;
+            if (
+              getArtworkDeleteEpoch(targetId) !== startDeleteEpoch ||
+              pendingSavesRef.current.has(targetId) ||
+              (artworkRef.current.id === targetId &&
+                artworkRef.current.updatedAtMs > item.artwork.updatedAtMs)
+            ) {
+              continue;
+            }
             await saveArtworkPngFile(enriched, pngBytes);
             anyMigrated = true;
           } catch {
@@ -1119,6 +1138,7 @@ export function App() {
           initialRoute.view !== 'guide' &&
           initialRoute.view !== 'credits' &&
           initialRoute.view !== 'about' &&
+          initialRoute.view !== 'settings' &&
           initialRoute.view !== 'beta'
         ) {
           pushAppRoute(route, 'replace');
@@ -1140,6 +1160,9 @@ export function App() {
         aboutPushedFromCanvasRef.current = false;
         setAboutInitialSection(undefined);
         setAboutOpen(true);
+      } else if (initialRoute.view === 'settings') {
+        settingsPushedFromCanvasRef.current = false;
+        setSettingsOpen(true);
       }
 
       // Fast path 1: Local sheet was already hydrated synchronously on Frame 0.
@@ -1343,6 +1366,23 @@ export function App() {
     pendingPngsRef.current.clear();
   }, []);
 
+  const lastSaveAlertAtRef = useRef(0);
+  const notifySaveFailure = useCallback(
+    (err: unknown) => {
+      const now = Date.now();
+      if (now - lastSaveAlertAtRef.current < 15_000) return;
+      lastSaveAlertAtRef.current = now;
+      const isQuota =
+        (err instanceof DOMException &&
+          (err.name === 'QuotaExceededError' || err.code === 22 || err.code === 1014)) ||
+        (err instanceof Error &&
+          (err.name === 'QuotaExceededError' ||
+            /quota|storage.*full|no space|enospc|disk full/i.test(err.message)));
+      reportAppError(isQuota ? t('toasts.storageFull') : t('toasts.saveFailed'), err);
+    },
+    [t],
+  );
+
   const flushPendingPng = useCallback(
     async (options?: { force?: boolean; preCapturedLiveBlobs?: Map<string, Promise<Blob | null>> }) => {
       if (pngFlushTimerRef.current !== null) {
@@ -1394,8 +1434,9 @@ export function App() {
               if (getArtworkDeleteEpoch(target.id) !== startDeleteEpoch) return;
               await saveArtworkPngFile(enriched, pngBytes);
             }
-          } catch {
+          } catch (err) {
             // Keep the fast IndexedDB journal intact so nothing is lost; migration retries later
+            notifySaveFailure(err);
             if (isNativePngStorageAvailable()) {
               void refreshStorageLocation();
             }
@@ -1403,7 +1444,12 @@ export function App() {
         }),
       );
     },
-    [attachBaseSvgForPersistence, renderArtworkToEmbeddedPngBytes, refreshStorageLocation],
+    [
+      attachBaseSvgForPersistence,
+      notifySaveFailure,
+      renderArtworkToEmbeddedPngBytes,
+      refreshStorageLocation,
+    ],
   );
 
   const flushPendingSave = useCallback(
@@ -1452,8 +1498,8 @@ export function App() {
               const toStore = await attachBaseSvgForPersistence(pending);
               if (getArtworkDeleteEpoch(pending.id) !== startDeleteEpoch) return;
               await saveArtwork(toStore, { thumbnailDataUrl, skipWriteStamp: true });
-            } catch {
-              // Ignore private browsing quota errors gracefully
+            } catch (err) {
+              notifySaveFailure(err);
             }
           }),
         );
@@ -1462,7 +1508,7 @@ export function App() {
         await flushPendingPng({ force: true, preCapturedLiveBlobs });
       }
     },
-    [attachBaseSvgForPersistence, flushPendingPng],
+    [attachBaseSvgForPersistence, flushPendingPng, notifySaveFailure],
   );
 
   const persistArtworkRef = useRef<((next: SavedArtwork, immediate?: boolean) => Promise<void>) | null>(
@@ -1614,7 +1660,7 @@ export function App() {
           setPendingFolderMigration(null);
         }
         const items = await refreshSavedList();
-        showToast(`Storage folder: ${result.location.label}`);
+        showToast(translate('toasts.storageFolderSet', { label: result.location.label }));
         if (result.location.available && items.some((it) => it.needsPngSync)) {
           void migratePendingArtworksToPng(items, customCategoriesRef.current, () => true);
         }
@@ -1646,7 +1692,7 @@ export function App() {
         setPendingFolderMigration(null);
       }
       const items = await refreshSavedList();
-      showToast(`Using ${result.location.label}`);
+      showToast(translate('toasts.usingFolder', { label: result.location.label }));
       if (result.location.available && items.some((it) => it.needsPngSync)) {
         void migratePendingArtworksToPng(items, customCategoriesRef.current, () => true);
       }
@@ -1665,9 +1711,9 @@ export function App() {
       setPendingFolderMigration(null);
       await refreshSavedList();
       if (copied > 0) {
-        showToast(`Copied ${copied} ${copied === 1 ? 'drawing' : 'drawings'}`);
+        showToast(translatePlural('toasts.copiedDrawings', copied));
       } else {
-        showToast('All drawings are already in this folder');
+        showToast(translate('toasts.allDrawingsInFolder'));
       }
     } catch (err) {
       reportAppError('Couldn\u2019t copy drawings to the new folder', err);
@@ -2216,27 +2262,23 @@ export function App() {
   const handleEraseEverything = useCallback(async () => {
     cancelPendingSaves();
     if (isWebBrowserRuntime()) {
-      await clearAllWebAppData();
+      const result = await clearAllWebAppData();
+      if (result.errors.length > 0) {
+        throw new Error(result.errors[0]);
+      }
     } else {
       const items = await listArtworks().catch(() => savedArtworks);
       for (const item of items) {
         await deleteArtwork(item.artwork.id).catch(() => {});
       }
-      for (const cat of customCategoriesRef.current) {
+      const cats = await listCustomCategories().catch(() => customCategoriesRef.current);
+      for (const cat of cats) {
         await deleteCustomCategory(cat.id).catch(() => {});
       }
+      await resetNativeStorageFolder().catch(() => {});
       await clearRenderCache().catch(() => {});
       clearLineArtMemoryCache();
-      try {
-        window.localStorage.clear();
-      } catch {
-        // Ignore storage errors
-      }
-      try {
-        window.sessionStorage.clear();
-      } catch {
-        // Ignore storage errors
-      }
+      await clearAllWebAppData().catch(() => {});
     }
     window.location.replace('/');
   }, [cancelPendingSaves, savedArtworks]);
@@ -2407,8 +2449,8 @@ export function App() {
       void persistArtwork(branched, true).then(() => refreshSavedList());
       showToast(
         clamped === 0
-          ? 'Created new blank copy (original kept in My Book)'
-          : `Created new copy at step ${clamped} (original kept in My Book)`,
+          ? translate('toasts.copiedBlankFromStep')
+          : translate('toasts.copiedFromStep', { step: clamped }),
       );
     },
     [artwork, flushPendingSave, persistArtwork, refreshSavedList, showToast],
@@ -2643,7 +2685,9 @@ export function App() {
       if (toastMessage !== null) {
         showToast(
           toastMessage ??
-            `Saved "${category.label}" (${category.sheets.length} ${category.sheets.length === 1 ? 'page' : 'pages'})`,
+            translatePlural('toasts.savedCategory', category.sheets.length, {
+              label: category.label,
+            }),
         );
       }
     },
@@ -2656,7 +2700,7 @@ export function App() {
       await deleteCustomCategory(id);
       const all = await listCustomCategories();
       setCustomCategories(all);
-      showToast('Removed custom category');
+      showToast(translate('toasts.removedCategory'));
     },
     [showToast],
   );
@@ -2774,7 +2818,7 @@ export function App() {
           })
           .catch(() => {
             if (artworkRef.current.id === openingId) {
-              showToast(`Could not load "${sheet.title}"`);
+              showToast(translate('toasts.couldNotLoadSheet', { title: sheet.title }));
             }
           });
         return;
@@ -2815,7 +2859,7 @@ export function App() {
         setSelectedSwatchIndex(0);
       }
       setGalleryOpen(false);
-      showToast(`Imported "${title}"`);
+      showToast(translate('toasts.importedTitle', { title }));
     },
     [traceMode, flushPendingSave, persistArtwork, showToast],
   );
@@ -3099,6 +3143,7 @@ export function App() {
           : getSheetById(targetArt.sheetId)?.title || targetArt.sheetTitle || 'Untitled Drawing'
         : 'Untitled Drawing';
       const nextTitle = normalizeArtworkTitle(rawTitle, fallbackTitle);
+      if (targetArt && nextTitle === targetArt.sheetTitle) return;
       const nowMs = BigInt(Date.now());
 
       setSavedArtworks((prev) =>
@@ -3117,22 +3162,24 @@ export function App() {
       );
 
       if (artworkId === artwork.id) {
-        if (nextTitle === artwork.sheetTitle) return;
-        const updated = create(SavedArtworkSchema, {
-          ...artwork,
-          sheetTitle: nextTitle,
-          updatedAtMs: nowMs,
-        });
+        const updated = stampArtworkWrite(
+          create(SavedArtworkSchema, {
+            ...artwork,
+            sheetTitle: nextTitle,
+            updatedAtMs: nowMs,
+          }),
+        );
         setArtwork(updated);
         void persistArtwork(updated, true).then(() => refreshSavedList());
         return;
       }
 
       try {
+        await flushPendingSave({ includePng: true });
         await renameStoredArtwork(artworkId, nextTitle, fallbackTitle);
         await refreshSavedList();
       } catch {
-        showToast('Could not rename drawing');
+        showToast(translate('toasts.couldNotRename'));
       }
     },
     [artwork, savedArtworks, flushPendingSave, persistArtwork, refreshSavedList, showToast],
@@ -3147,7 +3194,7 @@ export function App() {
       // so the app converts it to outlines dynamically with the latest algorithm when opened.
       const dataUrl = canvasRef.current?.exportPngDataUrl({ hideTraceGuide: traceMode });
       if (!dataUrl) {
-        showToast('Could not read the current canvas');
+        showToast(translate('toasts.couldNotReadCanvas'));
         return;
       }
 
@@ -3179,7 +3226,7 @@ export function App() {
       setCustomCategories(nextCategories);
       showToast(translate('toasts.savedTemplate'));
     } catch {
-      showToast('Could not save drawing as a template');
+      showToast(translate('toasts.couldNotSaveTemplate'));
     } finally {
       setSavingTemplate(false);
     }
@@ -3192,6 +3239,7 @@ export function App() {
       const sourceItems = latestItems.length > 0 ? latestItems : savedArtworks;
       await exportArtworkArchiveZip({
         sourceItems,
+        customCategories,
         anchor,
         renderArtworkToEmbeddedPngBytes,
         onRefreshSavedList: refreshSavedList,
@@ -3202,6 +3250,7 @@ export function App() {
       flushPendingSave,
       refreshSavedList,
       savedArtworks,
+      customCategories,
       renderArtworkToEmbeddedPngBytes,
       showToast,
     ],
@@ -3212,29 +3261,85 @@ export function App() {
       try {
         const bytes = await readBlobBytes(file);
         if (isZipBytes(bytes) && !isArtArchiveFile(file)) {
-          const imported = await extractArtworksFromZipBackup(bytes);
-          if (imported.length === 0) {
-            showToast('No embedded drawings found in that ZIP file');
+          const bundle = await extractBackupBundleFromZip(bytes);
+          if (bundle.artworks.length === 0 && bundle.customCategories.length === 0) {
+            showToast(translate('toasts.zipNoDrawings'));
             return;
           }
-          const savedItems = await persistImportedArtworkEntries(
-            imported,
-            attachBaseSvgForPersistence,
-          );
+          let failedSaves = 0;
+          const savedItems =
+            bundle.artworks.length > 0
+              ? await persistImportedArtworkEntries(
+                  bundle.artworks,
+                  attachBaseSvgForPersistence,
+                  {
+                    onEntryError: () => {
+                      failedSaves += 1;
+                    },
+                  },
+                )
+              : [];
+          let addedTemplates = 0;
+          if (bundle.customCategories.length > 0) {
+            const merged = await mergeImportedCustomCategories(
+              customCategoriesRef.current,
+              bundle.customCategories,
+            );
+            setCustomCategories(merged.nextCategories);
+            addedTemplates = merged.addedSheets;
+          }
           await refreshSavedList();
-          if (savedItems.length === 1) {
+          const totalSkipped = bundle.skippedCount + failedSaves;
+          if (savedItems.length === 1 && addedTemplates === 0) {
             handleSelectSaved(savedItems[0]);
-            showToast(`Opened "${savedItems[0].sheetTitle}" from ZIP`);
-          } else {
+            showToast(
+              totalSkipped > 0
+                ? translate('toasts.zipOpenedSingleSkipped', {
+                    title: savedItems[0].sheetTitle,
+                    skipped: totalSkipped,
+                  })
+                : translate('toasts.zipOpenedSingle', { title: savedItems[0].sheetTitle }),
+            );
+          } else if (savedItems.length > 0) {
             openGallery('saved');
-            showToast(`Saved ${savedItems.length} drawings to My Book`);
+            if (addedTemplates > 0) {
+              showToast(
+                totalSkipped > 0
+                  ? translate('toasts.zipSavedDrawingsAndTemplatesSkipped', {
+                      drawings: savedItems.length,
+                      templates: addedTemplates,
+                      skipped: totalSkipped,
+                    })
+                  : translate('toasts.zipSavedDrawingsAndTemplates', {
+                      drawings: savedItems.length,
+                      templates: addedTemplates,
+                    }),
+              );
+            } else {
+              showToast(
+                totalSkipped > 0
+                  ? translatePlural('toasts.zipSavedDrawingsSkipped', savedItems.length, {
+                      skipped: totalSkipped,
+                    })
+                  : translatePlural('toasts.zipSavedDrawings', savedItems.length),
+              );
+            }
+          } else {
+            openGallery('sheets');
+            showToast(
+              totalSkipped > 0
+                ? translatePlural('toasts.zipImportedTemplatesSkipped', addedTemplates, {
+                    skipped: totalSkipped,
+                  })
+                : translatePlural('toasts.zipImportedTemplates', addedTemplates),
+            );
           }
           return;
         }
         if (isPngBytes(bytes)) {
           const embedded = await extractArtworkFromPng(bytes);
           if (!embedded) {
-            showToast('No embedded drawing in that PNG. Use Pages > Import to color it.');
+            showToast(translate('toasts.pngNoEmbedded'));
             return;
           }
           const [stamped] = await persistImportedArtworkEntries(
@@ -3243,7 +3348,11 @@ export function App() {
           );
           await refreshSavedList();
           handleSelectSaved(stamped);
-          showToast(`Opened "${stamped.sheetTitle || 'Untitled Drawing'}" from PNG`);
+          showToast(
+            translate('toasts.openedFromPng', {
+              title: stamped.sheetTitle || translate('toasts.untitledDrawing'),
+            }),
+          );
           return;
         }
         const imported = await decodeBackupBytes(bytes);
@@ -3254,13 +3363,13 @@ export function App() {
         await refreshSavedList();
         if (savedItems.length === 1) {
           handleSelectSaved(savedItems[0]);
-          showToast(`Opened "${savedItems[0].sheetTitle}"`);
+          showToast(translate('toasts.openedTitle', { title: savedItems[0].sheetTitle }));
         } else {
           openGallery('saved');
-          showToast(`Saved ${savedItems.length} pages to My Book`);
+          showToast(translatePlural('toasts.savedPagesToBook', savedItems.length));
         }
       } catch {
-        showToast('Could not read that file');
+        showToast(translate('toasts.couldNotReadFile'));
       }
     },
     [refreshSavedList, handleSelectSaved, openGallery, attachBaseSvgForPersistence, showToast],
@@ -3280,8 +3389,17 @@ export function App() {
     async (file: File, source: 'drop' | 'paste', index: number): Promise<SavedArtwork[]> => {
       const bytes = await readBlobBytes(file);
       if (isZipBytes(bytes) && !isArtArchiveFile(file)) {
-        const imported = await extractArtworksFromZipBackup(bytes);
-        return persistImportedArtworkEntries(imported, attachBaseSvgForPersistence);
+        const bundle = await extractBackupBundleFromZip(bytes);
+        if (bundle.customCategories.length > 0) {
+          const merged = await mergeImportedCustomCategories(
+            customCategoriesRef.current,
+            bundle.customCategories,
+          );
+          setCustomCategories(merged.nextCategories);
+        }
+        return bundle.artworks.length > 0
+          ? persistImportedArtworkEntries(bundle.artworks, attachBaseSvgForPersistence)
+          : [];
       }
 
       if (isPngBytes(bytes)) {
@@ -3433,7 +3551,7 @@ export function App() {
         );
         if (controller.signal.aborted) return true;
         if (addedSheets.length === 0) {
-          const msg = 'Could not create a template from those files.';
+          const msg = translate('gallery.errorCreatePage');
           setTemplateImportError(msg);
           showToast(msg);
           return true;
@@ -3454,13 +3572,14 @@ export function App() {
           if (templateImportAbortRef.current === controller) {
             showToast(
               batchSheets.length > 0
-                ? `Import cancelled (kept ${batchSheets.length} ${batchSheets.length === 1 ? 'template' : 'templates'})`
-                : 'Import cancelled',
+                ? translatePlural('toasts.importCancelledKept', batchSheets.length)
+                : translate('toasts.importCancelled'),
             );
           }
         } else {
-          const detail = err instanceof Error && err.message ? err.message : 'Could not read that file.';
-          setTemplateImportError(`Could not import file: ${detail}`);
+          const detail =
+            err instanceof Error && err.message ? err.message : translate('toasts.couldNotReadFile');
+          setTemplateImportError(translate('gallery.errorImportFile', { detail }));
           reportAppError('Template Import', err);
         }
       } finally {
@@ -3610,7 +3729,11 @@ export function App() {
             setAboutOpen(false);
             closeAllPopovers();
             handleSelectSaved(stamped);
-            showToast(`Opened "${stamped.sheetTitle || 'Untitled Drawing'}" from PNG`);
+            showToast(
+              translate('toasts.openedFromPng', {
+                title: stamped.sheetTitle || translate('toasts.untitledDrawing'),
+              }),
+            );
             return;
           }
         }
@@ -3633,7 +3756,7 @@ export function App() {
         if (isImportableArtOrDocumentFile(file)) {
           const format = detectImportFormat(file, bytes);
           if (format === 'pdf' && galleryOpenRef.current && galleryViewRef.current.tab === 'saved') {
-            showToast('Importing PDF pages to My Book...');
+            showToast(translate('toasts.importingPdfToBook'));
             const savedPages = await importBatchFileToMyBook(file, source, 0);
             if (savedPages.length > 0) {
               await refreshSavedList();
@@ -3642,10 +3765,10 @@ export function App() {
               closeAllPopovers();
               if (savedPages.length === 1) {
                 handleSelectSaved(savedPages[0]);
-                showToast(`Opened "${savedPages[0].sheetTitle}"`);
+                showToast(translate('toasts.openedTitle', { title: savedPages[0].sheetTitle }));
               } else {
                 openGallery('saved');
-                showToast(`Saved ${savedPages.length} PDF pages to My Book`);
+                showToast(translatePlural('toasts.savedPdfPagesToBook', savedPages.length));
               }
               return;
             }
@@ -3662,15 +3785,13 @@ export function App() {
         }
 
         showToast(
-          source === 'paste'
-            ? 'Copy an image or saved PNG to paste it onto a page'
-            : 'Drop a saved PNG, backup file, image, PDF, PSD, or art file to open it',
+          source === 'paste' ? translate('toasts.pasteHint') : translate('toasts.dropHint'),
         );
       } catch {
         showToast(
           source === 'paste'
-            ? 'Could not open that pasted image'
-            : 'Could not open that dropped file',
+            ? translate('toasts.couldNotOpenPaste')
+            : translate('toasts.couldNotOpenDrop'),
         );
       }
     },
@@ -3714,7 +3835,7 @@ export function App() {
       setGuideOpen(false);
       setAboutOpen(false);
       closeAllPopovers();
-      showToast(`Saving ${files.length} files to My Book...`);
+      showToast(translate('toasts.savingFilesToBook', { count: files.length }));
 
       const savedAll: SavedArtwork[] = [];
       let skippedCount = 0;
@@ -3732,23 +3853,28 @@ export function App() {
       }
 
       if (savedAll.length === 0) {
-        showToast('Could not import those dropped files');
+        showToast(translate('toasts.couldNotImportDropped'));
         return;
       }
 
       await refreshSavedList();
       if (savedAll.length === 1 && skippedCount === 0) {
         handleSelectSaved(savedAll[0]);
-        showToast(`Opened "${savedAll[0].sheetTitle || 'Untitled Drawing'}"`);
+        showToast(
+          translate('toasts.openedTitle', {
+            title: savedAll[0].sheetTitle || translate('toasts.untitledDrawing'),
+          }),
+        );
         return;
       }
 
       openGallery('saved');
-      const pageLabel = savedAll.length === 1 ? 'page' : 'pages';
       showToast(
         skippedCount > 0
-          ? `Saved ${savedAll.length} ${pageLabel} to My Book (${skippedCount} skipped)`
-          : `Saved ${savedAll.length} ${pageLabel} to My Book`,
+          ? translatePlural('toasts.savedPagesToBookSkipped', savedAll.length, {
+              skipped: skippedCount,
+            })
+          : translatePlural('toasts.savedPagesToBook', savedAll.length),
       );
     },
     [
@@ -3800,7 +3926,7 @@ export function App() {
         }
         handleUploadCustomSheet(title, svg);
       } catch {
-        showToast('Could not load that web image directly. Try Copy Image and Paste instead');
+        showToast(translate('toasts.couldNotLoadWebImage'));
       }
     },
     [
@@ -3922,11 +4048,7 @@ export function App() {
     setPencilOnly((prev) => {
       const next = !prev;
       writeStoredPencilOnlyPreference(next);
-      showToast(
-        next
-          ? 'Apple Pencil only: finger pans, pencil draws'
-          : 'Touch & Pencil: draw with finger or pencil',
-      );
+      showToast(next ? translate('toasts.pencilOnlyOn') : translate('toasts.pencilOnlyOff'));
       return next;
     });
   }, [showToast]);
@@ -4088,7 +4210,7 @@ export function App() {
   const handleEyedropperPick = useCallback(
     (hex: string, origin?: { x: number; y: number }) => {
       setEyedropperActive(false);
-      launchColorFlight(hex, origin, `Picked ${hex}`);
+      launchColorFlight(hex, origin, translate('toasts.pickedColor', { hex }));
     },
     [launchColorFlight],
   );
@@ -4521,7 +4643,7 @@ export function App() {
             }
           }}
           onPenDetected={() => {
-            showToast('Apple Pencil active: pressure & tilt enabled');
+            showToast(translate('toasts.applePencilActive'));
           }}
           onReplayStateChange={(active) => {
             setIsReplaying(active);
@@ -4656,7 +4778,7 @@ export function App() {
           onStartEyedropper={() => {
             setColorPickerOpen(false);
             setEyedropperActive(true);
-            showToast('Tap anywhere on the page to pick a color');
+            showToast(translate('toasts.eyedropperHint'));
           }}
           onClose={() => {
             setColorPickerOpen(false);
@@ -4797,6 +4919,7 @@ export function App() {
           onToggleSound={toggleSoundEnabled}
           onTogglePencilOnly={togglePencilOnly}
           onExportArchive={handleExportArchive}
+          onAfterClearCache={() => canvasRef.current?.notifyRenderCacheCleared()}
           onEraseEverything={handleEraseEverything}
           onClose={closeSettings}
         />
@@ -4901,14 +5024,14 @@ export function App() {
                 className="toast-action-btn"
                 onClick={copyErrorToastDetail}
               >
-                {toast.copied ? 'Copied' : 'Copy'}
+                {toast.copied ? t('common.copied') : t('common.copy')}
               </button>
             )}
             <button
               type="button"
               className="toast-dismiss-btn"
               onClick={dismissToast}
-              aria-label="Dismiss error"
+              aria-label={t('common.dismissError')}
             >
               <X size={14} strokeWidth={2.4} />
             </button>

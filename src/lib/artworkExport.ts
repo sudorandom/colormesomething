@@ -3,6 +3,8 @@ import { SavedArtworkSchema, type SavedArtwork } from '../gen/coloring/v1/artwor
 import type { ColoringCanvasHandle } from '../components/ColoringCanvas';
 import type { ExportFormat, SheetExportFormat } from '../components/ExportFormatPopover';
 import { renderArtworkPreviewCanvas } from './artworkEngine';
+import { CUSTOM_TEMPLATES_BACKUP_FILENAME } from './backupImport';
+import { translate, translatePlural } from './i18n';
 import { customSheetToColoringSheet, type CustomCategory } from './customPacks';
 import { prepareLineArt, resolveLineArtCacheSpec } from './lineArt';
 import {
@@ -121,7 +123,7 @@ export async function exportCanvasArtwork(options: {
       filename,
       title: shareTitle,
       anchor,
-      fallbackToast: 'Saved vector SVG',
+      fallbackToast: translate('toasts.savedVectorSvg'),
       onToast,
     });
     return;
@@ -144,7 +146,7 @@ export async function exportCanvasArtwork(options: {
       title: shareTitle,
       anchor,
       isPng: true,
-      fallbackToast: 'Saved plain PNG',
+      fallbackToast: translate('toasts.savedPlainPng'),
       onToast,
     });
     return;
@@ -211,7 +213,10 @@ export async function exportCanvasArtwork(options: {
     title: shareTitle,
     anchor,
     isPng: true,
-    fallbackToast: isBlankPage || hideTraceGuide ? 'Saved drawing' : 'Saved picture',
+    fallbackToast:
+      isBlankPage || hideTraceGuide
+        ? translate('toasts.savedDrawing')
+        : translate('toasts.savedPicture'),
     onToast,
   });
 }
@@ -279,7 +284,7 @@ export async function exportSheetDownload(options: {
         filename: `${slug}.${ext}`,
         title: sheet.title,
         anchor,
-        fallbackToast: `Saved "${sheet.title}"`,
+        fallbackToast: translate('toasts.savedTitle', { title: sheet.title }),
         onToast,
       });
       return;
@@ -301,7 +306,7 @@ export async function exportSheetDownload(options: {
         filename: `${slug}-lineart.svg`,
         title: sheet.title,
         anchor,
-        fallbackToast: `Saved "${sheet.title}" line art SVG`,
+        fallbackToast: translate('toasts.savedLineArtSvg', { title: sheet.title }),
         onToast,
       });
       return;
@@ -327,11 +332,11 @@ export async function exportSheetDownload(options: {
       title: sheet.title,
       anchor,
       isPng: true,
-      fallbackToast: `Saved "${sheet.title}" line art PNG`,
+      fallbackToast: translate('toasts.savedLineArtPng', { title: sheet.title }),
       onToast,
     });
   } catch {
-    onToast(`Could not download "${sheet.title}"`);
+    onToast(translate('toasts.couldNotDownload', { title: sheet.title }));
   }
 }
 
@@ -392,7 +397,7 @@ export async function exportSavedArtworkDownload(options: {
         filename: `${slug}.svg`,
         title,
         anchor,
-        fallbackToast: `Saved "${title}" as SVG`,
+        fallbackToast: translate('toasts.savedTitleAsSvg', { title }),
         onToast,
       });
       return;
@@ -420,7 +425,7 @@ export async function exportSavedArtworkDownload(options: {
         title,
         anchor,
         isPng: true,
-        fallbackToast: `Saved plain PNG for "${title}"`,
+        fallbackToast: translate('toasts.savedPlainPngTitle', { title }),
         onToast,
       });
       return;
@@ -442,7 +447,7 @@ export async function exportSavedArtworkDownload(options: {
           title,
           anchor,
           isPng: true,
-          fallbackToast: `Saved "${title}"`,
+          fallbackToast: translate('toasts.savedTitle', { title }),
           onToast,
         });
         return;
@@ -467,16 +472,19 @@ export async function exportSavedArtworkDownload(options: {
       title,
       anchor,
       isPng: true,
-      fallbackToast: `Saved "${title}"`,
+      fallbackToast: translate('toasts.savedTitle', { title }),
       onToast,
     });
   } catch {
-    onToast(`Could not download "${title}"`);
+    onToast(translate('toasts.couldNotDownload', { title }));
   }
 }
 
+export { CUSTOM_TEMPLATES_BACKUP_FILENAME };
+
 export async function exportArtworkArchiveZip(options: {
   sourceItems: SavedArtworkListItem[];
+  customCategories?: readonly CustomCategory[];
   anchor?: PopoverAnchor;
   renderArtworkToEmbeddedPngBytes: (
     art: SavedArtwork,
@@ -487,20 +495,21 @@ export async function exportArtworkArchiveZip(options: {
 }): Promise<void> {
   const {
     sourceItems,
+    customCategories = [],
     anchor,
     renderArtworkToEmbeddedPngBytes,
     onRefreshSavedList,
     onToast,
   } = options;
-  if (sourceItems.length === 0) return;
+  const exportableCategories = customCategories.filter((cat) => cat.sheets.length > 0);
+  const templateCount = exportableCategories.reduce((sum, cat) => sum + cat.sheets.length, 0);
+  if (sourceItems.length === 0 && templateCount === 0) return;
 
   const needsRenderCount = sourceItems.filter(
     (item) => item.needsPngSync || !item.pngFilename,
   ).length;
   if (needsRenderCount > 0) {
-    onToast(
-      `Preparing ${sourceItems.length} PNG${sourceItems.length === 1 ? '' : 's'} for ZIP...`,
-    );
+    onToast(translatePlural('toasts.preparingZip', sourceItems.length));
   }
 
   const usedNames = new Set<string>();
@@ -523,6 +532,7 @@ export async function exportArtworkArchiveZip(options: {
       archiveName: string;
       bytes?: Uint8Array;
     }> = [];
+    let skippedCount = 0;
 
     for (const item of sourceItems) {
       try {
@@ -546,11 +556,12 @@ export async function exportArtworkArchiveZip(options: {
         });
       } catch {
         // Skip any single broken/offline entry rather than failing the whole ZIP backup
+        skippedCount += 1;
       }
     }
 
-    if (readyItems.length === 0) {
-      onToast('Could not create ZIP backup');
+    if (readyItems.length === 0 && templateCount === 0) {
+      onToast(translate('toasts.zipCreateFailed'));
       return;
     }
 
@@ -559,7 +570,8 @@ export async function exportArtworkArchiveZip(options: {
     }
 
     // Native iOS/iPadOS & macOS: stream PNG files straight from Documents/ into a ZIP on disk
-    if (isNativePngStorageAvailable()) {
+    // when there are no custom template categories to bundle alongside them.
+    if (isNativePngStorageAvailable() && exportableCategories.length === 0 && readyItems.length > 0) {
       const nativeResult = await exportStoredBookZipNatively(
         readyItems.map((entry) => ({
           filename: entry.storedFilename,
@@ -569,15 +581,21 @@ export async function exportArtworkArchiveZip(options: {
         anchor,
       );
       if (nativeResult === 'shared' || nativeResult === 'cancelled') {
+        if (nativeResult === 'shared' && skippedCount > 0) {
+          onToast(translate('toasts.zipExportedSkipped', { skipped: skippedCount }));
+        }
         return;
       }
     }
 
-    // Web (OPFS / IndexedDB PNG store): package already-rendered PNG bytes with zero canvas work
+    // Package already-rendered PNG bytes + optional custom-templates.json manifest
     const zipEntries: ZipEntry[] = [];
     for (const entry of readyItems) {
       const data = entry.bytes ?? (await readStoredPngByFilename(entry.storedFilename));
-      if (!data || data.byteLength === 0) continue;
+      if (!data || data.byteLength === 0) {
+        skippedCount += 1;
+        continue;
+      }
       const updatedMs = Number(entry.artwork.updatedAtMs);
       zipEntries.push({
         name: entry.archiveName,
@@ -587,22 +605,59 @@ export async function exportArtworkArchiveZip(options: {
       });
     }
 
+    if (exportableCategories.length > 0) {
+      const payload = JSON.stringify({
+        version: 1,
+        exportedAt: new Date().toISOString(),
+        categories: exportableCategories,
+      });
+      zipEntries.push({
+        name: CUSTOM_TEMPLATES_BACKUP_FILENAME,
+        data: new TextEncoder().encode(payload),
+        modifiedAt: new Date(),
+      });
+    }
+
     if (zipEntries.length === 0) {
-      onToast('Could not create ZIP backup');
+      onToast(translate('toasts.zipCreateFailed'));
       return;
     }
 
     const zipBytes = createZipArchive(zipEntries);
     const zipBlob = new Blob([new Uint8Array(zipBytes)], { type: 'application/zip' });
+    const drawingCount = readyItems.length;
+    let fallbackToast: string;
+    if (drawingCount > 0 && templateCount > 0) {
+      fallbackToast =
+        skippedCount > 0
+          ? translate('toasts.zipSavedBackupBothSkipped', {
+              drawings: drawingCount,
+              templates: templateCount,
+              skipped: skippedCount,
+            })
+          : translate('toasts.zipSavedBackupBoth', {
+              drawings: drawingCount,
+              templates: templateCount,
+            });
+    } else if (drawingCount > 0) {
+      fallbackToast =
+        skippedCount > 0
+          ? translatePlural('toasts.zipSavedBackupDrawingsSkipped', drawingCount, {
+              skipped: skippedCount,
+            })
+          : translatePlural('toasts.zipSavedBackupDrawings', drawingCount);
+    } else {
+      fallbackToast = translatePlural('toasts.zipSavedBackupTemplates', templateCount);
+    }
     await deliverExportedBlob({
       blob: zipBlob,
       filename: 'coloring-book.zip',
       title: 'Color Me Something Book',
       anchor,
-      fallbackToast: `Saved ${zipEntries.length} drawing${zipEntries.length === 1 ? '' : 's'} (.zip)`,
+      fallbackToast,
       onToast,
     });
   } catch {
-    onToast('Could not create ZIP backup');
+    onToast(translate('toasts.zipCreateFailed'));
   }
 }

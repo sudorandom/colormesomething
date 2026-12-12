@@ -584,12 +584,44 @@ export async function gzipBytes(bytes: Uint8Array): Promise<Uint8Array> {
   return new Uint8Array(ab);
 }
 
+const MAX_DECOMPRESSED_ARTWORK_BYTES = 32 * 1024 * 1024;
+
+async function readDecompressedStreamBounded(
+  stream: ReadableStream<Uint8Array>,
+  maxBytes = MAX_DECOMPRESSED_ARTWORK_BYTES,
+): Promise<Uint8Array> {
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {});
+        throw new Error('Decompressed artwork data exceeds safe size limit');
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return out;
+}
+
 export async function gunzipBytes(bytes: Uint8Array): Promise<Uint8Array> {
   const copy = new Uint8Array(bytes.byteLength);
   copy.set(bytes);
   const stream = new Blob([copy]).stream().pipeThrough(new DecompressionStream('gzip'));
-  const ab = await new Response(stream).arrayBuffer();
-  return new Uint8Array(ab);
+  return readDecompressedStreamBounded(stream as ReadableStream<Uint8Array>);
 }
 
 export async function deflateBytes(bytes: Uint8Array): Promise<Uint8Array> {
@@ -604,8 +636,7 @@ export async function inflateBytes(bytes: Uint8Array): Promise<Uint8Array> {
   const copy = new Uint8Array(bytes.byteLength);
   copy.set(bytes);
   const stream = new Blob([copy]).stream().pipeThrough(new DecompressionStream('deflate'));
-  const ab = await new Response(stream).arrayBuffer();
-  return new Uint8Array(ab);
+  return readDecompressedStreamBounded(stream as ReadableStream<Uint8Array>);
 }
 
 export async function gzipText(text: string): Promise<Uint8Array> {
@@ -1013,6 +1044,30 @@ export async function saveArtworkThumbnail(
   db.close();
 }
 
+export interface UnreadableJournalItem {
+  id: string;
+  reason: string;
+}
+
+let lastUnreadableJournalItems: UnreadableJournalItem[] = [];
+
+export function getLastUnreadableJournalItems(): UnreadableJournalItem[] {
+  return [...lastUnreadableJournalItems];
+}
+
+export async function deleteCorruptJournalRecord(id: string): Promise<void> {
+  if (!id || typeof indexedDB === 'undefined') return;
+  const db = await openDb();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(STORE_NAME, 'readwrite');
+    tx.objectStore(STORE_NAME).delete(id);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error ?? new Error('Failed to delete journal record'));
+  });
+  db.close();
+  lastUnreadableJournalItems = lastUnreadableJournalItems.filter((item) => item.id !== id);
+}
+
 async function listJournalArtworks(): Promise<SavedArtworkListItem[]> {
   if (typeof indexedDB === 'undefined') return [];
   const db = await openDb();
@@ -1025,6 +1080,7 @@ async function listJournalArtworks(): Promise<SavedArtworkListItem[]> {
   db.close();
 
   const decoded: SavedArtworkListItem[] = [];
+  const unreadable: Array<{ id: string; reason: string }> = [];
   for (const rec of records) {
     try {
       const bytes = rec.payload instanceof Uint8Array ? rec.payload : new Uint8Array(rec.payload);
@@ -1039,10 +1095,17 @@ async function listJournalArtworks(): Promise<SavedArtworkListItem[]> {
             : undefined,
         needsPngSync: true,
       });
-    } catch {
-      // Skip corrupted entries gracefully
+    } catch (err) {
+      // Skip corrupted entries gracefully while recording them for Settings diagnostics
+      if (rec && typeof rec.id === 'string' && rec.id) {
+        unreadable.push({
+          id: rec.id,
+          reason: err instanceof Error ? err.message : 'Corrupt journal record',
+        });
+      }
     }
   }
+  lastUnreadableJournalItems = unreadable;
   return decoded;
 }
 

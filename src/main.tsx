@@ -2,7 +2,7 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { App } from './App';
 import { formatAppError, installGlobalErrorHandlers } from './lib/errorReporter';
-import { I18nProvider } from './lib/i18n';
+import { I18nProvider, translate } from './lib/i18n';
 import './index.css';
 
 installGlobalErrorHandlers();
@@ -70,9 +70,9 @@ class AppErrorBoundary extends React.Component<
             textAlign: 'center',
           }}
         >
-          <h1 style={{ margin: 0, fontSize: '1.25rem' }}>Something went wrong</h1>
+          <h1 style={{ margin: 0, fontSize: '1.25rem' }}>{translate('errorBoundary.title')}</h1>
           <p style={{ margin: 0, color: 'var(--ink-muted, #636366)', maxWidth: '340px' }}>
-            Your saved drawings are still safe on this device. Tap below to reload the canvas.
+            {translate('errorBoundary.body')}
           </p>
           {this.state.errorSummary && (
             <pre
@@ -109,7 +109,7 @@ class AppErrorBoundary extends React.Component<
                 cursor: 'pointer',
               }}
             >
-              Reload Coloring
+              {translate('errorBoundary.reload')}
             </button>
             {this.state.errorDetail && (
               <button
@@ -127,7 +127,9 @@ class AppErrorBoundary extends React.Component<
                   cursor: 'pointer',
                 }}
               >
-                {this.state.copied ? 'Copied' : 'Copy error'}
+                {this.state.copied
+                  ? translate('common.copied')
+                  : translate('errorBoundary.copyError')}
               </button>
             )}
           </div>

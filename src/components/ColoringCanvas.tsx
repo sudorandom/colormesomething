@@ -126,6 +126,7 @@ export interface ColoringCanvasHandle {
   stopReplay: () => void;
   resetView: () => void;
   regenerateFromScratch: () => void;
+  notifyRenderCacheCleared: () => void;
 }
 
 interface ColoringCanvasProps {
@@ -295,7 +296,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       cancelled: false,
       completed: 0,
       total: 0,
-      label: 'Rendering artwork...',
+      label: translate('canvas.renderingArtwork'),
     });
 
     const clearPaintSnapshotTimer = useCallback(() => {
@@ -726,6 +727,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
 
     // Replay operations whenever artwork ops or cursor changes (no-op when live stroke already committed)
     const lastArtworkIdRef = useRef<string>('');
+    const preserveViewOnNextSwitchRef = useRef<boolean>(false);
     const lastOpsRef = useRef(artwork.operations);
     const lastCursorRef = useRef(0);
     const activeRenderSignatureRef = useRef<string>('');
@@ -747,7 +749,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           preserveHydrationToken: options?.preserveHydrationToken,
         });
         const total = Math.max(0, Math.min(cursor, operations.length));
-        const label = options?.label ?? 'Rendering artwork...';
+        const label = options?.label ?? translate('canvas.renderingArtwork');
         let handle: AsyncRenderHandle<boolean> | null = null;
         handle = engine.renderUpToAsync(operations, cursor, {
           forceFull: options?.forceFull,
@@ -834,7 +836,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           active: false,
           visible: true,
           cancelled: true,
-          label: 'Rendering cancelled',
+          label: translate('canvas.renderingCancelled'),
         }));
       }
     }, []);
@@ -898,7 +900,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       const clampedCursor = Math.max(0, Math.min(artwork.cursor, artwork.operations.length));
       void runCanvasRender(engine, artwork.operations, clampedCursor, {
         forceFull: false,
-        label: 'Rendering artwork...',
+        label: translate('canvas.renderingArtwork'),
       }).then((completed) => {
         if (completed && clampedCursor > 1) {
           schedulePaintSnapshotSave(
@@ -970,7 +972,11 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         activeStrokeRef.current = null;
         pendingFillTapRef.current = null;
         engine.scratchCtx.clearRect(0, 0, lineArt.width, lineArt.height);
-        requestAnimationFrame(() => fitToStage(lineArt));
+        if (preserveViewOnNextSwitchRef.current) {
+          preserveViewOnNextSwitchRef.current = false;
+        } else {
+          requestAnimationFrame(() => fitToStage(lineArt));
+        }
       }
 
       if (renderedPrefixDiverged) {
@@ -1027,7 +1033,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           runRender: (forceFull) =>
             runCanvasRender(engine, artwork.operations, clampedCursor, {
               forceFull,
-              label: 'Rendering artwork...',
+              label: translate('canvas.renderingArtwork'),
               preserveHydrationToken: true,
             }),
           onCompleted: () => {
@@ -1054,7 +1060,9 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
 
       void runCanvasRender(engine, artwork.operations, clampedCursor, {
         forceFull: artworkChanged,
-        label: switchedArtwork ? 'Rendering artwork...' : 'Updating canvas...',
+        label: switchedArtwork
+          ? translate('canvas.renderingArtwork')
+          : translate('canvas.updatingCanvas'),
       }).then((completed) => {
         if (completed && clampedCursor > 1 && engineRef.current === engine) {
           schedulePaintSnapshotSave(
@@ -1295,15 +1303,17 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         const baseTarget = computePersistedSnapshotTargetStep(clampedCursor, artwork.operations);
         if (baseTarget > engine.renderedCount) {
           // Far behind cursor: let the canvas effect hydrate from the cached base snapshot
-          // (e.g. step 900 or step 8) instead of replaying hundreds of steps from early replay state.
+          // (e.g. step 900 or step 8) instead of replaying hundreds of steps from early replay state,
+          // while preserving the user's current zoom/pan/rotation.
           engine.clear();
+          preserveViewOnNextSwitchRef.current = true;
           lastArtworkIdRef.current = '';
           activeRenderSignatureRef.current = '';
           return;
         }
         void runCanvasRender(engine, artwork.operations, clampedCursor, {
           forceFull: false,
-          label: 'Restoring canvas...',
+          label: translate('canvas.restoringCanvas'),
         }).finally(() => {
           if (engineRef.current === engine && !replayActiveRef.current) {
             engine.clearReplayKeyframes();
@@ -1647,7 +1657,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           lastCursorRef.current = clampedTarget;
           void runCanvasRender(engine, artwork.operations, clampedTarget, {
             forceFull: false,
-            label: 'Restoring step...',
+            label: translate('canvas.restoringStep'),
           }).finally(() => {
             if (engineRef.current === engine && !replayActiveRef.current) {
               engine.clearReplayKeyframes();
@@ -2009,7 +2019,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
 
           void runCanvasRender(engine, artwork.operations, clampedCursor, {
             forceFull: true,
-            label: 'Re-rendering from scratch...',
+            label: translate('toasts.rerendering'),
           }).then(async (completed) => {
             await deletePromise;
             if (
@@ -2028,6 +2038,9 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
               );
             }
           });
+        },
+        notifyRenderCacheCleared: () => {
+          lastSavedPaintFingerprintRef.current = '';
         },
       }),
       [
@@ -4086,7 +4099,11 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
                 className="coloring-canvas canvas-layer canvas-layer-paint"
                 width={lineArt.width}
                 height={lineArt.height}
-                aria-label={isBlankPage ? 'Blank drawing canvas' : `Coloring canvas for ${artwork.sheetTitle}`}
+                aria-label={
+                  isBlankPage
+                    ? translate('canvas.blankCanvasAria')
+                    : translate('canvas.sheetCanvasAria', { title: artwork.sheetTitle })
+                }
               />
 
               {/* Layer 2 (or 5 when painting Over): Active live stroke */}

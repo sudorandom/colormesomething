@@ -1,4 +1,5 @@
 import { StrokeTool, type DrawingOperation } from '../gen/coloring/v1/artwork_pb';
+import { reportAppError } from './errorReporter';
 import {
   blitCopy,
   clampOpOpacity,
@@ -1703,7 +1704,8 @@ export class ArtworkEngine {
               };
               resolve(true);
             }
-          } catch {
+          } catch (err) {
+            reportAppError('Canvas render', err);
             // Keep hasPartialPreview = true: paintCanvas only reached step `i` with skipMask applied
             this.hasPartialPreview = true;
             resolve(false);

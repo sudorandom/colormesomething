@@ -1,1 +1,5 @@
-Første App Store-udgivelse af Color Me Something med 1.000+ udvalgte malebogsider, Tegn af-tilstand, Afspil-tidslinje, Apple Pencil-understøttelse og redigerbare PNG-filer.
+Nyt i 1.0.2:
+- Eksportér afspilninger som MP4/WebM-video eller animeret GIF samt en ny hastighedsskyder op til Maks hastighed.
+- Ny Indstillinger-skærm med sprog, udseende, cacheværktøjer samt lagertilstand og diagnostik.
+- Sikkerhedskopier (.zip) indeholder nu også egne skabeloner sammen med dine tegninger.
+- Fem nye vandmand-malebogssider, fuld oversættelse på 5 sprog og forbedret stabilitet.

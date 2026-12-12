@@ -1,1 +1,1 @@
-Instant undo/redo snapshots, faster paint bucket fills, smoother heavy-artwork loading, multi-file drag-and-drop into My Book, and softer brush audio.
+New in 1.0.2: Export stroke replays as video or animated GIF with a speed slider up to Max, dedicated Settings with Render Cache and Storage Health diagnostics, custom templates included in .zip backups, 5 new jellyfish pages, complete 5-language translations, and reliability fixes.

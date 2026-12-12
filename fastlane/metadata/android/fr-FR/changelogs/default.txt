@@ -1,1 +1,1 @@
-Prise en charge du français, danois, espagnol et allemand, guide visuel, tri dans Mon livre et chargement plus rapide.
+Nouveautés 1.0.2 : export des relectures en vidéo ou GIF animé avec curseur jusqu'à Max, nouvel écran Réglages avec cache et diagnostic du stockage, modèles personnalisés inclus dans les sauvegardes .zip, 5 nouveaux coloriages de méduses, traduction complète en 5 langues et correctifs.

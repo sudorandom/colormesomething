@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Download, Info, Trash2 } from 'lucide-react';
 import type { SavedArtwork } from '../gen/coloring/v1/artwork_pb';
 import { renderArtworkPreviewCanvasAsync } from '../lib/artworkEngine';
-import { useI18n } from '../lib/i18n';
+import { translate, useI18n } from '../lib/i18n';
 import { prepareLineArt, resolveLineArtCacheSpec } from '../lib/lineArt';
 import {
   decodeAndCacheSheetThumb,
@@ -480,9 +480,29 @@ interface TrimmedThumbEntry {
 
 const trimmedThumbCache = new Map<string, TrimmedThumbEntry>();
 const inFlightTrimLoads = new Map<string, Promise<string | null>>();
+const mountedThumbUrlRefs = new Map<string, number>();
+const deferredRevokeUrls = new Set<string>();
 const MAX_TRIMMED_THUMB_CACHE = 160;
 const MAX_TRIM_SCAN_DIM = 256;
 const MAX_BOOK_THUMB_DIM = 720;
+
+function acquireMountedThumbUrl(url: string | null): void {
+  if (!url || !url.startsWith('blob:')) return;
+  mountedThumbUrlRefs.set(url, (mountedThumbUrlRefs.get(url) ?? 0) + 1);
+}
+
+function releaseMountedThumbUrl(url: string | null): void {
+  if (!url || !url.startsWith('blob:')) return;
+  const next = (mountedThumbUrlRefs.get(url) ?? 0) - 1;
+  if (next > 0) {
+    mountedThumbUrlRefs.set(url, next);
+    return;
+  }
+  mountedThumbUrlRefs.delete(url);
+  if (deferredRevokeUrls.delete(url) && typeof URL !== 'undefined') {
+    URL.revokeObjectURL(url);
+  }
+}
 
 function getCachedTrimmedThumb(cacheKey: string): string | null {
   const hit = trimmedThumbCache.get(cacheKey);
@@ -510,7 +530,12 @@ function setCachedTrimmedThumb(cacheKey: string, entry: TrimmedThumbEntry): stri
     const oldest = trimmedThumbCache.get(oldestKey);
     trimmedThumbCache.delete(oldestKey);
     if (oldest?.isObjectUrl && typeof URL !== 'undefined') {
-      URL.revokeObjectURL(oldest.url);
+      if ((mountedThumbUrlRefs.get(oldest.url) ?? 0) > 0) {
+        // Still bound to a mounted <img>; defer revocation until the last card unmounts
+        deferredRevokeUrls.add(oldest.url);
+      } else {
+        URL.revokeObjectURL(oldest.url);
+      }
     }
   }
   return entry.url;
@@ -730,6 +755,11 @@ export const SavedArtworkThumb: React.FC<{
     }, [trimWhitespace, trimCacheKey, rawSourceUrl]);
 
     useEffect(() => {
+      acquireMountedThumbUrl(trimmedUrl);
+      return () => releaseMountedThumbUrl(trimmedUrl);
+    }, [trimmedUrl]);
+
+    useEffect(() => {
       // Already ready from cache (or untrimmed image already available)
       if (rawSourceUrl && (!trimWhitespace || getCachedTrimmedThumb(trimCacheKey))) {
         return;
@@ -866,7 +896,9 @@ export const SavedArtworkThumb: React.FC<{
 
     if (failed) {
       return (
-        <span style={{ fontSize: '0.8rem', color: 'var(--ink-subtle)' }}>Preview unavailable</span>
+        <span style={{ fontSize: '0.8rem', color: 'var(--ink-subtle)' }}>
+          {translate('gallery.previewUnavailable')}
+        </span>
       );
     }
 

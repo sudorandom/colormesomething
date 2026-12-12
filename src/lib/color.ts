@@ -16,9 +16,37 @@ export interface HslColor {
   l: number; // 0..100
 }
 
+export type ColorHarmonyRelationKey =
+  | 'warmCoralAccent'
+  | 'complementaryTeal'
+  | 'warmApricot'
+  | 'complementaryCobalt'
+  | 'goldenHighlight'
+  | 'complementaryViolet'
+  | 'freshSage'
+  | 'roseAccent'
+  | 'complementary180'
+  | 'directComplement180'
+  | 'splitCompPlus'
+  | 'splitCompMinus'
+  | 'hueWheelBalance'
+  | 'triadicPlus'
+  | 'triadicMinus'
+  | 'tetradicPlus'
+  | 'tetradicMinus'
+  | 'analogousPlus'
+  | 'analogousMinus'
+  | 'lightCompTint'
+  | 'deepCompShade'
+  | 'softBalanceTint'
+  | 'richBalanceShade'
+  | 'deepComplementShade'
+  | 'lightComplementTint';
+
 export interface ColorSuggestion {
   hex: string;
   relation: string;
+  relationKey?: ColorHarmonyRelationKey;
 }
 
 export function clamp(val: number, min: number, max: number): number {
@@ -228,14 +256,14 @@ function findLargestHueGapMidpoint(hues: number[]): number {
 }
 
 const NEUTRAL_FALLBACK_SUGGESTIONS: ColorSuggestion[] = [
-  { hex: '#E63946', relation: 'Warm coral accent' },
-  { hex: '#2A9D8F', relation: 'Complementary teal' },
-  { hex: '#F4A261', relation: 'Warm apricot' },
-  { hex: '#3A86FF', relation: 'Complementary cobalt' },
-  { hex: '#E9C46A', relation: 'Golden highlight' },
-  { hex: '#8338EC', relation: 'Complementary violet' },
-  { hex: '#52B788', relation: 'Fresh sage' },
-  { hex: '#FF6B9D', relation: 'Rose accent' },
+  { hex: '#E63946', relation: 'Warm coral accent', relationKey: 'warmCoralAccent' },
+  { hex: '#2A9D8F', relation: 'Complementary teal', relationKey: 'complementaryTeal' },
+  { hex: '#F4A261', relation: 'Warm apricot', relationKey: 'warmApricot' },
+  { hex: '#3A86FF', relation: 'Complementary cobalt', relationKey: 'complementaryCobalt' },
+  { hex: '#E9C46A', relation: 'Golden highlight', relationKey: 'goldenHighlight' },
+  { hex: '#8338EC', relation: 'Complementary violet', relationKey: 'complementaryViolet' },
+  { hex: '#52B788', relation: 'Fresh sage', relationKey: 'freshSage' },
+  { hex: '#FF6B9D', relation: 'Rose accent', relationKey: 'roseAccent' },
 ];
 
 /**
@@ -302,45 +330,52 @@ export function suggestComplementaryColors(
     const baseS = clamp(sumS / Math.max(0.01, totalW), 48, 86);
     const baseL = clamp(sumL / Math.max(0.01, totalW), 38, 66);
 
-    const pushCandidate = (h: number, s: number, l: number, relation: string) => {
+    const pushCandidate = (
+      h: number,
+      s: number,
+      l: number,
+      relation: string,
+      relationKey: ColorHarmonyRelationKey,
+    ) => {
       candidates.push({
         hex: hslToHex(wrapHue(h), clamp(s, 22, 92), clamp(l, 22, 84)),
         relation,
+        relationKey,
       });
     };
 
     // 1. Direct mathematical opposite of the overall color balance (180°)
-    pushCandidate(meanHue + 180, baseS, baseL, 'Complementary (180°)');
+    pushCandidate(meanHue + 180, baseS, baseL, 'Complementary (180°)', 'complementary180');
 
     // 2. Direct complements (180°) of the top individual colors
     for (let i = 0; i < Math.min(3, chromatic.length); i++) {
       const { hsl } = chromatic[i];
       const compS = clamp(hsl.s, 45, 88);
       const compL = clamp(hsl.l, 34, 68);
-      pushCandidate(hsl.h + 180, compS, compL, 'Direct complement (180°)');
+      pushCandidate(hsl.h + 180, compS, compL, 'Direct complement (180°)', 'directComplement180');
     }
 
     // 3. Split-complementary pair (±150° from mean hue)
-    pushCandidate(meanHue + 150, baseS, clamp(baseL + 4, 38, 70), 'Split-complementary (+150°)');
-    pushCandidate(meanHue + 210, baseS, clamp(baseL - 4, 34, 66), 'Split-complementary (−150°)');
+    pushCandidate(meanHue + 150, baseS, clamp(baseL + 4, 38, 70), 'Split-complementary (+150°)', 'splitCompPlus');
+    pushCandidate(meanHue + 210, baseS, clamp(baseL - 4, 34, 66), 'Split-complementary (−150°)', 'splitCompMinus');
 
     // 4. Largest hue-wheel gap midpoint (fills the missing chromatic region)
     const gapMid = findLargestHueGapMidpoint(chromatic.map((c) => c.hsl.h));
-    pushCandidate(gapMid, clamp(baseS + 4, 52, 88), baseL, 'Hue-wheel balance');
+    pushCandidate(gapMid, clamp(baseS + 4, 52, 88), baseL, 'Hue-wheel balance', 'hueWheelBalance');
 
     // 5. Triadic pair (±120°)
-    pushCandidate(meanHue + 120, baseS, baseL, 'Triadic (+120°)');
-    pushCandidate(meanHue + 240, baseS, baseL, 'Triadic (−120°)');
+    pushCandidate(meanHue + 120, baseS, baseL, 'Triadic (+120°)', 'triadicPlus');
+    pushCandidate(meanHue + 240, baseS, baseL, 'Triadic (−120°)', 'triadicMinus');
 
     // 6. Tetradic orthogonal accents (±90°)
-    pushCandidate(meanHue + 90, clamp(baseS - 4, 44, 82), clamp(baseL + 6, 40, 72), 'Tetradic (+90°)');
-    pushCandidate(meanHue + 270, clamp(baseS - 4, 44, 82), clamp(baseL - 6, 32, 64), 'Tetradic (−90°)');
+    pushCandidate(meanHue + 90, clamp(baseS - 4, 44, 82), clamp(baseL + 6, 40, 72), 'Tetradic (+90°)', 'tetradicPlus');
+    pushCandidate(meanHue + 270, clamp(baseS - 4, 44, 82), clamp(baseL - 6, 32, 64), 'Tetradic (−90°)', 'tetradicMinus');
 
     // 7. Value-contrasting tint & shade of the complement and split-complements
-    pushCandidate(meanHue + 180, clamp(baseS - 12, 36, 76), clamp(baseL + 22, 68, 84), 'Light complementary tint');
-    pushCandidate(meanHue + 180, clamp(baseS + 6, 46, 86), clamp(baseL - 20, 22, 36), 'Deep complementary shade');
-    pushCandidate(gapMid, clamp(baseS - 10, 38, 78), clamp(baseL + 20, 66, 82), 'Soft balance tint');
-    pushCandidate(gapMid, clamp(baseS + 4, 48, 86), clamp(baseL - 18, 24, 38), 'Rich balance shade');
+    pushCandidate(meanHue + 180, clamp(baseS - 12, 36, 76), clamp(baseL + 22, 68, 84), 'Light complementary tint', 'lightCompTint');
+    pushCandidate(meanHue + 180, clamp(baseS + 6, 46, 86), clamp(baseL - 20, 22, 36), 'Deep complementary shade', 'deepCompShade');
+    pushCandidate(gapMid, clamp(baseS - 10, 38, 78), clamp(baseL + 20, 66, 82), 'Soft balance tint', 'softBalanceTint');
+    pushCandidate(gapMid, clamp(baseS + 4, 48, 86), clamp(baseL - 18, 24, 38), 'Rich balance shade', 'richBalanceShade');
   }
 
   // Pick distinct suggestions using staged perceptual distance thresholds
@@ -381,16 +416,17 @@ export function getHarmoniesForColor(hex: string): ColorSuggestion[] {
   const baseL = clamp(l, 28, 72);
 
   const raw: ColorSuggestion[] = [
-    { hex: hslToHex(wrapHue(h + 180), baseS, baseL), relation: 'Complementary (180°)' },
-    { hex: hslToHex(wrapHue(h + 150), baseS, baseL), relation: 'Split-complementary (+150°)' },
-    { hex: hslToHex(wrapHue(h + 210), baseS, baseL), relation: 'Split-complementary (−150°)' },
-    { hex: hslToHex(wrapHue(h + 120), baseS, baseL), relation: 'Triadic (+120°)' },
-    { hex: hslToHex(wrapHue(h + 240), baseS, baseL), relation: 'Triadic (−120°)' },
-    { hex: hslToHex(wrapHue(h + 30), baseS, baseL), relation: 'Analogous (+30°)' },
-    { hex: hslToHex(wrapHue(h - 30), baseS, baseL), relation: 'Analogous (−30°)' },
+    { hex: hslToHex(wrapHue(h + 180), baseS, baseL), relation: 'Complementary (180°)', relationKey: 'complementary180' },
+    { hex: hslToHex(wrapHue(h + 150), baseS, baseL), relation: 'Split-complementary (+150°)', relationKey: 'splitCompPlus' },
+    { hex: hslToHex(wrapHue(h + 210), baseS, baseL), relation: 'Split-complementary (−150°)', relationKey: 'splitCompMinus' },
+    { hex: hslToHex(wrapHue(h + 120), baseS, baseL), relation: 'Triadic (+120°)', relationKey: 'triadicPlus' },
+    { hex: hslToHex(wrapHue(h + 240), baseS, baseL), relation: 'Triadic (−120°)', relationKey: 'triadicMinus' },
+    { hex: hslToHex(wrapHue(h + 30), baseS, baseL), relation: 'Analogous (+30°)', relationKey: 'analogousPlus' },
+    { hex: hslToHex(wrapHue(h - 30), baseS, baseL), relation: 'Analogous (−30°)', relationKey: 'analogousMinus' },
     {
       hex: hslToHex(wrapHue(h + 180), clamp(baseS - 12, 30, 80), l > 52 ? clamp(l - 24, 22, 42) : clamp(l + 24, 66, 84)),
       relation: l > 52 ? 'Deep complement shade' : 'Light complement tint',
+      relationKey: l > 52 ? 'deepComplementShade' : 'lightComplementTint',
     },
   ];
 

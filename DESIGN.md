@@ -137,6 +137,9 @@ Three restrained elevation tiers distinguish paper, floating chrome, and active 
 - **Color Picker Popover:** Tabbed Grid / Spectrum / Sliders panel with sliding pill tab highlight, recent colors anchored near the dock edge, bottom hex display, and eyedropper button.
 - **Gallery Sheet Card:** Clean white `4:3` or natural-aspect card with crisp centered line-art preview, subtle top-right quick actions, and a concise title strip.
 - **Sheet Mode Popover:** Compact selector for Color (Under / Inside / Over lines) and Trace modes with inline visual behavior previews.
+- **Replay Bar & Speed/Export Popovers:** Floating bottom filmstrip timeline with incremental thumbnail loading, a vertical volume-style speed slider (`1x`, `2x`, `5x`, `10x`, `Max ∞`), MP4/WebM/GIF export menu, and non-destructive Restore Here branching.
+- **Import Studio Modal:** Split preview and tuning workspace with crop/rotate controls, style presets (Auto, Photo, Sketch, Line Art), line thickness and cleanup sliders, hollow dark fills, hold-to-compare original, and per-item batch queue navigation.
+- **Settings View (`/settings`):** Grouped iOS-style preference cards for Language, Appearance, Sounds, Pencil Only, Library & Backup, Render Cache, Storage Health & Diagnostics, and a tucked-away 2-step Erase Everything reset.
 
 ---
 

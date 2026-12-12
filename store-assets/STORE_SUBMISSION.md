@@ -2,36 +2,38 @@
 
 ## Shared URLs
 - Homepage: `https://colormesomething.com`
-- Privacy Policy: `https://colormesomething.com/privacy`
-- Support: `https://colormesomething.com/support`
+- Privacy Policy: `https://colormesomething.com/privacy/`
+- Support: `https://colormesomething.com/support/`
+
+## Release Checklist (`just` & GitHub Actions)
+1. Bump the build number (and optionally marketing version) and commit/push:
+   ```bash
+   just bump-build
+   # or: just bump-build --version 1.0.2
+   ```
+2. Trigger the automated store workflow (both `ios_release` and `android_internal` default to `true` in `.github/workflows/publish-stores.yml`):
+   ```bash
+   just publish-stores
+   # or target a single platform:
+   gh workflow run publish-stores.yml -f ios_release=true -f android_internal=false
+   ```
+3. Localized screenshots and metadata for all five locales (`en`, `da`, `de`, `es`, `fr`) are generated via `just screenshots` (`scripts/generate-store-assets.mjs`) and staged automatically by Fastlane (`stage_ios_screenshots` and `stage_android_images`).
 
 ## 1. Apple App Store (iOS & iPadOS)
-Once your Apple Developer membership changes from Pending to Active:
-1. Register Bundle ID `com.colormesomething.app` in Apple Developer Identifiers.
-2. Create the iOS app in App Store Connect (`com.colormesomething.app`, SKU `colormesomething-ios`).
-3. Create an App Store Connect API Key (Users & Access > Integrations > App Store Connect API, role: Admin).
-4. Set GitHub Actions secrets:
+1. Bundle ID `com.colormesomething.app` is registered in Apple Developer Identifiers and linked to App Store Connect (SKU `colormesomething-ios`).
+2. Required GitHub Actions secrets (App Store Connect API Key with Admin role):
    ```bash
    gh secret set APP_STORE_CONNECT_API_KEY_ID
    gh secret set APP_STORE_CONNECT_ISSUER_ID
    gh secret set APPLE_TEAM_ID
    base64 -i AuthKey_XXXXXX.p8 | tr -d '\n' | gh secret set APP_STORE_CONNECT_API_KEY_B64
    ```
-5. Trigger the automated upload:
-   ```bash
-   gh workflow run publish-stores.yml -f ios_release=true
-   ```
-6. In App Store Connect, complete **App Privacy** (Data Not Collected) and **Age Rating** (4+), then click **Submit for Review**.
+3. Run `gh workflow run publish-stores.yml -f ios_release=true -f android_internal=false` (or `just publish-stores`).
+4. In App Store Connect, verify **App Privacy** (Data Not Collected), **Age Rating** (4+), and all five localizations (`en-US`, `da`, `de-DE`, `es-ES`, `fr-FR`), then submit for review.
 
 ## 2. Google Play (Android)
-1. Create the app in Google Play Console (`com.colormesomething.app`), upload the first signed `.aab` manually once to initialize the package name, and create a Google Cloud Service Account linked in Play Console > Users and permissions.
-2. Generate an upload keystore (save it in 1Password):
-   ```bash
-   keytool -genkeypair -v -storetype PKCS12 \
-     -keystore colormesomething-upload.jks \
-     -alias upload -keyalg RSA -keysize 2048 -validity 10000
-   ```
-3. Set GitHub Actions secrets:
+1. Package `com.colormesomething.app` is initialized in Google Play Console with a linked Google Cloud Service Account (Users and permissions).
+2. Upload keystore (stored in 1Password) and GitHub Actions secrets:
    ```bash
    base64 -i colormesomething-upload.jks | tr -d '\n' | gh secret set ANDROID_KEYSTORE_B64
    gh secret set ANDROID_STORE_PASSWORD
@@ -39,8 +41,5 @@ Once your Apple Developer membership changes from Pending to Active:
    gh secret set ANDROID_KEY_PASSWORD
    gh secret set GOOGLE_PLAY_SERVICE_ACCOUNT_JSON < play-service-account.json
    ```
-4. Trigger automated Internal Testing upload + metadata/screenshots sync:
-   ```bash
-   gh workflow run publish-stores.yml -f android_internal=true
-   ```
-5. In Play Console, finish Data Safety (No data collected or shared) and IARC Content Rating.
+3. Run `gh workflow run publish-stores.yml -f ios_release=false -f android_internal=true` (or `just publish-stores`) to upload the signed `.aab` and sync localized metadata/screenshots.
+4. In Play Console, confirm Data Safety (No data collected or shared) and IARC Content Rating.

@@ -1,1 +1,5 @@
-Primera versión de Color Me Something en la App Store con más de 1.000 páginas para colorear, modo Calcar, línea de tiempo Reproducir, soporte de Apple Pencil y PNG editables.
+Novedades en 1.0.2:
+- Exporta repeticiones de trazos como vídeo MP4/WebM o GIF animado, con un nuevo deslizador hasta velocidad Máx.
+- Nueva pantalla de Ajustes con idioma, apariencia, gestión de caché y diagnóstico de almacenamiento.
+- Las copias (.zip) ahora incluyen también tus plantillas personalizadas junto a tus dibujos.
+- Cinco nuevas páginas de medusas, traducción completa en 5 idiomas y mejoras de estabilidad.

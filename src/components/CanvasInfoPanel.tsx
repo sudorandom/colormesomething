@@ -76,9 +76,20 @@ export const CanvasInfoPanel: React.FC<CanvasInfoPanelProps> = ({
   const previewCorsFallback = Boolean(originalPreviewSrc && corsFallbackSrc === originalPreviewSrc);
 
   useEffect(() => {
-    sampleCacheRef.current = null;
+    if (sampleCacheRef.current) {
+      sampleCacheRef.current.canvas.width = 0;
+      sampleCacheRef.current.canvas.height = 0;
+      sampleCacheRef.current = null;
+    }
     setLoupe(null);
     eyedropperPointerRef.current = null;
+    return () => {
+      if (sampleCacheRef.current) {
+        sampleCacheRef.current.canvas.width = 0;
+        sampleCacheRef.current.canvas.height = 0;
+        sampleCacheRef.current = null;
+      }
+    };
   }, [originalPreviewSrc]);
 
   useEffect(() => {

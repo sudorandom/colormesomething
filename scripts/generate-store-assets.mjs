@@ -13,6 +13,17 @@ const PUBLIC_DIR = path.join(ROOT, 'public');
 const README_SCREENSHOTS_DIR = path.join(ROOT, 'docs', 'screenshots');
 
 const SKIP_CAPTURE = process.argv.includes('--skip-capture');
+const ALL_STORE_LOCALES = ['en', 'da', 'de', 'es', 'fr'];
+const LOCALES_ARG = process.argv.find((arg) => arg.startsWith('--locales='));
+const STORE_LOCALES = LOCALES_ARG
+  ? LOCALES_ARG.slice('--locales='.length)
+      .split(',')
+      .map((v) => v.trim().toLowerCase())
+      .filter((v) => ALL_STORE_LOCALES.includes(v))
+  : ALL_STORE_LOCALES;
+if (STORE_LOCALES.length === 0) {
+  throw new Error(`No valid locales in ${LOCALES_ARG}. Supported: ${ALL_STORE_LOCALES.join(', ')}`);
+}
 
 function findChromeBinary() {
   const candidates = [
@@ -645,6 +656,43 @@ async function capturePng(cdp, outPath) {
   fs.writeFileSync(outPath, Buffer.from(data, 'base64'));
 }
 
+async function setAppLocale(cdp, locale) {
+  await evalJs(
+    cdp,
+    `(() => {
+      try {
+        window.localStorage.setItem('cms.language.v1', ${JSON.stringify(locale)});
+        window.dispatchEvent(new StorageEvent('storage', { key: 'cms.language.v1', newValue: ${JSON.stringify(locale)} }));
+      } catch {}
+    })()`,
+  );
+  const deadline = Date.now() + 4000;
+  while (Date.now() < deadline) {
+    const lang = await evalJs(cdp, `document.documentElement.lang`);
+    if (lang === locale) break;
+    await sleep(35);
+  }
+  await evalJs(
+    cdp,
+    `new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))`,
+  );
+  await sleep(60);
+}
+
+async function captureLocalizedScene(cdp, name, suffix) {
+  for (const locale of STORE_LOCALES) {
+    await setAppLocale(cdp, locale);
+    const locPath = path.join(CAPTURE_DIR, `${name}-${suffix}-${locale}.png`);
+    await capturePng(cdp, locPath);
+    if (locale === 'en') {
+      fs.copyFileSync(locPath, path.join(CAPTURE_DIR, `${name}-${suffix}.png`));
+    }
+  }
+  if (STORE_LOCALES[STORE_LOCALES.length - 1] !== 'en') {
+    await setAppLocale(cdp, 'en');
+  }
+}
+
 async function captureViewportSuite(cdp, baseUrl, profile) {
   const { name, width, height, dpr, mobile } = profile;
   await cdp.send('Emulation.setEmulatedMedia', {
@@ -696,7 +744,7 @@ async function captureViewportSuite(cdp, baseUrl, profile) {
   await pressKey(cdp, '1');
   await moveMouseOffCanvas(cdp);
   await sleep(360);
-  await capturePng(cdp, path.join(CAPTURE_DIR, `${name}-1-hero.png`));
+  await captureLocalizedScene(cdp, name, '1-hero');
 
   // Finish Squirrel completely (leaves, branch, mushrooms + warm sunny yellow background) for My Book
   for (let i = 0; i < squirrelRest.length; i++) {
@@ -740,7 +788,7 @@ async function captureViewportSuite(cdp, baseUrl, profile) {
   await pressKey(cdp, '1');
   await moveMouseOffCanvas(cdp);
   await sleep(460);
-  await capturePng(cdp, path.join(CAPTURE_DIR, `${name}-2-color.png`));
+  await captureLocalizedScene(cdp, name, '2-color');
   await sleep(320);
 
   // --- SCENE 3 (Full-bleed Replay): Completed Dragon Hatching Day (w/ sky background!) scrubbed to 50% ---
@@ -830,7 +878,7 @@ async function captureViewportSuite(cdp, baseUrl, profile) {
   }
   await moveMouseOffCanvas(cdp);
   await sleep(420);
-  await capturePng(cdp, path.join(CAPTURE_DIR, `${name}-3-replay.png`));
+  await captureLocalizedScene(cdp, name, '3-replay');
 
   await evalJs(
     cdp,
@@ -853,7 +901,7 @@ async function captureViewportSuite(cdp, baseUrl, profile) {
   }
   await moveMouseOffCanvas(cdp);
   await sleep(480);
-  await capturePng(cdp, path.join(CAPTURE_DIR, `${name}-4-trace.png`));
+  await captureLocalizedScene(cdp, name, '4-trace');
 
   // --- EXTRA ARTWORK 5 (for My Book): Completed Birthday Cake & Drink (with sky blue background!) ---
   // Palette: 1=#EC4899 (frosting), 2=#FFE14D (cake/lemon), 3=#38BDF8 (sky bg), 4=#E63946 (cherry/stripe), 5=#F77F00 (drink), 6=#8AC926 (leaf/lime)
@@ -1035,7 +1083,7 @@ async function captureViewportSuite(cdp, baseUrl, profile) {
   );
   await sleep(320);
   await waitForGalleryThumbsReady(cdp, 6);
-  await capturePng(cdp, path.join(CAPTURE_DIR, `${name}-5-pages.png`));
+  await captureLocalizedScene(cdp, name, '5-pages');
 
   // --- SCENE 6 (Full-bleed My Book): Selection of 10 varied completed & partially-done drawings ---
   await evalJs(
@@ -1048,7 +1096,7 @@ async function captureViewportSuite(cdp, baseUrl, profile) {
   );
   await sleep(450);
   await waitForGalleryThumbsReady(cdp, 10);
-  await capturePng(cdp, path.join(CAPTURE_DIR, `${name}-6-my-book.png`));
+  await captureLocalizedScene(cdp, name, '6-my-book');
 }
 
 /**
@@ -1232,6 +1280,129 @@ async function renderHtmlToPng(cdp, html, width, height, outPath) {
   );
   await sleep(80);
   await capturePng(cdp, outPath);
+}
+
+const SLIDE_COPY_BY_LOCALE = {
+  en: {
+    '01-hero': {
+      eyebrow: '1,000+ PAGES  ·  COLOR, TRACE & DRAW',
+      headline: 'Just open and\nstart coloring.',
+      subtitle: 'Tap to fill, or sketch with pencil, ink, marker, and crayon.',
+    },
+    '04-trace': {
+      eyebrow: 'TRACE MODE',
+      headline: 'Learn to draw\nany page.',
+      subtitle: 'Fade any outline into a soft blue guide and trace over it at your own pace.',
+    },
+  },
+  da: {
+    '01-hero': {
+      eyebrow: '1.000+ SIDER  ·  FARVELÆG, TEGN AF & TEGN',
+      headline: 'Åbn og begynd\nat farvelægge.',
+      subtitle: 'Tryk for at fylde, eller tegn med blyant, blækpen, tusch og farvekridt.',
+    },
+    '04-trace': {
+      eyebrow: 'TEGN AF',
+      headline: 'Lær at tegne\nenhver side.',
+      subtitle: 'Dæmp stregerne til en blød blå guide og tegn af i dit eget tempo.',
+    },
+  },
+  de: {
+    '01-hero': {
+      eyebrow: '1.000+ SEITEN  ·  AUSMALEN, ABPAUSEN & ZEICHNEN',
+      headline: 'Öffnen und\ndirekt ausmalen.',
+      subtitle: 'Tippen zum Füllen oder zeichnen mit Bleistift, Füller, Filzstift und Wachsmalstift.',
+    },
+    '04-trace': {
+      eyebrow: 'ABPAUSEN',
+      headline: 'Lerne jede\nSeite zu zeichnen.',
+      subtitle: 'Verwandle Linien in eine sanfte blaue Vorlage und pause in deinem eigenen Tempo ab.',
+    },
+  },
+  es: {
+    '01-hero': {
+      eyebrow: '1.000+ PÁGINAS  ·  COLOREA, CALCA Y DIBUJA',
+      headline: 'Solo abre y\nempieza a colorear.',
+      subtitle: 'Toca para rellenar o dibuja con lápiz, pluma, marcador y crayón.',
+    },
+    '04-trace': {
+      eyebrow: 'MODO CALCAR',
+      headline: 'Aprende a dibujar\ncada página.',
+      subtitle: 'Convierte cualquier contorno en una guía azul suave y calca a tu propio ritmo.',
+    },
+  },
+  fr: {
+    '01-hero': {
+      eyebrow: '1 000+ PAGES  ·  COLORIER, DÉCALQUER, DESSINER',
+      headline: 'Ouvrez et\ncommencez à colorier.',
+      subtitle: 'Touchez pour remplir ou dessinez au crayon, stylo, feutre et pastel.',
+    },
+    '04-trace': {
+      eyebrow: 'DÉCALQUER',
+      headline: 'Apprenez à dessiner\nchaque page.',
+      subtitle: 'Transformez chaque tracé en guide bleu doux et décalquez à votre rythme.',
+    },
+  },
+};
+
+const FEATURE_GRAPHIC_COPY_BY_LOCALE = {
+  en: {
+    pill: '1,000+ Pages · Trace Mode · Works Offline',
+    tagline: 'Color, trace, and draw across 1,000+ pages or import your own photos.',
+    chips: ['1,000+ Pages', 'Trace Mode', 'Stroke Replay', 'Works Offline'],
+  },
+  da: {
+    pill: '1.000+ sider · Tegn af · Virker offline',
+    tagline: 'Farvelæg, tegn af og tegn på 1.000+ sider eller importer dine egne fotos.',
+    chips: ['1.000+ sider', 'Tegn af', 'Afspil streger', 'Virker offline'],
+  },
+  de: {
+    pill: '1.000+ Seiten · Abpausen · Offline nutzbar',
+    tagline: 'Ausmalen, abpausen und zeichnen auf 1.000+ Seiten oder eigene Fotos importieren.',
+    chips: ['1.000+ Seiten', 'Abpausen', 'Wiedergabe', 'Offline nutzbar'],
+  },
+  es: {
+    pill: '1.000+ páginas · Calcar · Funciona sin conexión',
+    tagline: 'Colorea, calca y dibuja en más de 1.000 páginas o importa tus propias fotos.',
+    chips: ['1.000+ páginas', 'Calcar', 'Reproducir', 'Sin conexión'],
+  },
+  fr: {
+    pill: '1 000+ pages · Décalquer · Hors ligne',
+    tagline: 'Coloriez, décalquez et dessinez sur plus de 1 000 pages ou importez vos photos.',
+    chips: ['1 000+ pages', 'Décalquer', 'Revoir', 'Hors ligne'],
+  },
+};
+
+function resolveLocalizedSlide(slide, locale) {
+  if (!slide.framed) return slide;
+  const localized = SLIDE_COPY_BY_LOCALE[locale]?.[slide.slug] ?? SLIDE_COPY_BY_LOCALE.en[slide.slug];
+  return { ...slide, ...localized };
+}
+
+function getLocaleStoreDirs(locale) {
+  if (locale === 'en') {
+    return {
+      iphone: path.join(STORE_DIR, 'ios-iphone'),
+      androidPhone: path.join(STORE_DIR, 'android-phone'),
+      ipad: path.join(STORE_DIR, 'ios-ipad'),
+      androidTablet: path.join(STORE_DIR, 'android-tablet'),
+      featureGraphic: path.join(STORE_DIR, 'android-feature-graphic.png'),
+    };
+  }
+  const base = path.join(STORE_DIR, 'localized', locale);
+  return {
+    iphone: path.join(base, 'ios-iphone'),
+    androidPhone: path.join(base, 'android-phone'),
+    ipad: path.join(base, 'ios-ipad'),
+    androidTablet: path.join(base, 'android-tablet'),
+    featureGraphic: path.join(base, 'android-feature-graphic.png'),
+  };
+}
+
+function resolveCapturePath(viewportName, suffix, locale) {
+  const localizedPath = path.join(CAPTURE_DIR, `${viewportName}-${suffix}-${locale}.png`);
+  if (fs.existsSync(localizedPath)) return localizedPath;
+  return path.join(CAPTURE_DIR, `${viewportName}-${suffix}.png`);
 }
 
 const SLIDES = [
@@ -1622,7 +1793,16 @@ function buildLandscapeStoreHtml({ width, height, slide, imgDataUri, iconDataUri
 </html>`;
 }
 
-function buildSocialOgHtml({ width, height, iconDataUri, colorImgUri, sunflowerImgUri, traceImgUri, isFeatureGraphic = false }) {
+function buildSocialOgHtml({
+  width,
+  height,
+  iconDataUri,
+  colorImgUri,
+  sunflowerImgUri,
+  traceImgUri,
+  isFeatureGraphic = false,
+  featureCopy = FEATURE_GRAPHIC_COPY_BY_LOCALE.en,
+}) {
   const scale = width / 1200;
   return `<!doctype html>
 <html>
@@ -1787,7 +1967,7 @@ function buildSocialOgHtml({ width, height, iconDataUri, colorImgUri, sunflowerI
 <body>
   <div class="left">
     <div class="pill">
-      <span>${isFeatureGraphic ? '1,000+ Pages · Trace Mode · Works Offline' : 'colormesomething.com'}</span>
+      <span>${isFeatureGraphic ? featureCopy.pill : 'colormesomething.com'}</span>
     </div>
     <div class="title-lockup">
       <img class="brand-mark" src="${iconDataUri}" alt="" />
@@ -1796,15 +1976,15 @@ function buildSocialOgHtml({ width, height, iconDataUri, colorImgUri, sunflowerI
     <p class="tagline">
       ${
         isFeatureGraphic
-          ? 'Color, trace, and draw across 1,000+ pages or import your own photos.'
+          ? featureCopy.tagline
           : 'A coloring and drawing studio with 1,000+ pages, natural brushes, trace mode, and custom photo import.'
       }
     </p>
     <div class="chips">
-      <span class="chip"><span class="dot" style="background:#F97316"></span>1,000+ Pages</span>
-      <span class="chip"><span class="dot" style="background:#2563EB"></span>Trace Mode</span>
-      <span class="chip"><span class="dot" style="background:#16A34A"></span>Stroke Replay</span>
-      <span class="chip"><span class="dot" style="background:#9333EA"></span>Works Offline</span>
+      <span class="chip"><span class="dot" style="background:#F97316"></span>${isFeatureGraphic ? featureCopy.chips[0] : '1,000+ Pages'}</span>
+      <span class="chip"><span class="dot" style="background:#2563EB"></span>${isFeatureGraphic ? featureCopy.chips[1] : 'Trace Mode'}</span>
+      <span class="chip"><span class="dot" style="background:#16A34A"></span>${isFeatureGraphic ? featureCopy.chips[2] : 'Stroke Replay'}</span>
+      <span class="chip"><span class="dot" style="background:#9333EA"></span>${isFeatureGraphic ? featureCopy.chips[3] : 'Works Offline'}</span>
     </div>
   </div>
   <div class="showcase">
@@ -2242,24 +2422,6 @@ async function main() {
     );
     console.log('  Wrote public/og-image-square.png (1200x1200)');
 
-    // Google Play Feature Graphic (1024x500)
-    await renderHtmlToPng(
-      cdp,
-      buildSocialOgHtml({
-        width: 1024,
-        height: 500,
-        iconDataUri,
-        colorImgUri: desktopColorUri,
-        sunflowerImgUri: desktopDragonUri,
-        traceImgUri: desktopTraceUri,
-        isFeatureGraphic: true,
-      }),
-      1024,
-      500,
-      path.join(STORE_DIR, 'android-feature-graphic.png'),
-    );
-    console.log('  Wrote store-assets/android-feature-graphic.png (1024x500)');
-
     // App Store Connect Product Page Header (3840x1646, 21:9 opaque PNG)
     await renderHtmlToPng(
       cdp,
@@ -2293,104 +2455,130 @@ async function main() {
     );
     console.log('  Wrote store-assets/ios-search-results.png (3840x2560)');
 
-    clearPngsInDir(path.join(STORE_DIR, 'ios-iphone'));
-    clearPngsInDir(path.join(STORE_DIR, 'android-phone'));
-    clearPngsInDir(path.join(STORE_DIR, 'ios-ipad'));
-    clearPngsInDir(path.join(STORE_DIR, 'android-tablet'));
+    for (const locale of STORE_LOCALES) {
+      const dirs = getLocaleStoreDirs(locale);
+      clearPngsInDir(dirs.iphone);
+      clearPngsInDir(dirs.androidPhone);
+      clearPngsInDir(dirs.ipad);
+      clearPngsInDir(dirs.androidTablet);
 
-    for (const slide of SLIDES) {
-      const iphoneCapture = path.join(CAPTURE_DIR, `iphone-${slide.captureSuffix}.png`);
-      const androidPhoneCapture = path.join(
-        CAPTURE_DIR,
-        `android-phone-${slide.captureSuffix}.png`,
+      // Google Play Feature Graphic (1024x500), localized per store language
+      const localeDesktopColorUri = readDataUri(resolveCapturePath('desktop', '2-color', locale));
+      const localeDesktopTraceUri = readDataUri(resolveCapturePath('desktop', '4-trace', locale));
+      await renderHtmlToPng(
+        cdp,
+        buildSocialOgHtml({
+          width: 1024,
+          height: 500,
+          iconDataUri,
+          colorImgUri: localeDesktopColorUri,
+          sunflowerImgUri: desktopDragonUri,
+          traceImgUri: localeDesktopTraceUri,
+          isFeatureGraphic: true,
+          featureCopy: FEATURE_GRAPHIC_COPY_BY_LOCALE[locale] ?? FEATURE_GRAPHIC_COPY_BY_LOCALE.en,
+        }),
+        1024,
+        500,
+        dirs.featureGraphic,
       );
-      const ipadCapture = path.join(CAPTURE_DIR, `ipad-${slide.captureSuffix}.png`);
-      const tabletCapture = path.join(CAPTURE_DIR, `desktop-${slide.captureSuffix}.png`);
+      console.log(`  [${locale}] Wrote ${path.relative(ROOT, dirs.featureGraphic)} (1024x500)`);
 
-      const iphoneOut = path.join(STORE_DIR, 'ios-iphone', `${slide.slug}.png`);
-      const androidPhoneOut = path.join(STORE_DIR, 'android-phone', `${slide.slug}.png`);
-      const ipadOut = path.join(STORE_DIR, 'ios-ipad', `${slide.slug}.png`);
-      const tabletOut = path.join(STORE_DIR, 'android-tablet', `${slide.slug}.png`);
+      for (const baseSlide of SLIDES) {
+        const slide = resolveLocalizedSlide(baseSlide, locale);
+        const iphoneCapture = resolveCapturePath('iphone', slide.captureSuffix, locale);
+        const androidPhoneCapture = resolveCapturePath(
+          'android-phone',
+          slide.captureSuffix,
+          locale,
+        );
+        const ipadCapture = resolveCapturePath('ipad', slide.captureSuffix, locale);
+        const tabletCapture = resolveCapturePath('desktop', slide.captureSuffix, locale);
 
-      if (!slide.framed) {
-        fs.copyFileSync(iphoneCapture, iphoneOut);
-        fs.copyFileSync(androidPhoneCapture, androidPhoneOut);
-        fs.copyFileSync(ipadCapture, ipadOut);
-        fs.copyFileSync(tabletCapture, tabletOut);
-        console.log(`  Copied full-bleed store slides for ${slide.slug}`);
-        continue;
+        const iphoneOut = path.join(dirs.iphone, `${slide.slug}.png`);
+        const androidPhoneOut = path.join(dirs.androidPhone, `${slide.slug}.png`);
+        const ipadOut = path.join(dirs.ipad, `${slide.slug}.png`);
+        const tabletOut = path.join(dirs.androidTablet, `${slide.slug}.png`);
+
+        if (!slide.framed) {
+          fs.copyFileSync(iphoneCapture, iphoneOut);
+          fs.copyFileSync(androidPhoneCapture, androidPhoneOut);
+          fs.copyFileSync(ipadCapture, ipadOut);
+          fs.copyFileSync(tabletCapture, tabletOut);
+          console.log(`  [${locale}] Copied full-bleed store slides for ${slide.slug}`);
+          continue;
+        }
+
+        const iphoneImgUri = readDataUri(iphoneCapture);
+        const androidPhoneImgUri = readDataUri(androidPhoneCapture);
+        const ipadImgUri = readDataUri(ipadCapture);
+        const tabletImgUri = readDataUri(tabletCapture);
+
+        // iOS iPhone 6.7"/6.9" App Store (1290x2796)
+        await renderHtmlToPng(
+          cdp,
+          buildPortraitStoreHtml({
+            width: 1290,
+            height: 2796,
+            slide,
+            imgDataUri: iphoneImgUri,
+            iconDataUri,
+            isIphone: true,
+          }),
+          1290,
+          2796,
+          iphoneOut,
+        );
+
+        // Android Google Play Phone (1080x1920)
+        await renderHtmlToPng(
+          cdp,
+          buildPortraitStoreHtml({
+            width: 1080,
+            height: 1920,
+            slide,
+            imgDataUri: androidPhoneImgUri,
+            iconDataUri,
+            isIphone: false,
+          }),
+          1080,
+          1920,
+          androidPhoneOut,
+        );
+
+        // iPad Pro 12.9"/13" App Store Landscape (2732x2048)
+        await renderHtmlToPng(
+          cdp,
+          buildLandscapeStoreHtml({
+            width: 2732,
+            height: 2048,
+            slide,
+            imgDataUri: ipadImgUri,
+            iconDataUri,
+            frameStyle: 'tablet',
+          }),
+          2732,
+          2048,
+          ipadOut,
+        );
+
+        // Android Tablet / Chromebook (2560x1600)
+        await renderHtmlToPng(
+          cdp,
+          buildLandscapeStoreHtml({
+            width: 2560,
+            height: 1600,
+            slide,
+            imgDataUri: tabletImgUri,
+            iconDataUri,
+            frameStyle: 'tablet',
+          }),
+          2560,
+          1600,
+          tabletOut,
+        );
+
+        console.log(`  [${locale}] Composed framed store slides for ${slide.slug}`);
       }
-
-      const iphoneImgUri = readDataUri(iphoneCapture);
-      const androidPhoneImgUri = readDataUri(androidPhoneCapture);
-      const ipadImgUri = readDataUri(ipadCapture);
-      const tabletImgUri = readDataUri(tabletCapture);
-
-      // iOS iPhone 6.7"/6.9" App Store (1290x2796)
-      await renderHtmlToPng(
-        cdp,
-        buildPortraitStoreHtml({
-          width: 1290,
-          height: 2796,
-          slide,
-          imgDataUri: iphoneImgUri,
-          iconDataUri,
-          isIphone: true,
-        }),
-        1290,
-        2796,
-        iphoneOut,
-      );
-
-      // Android Google Play Phone (1080x1920)
-      await renderHtmlToPng(
-        cdp,
-        buildPortraitStoreHtml({
-          width: 1080,
-          height: 1920,
-          slide,
-          imgDataUri: androidPhoneImgUri,
-          iconDataUri,
-          isIphone: false,
-        }),
-        1080,
-        1920,
-        androidPhoneOut,
-      );
-
-      // iPad Pro 12.9"/13" App Store Landscape (2732x2048)
-      await renderHtmlToPng(
-        cdp,
-        buildLandscapeStoreHtml({
-          width: 2732,
-          height: 2048,
-          slide,
-          imgDataUri: ipadImgUri,
-          iconDataUri,
-          frameStyle: 'tablet',
-        }),
-        2732,
-        2048,
-        ipadOut,
-      );
-
-      // Android Tablet / Chromebook (2560x1600)
-      await renderHtmlToPng(
-        cdp,
-        buildLandscapeStoreHtml({
-          width: 2560,
-          height: 1600,
-          slide,
-          imgDataUri: tabletImgUri,
-          iconDataUri,
-          frameStyle: 'tablet',
-        }),
-        2560,
-        1600,
-        tabletOut,
-      );
-
-      console.log(`  Composed framed store slides for ${slide.slug}`);
     }
 
     console.log('Done! Generated social images, README screenshots, and all store screenshot sets.');

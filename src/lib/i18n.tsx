@@ -236,6 +236,7 @@ export function setActiveLocaleSync(locale: ActiveLocale): void {
   if (typeof document !== 'undefined') {
     document.documentElement.lang = getIntlLocale(locale);
     document.documentElement.dir = 'ltr';
+    document.title = translate('common.pageTitle', undefined, locale);
   }
   notifyLocaleListeners();
 }
@@ -460,6 +461,16 @@ export const I18nProvider: React.FC<{ children: React.ReactNode }> = ({ children
       cancelled = true;
     };
   }, [preference]);
+
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === null || e.key === LANGUAGE_STORAGE_KEY) {
+        setPreferenceState(readStoredLanguagePreference());
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
 
   const setPreference = useCallback((next: LanguagePreference) => {
     if (typeof window !== 'undefined' && window.location.search) {

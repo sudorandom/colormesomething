@@ -1,1 +1,5 @@
-Initial App Store release of Color Me Something with 1,000+ curated coloring pages, Trace Mode lightbox, Replay Steps visual filmstrip timeline, Apple Pencil support, and self-contained editable PNG exports.
+New in 1.0.2:
+- Export stroke replays as MP4/WebM videos or animated GIFs, plus a new speed slider up to Max speed.
+- Dedicated Settings screen with Language, Appearance, Render Cache tools, and Storage Health & Diagnostics.
+- Full .zip backups now include custom templates alongside your drawings.
+- Five new jellyfish coloring pages, complete 5-language translations, and reliability improvements for large drawings and imports.

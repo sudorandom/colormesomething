@@ -162,6 +162,7 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
   onStartEyedropper,
   onClose,
 }) => {
+  const { t } = useI18n();
   const initialPrefs = useMemo(() => readStoredColorPickerPrefs(), []);
   const [pickerMode, setPickerMode] = useState<ColorPickerMode>(initialPrefs.mode);
   const [hsv, setHsv] = useState(() => hexToHsv(color));
@@ -289,22 +290,25 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
   // Col 0: Current color harmonies | Col 1: Page/palette complements
   // Col 2: Soft tints of those harmonies | Col 3: Deep shades of those harmonies
   const suggestedGrid = useMemo((): ColorSuggestion[] => {
+    const resolveRelation = (item: ColorSuggestion): string =>
+      item.relationKey ? t(`colorHarmony.${item.relationKey}`) : item.relation;
+
     const combinedSources =
       pictureColors.length > 0 ? [...pictureColors, ...paletteColors] : paletteColors;
     const baseExclude = [...pictureColors, ...paletteColors];
 
     const ensureEight = (items: ColorSuggestion[], fallback: ColorSuggestion[]): ColorSuggestion[] => {
-      const out = items.slice(0, 8);
+      const out = items.slice(0, 8).map((item) => ({ ...item, relation: resolveRelation(item) }));
       for (const cand of fallback) {
         if (out.length >= 8) break;
         if (!out.some((x) => x.hex === cand.hex)) {
-          out.push(cand);
+          out.push({ ...cand, relation: resolveRelation(cand) });
         }
       }
       // Guarantee 8 items even in degenerate monochrome cases
       while (out.length < 8) {
         const hue = (out.length * 45) % 360;
-        out.push({ hex: hslToHex(hue, 72, 54), relation: 'Balanced accent' });
+        out.push({ hex: hslToHex(hue, 72, 54), relation: t('colorHarmony.balancedAccent') });
       }
       return out;
     };
@@ -329,7 +333,7 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
       const tintS = clamp(s - 6, 36, 86);
       return {
         hex: hslToHex(h, tintS, tintL),
-        relation: `Light tint (${source.relation})`,
+        relation: t('colorHarmony.lightTintOf', { relation: source.relation }),
       };
     });
 
@@ -340,7 +344,7 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
       const shadeS = clamp(s + 4, 42, 90);
       return {
         hex: hslToHex(h, shadeS, shadeL),
-        relation: `Deep shade (${source.relation})`,
+        relation: t('colorHarmony.deepShadeOf', { relation: source.relation }),
       };
     });
 
@@ -352,7 +356,7 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
       }
     }
     return transposed;
-  }, [paletteColors, pictureColors, currentHex]);
+  }, [paletteColors, pictureColors, currentHex, t]);
 
   const handleSelectSwatchAndClose = (hex: string, targetEl?: HTMLElement | null) => {
     const norm = normalizeHex(hex);
@@ -367,7 +371,6 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
     applyColor(norm, true, origin);
   };
 
-  const { t } = useI18n();
   const closeButton = (
     <button
       type="button"

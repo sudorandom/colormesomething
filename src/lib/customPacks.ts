@@ -1,3 +1,4 @@
+import { translate } from './i18n';
 import {
   detectImportFormat,
   forEachRenderedPdfPage,
@@ -49,8 +50,14 @@ export function formatAddedTemplatesToast(
   categoryLabel: string,
 ): string {
   return addedSheets.length === 1
-    ? `Added "${addedSheets[0].title}" to ${categoryLabel}`
-    : `Added ${addedSheets.length} templates to ${categoryLabel}`;
+    ? translate('toasts.addedTemplateSingle', {
+        title: addedSheets[0].title,
+        category: categoryLabel,
+      })
+    : translate('toasts.addedTemplatesMany', {
+        count: addedSheets.length,
+        category: categoryLabel,
+      });
 }
 
 export function formatSkippedImportFilesMessage(
@@ -59,24 +66,37 @@ export function formatSkippedImportFilesMessage(
   if (failedFiles.length === 0) return null;
   const first = failedFiles[0];
   return failedFiles.length === 1
-    ? `Skipped "${first.name}": ${first.detail}`
-    : `Skipped ${failedFiles.length} files (first: "${first.name}" - ${first.detail})`;
+    ? translate('toasts.skippedFileSingle', { name: first.name, detail: first.detail })
+    : translate('toasts.skippedFilesMany', {
+        count: failedFiles.length,
+        name: first.name,
+        detail: first.detail,
+      });
 }
 
 export function formatTemplateImportProgressLabel(progress: TemplateImportProgress): string {
   const stageLabel =
     progress.stage === 'reading'
-      ? 'Reading file'
+      ? translate('importStudio.stageReading')
       : progress.stage === 'tracing'
-        ? 'Tracing outlines'
+        ? translate('importStudio.stageTracing')
         : progress.stage === 'vectorizing'
-          ? 'Vectorizing paths'
-          : 'Preparing image';
+          ? translate('importStudio.stageVectorizing')
+          : translate('importStudio.stagePreparing');
   const currentIndex = Math.min(progress.total, progress.completed + 1);
   if (progress.total > 1) {
-    return `${stageLabel} (${currentIndex} of ${progress.total})`;
+    return translate('importStudio.stageProgressCount', {
+      stage: stageLabel,
+      current: currentIndex,
+      total: progress.total,
+    });
   }
-  return progress.currentTitle ? `${stageLabel}: ${progress.currentTitle}` : `${stageLabel}...`;
+  return progress.currentTitle
+    ? translate('importStudio.stageProgressTitle', {
+        stage: stageLabel,
+        title: progress.currentTitle,
+      })
+    : `${stageLabel}...`;
 }
 
 export interface CustomCategorySheet {
@@ -223,7 +243,7 @@ export function humanizeFilename(filename: string): string {
     .replace(/[_-]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
-  if (!base) return 'Untitled Page';
+  if (!base) return translate('importStudio.untitledPage');
   return base.replace(/\b[a-z]/g, (ch) => ch.toUpperCase());
 }
 
@@ -237,11 +257,11 @@ export function parsePackSourceUrl(rawInput: string): ParsedGitHubUrl {
   try {
     url = new URL(trimmed);
   } catch {
-    throw new Error('Please enter a valid https:// URL');
+    throw new Error(translate('packErrors.invalidUrl'));
   }
 
   if (url.protocol !== 'https:' && url.protocol !== 'http:') {
-    throw new Error('Only http:// and https:// URLs are supported');
+    throw new Error(translate('packErrors.httpOnly'));
   }
 
   const host = url.hostname.toLowerCase();
@@ -477,12 +497,12 @@ export async function fetchRemoteCategoryPack(
   if (parsed.kind === 'raw' && parsed.rawUrl) {
     const res = await fetch(parsed.rawUrl);
     if (!res.ok) {
-      throw new Error(`Could not load pack manifest (${res.status})`);
+      throw new Error(translate('packErrors.manifestStatus', { status: res.status }));
     }
     const json = (await res.json()) as unknown;
     const { label, sheets } = parseManifestJson(json, id, parsed.baseRawUrl);
     if (sheets.length === 0) {
-      throw new Error('No images found at that link');
+      throw new Error(translate('packErrors.noImages'));
     }
     return {
       id,
@@ -495,7 +515,7 @@ export async function fetchRemoteCategoryPack(
   }
 
   if (!parsed.apiUrl) {
-    throw new Error('Unsupported pack URL');
+    throw new Error(translate('packErrors.unsupportedUrl'));
   }
 
   const res = await fetch(parsed.apiUrl, {
@@ -503,17 +523,17 @@ export async function fetchRemoteCategoryPack(
   });
   if (!res.ok) {
     if (res.status === 404) {
-      throw new Error('GitHub repository or folder not found (must be public)');
+      throw new Error(translate('packErrors.repoNotFound'));
     }
     if (res.status === 403) {
-      throw new Error('GitHub API rate limit reached; try a direct raw pack.json URL instead');
+      throw new Error(translate('packErrors.rateLimit'));
     }
-    throw new Error(`GitHub request failed (${res.status})`);
+    throw new Error(translate('packErrors.githubStatus', { status: res.status }));
   }
 
   const entries = (await res.json()) as GitHubContentItem[] | GitHubContentItem;
   if (!Array.isArray(entries)) {
-    throw new Error('Could not find a folder of images at that link');
+    throw new Error(translate('packErrors.noFolder'));
   }
 
   // Prefer a pack.json / sheets.json manifest if present in the folder
@@ -1079,6 +1099,69 @@ export async function buildTemplateSheetsFromStudioItems(
           pageCanvas.height = 0;
         }
       } else {
+        const format = await detectImportFormat(item.file);
+        if (format === 'pdf') {
+          const pdfBytes = await readBlobBytes(item.file, { signal });
+          if (signal?.aborted) throw createImportAbortError();
+          let pdfPagesAdded = 0;
+          await forEachRenderedPdfPage(
+            pdfBytes,
+            async ({ canvas: pageCanvas, pageNumber, totalPages }) => {
+              if (signal?.aborted) throw createImportAbortError();
+              const pageTitle = formatPdfPageSheetTitle(itemTitle, pageNumber, totalPages);
+              try {
+                const res = await convertCanvasToLineArt(pageCanvas, {
+                  tuning: item.tuning,
+                  cropRect: item.cropRect ?? undefined,
+                  rotateDeg: item.rotateDeg,
+                  signal,
+                  onStage: (stage) => {
+                    onProgress?.({
+                      completed,
+                      total,
+                      currentTitle: pageTitle,
+                      stage,
+                      pendingTitles,
+                      targetCategoryId: categoryId,
+                    });
+                  },
+                });
+                if (signal?.aborted) throw createImportAbortError();
+                const pageSheet: CustomCategorySheet = {
+                  id: `${categoryId}:studio-${stamp}-${i}-p${pageNumber}`,
+                  title: pageTitle,
+                  difficulty: 'medium',
+                  svgUrl: '',
+                  inlineSvg: res.svg,
+                  suggestedColors:
+                    res.suggestedColors.length >= 2
+                      ? res.suggestedColors
+                      : [...FALLBACK_QUICK_COLORS],
+                };
+                addedSheets.push(pageSheet);
+                pdfPagesAdded += 1;
+                await options?.onSheetReady?.(pageSheet);
+              } finally {
+                pageCanvas.width = 0;
+                pageCanvas.height = 0;
+              }
+            },
+            { maxPages: 24, signal },
+          );
+          if (pdfPagesAdded === 0) {
+            throw new Error(translate('importStudio.errorPdfNoPages'));
+          }
+          completed += 1;
+          onProgress?.({
+            completed,
+            total,
+            currentTitle: itemTitle,
+            stage: 'vectorizing',
+            pendingTitles: remainingTitles,
+            targetCategoryId: categoryId,
+          });
+          continue;
+        }
         const res = await convertUploadedFileToLineArt(item.file, {
           tuning: item.tuning,
           cropRect: item.cropRect ?? undefined,
@@ -1248,6 +1331,71 @@ export function removeSheetFromCustomCategory(
     cat.id === categoryId ? updatedCategory : cat,
   );
   return { updatedCategory, nextCategories };
+}
+
+/**
+ * Merges imported custom template categories into existing categories without duplicating sheet IDs.
+ */
+export async function mergeImportedCustomCategories(
+  existingCategories: readonly CustomCategory[],
+  importedCategories: readonly CustomCategory[],
+): Promise<{ nextCategories: CustomCategory[]; addedSheets: number; savedCategories: number }> {
+  const byId = new Map<string, CustomCategory>();
+  for (const cat of existingCategories) {
+    byId.set(cat.id, cat);
+  }
+  let addedSheets = 0;
+  let savedCategories = 0;
+  const now = Date.now();
+
+  for (const rawCat of importedCategories) {
+    if (!rawCat || typeof rawCat.id !== 'string' || !rawCat.id.trim()) continue;
+    const validSheets = Array.isArray(rawCat.sheets)
+      ? rawCat.sheets.filter(
+          (s): s is CustomCategorySheet =>
+            Boolean(s) &&
+            typeof s.id === 'string' &&
+            s.id.trim().length > 0 &&
+            (typeof s.inlineSvg === 'string' || typeof s.svgUrl === 'string'),
+        )
+      : [];
+    if (validSheets.length === 0) continue;
+
+    const existing = byId.get(rawCat.id);
+    if (existing) {
+      const seen = new Set(existing.sheets.map((s) => s.id));
+      const novel = validSheets.filter((s) => !seen.has(s.id));
+      if (novel.length === 0) continue;
+      const merged: CustomCategory = {
+        ...existing,
+        sheets: [...novel, ...existing.sheets],
+        updatedAtMs: now,
+      };
+      await saveCustomCategory(merged);
+      byId.set(merged.id, merged);
+      addedSheets += novel.length;
+      savedCategories += 1;
+    } else {
+      const created: CustomCategory = {
+        id: rawCat.id.trim(),
+        label: (typeof rawCat.label === 'string' && rawCat.label.trim()) || CUSTOM_TEMPLATES_CATEGORY_LABEL,
+        sourceUrl: typeof rawCat.sourceUrl === 'string' ? rawCat.sourceUrl : undefined,
+        createdAtMs: typeof rawCat.createdAtMs === 'number' && rawCat.createdAtMs > 0 ? rawCat.createdAtMs : now,
+        updatedAtMs: now,
+        sheets: validSheets,
+      };
+      await saveCustomCategory(created);
+      byId.set(created.id, created);
+      addedSheets += validSheets.length;
+      savedCategories += 1;
+    }
+  }
+
+  return {
+    nextCategories: Array.from(byId.values()),
+    addedSheets,
+    savedCategories,
+  };
 }
 
 /**

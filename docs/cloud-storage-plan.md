@@ -1,6 +1,8 @@
 # Cloud & Folder Storage Plan (Native Apps)
 
-Plan for letting iOS, iPadOS, and Android users store, load, and sync finished and in-progress coloring pages across **iCloud Drive / Files**, **local & Syncthing folders**, **Dropbox**, and **Google Drive** in the next release.
+> **Status (December 2026):** **Phase 1 (OS Folder Picker for iOS iCloud Drive / Files and Android SAF) is shipped** via the native storage bridge in `src/lib/pngStore.ts`. **Phases 2 and 3 (direct Dropbox and Google Drive OAuth adapters) remain planned.**
+
+Plan for letting iOS, iPadOS, and Android users store, load, and sync finished and in-progress coloring pages across **iCloud Drive / Files**, **local & Syncthing folders**, **Dropbox**, and **Google Drive**.
 
 ## Goals & Scope
 

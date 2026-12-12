@@ -120,17 +120,52 @@ export function createZipArchive(entries: ZipEntry[]): Uint8Array {
   return out;
 }
 
-async function inflateRawBytes(bytes: Uint8Array): Promise<Uint8Array> {
+const MAX_ZIP_ENTRIES = 1000;
+const MAX_ZIP_ENTRY_BYTES = 32 * 1024 * 1024;
+const MAX_ZIP_TOTAL_BYTES = 256 * 1024 * 1024;
+
+async function readStreamWithLimit(
+  stream: ReadableStream<Uint8Array>,
+  maxBytes: number,
+): Promise<Uint8Array> {
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {});
+        throw new Error('ZIP entry exceeds maximum safe size');
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return merged;
+}
+
+async function inflateRawBytes(bytes: Uint8Array, maxBytes: number): Promise<Uint8Array> {
   const copy = new Uint8Array(bytes.byteLength);
   copy.set(bytes);
   const stream = new Blob([copy]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
-  const ab = await new Response(stream).arrayBuffer();
-  return new Uint8Array(ab);
+  return readStreamWithLimit(stream as ReadableStream<Uint8Array>, maxBytes);
 }
 
 /**
  * Extracts file entries from a ZIP archive (supports both STORE method 0 and DEFLATE method 8).
- * Skips directories and macOS Finder metadata files (`__MACOSX/`, `._*`).
+ * Skips directories, macOS Finder metadata files (`__MACOSX/`, `._*`), CRC-corrupt entries,
+ * and entries exceeding safe decompression limits.
  * Pass an optional `filter` predicate to avoid decompressing unrelated large entries
  * (for example when pulling only `QuickLook/Thumbnail.png` out of a 150 MB `.procreate` archive).
  */
@@ -163,13 +198,17 @@ export async function extractZipArchive(
 
   const results: ZipEntry[] = [];
   let cursor = centralDirOffset;
+  let totalExtractedBytes = 0;
 
   for (let i = 0; i < entryCount; i++) {
+    if (results.length >= MAX_ZIP_ENTRIES) break;
     if (cursor + 46 > zipBytes.length) break;
     if (view.getUint32(cursor, true) !== CENTRAL_DIR_HEADER_SIG) break;
 
     const method = view.getUint16(cursor + 10, true);
+    const expectedCrc = view.getUint32(cursor + 16, true);
     const compressedSize = view.getUint32(cursor + 20, true);
+    const uncompressedSize = view.getUint32(cursor + 24, true);
     const nameLen = view.getUint16(cursor + 28, true);
     const extraLen = view.getUint16(cursor + 30, true);
     const commentLen = view.getUint16(cursor + 32, true);
@@ -186,6 +225,14 @@ export async function extractZipArchive(
     if (filter && !filter(name)) {
       continue;
     }
+    if (uncompressedSize > MAX_ZIP_ENTRY_BYTES) {
+      continue;
+    }
+    const remainingBudget = MAX_ZIP_TOTAL_BYTES - totalExtractedBytes;
+    if (remainingBudget <= 0) {
+      break;
+    }
+    const entryLimit = Math.min(MAX_ZIP_ENTRY_BYTES, remainingBudget);
 
     if (localHeaderOffset + 30 > zipBytes.length) continue;
     if (view.getUint32(localHeaderOffset, true) !== LOCAL_FILE_HEADER_SIG) continue;
@@ -197,15 +244,24 @@ export async function extractZipArchive(
 
     const rawSlice = zipBytes.subarray(dataStart, dataEnd);
     if (method === 0) {
+      if (rawSlice.byteLength > entryLimit) continue;
       const copy = new Uint8Array(rawSlice.byteLength);
       copy.set(rawSlice);
+      if (expectedCrc !== 0 && crc32(copy) !== expectedCrc) {
+        continue;
+      }
+      totalExtractedBytes += copy.byteLength;
       results.push({ name, data: copy });
     } else if (method === 8) {
       try {
-        const inflated = await inflateRawBytes(rawSlice);
+        const inflated = await inflateRawBytes(rawSlice, entryLimit);
+        if (expectedCrc !== 0 && crc32(inflated) !== expectedCrc) {
+          continue;
+        }
+        totalExtractedBytes += inflated.byteLength;
         results.push({ name, data: inflated });
       } catch {
-        // Skip corrupt deflated entries rather than aborting extraction of valid sibling entries
+        // Skip corrupt or oversized deflated entries rather than aborting extraction of valid sibling entries
       }
     }
   }

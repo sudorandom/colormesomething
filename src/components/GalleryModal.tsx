@@ -1072,15 +1072,26 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
     };
   }, [onChangeViewState]);
 
+  const localizedBlankKeywords = useMemo(
+    () =>
+      t('gallery.blankSearchKeywords')
+        .split(',')
+        .map((kw) => kw.trim().toLowerCase())
+        .filter(Boolean),
+    [t],
+  );
   const normalizedQuery = searchQuery.trim().toLowerCase();
   const showBlankCard = useMemo(() => {
     if (category !== 'all') return false;
     if (!normalizedQuery) return true;
+    const localizedTitle = t('gallery.blankPage').toLowerCase();
     return (
       'blank page'.includes(normalizedQuery) ||
-      BLANK_SEARCH_KEYWORDS.some((kw) => kw.includes(normalizedQuery) || normalizedQuery.includes(kw))
+      localizedTitle.includes(normalizedQuery) ||
+      BLANK_SEARCH_KEYWORDS.some((kw) => kw.includes(normalizedQuery) || normalizedQuery.includes(kw)) ||
+      localizedBlankKeywords.some((kw) => kw.includes(normalizedQuery) || normalizedQuery.includes(kw))
     );
-  }, [category, normalizedQuery]);
+  }, [category, normalizedQuery, localizedBlankKeywords, t]);
 
   const filteredSheets = useMemo(() => {
     const byCategory =
@@ -1267,7 +1278,9 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
             },
             onFileError: (file, err) => {
               const detail =
-                err instanceof Error && err.message ? err.message : 'Unsupported or unreadable file';
+                err instanceof Error && err.message
+                  ? err.message
+                  : t('importStudio.unsupportedFile');
               failedFiles.push({ name: file.name || 'file', detail });
               reportAppError('Template Import', err);
             },
@@ -1275,7 +1288,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
         );
         if (controller.signal.aborted) return;
         if (addedSheets.length === 0) {
-          setImportError('Could not create a coloring page from those files.');
+          setImportError(t('gallery.errorCreatePage'));
           return;
         }
         const updated = mergeStreamedBatchIntoCustomCategory(
@@ -1291,8 +1304,9 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
         }
       } catch (err) {
         if (isImportAbortError(err)) return;
-        const detail = err instanceof Error && err.message ? err.message : 'Could not read that file.';
-        setImportError(`Could not import file: ${detail}`);
+        const detail =
+          err instanceof Error && err.message ? err.message : t('toasts.couldNotReadFile');
+        setImportError(t('gallery.errorImportFile', { detail }));
         reportAppError('Template Import', err);
       } finally {
         if (importAbortRef.current === controller) {
@@ -1389,7 +1403,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
         createdAtMs: activeCustomCategory.createdAtMs,
       });
     } catch (err) {
-      setImportError(err instanceof Error ? err.message : 'Could not refresh pack');
+      setImportError(err instanceof Error ? err.message : t('gallery.errorRefreshPack'));
     } finally {
       setRefreshingPack(false);
     }
@@ -1544,8 +1558,9 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
         }
       } catch (err) {
         if (isImportAbortError(err)) return;
-        const detail = err instanceof Error && err.message ? err.message : 'Could not read that image file.';
-        setImportError(`Could not replace image: ${detail}`);
+        const detail =
+          err instanceof Error && err.message ? err.message : t('toasts.couldNotReadFile');
+        setImportError(t('gallery.errorReplaceImage', { detail }));
         reportAppError('Template Replace', err);
       } finally {
         if (importAbortRef.current === controller) {
@@ -1992,7 +2007,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                     setImportError(null);
                     onDismissExternalImportError?.();
                   }}
-                  aria-label="Dismiss import error"
+                  aria-label={t('gallery.dismissImportError')}
                 >
                   <X size={14} />
                 </button>
@@ -2065,17 +2080,25 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                         : t('gallery.preparingImage');
 
                 if (totalVirtualSheetItems === 0) {
+                  const isEmptyCustomCategory =
+                    !searchQuery.trim() &&
+                    category !== CUSTOM_TEMPLATES_CATEGORY_ID &&
+                    customCategories.some((c) => c.id === category);
                   return (
                     <div className="empty-state">
                       <h3>
                         {category === CUSTOM_TEMPLATES_CATEGORY_ID && !searchQuery.trim()
                           ? t('gallery.myPagesEmptyTitle')
-                          : t('gallery.noSearchMatches', { query: searchQuery.trim() })}
+                          : isEmptyCustomCategory
+                            ? t('gallery.customCategoryEmpty')
+                            : t('gallery.noSearchMatches', { query: searchQuery.trim() })}
                       </h3>
                       <p>
                         {category === CUSTOM_TEMPLATES_CATEGORY_ID && !searchQuery.trim()
                           ? t('gallery.myPagesEmptyBody')
-                          : t('gallery.noSearchMatches', { query: searchQuery.trim() })}
+                          : isEmptyCustomCategory
+                            ? t('gallery.myPagesEmptyBody')
+                            : t('gallery.noSearchMatches', { query: searchQuery.trim() })}
                       </p>
                       <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
                         {category !== 'all' && (
@@ -2352,7 +2375,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                     className="saved-collage"
                     style={{ height: skeletonCollageLayout.totalHeight }}
                     aria-busy="true"
-                    aria-label="Loading saved drawings"
+                    aria-label={t('gallery.loadingDrawingsAria')}
                   >
                     {skeletonCollageLayout.items.map((placed, idx) => {
                       const { pose } = placed;
@@ -2387,7 +2410,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                     })}
                   </div>
                 ) : (
-                  <div className="sheets-grid" aria-busy="true" aria-label="Loading saved drawings">
+                  <div className="sheets-grid" aria-busy="true" aria-label={t('gallery.loadingDrawingsAria')}>
                     {Array.from({ length: 24 }).map((_, idx) => (
                       <div key={idx} className="sheet-card sheet-card-saved" aria-hidden="true">
                         <div className="sheet-card-thumb">
@@ -2397,7 +2420,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                         </div>
                         <div className="sheet-card-info">
                           <span className="sheet-card-name" style={{ opacity: 0 }}>
-                            Loading
+                            &nbsp;
                           </span>
                         </div>
                       </div>

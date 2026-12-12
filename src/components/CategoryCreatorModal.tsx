@@ -97,7 +97,9 @@ export const CategoryCreatorModal: React.FC<CategoryCreatorModalProps> = ({
       }
       const label = packName.trim() || t('categoryModal.defaultName');
       const id = slugifyCategoryId(label);
-      const pendingTitles = selectedFiles.map((f) => humanizeFilename(f.name) || 'Custom Page');
+      const pendingTitles = selectedFiles.map(
+        (f) => humanizeFilename(f.name) || t('importStudio.defaultTitle'),
+      );
       const reqId = ++requestIdRef.current;
       const controller = new AbortController();
       if (localAbortRef.current) {
@@ -130,7 +132,9 @@ export const CategoryCreatorModal: React.FC<CategoryCreatorModalProps> = ({
           {
             onFileError: (file, err) => {
               const detail =
-                err instanceof Error && err.message ? err.message : 'Unsupported or unreadable file';
+                err instanceof Error && err.message
+                  ? err.message
+                  : t('importStudio.unsupportedFile');
               failedFiles.push({ name: file.name || 'file', detail });
               reportAppError('Category Import', err);
             },
@@ -154,7 +158,9 @@ export const CategoryCreatorModal: React.FC<CategoryCreatorModalProps> = ({
       } catch (err) {
         if (isImportAbortError(err) || requestIdRef.current !== reqId) return;
         const detail =
-          err instanceof Error && err.message ? err.message : 'Could not read those files.';
+          err instanceof Error && err.message
+            ? err.message
+            : t('importStudio.errorReadFilesFallback');
         setPackError(t('categoryModal.errorReadFiles', { detail }));
         reportAppError('Category Import', err);
       } finally {

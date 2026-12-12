@@ -11,6 +11,7 @@ type ErrorListener = (report: AppErrorReport) => void;
 const MAX_SUMMARY_LENGTH = 140;
 const DEDUPE_WINDOW_MS = 3000;
 const MAX_BUFFERED_REPORTS = 5;
+const MAX_HISTORY_REPORTS = 20;
 
 const IGNORED_ERROR_PATTERNS = [
   /ResizeObserver loop completed with undelivered notifications/i,
@@ -21,7 +22,16 @@ let nextReportId = 1;
 let installedCleanup: (() => void) | null = null;
 const listeners = new Set<ErrorListener>();
 const bufferedReports: AppErrorReport[] = [];
+const historyReports: AppErrorReport[] = [];
 const recentByKey = new Map<string, number>();
+
+export function getRecentAppErrors(): AppErrorReport[] {
+  return [...historyReports];
+}
+
+export function clearRecentAppErrors(): void {
+  historyReports.length = 0;
+}
 
 function truncate(text: string, maxLen: number): string {
   const clean = text.replace(/\s+/g, ' ').trim();
@@ -142,6 +152,11 @@ export function reportAppError(
   };
 
   console.error(`[Color Me Something:${source}]`, error);
+
+  historyReports.push(report);
+  if (historyReports.length > MAX_HISTORY_REPORTS) {
+    historyReports.shift();
+  }
 
   if (listeners.size === 0) {
     bufferedReports.push(report);

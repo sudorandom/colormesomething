@@ -15,12 +15,12 @@ A calm, ad-free coloring and learn-to-draw studio built with Vite, React, TypeSc
 ## Features
 
 - **No Ads, No Upsells, No Accounts**: Open a page and start coloring immediately.
-- **Tap-to-Fill & Natural Freehand Tools**: Flood-fill stained-glass cells cleanly with zero white fringes, or color freely with **Pencil**, **Ink Pen** (calligraphic nib), **Marker**, **Crayon** (deterministic waxy texture), and **Eraser** while crisp black outlines stay on top. Soft procedural paper and tool sound effects respond to each instrument and stroke speed, with an instant mute toggle.
+- **Tap-to-Fill & Natural Freehand Tools**: Flood-fill stained-glass cells cleanly with zero white fringes, or color freely with **Pencil**, **Ink Pen** (calligraphic nib), **Marker**, **Crayon** (deterministic waxy texture), and **Eraser**. Switch between **Under**, **Inside** (clipped to the starting shape), and **Over** line modes, snap rough strokes into crisp geometry with **QuickShape**, and enjoy soft procedural paper and tool sound cues with an instant mute toggle.
 - **Trace Mode (Learn to Draw)**: Turns any coloring page into an adjustable non-photo blue tracing guide underneath your strokes, with pressure- and tilt-sensitive Apple Pencil support and guide-free PNG export.
-- **Replay Every Stroke**: Every fill and stroke is saved as compact event-sourced Protobuf history with a live visual filmstrip scrubber and non-destructive **Restore Here** branching.
-- **Editable PNGs & Self-Contained Saves**: Exported PNGs embed the full Protobuf stroke history and base line art right inside the image file so you can drag them back in anytime, print in one click, or back up your entire book to a ZIP archive.
-- **Offline-First & Dark Mode**: All bundled coloring pages and self-hosted fonts work completely offline with Auto, Light, and Dark appearance modes.
-- **1,000+ Pages & Custom GitHub Packs**: Browse curated collections across Holidays, Nature, Food, Space, People, Everyday, Mythical, Shapes, Open Archive, and Pastelki, start from a Blank Page, upload your own photos, or import public GitHub image repositories and JSON manifests. See [`CREDITS.md`](CREDITS.md) for third-party attributions.
+- **Replay Every Stroke & Timelapse Export**: Every fill and stroke is saved as compact event-sourced Protobuf history with a live filmstrip scrubber, a vertical speed slider (`1x`, `2x`, `5x`, `10x`, and `Max ∞`), non-destructive **Restore Here** branching, and MP4/WebM video or animated GIF export.
+- **Editable PNGs, Custom Folders & Backups**: Exported PNGs embed the full Protobuf stroke history and base line art right inside the image file so you can drag them back in anytime, print in one click, point the native iOS/Android app at a custom Files/iCloud Drive folder, or back up all drawings and custom templates into one `.zip` archive.
+- **Settings, Recovery & Five Languages**: Localized in English, Danish, German, Spanish, and French, with System/Light/Dark appearance modes, a dedicated **Settings** screen (`/settings`) for Render Cache management, Storage Health & Diagnostics, and a guarded Erase Everything reset.
+- **Import Studio & 1,400+ Pages**: Browse curated collections across Animals, Nature, Vehicles, Space, Food, People, Everyday, Mythical, Holidays, Patterns, and Shapes (679 local SVGs, 1,460+ pages in store builds, and 2,600+ on web), start from a Blank Page, trace photos/PDFs/PSDs/Procreate/Krita/HEIC files in the on-device Import Studio, or load public GitHub image repos and JSON manifests. See [`CREDITS.md`](CREDITS.md) for third-party attributions.
 
 ## Custom GitHub Packs & Datasources
 
@@ -80,8 +80,12 @@ pnpm dev
 - `just build-web`: Build the web bundle (`dist/`)
 - `just build-app-web`: Build the store-safe native app web bundle (`dist-app/`)
 - `just icons`: Regenerate mobile app icons and splash screens from `public/favicon.svg`
-- `just screenshots`: Capture live app screenshots via headless Chrome and generate social images (`public/og-image.png`, `public/twitter-image.png`, `public/og-image-square.png`), README screenshots (`docs/screenshots/`), and store screenshots (`store-assets/`)
+- `just screenshots`: Capture live app screenshots via headless Chrome and generate social images (`public/og-image.png`, `public/twitter-image.png`, `public/og-image-square.png`), README screenshots (`docs/screenshots/`), localized store screenshots (`store-assets/`), and Visual Guide clips (`public/guide/`)
+- `just guide-assets`: Regenerate only the Visual Guide screenshots and animated WebP clips (`public/guide/`)
 - `just sync-mobile`: Sync Capacitor iOS/iPad (`ios/`) and Android (`android/`) projects
+- `just open-ios` / `just open-android`: Sync and open the native project in Xcode or Android Studio
+- `just bump-build`: Bump the shared iOS/Android build number (optionally pass `--version X.Y.Z`)
+- `just publish-stores`: Trigger the GitHub Actions store release workflow for iOS TestFlight and Google Play Internal
 
 ## Deployment (Cloudflare Workers)
 

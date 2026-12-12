@@ -4,7 +4,7 @@
 
 ## Platform
 
-web
+web, iOS, iPadOS, Android (Capacitor)
 
 ## Users
 
@@ -24,7 +24,7 @@ A studio-grade, zero-dark-pattern coloring and drawing app that pairs tactile Ap
 
 - **Primary devices:** iPad with Apple Pencil or finger, iPhone, Android tablets/phones (Capacitor native shells), and desktop browsers (mouse, trackpad, keyboard shortcuts).
 - **Sessions:** Everything from 2-minute toddler tap-to-fill sessions to hour-long multi-thousand-stroke shaded illustrations.
-- **Storage & privacy:** Local-first persistence (IndexedDB + OPFS / filesystem folder sync on supported browsers, binary Protobuf artwork format) with no cloud accounts or tracking.
+- **Storage & privacy:** Local-first persistence (IndexedDB + OPFS on web; native app documents or user-selected Files/iCloud Drive/Android SAF folder in native apps; binary Protobuf artwork embedded in PNGs) with no cloud accounts or tracking.
 - **Localization:** Full UI localization in English (`en`), Danish (`da`), Spanish (`es`), German (`de`), and French (`fr`).
 
 ## Capabilities and Constraints

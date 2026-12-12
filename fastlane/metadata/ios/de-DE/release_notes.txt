@@ -1,1 +1,5 @@
-Erste App-Store-Version von Color Me Something mit über 1.000 Ausmalbildern, Abpausen-Modus, Wiedergabe-Zeitleiste, Apple-Pencil-Unterstützung und bearbeitbaren PNGs.
+Neu in 1.0.2:
+- Wiederholungen als MP4/WebM-Video oder animiertes GIF exportieren, plus neuer Geschwindigkeitsregler bis Max.
+- Eigene Einstellungen mit Sprache, Erscheinungsbild, Render-Cache-Verwaltung sowie Speicherzustand & Diagnose.
+- ZIP-Sicherungen enthalten jetzt auch eigene Vorlagen zusammen mit deinen Zeichnungen.
+- Fünf neue Quallen-Ausmalseiten, vollständige Übersetzung in 5 Sprachen und Stabilitätsverbesserungen.

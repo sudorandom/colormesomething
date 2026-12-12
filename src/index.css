@@ -6480,6 +6480,109 @@ a.about-version-badge:hover {
   color: #86efac;
 }
 
+.settings-status-banner.warning {
+  background: rgba(245, 158, 11, 0.12);
+  color: #b45309;
+}
+
+:root[data-theme='dark'] .settings-status-banner.warning {
+  background: rgba(251, 191, 36, 0.14);
+  color: #fcd34d;
+}
+
+.settings-row-icon.healthy {
+  background: rgba(34, 197, 94, 0.12);
+  color: #15803d;
+}
+
+:root[data-theme='dark'] .settings-row-icon.healthy {
+  background: rgba(74, 222, 128, 0.14);
+  color: #86efac;
+}
+
+.settings-row-icon.warning {
+  background: rgba(245, 158, 11, 0.15);
+  color: #b45309;
+}
+
+:root[data-theme='dark'] .settings-row-icon.warning {
+  background: rgba(251, 191, 36, 0.16);
+  color: #fcd34d;
+}
+
+.settings-health-badge {
+  flex-shrink: 0;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 650;
+}
+
+.settings-health-badge.healthy {
+  background: rgba(34, 197, 94, 0.12);
+  color: #15803d;
+}
+
+:root[data-theme='dark'] .settings-health-badge.healthy {
+  background: rgba(74, 222, 128, 0.14);
+  color: #86efac;
+}
+
+.settings-health-badge.warning {
+  background: rgba(245, 158, 11, 0.16);
+  color: #b45309;
+}
+
+:root[data-theme='dark'] .settings-health-badge.warning {
+  background: rgba(251, 191, 36, 0.18);
+  color: #fcd34d;
+}
+
+.settings-corrupt-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 16px 12px;
+  border-top: 0.5px solid var(--border);
+  background: var(--control-fill);
+}
+
+.settings-corrupt-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 0.5px solid var(--border);
+}
+
+.settings-corrupt-info {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.settings-corrupt-name {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--ink);
+  word-break: break-all;
+}
+
+.settings-corrupt-meta {
+  font-size: 0.72rem;
+  color: var(--ink-subtle);
+}
+
+.settings-corrupt-remove {
+  flex-shrink: 0;
+  padding: 5px 9px;
+  font-size: 0.76rem;
+}
+
 /* Quietly hidden Advanced / Danger Zone disclosure */
 .settings-advanced-section {
   margin-top: 6px;

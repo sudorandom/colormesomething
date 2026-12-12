@@ -1,1 +1,1 @@
-Sprachunterstützung für Deutsch, Dänisch, Spanisch und Französisch, visuelle Anleitung, Sortierung in Mein Buch und schnelleres Laden.
+Neu in 1.0.2: Wiederholungen als Video oder animiertes GIF exportieren mit Geschwindigkeitsregler bis Max, eigene Einstellungen mit Render-Cache und Speicherdiagnose, eigene Vorlagen in ZIP-Sicherungen, 5 neue Quallen-Seiten, vollständige Übersetzung in 5 Sprachen und Fehlerbehebungen.

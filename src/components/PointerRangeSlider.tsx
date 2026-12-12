@@ -1,5 +1,6 @@
 import React, { useCallback, useRef, useState } from 'react';
 import { clamp } from '../lib/color';
+import { useI18n } from '../lib/i18n';
 import {
   computeRangeValueFromClientX,
   penInteraction,
@@ -69,6 +70,7 @@ export const PointerRangeSlider: React.FC<PointerRangeSliderProps> = ({
   onDragEnd,
   onChange,
 }) => {
+  const { t } = useI18n();
   const trackRef = useRef<HTMLDivElement>(null);
   const activePointerRef = useRef<{ id: number; type: string } | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -285,7 +287,7 @@ export const PointerRangeSlider: React.FC<PointerRangeSliderProps> = ({
       <div
         className={`pointer-slider-marks ${marksVariant === 'visual' ? 'is-visual' : 'is-text'}`}
         style={marksHeightPx ? { height: marksHeightPx } : undefined}
-        aria-label={`${ariaLabel} reference points`}
+        aria-label={t('canvas.sliderMarksAria', { label: ariaLabel })}
       >
         {marks!.map((mark) => {
           const markRatio = max > min ? clamp((mark.value - min) / (max - min), 0, 1) : 0;
@@ -316,7 +318,10 @@ export const PointerRangeSlider: React.FC<PointerRangeSliderProps> = ({
               }}
               disabled={disabled}
               tabIndex={disabled ? -1 : 0}
-              aria-label={`Set ${ariaLabel.toLowerCase()} to ${mark.label}`}
+              aria-label={t('canvas.sliderSetToAria', {
+                label: ariaLabel.toLocaleLowerCase(),
+                value: mark.label,
+              })}
               title={mark.label}
               onPointerDown={(e) => {
                 if (disabled) return;
