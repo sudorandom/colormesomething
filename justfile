@@ -61,3 +61,11 @@ build-ios: sync-mobile
 # Build Android debug APK (requires Android SDK + JDK 17+)
 build-android: sync-mobile
     cd android && ./gradlew assembleDebug
+
+# Bump store build number (pass an explicit number or --version X.Y.Z to override)
+bump-build *args:
+    node scripts/bump-build.mjs {{args}}
+
+# Trigger GitHub Actions store build for iOS TestFlight and Google Play Internal
+publish-stores:
+    gh workflow run publish-stores.yml -f ios_release=true -f android_internal=true
