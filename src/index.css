@@ -7314,8 +7314,8 @@ a.about-version-badge:hover {
   }
 }
 
-/* Extra-compact phones (<= 430px): keep top-bar tabs, info, mode, undo/redo, share, and menu on one clean row */
-@media (max-width: 430px) {
+/* Compact phones (<= 500px): keep top-bar tabs, info, mode, undo/redo, share, and menu on one clean row */
+@media (max-width: 500px) {
   .notes-nav {
     gap: 5px;
     padding: calc(10px + var(--safe-top)) calc(10px + var(--safe-right)) 6px

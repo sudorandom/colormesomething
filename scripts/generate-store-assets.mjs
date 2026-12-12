@@ -13,6 +13,15 @@ const PUBLIC_DIR = path.join(ROOT, 'public');
 const README_SCREENSHOTS_DIR = path.join(ROOT, 'docs', 'screenshots');
 
 const SKIP_CAPTURE = process.argv.includes('--skip-capture');
+const VIEWPORTS_ARG = process.argv.find((arg) => arg.startsWith('--viewports='));
+const SELECTED_VIEWPORTS = VIEWPORTS_ARG
+  ? new Set(
+      VIEWPORTS_ARG.slice('--viewports='.length)
+        .split(',')
+        .map((v) => v.trim().toLowerCase())
+        .filter(Boolean),
+    )
+  : null;
 const ALL_STORE_LOCALES = ['en', 'da', 'de', 'es', 'fr'];
 const LOCALES_ARG = process.argv.find((arg) => arg.startsWith('--locales='));
 const STORE_LOCALES = LOCALES_ARG
@@ -948,9 +957,17 @@ async function captureViewportSuite(cdp, baseUrl, profile) {
   await selectFillTool(cdp);
   await sleep(240);
 
-  // --- SCENE 3 (Full-bleed Coloring): Moved vertical right-edge dock + Mountain Waterfall with Watercolor & Glitter touches ---
+  // --- SCENE 3 (Full-bleed Coloring): Mountain Waterfall with Watercolor & Glitter touches ---
+  // On large screens (desktop/iPad), show the movable right-edge vertical dock;
+  // on small phone screens (<= 680px), keep the fixed bottom horizontal dock that users actually see.
   // Palette: 1=#38BDF8 (sky/waterfall), 2=#2563EB (deep water/peaks), 3=#2B9348 (pines), 4=#FFE14D (sun), 5=#8AC926 (meadow), 6=#94A3B8 (rocks)
-  await setDockAnchor(cdp, { rx: 1, ry: 0.5, edge: 'right', orientation: 'vertical' });
+  const canMoveDock = width > 680;
+  await setDockAnchor(
+    cdp,
+    canMoveDock
+      ? { rx: 1, ry: 0.5, edge: 'right', orientation: 'vertical' }
+      : { rx: 0.5, ry: 1, edge: 'bottom', orientation: 'horizontal' },
+  );
   await cdp.send('Page.navigate', { url: `${baseUrl}/sheet/nature-mountain-waterfall` });
   await waitForCanvasReady(cdp);
   await selectFillTool(cdp);
@@ -2595,38 +2612,22 @@ async function main() {
     await cdp.send('Runtime.enable');
 
     if (!SKIP_CAPTURE) {
-      console.log('1/3 Capturing live app screens across desktop, iPad, iPhone, and Android phone...');
-      await captureViewportSuite(cdp, baseUrl, {
-        name: 'desktop',
-        width: 1280,
-        height: 800,
-        dpr: 2,
-        mobile: false,
-      });
-      await captureViewportSuite(cdp, baseUrl, {
-        name: 'ipad',
-        width: 1366,
-        height: 1024,
-        dpr: 2,
-        mobile: true,
-      });
-      await captureViewportSuite(cdp, baseUrl, {
-        name: 'iphone',
-        width: 430,
-        height: 932,
-        dpr: 3,
-        mobile: true,
-      });
-      await captureViewportSuite(cdp, baseUrl, {
-        name: 'android-phone',
-        width: 432,
-        height: 768,
-        dpr: 2.5,
-        mobile: true,
-      });
+      const profiles = [
+        { name: 'desktop', width: 1280, height: 800, dpr: 2, mobile: false },
+        { name: 'ipad', width: 1366, height: 1024, dpr: 2, mobile: true },
+        { name: 'iphone', width: 430, height: 932, dpr: 3, mobile: true },
+        { name: 'android-phone', width: 432, height: 768, dpr: 2.5, mobile: true },
+      ].filter((p) => !SELECTED_VIEWPORTS || SELECTED_VIEWPORTS.has(p.name));
 
-      console.log('2/3 Capturing desktop README screenshots (docs/screenshots/)...');
-      await captureReadmeScreenshots(cdp, baseUrl);
+      console.log(`1/3 Capturing live app screens across: ${profiles.map((p) => p.name).join(', ')}...`);
+      for (const profile of profiles) {
+        await captureViewportSuite(cdp, baseUrl, profile);
+      }
+
+      if (!SELECTED_VIEWPORTS || SELECTED_VIEWPORTS.has('readme')) {
+        console.log('2/3 Capturing desktop README screenshots (docs/screenshots/)...');
+        await captureReadmeScreenshots(cdp, baseUrl);
+      }
     }
 
     console.log('3/3 Composing social OG images and store screenshots...');

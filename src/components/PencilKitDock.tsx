@@ -25,6 +25,7 @@ import {
   anchorFromDockRect,
   computeClampedDockRect,
   computeCrossOrientationPressure,
+  DEFAULT_DOCK_ANCHOR,
   detectDockEdgeForDrag,
   getSafeBounds,
   isPointerInOppositeAxisZone,
@@ -457,8 +458,10 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
     [clearLongPress],
   );
 
-  const effectiveEdge = liveDragPos?.edge ?? dockAnchor.edge;
-  const effectiveOrientation = liveDragPos?.orientation ?? dockAnchor.orientation;
+  const isCompactPhone = viewport.width <= 680;
+  const resolvedAnchor = isCompactPhone ? DEFAULT_DOCK_ANCHOR : dockAnchor;
+  const effectiveEdge = liveDragPos?.edge ?? resolvedAnchor.edge;
+  const effectiveOrientation = liveDragPos?.orientation ?? resolvedAnchor.orientation;
   const isVertical = effectiveOrientation === 'vertical';
 
   // Measure actual rendered dock dimensions so clamping is always exact
@@ -522,7 +525,7 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
   }, []);
 
   const clampedRestRect = computeClampedDockRect(
-    dockAnchor,
+    resolvedAnchor,
     measuredSize.width,
     measuredSize.height,
     viewport,
@@ -558,6 +561,7 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
 
   const startDockDrag = useCallback(
     (e: React.PointerEvent<HTMLElement>) => {
+      if (viewport.width <= 680) return;
       if (e.pointerType === 'mouse' && e.button !== 0) return;
       if (
         shouldIgnoreControlTouch({
@@ -619,7 +623,7 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
         // Ignore synthetic pointer capture errors
       }
     },
-    [dockAnchor, pencilOnly],
+    [dockAnchor, pencilOnly, viewport.width],
   );
 
   const moveDockDrag = useCallback((e: React.PointerEvent<HTMLElement>) => {
