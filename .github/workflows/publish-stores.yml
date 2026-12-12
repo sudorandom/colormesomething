@@ -6,7 +6,7 @@ on:
       ios_release:
         description: Build signed iOS/iPad IPA, upload to TestFlight, and sync App Store metadata
         type: boolean
-        default: false
+        default: true
       ios_metadata_only:
         description: Sync App Store Connect iOS metadata and screenshots only
         type: boolean
@@ -14,7 +14,7 @@ on:
       android_internal:
         description: Build signed Android AAB and upload to Google Play Internal Testing
         type: boolean
-        default: false
+        default: true
       android_metadata_only:
         description: Sync Google Play metadata and screenshots only
         type: boolean
