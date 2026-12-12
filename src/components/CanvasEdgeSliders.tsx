@@ -110,11 +110,20 @@ export const CanvasEdgeSliders: React.FC<CanvasEdgeSlidersProps> = ({
   const secondarySliderLabel = isSmudgeTool ? t('tools.intensity') : t('tools.opacity');
 
   const previewColor = spec.usesColor || isFillTool ? color : '#7B8494';
+  const hudVisualScale =
+    activeTool === StrokeTool.PENCIL
+      ? 0.78
+      : activeTool === StrokeTool.PEN
+        ? 0.82
+        : activeTool === StrokeTool.NEON
+          ? 0.55
+          : 1;
   const liveScreenDiameterPx = Math.max(
-    6,
+    3,
     Math.min(
       340,
       getStrokePreviewDiameterPx(clampedSize, Math.max(240, canvasWidth), activeTool, 0.65, 0) *
+        hudVisualScale *
         Math.max(0.25, canvasScale),
     ),
   );

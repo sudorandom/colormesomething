@@ -568,22 +568,27 @@ export class PenInteractionCoordinator {
 
 export const penInteraction = new PenInteractionCoordinator();
 
-export const PENCIL_PRESSURE_GAMMA = 0.72;
+export const PENCIL_PRESSURE_HALF_POINT = 0.22;
+export const PENCIL_TILT_DEADZONE_DEG = 42;
+export const PENCIL_TILT_SPAN_DEG = 30;
 
 /**
- * Applies a gentle ease-out gamma curve to raw Apple Pencil force so normal light-to-medium
- * drawing pressure (0.15..0.45 in WebKit) feels responsive like Apple Notes and Procreate
- * without requiring hard pressing into the glass.
+ * Maps raw Apple Pencil WebKit force (normalized against maximumPossibleForce, so normal
+ * comfortable writing sits around 0.20..0.30) onto the same 0.65 baseline used by touch/mouse,
+ * while preserving razor-fine feather strokes near 0 and full firm-press swell up to 1.0.
  */
 export function mapPenPressure(rawPressure: number): number {
-  if (!Number.isFinite(rawPressure) || rawPressure <= 0) return 0.55;
-  const clamped = clamp(rawPressure, 0.04, 1);
-  return clamp(Math.pow(clamped, PENCIL_PRESSURE_GAMMA), 0.08, 1);
+  if (!Number.isFinite(rawPressure) || rawPressure <= 0) return 0.65;
+  const clamped = clamp(rawPressure, 0.01, 1);
+  const mapped = ((1 + PENCIL_PRESSURE_HALF_POINT) * clamped) / (clamped + PENCIL_PRESSURE_HALF_POINT);
+  return clamp(mapped, 0.08, 1);
 }
 
 /**
  * Computes normalized stylus tilt magnitude in [0, 1] and barrel azimuth angle (radians in
  * canvas coordinates, compensating for viewport rotation) from WebKit tiltX / tiltY degrees.
+ * Normal writing angles (up to ~42 deg off vertical) stay at tilt = 0 so tip width matches
+ * touch/mouse; deliberately laying the pencil flatter (42..72 deg) ramps into side-shading.
  */
 export function computePenTiltAndAzimuth(
   tiltX: number,
@@ -593,7 +598,7 @@ export function computePenTiltAndAzimuth(
   const tx = Number.isFinite(tiltX) ? tiltX : 0;
   const ty = Number.isFinite(tiltY) ? tiltY : 0;
   const tiltMag = Math.hypot(tx, ty);
-  const tilt = clamp((tiltMag - 12) / 50, 0, 1);
+  const tilt = clamp((tiltMag - PENCIL_TILT_DEADZONE_DEG) / PENCIL_TILT_SPAN_DEG, 0, 1);
   if (tiltMag < 8) {
     return { tilt, azimuthRad: null };
   }

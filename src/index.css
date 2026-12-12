@@ -755,9 +755,19 @@ button:disabled {
   top: 0;
   left: 0;
   border-radius: 50%;
-  border: 1.25px solid rgba(28, 28, 30, 0.88);
-  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.92);
-  box-sizing: content-box;
+  border: 1px solid rgba(28, 28, 30, 0.78);
+  box-shadow: 0 0 0 0.75px rgba(255, 255, 255, 0.88);
+  box-sizing: border-box;
+}
+
+.brush-cursor[data-pointer='pen'] .brush-cursor-ring {
+  background-color: transparent !important;
+  border-color: rgba(28, 28, 30, 0.56);
+  box-shadow: 0 0 0 0.75px rgba(255, 255, 255, 0.72);
+}
+
+.brush-cursor[data-pointer='pen'] .brush-cursor-dot {
+  display: none;
 }
 
 .brush-cursor-ring.eraser {

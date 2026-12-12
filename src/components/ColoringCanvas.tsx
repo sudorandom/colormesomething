@@ -3230,7 +3230,11 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         if (!el || !stage) return;
 
         const native = e.nativeEvent;
-        if (!showBrushCursor || native.pointerType === 'touch') {
+        if (
+          !showBrushCursor ||
+          native.pointerType === 'touch' ||
+          (native.pointerType === 'pen' && (Boolean(activeStrokeRef.current) || native.buttons > 0))
+        ) {
           hideBrushCursor();
           return;
         }
@@ -3249,6 +3253,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         const x = native.clientX - rect.left;
         const y = native.clientY - rect.top;
         brushCursorPosRef.current = { x, y };
+        el.dataset.pointer = native.pointerType;
         el.style.transform = `translate3d(${x}px, ${y}px, 0)`;
         if (freehandTool === StrokeTool.PEN) {
           const hasBarrelTwist =
@@ -3338,7 +3343,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
 
       refreshStageRect();
       const native = e.nativeEvent;
-      if (native.pointerType === 'touch') {
+      if (native.pointerType === 'touch' || native.pointerType === 'pen') {
         hideBrushCursor();
       } else {
         updateBrushCursor(e);
@@ -4412,7 +4417,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         }
         loupeRef.current = null;
         setLoupe(null);
-        if (native.pointerType !== 'touch') {
+        if (native.pointerType === 'mouse') {
           const rect = stageRectRef.current ?? refreshStageRect();
           if (rect) {
             brushCursorPosRef.current = {
@@ -4421,6 +4426,8 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
             };
             brushCursorVisibleRef.current = !cancelled;
           }
+        } else {
+          hideBrushCursor();
         }
         return;
       }
@@ -4535,6 +4542,9 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           paintOverLines: active.paintOverLines,
         });
         onCommitOperation(op);
+      }
+      if (native.pointerType === 'pen' || native.pointerType === 'touch') {
+        hideBrushCursor();
       }
     };
 

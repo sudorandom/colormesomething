@@ -4727,19 +4727,23 @@ describe('Compact stroke compression, delta packing, and legacy PNG compatibilit
   });
 
   it('maps Apple Pencil pressure, tilt azimuth, Squeeze hover anchoring, and QuickShape straight-line snap', () => {
-    // 1. Ease-out pressure curve lifts comfortable light-to-medium force while keeping endpoints bounded
-    expect(mapPenPressure(0)).toBe(0.55);
-    expect(mapPenPressure(0.25)).toBeGreaterThan(0.32);
-    expect(mapPenPressure(0.4)).toBeGreaterThan(0.48);
+    // 1. Pressure curve matches touch's 0.65 baseline at normal writing force (~0.25) while keeping feather-light taper
+    expect(mapPenPressure(0)).toBe(0.65);
+    expect(mapPenPressure(0.02)).toBeLessThan(0.14);
+    expect(mapPenPressure(0.25)).toBeCloseTo(0.65, 1);
+    expect(mapPenPressure(0.5)).toBeGreaterThan(0.8);
     expect(mapPenPressure(1)).toBe(1);
-    expect(mapPenPressure(0.05)).toBeLessThan(0.16);
 
-    // 2. Tilt magnitude and azimuth compensate for viewport rotation
+    // 2. Normal writing posture (<= 42 deg) stays tilt = 0 so tip width matches touch; flat shading ramps smoothly
     const upright = computePenTiltAndAzimuth(2, 3, 0);
     expect(upright.tilt).toBe(0);
     expect(upright.azimuthRad).toBeNull();
 
-    const tiltedRight = computePenTiltAndAzimuth(40, 0, Math.PI / 2);
+    const normalWriting = computePenTiltAndAzimuth(28, 28, 0);
+    expect(normalWriting.tilt).toBe(0);
+    expect(normalWriting.azimuthRad).not.toBeNull();
+
+    const tiltedRight = computePenTiltAndAzimuth(60, 0, Math.PI / 2);
     expect(tiltedRight.tilt).toBeGreaterThan(0.5);
     expect(tiltedRight.azimuthRad).toBeCloseTo(-Math.PI / 2, 4);
 

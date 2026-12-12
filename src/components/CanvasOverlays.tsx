@@ -314,21 +314,37 @@ export function CanvasToolCursor({
   viewScale: number;
   viewRotation: number;
 }) {
+  const cursorVisualScale =
+    freehandTool === StrokeTool.PENCIL
+      ? 0.78
+      : freehandTool === StrokeTool.PEN
+        ? 0.82
+        : freehandTool === StrokeTool.NEON
+          ? 0.55
+          : 1;
   const brushCanvasDiameterPx =
-    lineArtWidth > 0 ? getStrokePreviewDiameterPx(brushSize, lineArtWidth, freehandTool) : 0;
+    lineArtWidth > 0
+      ? getStrokePreviewDiameterPx(brushSize, lineArtWidth, freehandTool) * cursorVisualScale
+      : 0;
   const brushScreenDiameterPx = brushCanvasDiameterPx * viewScale;
   const isInkNibCursor = freehandTool === StrokeTool.PEN;
   const isEraserCursor = freehandTool === StrokeTool.ERASER;
-  const cursorWidthPx = Math.max(2, brushScreenDiameterPx);
+  const isPrecisionTip =
+    freehandTool === StrokeTool.PENCIL ||
+    freehandTool === StrokeTool.PEN ||
+    freehandTool === StrokeTool.BRUSH_PEN ||
+    freehandTool === StrokeTool.MONOLINE;
+  const cursorWidthPx = Math.max(3, brushScreenDiameterPx);
   const inkCanvasRx = Math.max(0.9, brushCanvasDiameterPx / 2);
   const inkCanvasRy = Math.max(0.55, inkCanvasRx * INK_NIB_ASPECT);
   const inkCursorRx = Math.max(1.2, inkCanvasRx * viewScale);
   const inkCursorRy = Math.max(0.7, inkCanvasRy * viewScale);
   const inkBaseDeg = ((INK_NIB_ANGLE + viewRotation) * 180) / Math.PI;
   const cursorFillColor = (() => {
-    if (isEraserCursor) return 'rgba(255, 255, 255, 0.35)';
+    if (isPrecisionTip) return 'transparent';
+    if (isEraserCursor) return 'rgba(255, 255, 255, 0.28)';
     const rgb = hexToRgb(color);
-    return `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, ${Math.max(0.08, Math.min(0.24, opacity * 0.2))})`;
+    return `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, ${Math.max(0.05, Math.min(0.14, opacity * 0.12))})`;
   })();
 
   return (
@@ -402,23 +418,23 @@ export function CanvasToolCursor({
             <ellipse
               cx={0}
               cy={0}
-              rx={inkCursorRx + 0.6}
-              ry={inkCursorRy + 0.6}
-              fill={cursorFillColor}
-              stroke="rgba(255, 255, 255, 0.92)"
-              strokeWidth={2.4}
+              rx={inkCursorRx}
+              ry={inkCursorRy}
+              fill="none"
+              stroke="rgba(255, 255, 255, 0.88)"
+              strokeWidth={1.8}
             />
             <ellipse
               cx={0}
               cy={0}
-              rx={inkCursorRx + 0.6}
-              ry={inkCursorRy + 0.6}
+              rx={inkCursorRx}
+              ry={inkCursorRy}
               fill="none"
-              stroke="rgba(28, 28, 30, 0.88)"
-              strokeWidth={1.2}
+              stroke="rgba(28, 28, 30, 0.8)"
+              strokeWidth={0.95}
             />
           </svg>
-          {brushScreenDiameterPx >= 18 && <div className="brush-cursor-dot" />}
+          {brushScreenDiameterPx >= 28 && <div className="brush-cursor-dot" />}
         </>
       ) : (
         <>
@@ -431,7 +447,7 @@ export function CanvasToolCursor({
               transform: 'translate(-50%, -50%)',
             }}
           />
-          {brushScreenDiameterPx >= 18 && <div className="brush-cursor-dot" />}
+          {brushScreenDiameterPx >= 28 && <div className="brush-cursor-dot" />}
         </>
       )}
     </div>

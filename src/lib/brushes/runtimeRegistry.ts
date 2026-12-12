@@ -244,7 +244,7 @@ export const BRUSH_RUNTIME_SPECS: Record<ConcreteStrokeTool, BrushRuntimeSpec> =
     soundProfile: 'pen',
     getCompositeOperation: sourceOverOp,
     getPreviewDiameterPx: (size, canvasWidth, pressure = 0.65) =>
-      Math.max(2.5, Math.max(2, sanitizeSize(size) * canvasWidth) * (0.1 + Math.pow(pressure, 1.35) * 1.18)),
+      Math.max(2, Math.max(2, sanitizeSize(size) * canvasWidth) * (0.1 + Math.pow(pressure, 1.32) * 0.96) * 0.72),
     createStrokeState: (seed, _color, rgb) => createBaseStrokeState(seed, rgb),
     renderSegment: renderBrushPenSegment,
     disposeStrokeState: disposeBaseStrokeState,
