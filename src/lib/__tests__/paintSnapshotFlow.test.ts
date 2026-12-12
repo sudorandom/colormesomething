@@ -2580,4 +2580,57 @@ describe('Base paint snapshot (cursor - 50) hydration, tail replay, undo, and pe
     expect(canvasSource).toContain('replayFilmstripJobRef');
     expect(canvasSource).toContain('filmstripProgress={replayFilmstripProgress}');
   });
+
+  it('never invokes onProgress synchronously before renderUpToAsync or renderReplayFilmstripAsync returns handle (no TDZ ReferenceError)', async () => {
+    const lineArt = makeLineArt();
+    const engine = makeEngine(lineArt);
+    // Include paintOverLines so renderUpToAsync takes the main-thread runTimeSlicedFallback path
+    const ops: DrawingOperation[] = [];
+    for (let i = 0; i < 120; i++) {
+      ops.push(
+        createStrokeOp({
+          tool: StrokeTool.MARKER,
+          color: '#E63946',
+          size: 0.04,
+          opacity: 1,
+          seed: i + 1,
+          paintOverLines: i % 2 === 0,
+          points: [
+            { x: 0.1, y: 0.1 + (i % 10) * 0.07, pressure: 0.8, tilt: 0, dtMs: 0, twist: 0 },
+            { x: 0.8, y: 0.1 + (i % 10) * 0.07, pressure: 0.8, tilt: 0, dtMs: 12, twist: 0 },
+          ],
+        }),
+      );
+    }
+
+    const renderSeenHandles: boolean[] = [];
+    const renderHandle = engine.renderUpToAsync(ops, ops.length, {
+      forceFull: true,
+      onProgress: () => {
+        // Before the fix, reading `renderHandle` here threw ReferenceError (TDZ)
+        renderSeenHandles.push(Boolean(renderHandle && renderHandle.isAsync));
+      },
+    });
+    expect(await renderHandle.promise).toBe(true);
+    expect(renderSeenHandles.length).toBeGreaterThan(0);
+    expect(renderSeenHandles.every(Boolean)).toBe(true);
+
+    const filmstripSeenHandles: boolean[] = [];
+    const filmstripHandle = renderReplayFilmstripAsync(lineArt, ops, ops.length, {
+      maxFrames: 8,
+      maxKeyframes: 6,
+      thumbDim: 16,
+      targetEngine: engine,
+      onProgress: () => {
+        // Reading `filmstripHandle` here must never throw TDZ ReferenceError
+        filmstripSeenHandles.push(Boolean(filmstripHandle && filmstripHandle.isAsync));
+      },
+    });
+    const frames = await filmstripHandle.promise;
+    expect(frames).not.toBeNull();
+    expect(filmstripSeenHandles.length).toBeGreaterThan(0);
+    expect(filmstripSeenHandles.every(Boolean)).toBe(true);
+
+    engine.dispose();
+  });
 });

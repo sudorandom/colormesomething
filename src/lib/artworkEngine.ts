@@ -1710,8 +1710,16 @@ export class ArtworkEngine {
           }
         };
 
-        options?.onProgress?.(startIdx, target);
-        timer = setTimeout(step, 0);
+        // Defer initial progress callback past handle creation so callers referencing `handle`
+        // inside `onProgress` never hit a temporal dead zone (TDZ) ReferenceError.
+        timer = setTimeout(() => {
+          if (cancelled) {
+            resolve(false);
+            return;
+          }
+          options?.onProgress?.(startIdx, target);
+          step();
+        }, 0);
       });
 
     // Clear stale canvas immediately only when loading a new artwork so old artwork never lingers.
@@ -2463,8 +2471,16 @@ export function renderReplayFilmstripAsync(
         }
       };
 
-      options?.onProgress?.(0, clampedTotal);
-      timer = setTimeout(step, 0);
+      // Defer initial progress callback past handle creation to avoid caller TDZ ReferenceError.
+      timer = setTimeout(() => {
+        if (cancelled) {
+          cleanup();
+          resolve(null);
+          return;
+        }
+        options?.onProgress?.(0, clampedTotal);
+        step();
+      }, 0);
     });
 
   let workerThumbCanvas: HTMLCanvasElement | null = null;

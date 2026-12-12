@@ -194,6 +194,7 @@ import {
   saveArtwork,
   saveArtworkPngFile,
   saveArtworkThumbnail,
+  sortSavedArtworks,
   stampArtworkRead,
   stampArtworkWrite,
   touchArtworkRead,
@@ -918,11 +919,14 @@ export function App() {
   );
 
   const applyRestoredSavedArtwork = useCallback(
-    (target: SavedArtwork) => {
-      const latest = stampArtworkRead(target);
-      void touchArtworkRead(latest).catch(() => {
-        // Ignore private browsing quota errors gracefully
-      });
+    (target: SavedArtwork, options?: { markOpened?: boolean }) => {
+      const shouldMarkOpened = options?.markOpened ?? true;
+      const latest = shouldMarkOpened ? stampArtworkRead(target) : target;
+      if (shouldMarkOpened) {
+        void touchArtworkRead(latest).catch(() => {
+          // Ignore private browsing quota errors gracefully
+        });
+      }
       backfillSingleArtworkInBackground(latest);
       const resolvedPalette =
         latest.paletteColors.length > 0
@@ -1273,8 +1277,9 @@ export function App() {
       }
 
       if (items.length > 0) {
-        applyRestoredSavedArtwork(items[0].artwork);
-        restoreRouteIfNotOverlay({ view: 'drawing', artworkId: items[0].artwork.id });
+        const fallback = sortSavedArtworks(items, 'opened')[0]?.artwork ?? items[0].artwork;
+        applyRestoredSavedArtwork(fallback, { markOpened: !galleryOpenRef.current });
+        restoreRouteIfNotOverlay({ view: 'drawing', artworkId: fallback.id });
       } else {
         restoreRouteIfNotOverlay({ view: 'sheet', sheetId: DEFAULT_SHEET.id, traceMode: false });
       }
@@ -2919,8 +2924,11 @@ export function App() {
       const remaining = await refreshSavedList();
       if (id === artwork.id) {
         if (remaining.length > 0) {
-          const fallback = remaining[0].artwork;
-          applyRestoredSavedArtwork(fallback);
+          const fallbackSort =
+            galleryViewRef.current.savedSort === 'modified' ? 'modified' : 'opened';
+          const fallback =
+            sortSavedArtworks(remaining, fallbackSort)[0]?.artwork ?? remaining[0].artwork;
+          applyRestoredSavedArtwork(fallback, { markOpened: !galleryOpenRef.current });
           if (!galleryOpenRef.current) {
             pushAppRoute({ view: 'drawing', artworkId: fallback.id }, 'replace');
           }

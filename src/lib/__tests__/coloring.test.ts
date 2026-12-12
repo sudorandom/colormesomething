@@ -9455,7 +9455,7 @@ describe('QuickShape recognition and live adjustment', () => {
     }
   });
 
-  it('sorts My Book drawings by Last Opened (default) or Last Modified', () => {
+  it('sorts My Book drawings by Last Opened (default) or Last Modified', async () => {
     clearArtworkOpenedRecordsForTests();
     try {
       const olderModified = create(SavedArtworkSchema, {
@@ -9516,6 +9516,17 @@ describe('QuickShape recognition and live adjustment', () => {
         'art-newer-mod',
         'art-older-mod',
       ]);
+
+      // Deleting the #1 item under Last Opened shifts the #2 item into #1 (not the most recently modified item)
+      recordArtworkOpened('art-older-mod', 10_000);
+      const afterDeletingFirst = items.filter((i) => i.artwork.id !== 'art-older-mod');
+      expect(sortSavedArtworks(afterDeletingFirst, 'opened')[0]?.artwork.id).toBe('art-meta-read');
+      expect(sortSavedArtworks(afterDeletingFirst, 'modified')[0]?.artwork.id).toBe('art-newer-mod');
+      const fs = await import('node:fs');
+      const path = await import('node:path');
+      const appSource = fs.readFileSync(path.resolve(__dirname, '../../App.tsx'), 'utf8');
+      expect(appSource).toContain('sortSavedArtworks(remaining, fallbackSort)');
+      expect(appSource).toContain('applyRestoredSavedArtwork(fallback, { markOpened: !galleryOpenRef.current })');
 
       // Mixed shuffles saved artworks deterministically per seed and changes order on a new seed
       const manySaved = Array.from({ length: 12 }, (_, idx) => ({

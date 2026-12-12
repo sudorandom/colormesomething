@@ -748,12 +748,13 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         });
         const total = Math.max(0, Math.min(cursor, operations.length));
         const label = options?.label ?? 'Rendering artwork...';
-        const handle = engine.renderUpToAsync(operations, cursor, {
+        let handle: AsyncRenderHandle<boolean> | null = null;
+        handle = engine.renderUpToAsync(operations, cursor, {
           forceFull: options?.forceFull,
           captureCheckpoints: options?.captureCheckpoints,
           maskKey: sheetCacheKey,
           onProgress: (completed, jobTotal) => {
-            if (renderJobRef.current !== handle) return;
+            if (!handle || renderJobRef.current !== handle) return;
             setRenderProgress((prev) => ({
               ...prev,
               completed,
@@ -1807,7 +1808,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         targetEngine: engine,
         onFrame: applyStreamedFrame,
         onProgress: (completed, jobTotal) => {
-          if (replayFilmstripJobRef.current !== handle) return;
+          if (!activeHandle || replayFilmstripJobRef.current !== activeHandle) return;
           setReplayFilmstripProgress({ completed, total: jobTotal });
         },
       });
