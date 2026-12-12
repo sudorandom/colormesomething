@@ -21,6 +21,116 @@
     "adapted": false
   },
   {
+    "id": "animals-bold-happy-jellyfish",
+    "title": "Happy Little Jellyfish",
+    "category": "animals",
+    "difficulty": "easy",
+    "suggestedColors": [
+      "#EC4899",
+      "#38BDF8",
+      "#A855F7",
+      "#FACC15",
+      "#2DD4BF",
+      "#22C55E"
+    ],
+    "svgUrl": "/sheets/animals-bold-happy-jellyfish.svg",
+    "addedAt": "2026-12-12",
+    "sourceName": "colormesomething.com Original",
+    "author": "Color Me Something",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/animals-bold-happy-jellyfish.svg",
+    "adapted": false
+  },
+  {
+    "id": "animals-cozy-jellyfish-lanterns",
+    "title": "Cozy Jellyfish Lantern Cove",
+    "category": "animals",
+    "difficulty": "medium",
+    "suggestedColors": [
+      "#F472B6",
+      "#60A5FA",
+      "#C084FC",
+      "#FBBF24",
+      "#34D399",
+      "#FB923C"
+    ],
+    "svgUrl": "/sheets/animals-cozy-jellyfish-lanterns.svg",
+    "addedAt": "2026-12-12",
+    "sourceName": "colormesomething.com Original",
+    "author": "Color Me Something",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/animals-cozy-jellyfish-lanterns.svg",
+    "adapted": false
+  },
+  {
+    "id": "animals-storybook-jellyfish-ballet",
+    "title": "Storybook Jellyfish Ballet",
+    "category": "animals",
+    "difficulty": "medium",
+    "suggestedColors": [
+      "#818CF8",
+      "#F472B6",
+      "#38BDF8",
+      "#FDE047",
+      "#2DD4BF",
+      "#A855F7"
+    ],
+    "svgUrl": "/sheets/animals-storybook-jellyfish-ballet.svg",
+    "addedAt": "2026-12-12",
+    "sourceName": "colormesomething.com Original",
+    "author": "Color Me Something",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/animals-storybook-jellyfish-ballet.svg",
+    "adapted": false
+  },
+  {
+    "id": "animals-stained-glass-jellyfish",
+    "title": "Stained Glass Jellyfish",
+    "category": "animals",
+    "difficulty": "detailed",
+    "suggestedColors": [
+      "#2563EB",
+      "#EC4899",
+      "#06B6D4",
+      "#9333EA",
+      "#F59E0B",
+      "#10B981"
+    ],
+    "svgUrl": "/sheets/animals-stained-glass-jellyfish.svg",
+    "addedAt": "2026-12-12",
+    "sourceName": "colormesomething.com Original",
+    "author": "Color Me Something",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/animals-stained-glass-jellyfish.svg",
+    "adapted": false
+  },
+  {
+    "id": "animals-fineline-reef-jellyfish",
+    "title": "Botanical Reef Jellyfish",
+    "category": "animals",
+    "difficulty": "detailed",
+    "suggestedColors": [
+      "#0EA5E9",
+      "#EC4899",
+      "#8B5CF6",
+      "#14B8A6",
+      "#F97316",
+      "#FACC15"
+    ],
+    "svgUrl": "/sheets/animals-fineline-reef-jellyfish.svg",
+    "addedAt": "2026-12-12",
+    "sourceName": "colormesomething.com Original",
+    "author": "Color Me Something",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://colormesomething.com/sheets/animals-fineline-reef-jellyfish.svg",
+    "adapted": false
+  },
+  {
     "id": "everyday-storybook-library-ladder",
     "title": "Tall Bookshop Ladder",
     "category": "everyday",

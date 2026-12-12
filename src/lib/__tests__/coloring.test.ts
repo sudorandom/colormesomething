@@ -9620,12 +9620,14 @@ describe('QuickShape recognition and live adjustment', () => {
         onSaveAsTemplate: () => {},
         onTogglePencilOnly: () => {},
         onToggleSound: () => {},
+        onOpenSettings: () => {},
         onOpenAbout: () => {},
         onOpenGuide: () => {},
         onClearPage: () => {},
         onDeletePage: () => {},
       }),
     );
+    expect(menuHtml).toContain('>Settings<');
     expect(menuHtml).toContain('>Guide<');
     expect(menuHtml).toContain('>About<');
     expect(menuHtml).not.toContain('>Credits<');

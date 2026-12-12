@@ -31,7 +31,11 @@ import {
   CanvasToolCursor,
   CanvasZoomPill,
 } from './CanvasOverlays';
-import { ReplayTimeline, type ReplayExportProgressState } from './ReplayTimeline';
+import {
+  ReplayTimeline,
+  type ReplayExportProgressState,
+  type ReplaySpeed,
+} from './ReplayTimeline';
 import { downloadBlob, slugifyExportFilename } from '../lib/artworkExport';
 import { translate } from '../lib/i18n';
 import { shareFileIfSupported, type PopoverAnchor } from '../lib/nativeBridge';
@@ -444,11 +448,12 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       playing: boolean;
       step: number;
       total: number;
-      speed: 1 | 2 | 4;
+      speed: ReplaySpeed;
     }>({ active: false, playing: false, step: 0, total: 0, speed: 1 });
     const [replayFrames, setReplayFrames] = useState<ReplayFilmstripFrame[]>([]);
     const replayTimerRef = useRef<number | null>(null);
-    const replaySpeedRef = useRef<1 | 2 | 4>(1);
+    const replayFrameRafRef = useRef<number | null>(null);
+    const replaySpeedRef = useRef<ReplaySpeed>(1);
     const replayStepRef = useRef(0);
     const replayTotalRef = useRef(0);
     const replayActiveRef = useRef(false);
@@ -1236,6 +1241,10 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         window.clearTimeout(replayTimerRef.current);
         replayTimerRef.current = null;
       }
+      if (replayFrameRafRef.current !== null) {
+        window.cancelAnimationFrame(replayFrameRafRef.current);
+        replayFrameRafRef.current = null;
+      }
       if (replayStepJobRef.current) {
         const job = replayStepJobRef.current;
         replayStepJobRef.current = null;
@@ -1329,16 +1338,14 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         return;
       }
 
-      const nextStep = idx + 1;
-      const baseDelay = op.action.case === 'fill' ? 280 : 180;
-      const targetDelay = Math.max(35, Math.round(baseDelay / replaySpeedRef.current));
+      const speed = replaySpeedRef.current;
       const token = replayPlayTokenRef.current;
       const stepStart = performance.now();
 
-      const finishStep = () => {
+      const commitStep = (completedStep: number, targetDelayMs: number | null) => {
         if (token !== replayPlayTokenRef.current || !replayActiveRef.current) return;
-        replayStepRef.current = nextStep;
-        const stillPlaying = nextStep < total && replayPlayingRef.current;
+        replayStepRef.current = completedStep;
+        const stillPlaying = completedStep < total && replayPlayingRef.current;
         if (!stillPlaying) {
           replayPlayingRef.current = false;
         }
@@ -1346,23 +1353,82 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           ...prev,
           active: true,
           playing: stillPlaying,
-          step: nextStep,
+          step: completedStep,
           total,
           speed: replaySpeedRef.current,
         }));
 
         if (stillPlaying) {
-          const elapsed = performance.now() - stepStart;
-          const nextDelay = Math.max(16, Math.round(targetDelay - elapsed));
-          replayTimerRef.current = window.setTimeout(scheduleReplayStep, nextDelay);
+          if (targetDelayMs === null) {
+            replayFrameRafRef.current = window.requestAnimationFrame(scheduleReplayStep);
+          } else {
+            const elapsed = performance.now() - stepStart;
+            const nextDelay = Math.max(0, Math.round(targetDelayMs - elapsed));
+            if (nextDelay <= 4) {
+              replayFrameRafRef.current = window.requestAnimationFrame(scheduleReplayStep);
+            } else {
+              replayTimerRef.current = window.setTimeout(scheduleReplayStep, nextDelay);
+            }
+          }
         }
       };
+
+      // MAX (∞) speed: batch as many fast ops as fit within a single frame budget so even
+      // 1,000–10,000-op drawings zip smoothly at full hardware speed while keeping UI responsive.
+      if (speed === 'max') {
+        const MAX_SPEED_FRAME_BUDGET_MS = 12;
+        let currentStep = idx;
+        while (currentStep < total) {
+          const curOp = artwork.operations[currentStep];
+          if (!curOp) break;
+          const stepAfter = currentStep + 1;
+          if (engine.hasReplayKeyframe(stepAfter)) {
+            engine.renderUpTo(artwork.operations, stepAfter, false);
+            currentStep = stepAfter;
+          } else if (
+            engine.renderedCount !== currentStep ||
+            shouldUseAsyncRender(artwork.operations, currentStep, stepAfter)
+          ) {
+            // If we already rendered steps this frame, paint them first and run the async step next frame.
+            if (currentStep > idx) break;
+            const handle = engine.renderUpToAsync(artwork.operations, stepAfter, {
+              forceFull: false,
+              maskKey: sheetCacheKey,
+            });
+            if (!handle.isAsync) {
+              currentStep = stepAfter;
+              break;
+            }
+            replayStepJobRef.current = handle;
+            void handle.promise.then((completed) => {
+              if (replayStepJobRef.current === handle) {
+                replayStepJobRef.current = null;
+              }
+              if (!completed || token !== replayPlayTokenRef.current) return;
+              commitStep(stepAfter, null);
+            });
+            return;
+          } else {
+            engine.applyReplayStep(curOp);
+            currentStep = stepAfter;
+          }
+          if (performance.now() - stepStart >= MAX_SPEED_FRAME_BUDGET_MS) {
+            break;
+          }
+        }
+        commitStep(currentStep, null);
+        return;
+      }
+
+      const nextStep = idx + 1;
+      const baseDelay = op.action.case === 'fill' ? 280 : 180;
+      const targetDelay = Math.max(16, Math.round(baseDelay / speed));
 
       // If the filmstrip pass already captured a full-res keyframe for this exact step (e.g. every
       // step of mega-300k-pts), blit it in <1ms instead of re-rendering the stroke.
       if (engine.hasReplayKeyframe(nextStep)) {
         engine.renderUpTo(artwork.operations, nextStep, false);
-        finishStep();
+        commitStep(nextStep, targetDelay);
         return;
       }
 
@@ -1374,7 +1440,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           maskKey: sheetCacheKey,
         });
         if (!handle.isAsync) {
-          finishStep();
+          commitStep(nextStep, targetDelay);
           return;
         }
         replayStepJobRef.current = handle;
@@ -1383,13 +1449,13 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
             replayStepJobRef.current = null;
           }
           if (!completed || token !== replayPlayTokenRef.current) return;
-          finishStep();
+          commitStep(nextStep, targetDelay);
         });
         return;
       }
 
       engine.applyReplayStep(op);
-      finishStep();
+      commitStep(nextStep, targetDelay);
     }, [artwork.operations, clearReplayTimer, sheetCacheKey]);
 
     const dispatchReplaySeek = useCallback(
@@ -1540,12 +1606,24 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       }
     }, [cancelPendingRender, clearReplaySeekQueue, clearReplayTimer, scheduleReplayStep]);
 
-    const cycleReplaySpeed = useCallback(() => {
-      const next: 1 | 2 | 4 =
-        replaySpeedRef.current === 1 ? 2 : replaySpeedRef.current === 2 ? 4 : 1;
-      replaySpeedRef.current = next;
-      setReplayProgress((prev) => ({ ...prev, speed: next }));
-    }, []);
+    const setReplaySpeed = useCallback(
+      (next: ReplaySpeed) => {
+        replaySpeedRef.current = next;
+        setReplayProgress((prev) => ({ ...prev, speed: next }));
+        // If playback is currently waiting on a slower timer, immediately reschedule so
+        // sliding up to 5x / 10x / MAX accelerates without waiting out the old interval.
+        if (
+          replayActiveRef.current &&
+          replayPlayingRef.current &&
+          !replayStepJobRef.current &&
+          (replayTimerRef.current !== null || replayFrameRafRef.current !== null)
+        ) {
+          clearReplayTimer(false);
+          replayFrameRafRef.current = window.requestAnimationFrame(scheduleReplayStep);
+        }
+      },
+      [clearReplayTimer, scheduleReplayStep],
+    );
 
     const handleRestoreReplayStep = useCallback(
       (targetStep: number) => {
@@ -4067,7 +4145,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
             exportProgress={replayExportProgress}
             onSeek={seekReplay}
             onTogglePlay={toggleReplayPlayback}
-            onCycleSpeed={cycleReplaySpeed}
+            onChangeSpeed={setReplaySpeed}
             onRestoreStep={handleRestoreReplayStep}
             onExport={handleExportReplay}
             onCancelExport={cancelReplayExport}

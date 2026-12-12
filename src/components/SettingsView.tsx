@@ -1,0 +1,789 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  Archive,
+  BookOpen,
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  Database,
+  FolderHeart,
+  FolderOpen,
+  Globe,
+  HardDrive,
+  Layers,
+  Monitor,
+  Moon,
+  PenTool,
+  ShieldAlert,
+  Sparkles,
+  Sun,
+  Trash2,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
+import { COLORING_SHEETS } from '../types/sheets';
+import { reportAppError } from '../lib/errorReporter';
+import { formatLocalizedNumber, LOCALE_META, useI18n, type LanguagePreference } from '../lib/i18n';
+import { clearLineArtMemoryCache } from '../lib/lineArt';
+import type { NativeStorageLocation, PopoverAnchor } from '../lib/nativeBridge';
+import {
+  clearRenderCache,
+  inspectRenderCacheStats,
+  type RenderCacheStats,
+} from '../lib/renderCache';
+import type { ThemePreference } from '../lib/theme';
+
+export interface SettingsViewProps {
+  savedCount: number;
+  customTemplateCount: number;
+  customCategoryCount: number;
+  themePreference: ThemePreference;
+  soundEnabled: boolean;
+  pencilOnly: boolean;
+  storageLocation?: NativeStorageLocation | null;
+  onChangeTheme: (pref: ThemePreference) => void;
+  onToggleSound: () => void;
+  onTogglePencilOnly: () => void;
+  onExportArchive: (anchor?: PopoverAnchor) => Promise<void> | void;
+  onAfterClearCache?: () => void;
+  onEraseEverything: () => Promise<void>;
+  onClose: () => void;
+}
+
+function formatByteSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 KB';
+  if (bytes < 1024) return `${bytes} B`;
+  const kb = bytes / 1024;
+  if (kb < 1024) return `${kb < 10 ? kb.toFixed(1) : Math.round(kb)} KB`;
+  const mb = kb / 1024;
+  return `${mb < 10 ? mb.toFixed(2) : mb.toFixed(1)} MB`;
+}
+
+export const SettingsView: React.FC<SettingsViewProps> = ({
+  savedCount,
+  customTemplateCount,
+  customCategoryCount,
+  themePreference,
+  soundEnabled,
+  pencilOnly,
+  storageLocation,
+  onChangeTheme,
+  onToggleSound,
+  onTogglePencilOnly,
+  onExportArchive,
+  onAfterClearCache,
+  onEraseEverything,
+  onClose,
+}) => {
+  const { t, tPlural, locale, preference, setPreference, systemLocale } = useI18n();
+  const bodyRef = useRef<HTMLDivElement>(null);
+
+  const [cacheStats, setCacheStats] = useState<RenderCacheStats | null>(null);
+  const [cacheLoading, setCacheLoading] = useState(true);
+  const [clearingCache, setClearingCache] = useState(false);
+  const [cacheClearedMessage, setCacheClearedMessage] = useState<string | null>(null);
+  const [exportingBackup, setExportingBackup] = useState(false);
+
+  // Hidden Advanced / Danger Zone state (2-step confirmation)
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [gauntletStage, setGauntletStage] = useState<0 | 1 | 2>(0);
+  // Step 1: Spring-loaded slide to arm
+  const [sliderValue, setSliderValue] = useState(0);
+  const [sliderLocked, setSliderLocked] = useState(false);
+  const [sliderHint, setSliderHint] = useState<string | null>(null);
+  // Step 2: Type confirmation phrase + confirm erase
+  const [typedPhrase, setTypedPhrase] = useState('');
+  const [erasingAll, setErasingAll] = useState(false);
+  const [eraseError, setEraseError] = useState<string | null>(null);
+
+  const erasingRef = useRef(false);
+
+  const systemMeta = LOCALE_META.find((m) => m.code === systemLocale);
+  const selectValue: LanguagePreference =
+    preference === 'system' && locale !== 'pseudo' && locale !== systemLocale
+      ? locale
+      : preference === 'pseudo'
+        ? 'system'
+        : preference;
+
+  const expectedPhrase = t('settings.erasePhrase');
+  const phraseMatches =
+    typedPhrase.trim().toLocaleUpperCase() === expectedPhrase.trim().toLocaleUpperCase();
+
+  const refreshCacheStats = useCallback(async () => {
+    setCacheLoading(true);
+    try {
+      const stats = await inspectRenderCacheStats();
+      setCacheStats(stats);
+    } catch {
+      setCacheStats({
+        paintSnapshotCount: 0,
+        paintSnapshotBytes: 0,
+        lineArtCount: 0,
+        lineArtBytes: 0,
+        totalBytes: 0,
+      });
+    } finally {
+      setCacheLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshCacheStats();
+  }, [refreshCacheStats]);
+
+  useEffect(() => {
+    const el = bodyRef.current;
+    el?.focus({ preventScroll: true });
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target;
+      if (
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        target instanceof HTMLSelectElement ||
+        target instanceof HTMLButtonElement ||
+        target instanceof HTMLAnchorElement ||
+        (target instanceof HTMLElement && target.isContentEditable)
+      ) {
+        return;
+      }
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const scroller = bodyRef.current;
+      if (!scroller) return;
+
+      const pageStep = Math.max(160, Math.round(scroller.clientHeight * 0.85));
+      if (e.key === 'PageDown' || (e.code === 'Space' && !e.shiftKey)) {
+        e.preventDefault();
+        scroller.scrollBy({ top: pageStep, behavior: 'smooth' });
+      } else if (e.key === 'PageUp' || (e.code === 'Space' && e.shiftKey)) {
+        e.preventDefault();
+        scroller.scrollBy({ top: -pageStep, behavior: 'smooth' });
+      } else if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        scroller.scrollBy({ top: 72 });
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        scroller.scrollBy({ top: -72 });
+      } else if (e.key === 'Home') {
+        e.preventDefault();
+        scroller.scrollTo({ top: 0, behavior: 'smooth' });
+      } else if (e.key === 'End') {
+        e.preventDefault();
+        scroller.scrollTo({ top: scroller.scrollHeight, behavior: 'smooth' });
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  const resetGauntlet = useCallback(() => {
+    setGauntletStage(0);
+    setSliderValue(0);
+    setSliderLocked(false);
+    setSliderHint(null);
+    setTypedPhrase('');
+    setEraseError(null);
+  }, []);
+
+  const handleClearCache = useCallback(async () => {
+    if (clearingCache) return;
+    setClearingCache(true);
+    setCacheClearedMessage(null);
+    try {
+      const result = await clearRenderCache();
+      clearLineArtMemoryCache();
+      onAfterClearCache?.();
+      await refreshCacheStats();
+      setCacheClearedMessage(
+        result.freedBytes > 0
+          ? t('settings.cacheClearedFreed', { size: formatByteSize(result.freedBytes) })
+          : t('settings.cacheClearedEmpty'),
+      );
+    } catch (err) {
+      reportAppError('Clear render cache', err);
+      setCacheClearedMessage(t('settings.cacheClearFailed'));
+    } finally {
+      setClearingCache(false);
+    }
+  }, [clearingCache, onAfterClearCache, refreshCacheStats, t]);
+
+  const handleExportClick = useCallback(async () => {
+    if (exportingBackup) return;
+    setExportingBackup(true);
+    try {
+      await onExportArchive();
+    } finally {
+      setExportingBackup(false);
+    }
+  }, [exportingBackup, onExportArchive]);
+
+  const executeEraseEverything = useCallback(async () => {
+    if (erasingRef.current) return;
+    erasingRef.current = true;
+    setErasingAll(true);
+    setEraseError(null);
+    try {
+      await onEraseEverything();
+    } catch (err) {
+      reportAppError('Erase everything', err);
+      erasingRef.current = false;
+      setErasingAll(false);
+      setEraseError(err instanceof Error ? err.message : t('about.clearFailed'));
+    }
+  }, [onEraseEverything, t]);
+
+  const handleSliderChange = (nextVal: number) => {
+    if (sliderLocked) return;
+    setSliderHint(null);
+    if (nextVal >= 95) {
+      setSliderValue(100);
+      setSliderLocked(true);
+    } else {
+      setSliderValue(nextVal);
+    }
+  };
+
+  const handleSliderRelease = () => {
+    if (sliderLocked) return;
+    if (sliderValue < 95 && sliderValue > 0) {
+      setSliderValue(0);
+      setSliderHint(t('settings.gauntletSliderSnapBack'));
+    }
+  };
+
+  return (
+    <div className="gallery-view settings-view" role="region" aria-label={t('settings.regionAria')}>
+      <header className="gallery-header">
+        <div className="gallery-header-inner">
+          <h1 className="gallery-title">{t('settings.title')}</h1>
+          <div className="gallery-header-right">
+            <button
+              type="button"
+              className="gallery-done-btn"
+              onClick={onClose}
+              aria-label={t('gallery.backToDrawing')}
+            >
+              {t('common.done')}
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <div ref={bodyRef} className="gallery-body" tabIndex={-1}>
+        <div className="gallery-inner settings-inner">
+          {/* Preferences */}
+          <section className="settings-section" aria-labelledby="settings-prefs-heading">
+            <h2 id="settings-prefs-heading" className="settings-group-heading">
+              {t('settings.preferencesHeading')}
+            </h2>
+            <div className="settings-group-card">
+              <div className="settings-row">
+                <div className="settings-row-leading">
+                  <span className="settings-row-icon" aria-hidden="true">
+                    <Globe size={16} />
+                  </span>
+                  <div className="settings-row-copy">
+                    <label htmlFor="settings-lang-select" className="settings-row-title">
+                      {t('common.language')}
+                    </label>
+                    <span className="settings-row-sub">{t('settings.languageDesc')}</span>
+                  </div>
+                </div>
+                <select
+                  id="settings-lang-select"
+                  className="settings-select"
+                  value={selectValue}
+                  onChange={(e) => setPreference(e.target.value as LanguagePreference)}
+                  aria-label={t('common.language')}
+                >
+                  <option value="system">
+                    {t('common.systemLanguage', {
+                      language: systemMeta?.nativeName ?? 'English',
+                    })}
+                  </option>
+                  {LOCALE_META.map((item) => (
+                    <option key={item.code} value={item.code}>
+                      {item.nativeName}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="settings-row">
+                <div className="settings-row-leading">
+                  <span className="settings-row-icon" aria-hidden="true">
+                    {themePreference === 'dark' ? (
+                      <Moon size={16} />
+                    ) : themePreference === 'light' ? (
+                      <Sun size={16} />
+                    ) : (
+                      <Monitor size={16} />
+                    )}
+                  </span>
+                  <div className="settings-row-copy">
+                    <span className="settings-row-title">{t('settings.appearance')}</span>
+                    <span className="settings-row-sub">{t('settings.appearanceDesc')}</span>
+                  </div>
+                </div>
+                <div
+                  className="settings-segmented"
+                  role="radiogroup"
+                  aria-label={t('settings.appearance')}
+                >
+                  {(
+                    [
+                      ['system', t('settings.themeSystem')],
+                      ['light', t('settings.themeLight')],
+                      ['dark', t('settings.themeDark')],
+                    ] as const
+                  ).map(([val, label]) => (
+                    <button
+                      key={val}
+                      type="button"
+                      role="radio"
+                      aria-checked={themePreference === val}
+                      className={`settings-seg-btn ${themePreference === val ? 'active' : ''}`}
+                      onClick={() => onChangeTheme(val)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <button
+                type="button"
+                className="settings-row settings-row-btn"
+                role="switch"
+                aria-checked={soundEnabled}
+                onClick={onToggleSound}
+              >
+                <div className="settings-row-leading">
+                  <span className="settings-row-icon" aria-hidden="true">
+                    {soundEnabled ? <Volume2 size={16} /> : <VolumeX size={16} />}
+                  </span>
+                  <div className="settings-row-copy">
+                    <span className="settings-row-title">{t('menu.sounds')}</span>
+                    <span className="settings-row-sub">{t('settings.soundsDesc')}</span>
+                  </div>
+                </div>
+                <span className={`menu-switch ${soundEnabled ? 'on' : ''}`} aria-hidden="true" />
+              </button>
+
+              <button
+                type="button"
+                className="settings-row settings-row-btn"
+                role="switch"
+                aria-checked={pencilOnly}
+                onClick={onTogglePencilOnly}
+              >
+                <div className="settings-row-leading">
+                  <span className="settings-row-icon" aria-hidden="true">
+                    <PenTool size={16} />
+                  </span>
+                  <div className="settings-row-copy">
+                    <span className="settings-row-title">{t('menu.pencilOnly')}</span>
+                    <span className="settings-row-sub">{t('settings.pencilOnlyDesc')}</span>
+                  </div>
+                </div>
+                <span className={`menu-switch ${pencilOnly ? 'on' : ''}`} aria-hidden="true" />
+              </button>
+            </div>
+          </section>
+
+          {/* Library & Backup */}
+          <section className="settings-section" aria-labelledby="settings-library-heading">
+            <h2 id="settings-library-heading" className="settings-group-heading">
+              {t('settings.libraryHeading')}
+            </h2>
+            <div className="settings-group-card">
+              <div className="settings-row">
+                <div className="settings-row-leading">
+                  <span className="settings-row-icon" aria-hidden="true">
+                    <FolderHeart size={16} />
+                  </span>
+                  <div className="settings-row-copy">
+                    <span className="settings-row-title">{t('settings.myBookPages')}</span>
+                    <span className="settings-row-sub">{t('settings.myBookPagesDesc')}</span>
+                  </div>
+                </div>
+                <span className="settings-row-value">
+                  {formatLocalizedNumber(savedCount, locale)}
+                </span>
+              </div>
+
+              <div className="settings-row">
+                <div className="settings-row-leading">
+                  <span className="settings-row-icon" aria-hidden="true">
+                    <Sparkles size={16} />
+                  </span>
+                  <div className="settings-row-copy">
+                    <span className="settings-row-title">{t('settings.customTemplates')}</span>
+                    <span className="settings-row-sub">
+                      {customCategoryCount > 0
+                        ? tPlural('settings.customCategoriesSub', customCategoryCount)
+                        : t('settings.customTemplatesDesc')}
+                    </span>
+                  </div>
+                </div>
+                <span className="settings-row-value">
+                  {formatLocalizedNumber(customTemplateCount, locale)}
+                </span>
+              </div>
+
+              <div className="settings-row">
+                <div className="settings-row-leading">
+                  <span className="settings-row-icon" aria-hidden="true">
+                    <BookOpen size={16} />
+                  </span>
+                  <div className="settings-row-copy">
+                    <span className="settings-row-title">{t('settings.catalogPages')}</span>
+                    <span className="settings-row-sub">{t('settings.catalogPagesDesc')}</span>
+                  </div>
+                </div>
+                <span className="settings-row-value">
+                  {formatLocalizedNumber(COLORING_SHEETS.length, locale)}
+                </span>
+              </div>
+
+              {storageLocation && (
+                <div className="settings-row">
+                  <div className="settings-row-leading">
+                    <span className="settings-row-icon" aria-hidden="true">
+                      <FolderOpen size={16} />
+                    </span>
+                    <div className="settings-row-copy">
+                      <span className="settings-row-title">{t('settings.storageFolder')}</span>
+                      <span className="settings-row-sub">{storageLocation.label}</span>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              <div className="settings-row settings-action-row">
+                <div className="settings-row-leading">
+                  <span className="settings-row-icon accent" aria-hidden="true">
+                    <Archive size={16} />
+                  </span>
+                  <div className="settings-row-copy">
+                    <span className="settings-row-title">{t('settings.exportBackupTitle')}</span>
+                    <span className="settings-row-sub">{t('settings.exportBackupDesc')}</span>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="settings-action-btn primary"
+                  disabled={exportingBackup}
+                  onClick={() => {
+                    void handleExportClick();
+                  }}
+                >
+                  <Archive size={14} aria-hidden="true" />
+                  <span>
+                    {exportingBackup
+                      ? t('settings.exportingBackup')
+                      : t('settings.exportBackupBtn')}
+                  </span>
+                </button>
+              </div>
+            </div>
+          </section>
+
+          {/* Render Cache */}
+          <section className="settings-section" aria-labelledby="settings-cache-heading">
+            <h2 id="settings-cache-heading" className="settings-group-heading">
+              {t('settings.cacheHeading')}
+            </h2>
+            <div className="settings-group-card">
+              <div className="settings-row">
+                <div className="settings-row-leading">
+                  <span className="settings-row-icon" aria-hidden="true">
+                    <Layers size={16} />
+                  </span>
+                  <div className="settings-row-copy">
+                    <span className="settings-row-title">{t('settings.paintSnapshots')}</span>
+                    <span className="settings-row-sub">{t('settings.paintSnapshotsDesc')}</span>
+                  </div>
+                </div>
+                <span className="settings-row-value">
+                  {cacheLoading || !cacheStats
+                    ? '...'
+                    : `${formatLocalizedNumber(cacheStats.paintSnapshotCount, locale)} (${formatByteSize(cacheStats.paintSnapshotBytes)})`}
+                </span>
+              </div>
+
+              <div className="settings-row">
+                <div className="settings-row-leading">
+                  <span className="settings-row-icon" aria-hidden="true">
+                    <Database size={16} />
+                  </span>
+                  <div className="settings-row-copy">
+                    <span className="settings-row-title">{t('settings.lineArtCache')}</span>
+                    <span className="settings-row-sub">{t('settings.lineArtCacheDesc')}</span>
+                  </div>
+                </div>
+                <span className="settings-row-value">
+                  {cacheLoading || !cacheStats
+                    ? '...'
+                    : `${formatLocalizedNumber(cacheStats.lineArtCount, locale)} (${formatByteSize(cacheStats.lineArtBytes)})`}
+                </span>
+              </div>
+
+              <div className="settings-row settings-action-row">
+                <div className="settings-row-leading">
+                  <span className="settings-row-icon" aria-hidden="true">
+                    <HardDrive size={16} />
+                  </span>
+                  <div className="settings-row-copy">
+                    <span className="settings-row-title">
+                      {t('settings.clearCacheTitle')}
+                      {cacheStats && !cacheLoading && (
+                        <span className="settings-inline-size">
+                          {formatByteSize(cacheStats.totalBytes)}
+                        </span>
+                      )}
+                    </span>
+                    <span className="settings-row-sub">{t('settings.clearCacheDesc')}</span>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="settings-action-btn"
+                  disabled={clearingCache || cacheLoading}
+                  onClick={() => {
+                    void handleClearCache();
+                  }}
+                >
+                  <span>
+                    {clearingCache ? t('settings.clearingCache') : t('settings.clearCacheBtn')}
+                  </span>
+                </button>
+              </div>
+
+              {cacheClearedMessage && (
+                <div className="settings-status-banner" role="status">
+                  <CheckCircle2 size={15} aria-hidden="true" />
+                  <span>{cacheClearedMessage}</span>
+                </div>
+              )}
+            </div>
+          </section>
+
+          {/* Quietly tucked-away Advanced / Erase Everything section */}
+          <section className="settings-section settings-advanced-section">
+            <button
+              type="button"
+              className={`settings-advanced-toggle ${advancedOpen ? 'open' : ''}`}
+              aria-expanded={advancedOpen}
+              onClick={() => {
+                setAdvancedOpen((prev) => {
+                  if (prev) resetGauntlet();
+                  return !prev;
+                });
+              }}
+            >
+              <span className="settings-advanced-toggle-label">{t('settings.advancedToggle')}</span>
+              {advancedOpen ? (
+                <ChevronDown size={15} aria-hidden="true" />
+              ) : (
+                <ChevronRight size={15} aria-hidden="true" />
+              )}
+            </button>
+
+            {advancedOpen && (
+              <div className="settings-group-card settings-danger-panel">
+                <div className="settings-danger-intro">
+                  <div className="settings-danger-heading">
+                    <ShieldAlert size={17} aria-hidden="true" />
+                    <h3>{t('settings.eraseAllHeading')}</h3>
+                  </div>
+                  <p className="settings-danger-body">
+                    {t('settings.eraseAllDesc', {
+                      drawings: formatLocalizedNumber(savedCount, locale),
+                      templates: formatLocalizedNumber(customTemplateCount, locale),
+                    })}
+                  </p>
+                </div>
+
+                {gauntletStage === 0 ? (
+                  <div className="settings-danger-actions">
+                    <button
+                      type="button"
+                      className="settings-action-btn"
+                      disabled={exportingBackup}
+                      onClick={() => {
+                        void handleExportClick();
+                      }}
+                    >
+                      <Archive size={14} aria-hidden="true" />
+                      <span>{t('settings.exportBackupFirst')}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="settings-action-btn danger-outline"
+                      onClick={() => setGauntletStage(1)}
+                    >
+                      <Trash2 size={14} aria-hidden="true" />
+                      <span>{t('settings.startEraseBtn')}</span>
+                    </button>
+                  </div>
+                ) : (
+                  <div className="settings-gauntlet" role="region" aria-live="polite">
+                    <div className="settings-gauntlet-header">
+                      <span className="settings-gauntlet-step">
+                        {t('settings.gauntletStepOf', { step: gauntletStage, total: 2 })}
+                      </span>
+                      <div className="settings-gauntlet-dots" aria-hidden="true">
+                        {[1, 2].map((n) => (
+                          <span
+                            key={n}
+                            className={`settings-gauntlet-dot ${
+                              n < gauntletStage
+                                ? 'done'
+                                : n === gauntletStage
+                                  ? 'current'
+                                  : ''
+                            }`}
+                          />
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Step 1: Spring-loaded slide to arm */}
+                    {gauntletStage === 1 && (
+                      <div className="settings-gauntlet-body">
+                        <div className={`settings-arm-slider-wrap ${sliderLocked ? 'locked' : ''}`}>
+                          <div className="settings-arm-slider-label">
+                            <span>
+                              {sliderLocked
+                                ? t('settings.gauntletSliderArmed')
+                                : t('settings.gauntletSliderPrompt')}
+                            </span>
+                            <span className="settings-arm-slider-pct">{sliderValue}%</span>
+                          </div>
+                          <div className="settings-arm-slider-track">
+                            <div
+                              className="settings-arm-slider-fill"
+                              style={{ width: `${sliderValue}%` }}
+                              aria-hidden="true"
+                            />
+                            <input
+                              type="range"
+                              min={0}
+                              max={100}
+                              step={1}
+                              value={sliderValue}
+                              disabled={sliderLocked}
+                              aria-label={t('settings.gauntletSliderPrompt')}
+                              className="settings-arm-slider-input"
+                              onChange={(e) => handleSliderChange(Number(e.target.value))}
+                              onPointerUp={handleSliderRelease}
+                              onMouseUp={handleSliderRelease}
+                              onTouchEnd={handleSliderRelease}
+                              onBlur={handleSliderRelease}
+                            />
+                          </div>
+                          {sliderHint && (
+                            <p className="settings-gauntlet-hint" role="status">
+                              {sliderHint}
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="settings-gauntlet-footer">
+                          <button
+                            type="button"
+                            className="settings-action-btn"
+                            onClick={resetGauntlet}
+                          >
+                            {t('settings.cancelKeepArt')}
+                          </button>
+                          <button
+                            type="button"
+                            className="settings-action-btn danger-outline"
+                            disabled={!sliderLocked}
+                            onClick={() => setGauntletStage(2)}
+                          >
+                            <span>{t('settings.gauntletContinue')}</span>
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Step 2: Type the confirmation phrase & confirm */}
+                    {gauntletStage === 2 && (
+                      <div className="settings-gauntlet-body">
+                        <p className="settings-gauntlet-prompt">
+                          {t('settings.gauntletStage3Title')}
+                        </p>
+                        <div className="settings-phrase-target">
+                          <code>{expectedPhrase}</code>
+                        </div>
+                        <div className="settings-phrase-input-wrap">
+                          <input
+                            type="text"
+                            className={`settings-phrase-input ${phraseMatches ? 'matched' : ''}`}
+                            value={typedPhrase}
+                            disabled={erasingAll}
+                            onChange={(e) => setTypedPhrase(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' && phraseMatches && !erasingAll) {
+                                e.preventDefault();
+                                void executeEraseEverything();
+                              }
+                            }}
+                            placeholder={expectedPhrase}
+                            autoComplete="off"
+                            autoCorrect="off"
+                            spellCheck={false}
+                            aria-label={t('settings.gauntletStage3Title')}
+                          />
+                          {phraseMatches && (
+                            <span className="settings-phrase-check" aria-hidden="true">
+                              <Check size={15} />
+                            </span>
+                          )}
+                        </div>
+                        {eraseError && (
+                          <p className="about-confirm-error" role="alert">
+                            {eraseError}
+                          </p>
+                        )}
+                        <div className="settings-gauntlet-footer">
+                          <button
+                            type="button"
+                            className="settings-action-btn"
+                            disabled={erasingAll}
+                            onClick={resetGauntlet}
+                          >
+                            {t('settings.cancelKeepArt')}
+                          </button>
+                          <button
+                            type="button"
+                            className="settings-action-btn danger-solid"
+                            disabled={!phraseMatches || erasingAll}
+                            onClick={() => {
+                              void executeEraseEverything();
+                            }}
+                          >
+                            <Trash2 size={14} aria-hidden="true" />
+                            <span>
+                              {erasingAll ? t('about.clearing') : t('settings.eraseAllHeading')}
+                            </span>
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
+        </div>
+      </div>
+    </div>
+  );
+};

@@ -5,6 +5,7 @@ export type AppRoute =
   | { view: 'pages'; tab: GalleryTab }
   | { view: 'credits' }
   | { view: 'about' }
+  | { view: 'settings' }
   | { view: 'beta' }
   | { view: 'guide' }
   | { view: 'sheet'; sheetId: string; traceMode?: boolean }
@@ -19,6 +20,9 @@ export function formatAppRouteUrl(route: AppRoute): string {
   }
   if (route.view === 'about') {
     return '/about';
+  }
+  if (route.view === 'settings') {
+    return '/settings';
   }
   if (route.view === 'beta') {
     return '/beta';
@@ -46,6 +50,10 @@ export function parseAppRoute(pathname: string, search = ''): AppRoute {
 
   if (cleanPath === '/about') {
     return { view: 'about' };
+  }
+
+  if (cleanPath === '/settings') {
+    return { view: 'settings' };
   }
 
   if (cleanPath === '/beta' || cleanPath === '/install') {

@@ -161,6 +161,7 @@ describe('internationalization (i18n)', () => {
         onSaveAsTemplate: () => {},
         onTogglePencilOnly: () => {},
         onToggleSound: () => {},
+        onOpenSettings: () => {},
         onOpenGuide: () => {},
         onOpenAbout: () => {},
         onClearPage: () => {},
@@ -168,7 +169,7 @@ describe('internationalization (i18n)', () => {
       }),
     );
     expect(deMenu).toContain('Leere Seite');
-    expect(deMenu).toContain('Sprache');
+    expect(deMenu).toContain('Einstellungen');
     expect(deMenu).toContain('Anleitung');
     expect(deMenu).toContain('Über');
 

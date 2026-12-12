@@ -1,79 +1,44 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import {
-  AlertTriangle,
   BookOpen,
   ExternalLink,
-  Globe,
   Heart,
   Palette,
+  Settings,
   ShieldCheck,
   Smartphone,
   Sparkles,
-  Trash2,
 } from 'lucide-react';
 import { COLORING_SHEETS } from '../types/sheets';
 import { groupSheetCredits } from '../lib/sheetCredits';
 import { detectVisitorMobilePlatform } from '../lib/betaLinks';
 import { formatAppVersionDisplay } from '../lib/appVersion';
-import { reportAppError } from '../lib/errorReporter';
-import { LOCALE_META, useI18n, type LanguagePreference } from '../lib/i18n';
-import {
-  clearAllWebAppData,
-  getStaticSitePageUrl,
-  isWebBrowserRuntime,
-} from '../lib/webDataReset';
+import { useI18n } from '../lib/i18n';
+import { getStaticSitePageUrl, isWebBrowserRuntime } from '../lib/webDataReset';
 import { BetaStoreBadges } from './BetaStoreBadges';
 
 interface AboutViewProps {
-  savedCount?: number;
   initialSection?: 'credits';
-  onBeforeClearWebData?: () => void;
+  onOpenSettings?: () => void;
   onOpenGuide?: () => void;
   onOpenBeta?: () => void;
   onClose: () => void;
 }
 
 export const AboutView: React.FC<AboutViewProps> = ({
-  savedCount = 0,
   initialSection,
-  onBeforeClearWebData,
+  onOpenSettings,
   onOpenGuide,
   onOpenBeta,
   onClose,
 }) => {
-  const { t, tPlural, locale, preference, setPreference, systemLocale } = useI18n();
+  const { t, tPlural, locale } = useI18n();
   const bodyRef = useRef<HTMLDivElement>(null);
   const creditsSectionRef = useRef<HTMLElement>(null);
   const creditGroups = useMemo(() => groupSheetCredits(COLORING_SHEETS), [locale]);
   const isWeb = isWebBrowserRuntime();
   const visitorPlatform = detectVisitorMobilePlatform();
   const versionInfo = formatAppVersionDisplay();
-  const [confirmingReset, setConfirmingReset] = useState(false);
-  const [resetAcknowledged, setResetAcknowledged] = useState(false);
-  const [clearingData, setClearingData] = useState(false);
-  const [resetError, setResetError] = useState<string | null>(null);
-  const systemMeta = LOCALE_META.find((m) => m.code === systemLocale);
-  const selectValue: LanguagePreference =
-    preference === 'system' && locale !== 'pseudo' && locale !== systemLocale
-      ? locale
-      : preference === 'pseudo'
-        ? 'system'
-        : preference;
-
-  const handleConfirmClearWebData = async () => {
-    if (!resetAcknowledged || clearingData) return;
-    setClearingData(true);
-    setResetError(null);
-    try {
-      onBeforeClearWebData?.();
-      await clearAllWebAppData();
-      window.location.replace('/');
-    } catch (err) {
-      reportAppError('Reset data', err);
-      setResetError(err instanceof Error ? err.message : t('about.clearFailed'));
-      setClearingData(false);
-    }
-  };
 
   useEffect(() => {
     if (initialSection === 'credits' && creditsSectionRef.current) {
@@ -176,33 +141,6 @@ export const AboutView: React.FC<AboutViewProps> = ({
             </div>
           </section>
 
-          <section className="about-card about-lang-card" aria-label={t('common.language')}>
-            <div className="about-lang-row">
-              <label htmlFor="about-lang-select" className="about-lang-label">
-                <Globe size={16} aria-hidden="true" />
-                <span>{t('common.language')}</span>
-              </label>
-              <select
-                id="about-lang-select"
-                className="about-lang-select"
-                value={selectValue}
-                onChange={(e) => setPreference(e.target.value as LanguagePreference)}
-                aria-label={t('common.language')}
-              >
-                <option value="system">
-                  {t('common.systemLanguage', {
-                    language: systemMeta?.nativeName ?? 'English',
-                  })}
-                </option>
-                {LOCALE_META.map((item) => (
-                  <option key={item.code} value={item.code}>
-                    {item.nativeName}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </section>
-
           {isWeb && (
             <section className="about-card about-beta-card" aria-label={t('about.betaHeading')}>
               <h3 className="about-section-title">
@@ -275,6 +213,12 @@ export const AboutView: React.FC<AboutViewProps> = ({
                 <span>{t('about.visitSite')}</span>
                 <ExternalLink size={14} aria-hidden="true" />
               </a>
+              {onOpenSettings && (
+                <button type="button" className="about-link-pill" onClick={onOpenSettings}>
+                  <Settings size={14} aria-hidden="true" />
+                  <span>{t('menu.settings')}</span>
+                </button>
+              )}
               {onOpenGuide && (
                 <button type="button" className="about-link-pill" onClick={onOpenGuide}>
                   <BookOpen size={14} aria-hidden="true" />
@@ -423,80 +367,6 @@ export const AboutView: React.FC<AboutViewProps> = ({
               ))}
             </div>
           </section>
-
-          {isWeb && (
-            <section className="about-card about-danger-card" aria-label={t('about.storageHeading')}>
-              <h3 className="about-section-title">
-                <Trash2 size={16} aria-hidden="true" />
-                <span>{t('about.storageHeading')}</span>
-              </h3>
-              <p>{t('about.storageBody')}</p>
-
-              {!confirmingReset ? (
-                <div className="about-links">
-                  <button
-                    type="button"
-                    className="about-link-pill danger-outline"
-                    onClick={() => {
-                      setConfirmingReset(true);
-                      setResetAcknowledged(false);
-                      setResetError(null);
-                    }}
-                  >
-                    <Trash2 size={14} aria-hidden="true" />
-                    <span>{t('about.clearBrowserData')}</span>
-                  </button>
-                </div>
-              ) : (
-                <div className="about-confirm-box" role="alert">
-                  <div className="about-confirm-heading">
-                    <AlertTriangle size={16} aria-hidden="true" />
-                    <span>{t('about.confirmClearHeading')}</span>
-                  </div>
-                  <p>
-                    {savedCount > 0
-                      ? tPlural('about.confirmClearBodyCount', savedCount)
-                      : t('about.confirmClearBodyAll')}
-                  </p>
-                  <label className="about-confirm-check">
-                    <input
-                      type="checkbox"
-                      checked={resetAcknowledged}
-                      disabled={clearingData}
-                      onChange={(e) => setResetAcknowledged(e.target.checked)}
-                    />
-                    <span>{t('about.confirmAcknowledge')}</span>
-                  </label>
-                  {resetError && <p className="about-confirm-error">{resetError}</p>}
-                  <div className="about-links">
-                    <button
-                      type="button"
-                      className="about-link-pill"
-                      disabled={clearingData}
-                      onClick={() => {
-                        setConfirmingReset(false);
-                        setResetAcknowledged(false);
-                        setResetError(null);
-                      }}
-                    >
-                      {t('common.cancel')}
-                    </button>
-                    <button
-                      type="button"
-                      className="about-link-pill danger"
-                      disabled={!resetAcknowledged || clearingData}
-                      onClick={() => {
-                        void handleConfirmClearWebData();
-                      }}
-                    >
-                      <Trash2 size={14} aria-hidden="true" />
-                      <span>{clearingData ? t('about.clearing') : t('about.eraseAll')}</span>
-                    </button>
-                  </div>
-                </div>
-              )}
-            </section>
-          )}
         </div>
       </div>
     </div>

@@ -613,6 +613,14 @@ async function main() {
       path.join(ROOT, 'public/sheets/shapes-octagon.svg'),
       'utf8',
     );
+    const artDecoFanSvg = fs.readFileSync(
+      path.join(ROOT, 'public/sheets/shapes-art-deco-fan.svg'),
+      'utf8',
+    );
+    const tesseractSvg = fs.readFileSync(
+      path.join(ROOT, 'public/sheets/shapes-3d-tesseract.svg'),
+      'utf8',
+    );
 
     const makeMeta = (tag) =>
       create(SaveMetadataSchema, {
@@ -641,7 +649,10 @@ async function main() {
         },
       });
 
-    const makeStroke = (idx, { tool, color, opacity, size, seed, points }) =>
+    const makeStroke = (
+      idx,
+      { tool, color, opacity, size, seed, points, clipToRegion = false, paintOverLines = false },
+    ) =>
       create(DrawingOperationSchema, {
         id: `stroke-${idx}`,
         timestampMs: BASE_TIMESTAMP + BigInt(idx * 25),
@@ -653,6 +664,8 @@ async function main() {
             opacity,
             size,
             seed: seed >>> 0,
+            clipToRegion,
+            paintOverLines,
             points: points.map((pt) =>
               create(StrokePointSchema, {
                 x: pt.x,
@@ -1215,6 +1228,375 @@ async function main() {
     }
 
     // =========================================================================
+    // 7b. stress-obsessive-over-lines-4000.png
+    // 4,000 ops mixing under-lines fills, clipToRegion strokes, and paintOverLines strokes
+    // =========================================================================
+    {
+      const rng = createRng(400041);
+      const ops = [];
+      const overHighlightColors = ['#FFFFFF', '#FFE14D', '#38BDF8', '#EC4899', '#FCBF49', '#F9A8D4'];
+      const tools = [
+        StrokeTool.MARKER,
+        StrokeTool.PEN,
+        StrokeTool.CRAYON,
+        StrokeTool.PENCIL,
+        StrokeTool.ERASER,
+      ];
+
+      for (let i = 0; i < 4000; i++) {
+        if (i < 600 && i % 2 === 0) {
+          // 300 under-lines fills fanning across the Art Deco arches
+          const angle = Math.PI + ((i / 600) * Math.PI);
+          const radius = 0.08 + ((i * 7) % 19) * 0.022;
+          const x = Math.max(0.06, Math.min(0.94, 0.5 + Math.cos(angle) * radius));
+          const y = Math.max(0.06, Math.min(0.94, 0.78 + Math.sin(angle) * radius * 0.85));
+          ops.push(
+            makeFill(i, x, y, PALETTE[i % PALETTE.length], i % 5 === 0 ? 0.65 : 1, false),
+          );
+          continue;
+        }
+
+        const isEraser = i % 19 === 18;
+        const tool = isEraser ? StrokeTool.ERASER : tools[i % 4];
+        const paintOverLines = i >= 600 && (i % 9 < 4);
+        const clipToRegion = !paintOverLines && !isEraser && i % 5 === 0;
+        const ptsPerStroke = 24;
+        const baseAngle = (i / 4000) * Math.PI * 30;
+        const rStart = 0.06 + ((i * 13) % 23) * 0.017;
+        const rEnd = Math.min(0.46, rStart + 0.08 + rng() * 0.14);
+        const pts = [];
+        for (let p = 0; p < ptsPerStroke; p++) {
+          const u = p / (ptsPerStroke - 1);
+          const r = rStart + (rEnd - rStart) * u;
+          const theta = baseAngle + u * (paintOverLines ? 0.65 : 1.15);
+          const x = 0.5 + Math.cos(theta) * r;
+          const y = 0.5 + Math.sin(theta) * r;
+          pts.push({
+            x: Math.max(0.03, Math.min(0.97, x)),
+            y: Math.max(0.03, Math.min(0.97, y)),
+            pressure: 0.3 + 0.65 * Math.sin(u * Math.PI),
+            tilt: tool === StrokeTool.CRAYON || tool === StrokeTool.PENCIL ? 0.35 + u * 0.45 : 0.1,
+            dtMs: tool === StrokeTool.PEN ? (p === 0 ? 0 : 7 + (p % 9)) : 0,
+            twist: tool === StrokeTool.PEN ? (i * 11 + p * 5) % 360 : 0,
+          });
+        }
+        ops.push(
+          makeStroke(i, {
+            tool,
+            color: paintOverLines
+              ? overHighlightColors[i % overHighlightColors.length]
+              : PALETTE[(i * 3) % PALETTE.length],
+            opacity: isEraser ? 0.45 : paintOverLines ? 0.82 : 0.72,
+            size: paintOverLines ? 0.006 + (i % 4) * 0.003 : 0.01 + (i % 5) * 0.004,
+            seed: 41000 + i,
+            points: pts,
+            clipToRegion,
+            paintOverLines,
+          }),
+        );
+      }
+
+      const artwork = create(SavedArtworkSchema, {
+        id: 'testdata-stress-over-lines-4000',
+        sheetId: 'shapes-art-deco-fan',
+        sheetTitle: '[STRESS] 4,000 Mixed Under & Over-Lines (Art Deco Fan)',
+        customSheetSvg: artDecoFanSvg,
+        operations: ops,
+        cursor: ops.length,
+        createdAtMs: BASE_TIMESTAMP,
+        updatedAtMs: BASE_TIMESTAMP + 270000n,
+        traceMode: false,
+        paletteColors: PALETTE.slice(0, 6),
+        metadata: makeMeta('stress-over-lines-4000'),
+        toolState: create(ToolStateSchema, {
+          activeTool: DockTool.PEN,
+          color: '#FFFFFF',
+          penSize: 0.01,
+          penOpacity: 0.9,
+          paintOverLines: true,
+        }),
+      });
+      await writeEmbeddedPng(
+        'stress-obsessive-over-lines-4000.png',
+        makeRadialBurstPng(320, ['#FCBF49', '#FFFFFF', '#38BDF8', '#EC4899', '#4F46E5']),
+        artwork,
+        '4,000 ops (300 fills + 3,700 strokes, ~1,510 paintOverLines + ~370 clipToRegion) on shapes-art-deco-fan',
+      );
+    }
+
+    // =========================================================================
+    // 7c. stress-obsessive-10k-strokes-mixed-layers.png
+    // 10,000 strokes (~200,000 points) mixing under-lines, clipToRegion, and paintOverLines
+    // =========================================================================
+    {
+      const rng = createRng(100001);
+      const ops = [];
+      const strokeCount = 10000;
+      const ptsPerStroke = 20;
+      const drawTools = [
+        StrokeTool.MARKER,
+        StrokeTool.PEN,
+        StrokeTool.PENCIL,
+        StrokeTool.CRAYON,
+      ];
+      const overColors = ['#FFFFFF', '#FFE14D', '#38BDF8', '#F9A8D4', '#8AC926', '#FDBA74'];
+
+      for (let s = 0; s < strokeCount; s++) {
+        const isEraser = s % 25 === 24;
+        const tool = isEraser ? StrokeTool.ERASER : drawTools[s % drawTools.length];
+        const paintOverLines = s % 10 < 3 || (s >= 8500 && s % 2 === 0);
+        const clipToRegion = !paintOverLines && !isEraser && s % 7 === 0;
+
+        const baseAngle = (s / strokeCount) * Math.PI * 56;
+        const radiusA = 0.05 + (s % 29) * 0.013;
+        const radiusB = 0.025 + ((s * 11) % 17) * 0.008;
+        const freq = 2 + (s % 6);
+        const pts = new Array(ptsPerStroke);
+        for (let p = 0; p < ptsPerStroke; p++) {
+          const u = p / (ptsPerStroke - 1);
+          const theta = baseAngle + u * (paintOverLines ? 0.55 : 0.9);
+          const x = 0.5 + Math.cos(theta) * radiusA + Math.cos(theta * freq) * radiusB;
+          const y = 0.5 + Math.sin(theta) * radiusA + Math.sin(theta * freq) * radiusB;
+          pts[p] = {
+            x: Math.max(0.03, Math.min(0.97, x)),
+            y: Math.max(0.03, Math.min(0.97, y)),
+            pressure: 0.25 + 0.65 * Math.sin(u * Math.PI),
+            tilt: tool === StrokeTool.CRAYON || tool === StrokeTool.PENCIL ? 0.25 + u * 0.5 : 0.1,
+            dtMs: tool === StrokeTool.PEN ? (p === 0 ? 0 : 6 + Math.round(rng() * 10)) : 0,
+            twist: tool === StrokeTool.PEN ? (s * 13 + p * 4) % 360 : 0,
+          };
+        }
+        ops.push(
+          makeStroke(s, {
+            tool,
+            color: paintOverLines ? overColors[s % overColors.length] : PALETTE[s % PALETTE.length],
+            opacity: isEraser ? 0.35 : paintOverLines ? 0.78 : 0.55 + (s % 4) * 0.12,
+            size: isEraser ? 0.014 : paintOverLines ? 0.005 + (s % 3) * 0.003 : 0.007 + (s % 5) * 0.003,
+            seed: 100003 + s * 37,
+            points: pts,
+            clipToRegion,
+            paintOverLines,
+          }),
+        );
+      }
+
+      const artwork = create(SavedArtworkSchema, {
+        id: 'testdata-stress-10k-strokes-mixed',
+        sheetId: 'shapes-3d-tesseract',
+        sheetTitle: '[STRESS] 10,000 Strokes Mixed Under/Over Lines (~200k pts)',
+        customSheetSvg: tesseractSvg,
+        operations: ops,
+        cursor: ops.length,
+        createdAtMs: BASE_TIMESTAMP,
+        updatedAtMs: BASE_TIMESTAMP + 300000n,
+        traceMode: false,
+        paletteColors: PALETTE.slice(0, 6),
+        metadata: makeMeta('stress-10k-strokes-mixed'),
+        toolState: create(ToolStateSchema, {
+          activeTool: DockTool.PEN,
+          color: '#38BDF8',
+          penSize: 0.009,
+          penOpacity: 0.85,
+          paintOverLines: true,
+        }),
+      });
+      await writeEmbeddedPng(
+        'stress-obsessive-10k-strokes-mixed-layers.png',
+        makeSpiralRingsPng(320, ['#2563EB', '#38BDF8', '#FFFFFF', '#EC4899', '#FFE14D', '#9333EA']),
+        artwork,
+        '10,000 strokes (~200,000 points) across all 5 tools mixing under-lines, clipToRegion, and ~3,525 paintOverLines on shapes-3d-tesseract',
+      );
+    }
+
+    // =========================================================================
+    // 7d. stress-obsessive-10k-fills-and-over-lines.png
+    // 10,000 ops (~3,500 fills + ~6,500 mixed under/over-lines strokes) on 24x24 lattice + 400 redo
+    // =========================================================================
+    {
+      const rng = createRng(100009);
+      const gridN = 24;
+      const latticeSvg = buildGridSvg(gridN, gridN, 800, 800);
+      const ops = [];
+      const totalOps = 10000;
+      const cellStep = 1 / gridN;
+      const tools = [
+        StrokeTool.MARKER,
+        StrokeTool.CRAYON,
+        StrokeTool.PENCIL,
+        StrokeTool.PEN,
+        StrokeTool.ERASER,
+      ];
+      const overColors = ['#FFFFFF', '#FFE14D', '#F77F00', '#38BDF8', '#EC4899'];
+
+      for (let i = 0; i < totalOps; i++) {
+        // 7 out of every 20 ops (35% = 3,500 ops) are flood fills across 576+ lattice regions
+        if (i % 20 < 7) {
+          const cell = (i * 19 + Math.floor(i / 20)) % (gridN * gridN);
+          const cx = cell % gridN;
+          const cy = Math.floor(cell / gridN);
+          const x = (cx + 0.26) * cellStep;
+          const y = (cy + 0.74) * cellStep;
+          ops.push(
+            makeFill(i, x, y, PALETTE[i % PALETTE.length], i % 4 === 0 ? 0.65 : 1, false),
+          );
+        } else {
+          const tool = tools[i % tools.length];
+          const isEraser = tool === StrokeTool.ERASER;
+          const paintOverLines = i % 5 < 2;
+          const clipToRegion = !paintOverLines && !isEraser && i % 4 === 0;
+          const x0 = 0.04 + rng() * 0.92;
+          const y0 = 0.04 + rng() * 0.92;
+          const angle = rng() * Math.PI * 2;
+          const len = 0.06 + rng() * 0.18;
+          const pts = new Array(16);
+          for (let p = 0; p < 16; p++) {
+            const u = p / 15;
+            const wiggle = Math.sin(u * Math.PI * 3) * 0.015;
+            const x = x0 + Math.cos(angle) * len * u - Math.sin(angle) * wiggle;
+            const y = y0 + Math.sin(angle) * len * u + Math.cos(angle) * wiggle;
+            pts[p] = {
+              x: Math.max(0.02, Math.min(0.98, x)),
+              y: Math.max(0.02, Math.min(0.98, y)),
+              pressure: 0.35 + 0.55 * u,
+              tilt: tool === StrokeTool.PENCIL || tool === StrokeTool.CRAYON ? 0.5 : 0.1,
+              dtMs: tool === StrokeTool.PEN ? (p === 0 ? 0 : 9) : 0,
+              twist: tool === StrokeTool.PEN ? (p * 18) % 360 : 0,
+            };
+          }
+          ops.push(
+            makeStroke(i, {
+              tool,
+              color: paintOverLines
+                ? overColors[i % overColors.length]
+                : PALETTE[(i * 5) % PALETTE.length],
+              opacity: isEraser ? 0.4 : paintOverLines ? 0.85 : 0.75,
+              size: paintOverLines ? 0.006 + (i % 3) * 0.003 : 0.009 + (i % 4) * 0.004,
+              seed: 200000 + i,
+              points: pts,
+              clipToRegion,
+              paintOverLines,
+            }),
+          );
+        }
+      }
+
+      const artwork = create(SavedArtworkSchema, {
+        id: 'testdata-stress-10k-fills-over-lines',
+        sheetId: 'custom-stained-glass-lattice-24x24',
+        sheetTitle: '[STRESS] 10,000 Ops (3.5k Fills + 6.5k Over/Under Strokes + 400 Redo)',
+        customSheetSvg: latticeSvg,
+        operations: ops,
+        cursor: 9600,
+        createdAtMs: BASE_TIMESTAMP,
+        updatedAtMs: BASE_TIMESTAMP + 330000n,
+        traceMode: false,
+        paletteColors: PALETTE.slice(0, 6),
+        metadata: makeMeta('stress-10k-fills-over-lines'),
+        toolState: create(ToolStateSchema, {
+          activeTool: DockTool.MARKER,
+          color: '#FFE14D',
+          markerSize: 0.015,
+          markerOpacity: 0.85,
+          paintOverLines: true,
+        }),
+      });
+      await writeEmbeddedPng(
+        'stress-obsessive-10k-fills-and-over-lines.png',
+        makeCheckerboardPng(320, ['#E63946', '#FFE14D', '#00A896', '#38BDF8', '#EC4899', '#FFFFFF']),
+        artwork,
+        '10,000 ops (3,500 fills + 6,500 strokes with ~2,600 paintOverLines) on 24x24 stained-glass lattice with cursor=9600 (400 redo)',
+      );
+    }
+
+    // =========================================================================
+    // 7e. stress-obsessive-10k-under-lines-worker.png
+    // 10,000 pure under-lines ops (2,000 fills + 8,000 strokes) exercising Web Worker OffscreenCanvas path
+    // =========================================================================
+    {
+      const rng = createRng(100077);
+      const ops = [];
+      const totalOps = 10000;
+      const tools = [
+        StrokeTool.MARKER,
+        StrokeTool.PEN,
+        StrokeTool.PENCIL,
+        StrokeTool.CRAYON,
+        StrokeTool.ERASER,
+      ];
+
+      for (let i = 0; i < totalOps; i++) {
+        // 20% = 2,000 fills targeting the octagon interior & surrounding margin
+        if (i % 5 === 0) {
+          const isOuter = i % 25 === 0;
+          const x = isOuter ? 0.06 : 0.35 + rng() * 0.3;
+          const y = isOuter ? 0.06 : 0.35 + rng() * 0.3;
+          ops.push(
+            makeFill(i, x, y, PALETTE[(i * 3) % PALETTE.length], i % 10 === 0 ? 0.6 : 1, false),
+          );
+        } else {
+          const tool = tools[i % tools.length];
+          const isEraser = tool === StrokeTool.ERASER;
+          const clipToRegion = !isEraser && i % 6 === 1;
+          const baseAngle = (i / totalOps) * Math.PI * 48;
+          const r0 = 0.06 + (i % 23) * 0.016;
+          const pts = new Array(18);
+          for (let p = 0; p < 18; p++) {
+            const u = p / 17;
+            const theta = baseAngle + u * 0.85;
+            const r = r0 + Math.sin(u * Math.PI) * 0.05;
+            pts[p] = {
+              x: Math.max(0.03, Math.min(0.97, 0.5 + Math.cos(theta) * r)),
+              y: Math.max(0.03, Math.min(0.97, 0.5 + Math.sin(theta) * r)),
+              pressure: 0.3 + 0.6 * Math.sin(u * Math.PI),
+              tilt: tool === StrokeTool.PENCIL || tool === StrokeTool.CRAYON ? 0.4 : 0.1,
+              dtMs: tool === StrokeTool.PEN ? (p === 0 ? 0 : 8) : 0,
+              twist: tool === StrokeTool.PEN ? (i * 7 + p * 6) % 360 : 0,
+            };
+          }
+          ops.push(
+            makeStroke(i, {
+              tool,
+              color: PALETTE[i % PALETTE.length],
+              opacity: isEraser ? 0.3 : 0.72,
+              size: isEraser ? 0.015 : 0.008 + (i % 4) * 0.003,
+              seed: 300000 + i,
+              points: pts,
+              clipToRegion,
+              paintOverLines: false,
+            }),
+          );
+        }
+      }
+
+      const artwork = create(SavedArtworkSchema, {
+        id: 'testdata-stress-10k-under-worker',
+        sheetId: 'shapes-octagon',
+        sheetTitle: '[STRESS] 10,000 Under-Lines Ops (Worker Path: 2k Fills + 8k Strokes)',
+        customSheetSvg: octagonSvg,
+        operations: ops,
+        cursor: ops.length,
+        createdAtMs: BASE_TIMESTAMP,
+        updatedAtMs: BASE_TIMESTAMP + 360000n,
+        traceMode: false,
+        paletteColors: PALETTE.slice(0, 6),
+        metadata: makeMeta('stress-10k-under-worker'),
+        toolState: create(ToolStateSchema, {
+          activeTool: DockTool.MARKER,
+          color: '#2563EB',
+          markerSize: 0.014,
+          markerOpacity: 0.85,
+          paintOverLines: false,
+        }),
+      });
+      await writeEmbeddedPng(
+        'stress-obsessive-10k-under-lines-worker.png',
+        makeRadialBurstPng(320, ['#2563EB', '#00A896', '#8AC926', '#FCBF49', '#E63946']),
+        artwork,
+        '10,000 pure under-lines ops (2,000 fills + 8,000 strokes, ~144k pts, zero paintOverLines) on shapes-octagon; hammers the Web Worker OffscreenCanvas path',
+      );
+    }
+
+    // =========================================================================
     // 8. nonsensical-out-of-bounds-nan-extreme.png
     // Valid PNG + valid raw protobuf filled with NaN, Infinity, out-of-bounds,
     // invalid colors, empty strokes, empty oneof, oversized cursor, unknown enums
@@ -1750,11 +2132,13 @@ async function main() {
         let totalPoints = 0;
         let fillCount = 0;
         let strokeCount = 0;
+        let overLineCount = 0;
         const r0 = performance.now();
         for (const op of decoded.operations) {
           if (op.action.case === 'fill') fillCount++;
           else if (op.action.case === 'stroke') {
             strokeCount++;
+            if (op.action.value.paintOverLines) overLineCount++;
             totalPoints += op.action.value.points.length;
             if (item.filename.startsWith('nonsensical-')) {
               renderStrokeToScratch(mockCtx, op.action.value, 1200, 1200);
@@ -1764,7 +2148,8 @@ async function main() {
         const renderSuffix = item.filename.startsWith('nonsensical-')
           ? `, ${(performance.now() - r0).toFixed(1)}ms mock-render`
           : '';
-        status = `ok (${decodeMs}ms decode${renderSuffix}, ${fillCount} fills, ${strokeCount} strokes, ${totalPoints.toLocaleString()} pts)`;
+        const overSuffix = overLineCount > 0 ? `, ${overLineCount} over-lines` : '';
+        status = `ok (${decodeMs}ms decode${renderSuffix}, ${fillCount} fills, ${strokeCount} strokes${overSuffix}, ${totalPoints.toLocaleString()} pts)`;
       }
 
       item.bytes = fileBytes.byteLength;

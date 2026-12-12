@@ -20,7 +20,10 @@ import {
 } from './gen/coloring/v1/artwork_pb';
 import { AboutView } from './components/AboutView';
 import { BetaInstallView } from './components/BetaInstallView';
-import { isWebBrowserRuntime } from './lib/webDataReset';
+import { SettingsView } from './components/SettingsView';
+import { clearAllWebAppData, isWebBrowserRuntime } from './lib/webDataReset';
+import { clearRenderCache } from './lib/renderCache';
+import { clearLineArtMemoryCache } from './lib/lineArt';
 import { normalizeSheetSortMode } from './lib/sheetOrder';
 import { translate, translateCategoryLabel, useI18n } from './lib/i18n';
 import { trackActiveSheetUsage } from './lib/analytics';
@@ -51,7 +54,13 @@ import {
   type ClampedDockRect,
   type DockAnchor,
 } from './lib/dockLayout';
-import { applyResolvedTheme, resolveTheme } from './lib/theme';
+import {
+  applyResolvedTheme,
+  readThemePreference,
+  resolveTheme,
+  writeThemePreference,
+  type ThemePreference,
+} from './lib/theme';
 import {
   reportAppError,
   subscribeAppErrors,
@@ -364,6 +373,14 @@ export function App() {
       typeof window !== 'undefined' &&
       parseAppRoute(window.location.pathname, window.location.search).view === 'beta',
   );
+  const [settingsOpen, setSettingsOpen] = useState(
+    () =>
+      typeof window !== 'undefined' &&
+      parseAppRoute(window.location.pathname, window.location.search).view === 'settings',
+  );
+  const [themePreference, setThemePreference] = useState<ThemePreference>(() =>
+    readThemePreference(),
+  );
   const isWeb = isWebBrowserRuntime();
   const galleryOpenRef = useRef(galleryOpen);
   galleryOpenRef.current = galleryOpen;
@@ -373,10 +390,13 @@ export function App() {
   aboutOpenRef.current = aboutOpen;
   const betaOpenRef = useRef(betaOpen);
   betaOpenRef.current = betaOpen;
+  const settingsOpenRef = useRef(settingsOpen);
+  settingsOpenRef.current = settingsOpen;
   const galleryPushedFromCanvasRef = useRef(false);
   const guidePushedFromCanvasRef = useRef(false);
   const aboutPushedFromCanvasRef = useRef(false);
   const betaPushedFromCanvasRef = useRef(false);
+  const settingsPushedFromCanvasRef = useRef(false);
   const artworkRef = useRef(artwork);
   artworkRef.current = artwork;
   const userInteractedRef = useRef(false);
@@ -548,14 +568,20 @@ export function App() {
     paintOverLines,
   ]);
 
+  const handleChangeTheme = useCallback((next: ThemePreference) => {
+    setThemePreference(next);
+    writeThemePreference(next);
+    applyResolvedTheme(resolveTheme(next));
+  }, []);
+
   useEffect(() => {
-    applyResolvedTheme(resolveTheme('system'));
+    applyResolvedTheme(resolveTheme(themePreference));
     if (typeof window === 'undefined' || !window.matchMedia) return;
     const mql = window.matchMedia('(prefers-color-scheme: dark)');
-    const onChange = () => applyResolvedTheme(resolveTheme('system'));
+    const onChange = () => applyResolvedTheme(resolveTheme(themePreference));
     mql.addEventListener('change', onChange);
     return () => mql.removeEventListener('change', onChange);
-  }, []);
+  }, [themePreference]);
   const [toast, setToast] = useState<{
     message: string;
     kind: 'info' | 'error';
@@ -1457,6 +1483,7 @@ export function App() {
         !guideOpenRef.current &&
         !aboutOpenRef.current &&
         !betaOpenRef.current &&
+        !settingsOpenRef.current &&
         (typeof window === 'undefined' || window.location.pathname !== targetPath)
       ) {
         pushAppRoute({ view: 'drawing', artworkId: enrichedNext.id }, 'replace');
@@ -1786,7 +1813,8 @@ export function App() {
           !galleryOpenRef.current &&
           !guideOpenRef.current &&
           !aboutOpenRef.current &&
-          !betaOpenRef.current
+          !betaOpenRef.current &&
+          !settingsOpenRef.current
         ) {
           pushAppRoute({ view: 'sheet', sheetId: prev.sheetId, traceMode: wantsTrace }, 'replace');
         }
@@ -1964,9 +1992,11 @@ export function App() {
       setGuideOpen(false);
       setAboutOpen(false);
       setBetaOpen(false);
+      setSettingsOpen(false);
       guidePushedFromCanvasRef.current = false;
       aboutPushedFromCanvasRef.current = false;
       betaPushedFromCanvasRef.current = false;
+      settingsPushedFromCanvasRef.current = false;
       if (!galleryOpenRef.current) {
         galleryPushedFromCanvasRef.current = true;
         pushAppRoute({ view: 'pages', tab: targetTab }, 'push');
@@ -2010,9 +2040,11 @@ export function App() {
     setGalleryOpen(false);
     setAboutOpen(false);
     setBetaOpen(false);
+    setSettingsOpen(false);
     galleryPushedFromCanvasRef.current = false;
     aboutPushedFromCanvasRef.current = false;
     betaPushedFromCanvasRef.current = false;
+    settingsPushedFromCanvasRef.current = false;
     if (!guideOpenRef.current) {
       guidePushedFromCanvasRef.current = true;
       pushAppRoute({ view: 'guide' }, 'push');
@@ -2050,10 +2082,12 @@ export function App() {
     setGalleryOpen(false);
     setGuideOpen(false);
     setBetaOpen(false);
+    setSettingsOpen(false);
     setAboutInitialSection(undefined);
     galleryPushedFromCanvasRef.current = false;
     guidePushedFromCanvasRef.current = false;
     betaPushedFromCanvasRef.current = false;
+    settingsPushedFromCanvasRef.current = false;
     if (!aboutOpenRef.current) {
       aboutPushedFromCanvasRef.current = true;
       pushAppRoute({ view: 'about' }, 'push');
@@ -2093,9 +2127,11 @@ export function App() {
     setGalleryOpen(false);
     setGuideOpen(false);
     setAboutOpen(false);
+    setSettingsOpen(false);
     galleryPushedFromCanvasRef.current = false;
     guidePushedFromCanvasRef.current = false;
     aboutPushedFromCanvasRef.current = false;
+    settingsPushedFromCanvasRef.current = false;
     if (!betaOpenRef.current) {
       betaPushedFromCanvasRef.current = true;
       pushAppRoute({ view: 'beta' }, 'push');
@@ -2127,6 +2163,79 @@ export function App() {
     );
   }, []);
 
+  const openSettings = useCallback(() => {
+    canvasRef.current?.stopReplay();
+    setMenuOpen(false);
+    setGalleryOpen(false);
+    setGuideOpen(false);
+    setAboutOpen(false);
+    setBetaOpen(false);
+    galleryPushedFromCanvasRef.current = false;
+    guidePushedFromCanvasRef.current = false;
+    aboutPushedFromCanvasRef.current = false;
+    betaPushedFromCanvasRef.current = false;
+    if (!settingsOpenRef.current) {
+      settingsPushedFromCanvasRef.current = true;
+      pushAppRoute({ view: 'settings' }, 'push');
+    } else {
+      pushAppRoute({ view: 'settings' }, 'replace');
+    }
+    setSettingsOpen(true);
+    window.setTimeout(() => {
+      void refreshSavedList();
+    }, 0);
+  }, [refreshSavedList]);
+
+  const closeSettings = useCallback(() => {
+    if (!settingsOpenRef.current) return;
+    if (
+      settingsPushedFromCanvasRef.current &&
+      parseAppRoute(window.location.pathname, window.location.search).view === 'settings'
+    ) {
+      settingsPushedFromCanvasRef.current = false;
+      window.history.back();
+      return;
+    }
+    settingsPushedFromCanvasRef.current = false;
+    setSettingsOpen(false);
+    const curr = artworkRef.current;
+    const isSaved = curr.operations.length > 0 || Boolean(curr.customSheetSvg);
+    pushAppRoute(
+      isSaved
+        ? { view: 'drawing', artworkId: curr.id }
+        : { view: 'sheet', sheetId: curr.sheetId, traceMode: curr.traceMode },
+      'push',
+    );
+  }, []);
+
+  const handleEraseEverything = useCallback(async () => {
+    cancelPendingSaves();
+    if (isWebBrowserRuntime()) {
+      await clearAllWebAppData();
+    } else {
+      const items = await listArtworks().catch(() => savedArtworks);
+      for (const item of items) {
+        await deleteArtwork(item.artwork.id).catch(() => {});
+      }
+      for (const cat of customCategoriesRef.current) {
+        await deleteCustomCategory(cat.id).catch(() => {});
+      }
+      await clearRenderCache().catch(() => {});
+      clearLineArtMemoryCache();
+      try {
+        window.localStorage.clear();
+      } catch {
+        // Ignore storage errors
+      }
+      try {
+        window.sessionStorage.clear();
+      } catch {
+        // Ignore storage errors
+      }
+    }
+    window.location.replace('/');
+  }, [cancelPendingSaves, savedArtworks]);
+
   useEffect(() => {
     let active = true;
     const onPopState = () => {
@@ -2136,14 +2245,30 @@ export function App() {
       void flushPendingSave({ includePng: true });
 
       const route = parseAppRoute(window.location.pathname, window.location.search);
+      if (route.view === 'settings') {
+        galleryPushedFromCanvasRef.current = false;
+        guidePushedFromCanvasRef.current = false;
+        aboutPushedFromCanvasRef.current = false;
+        betaPushedFromCanvasRef.current = false;
+        settingsPushedFromCanvasRef.current = false;
+        setGalleryOpen(false);
+        setGuideOpen(false);
+        setAboutOpen(false);
+        setBetaOpen(false);
+        setSettingsOpen(true);
+        return;
+      }
+
       if (route.view === 'guide') {
         galleryPushedFromCanvasRef.current = false;
         guidePushedFromCanvasRef.current = false;
         aboutPushedFromCanvasRef.current = false;
         betaPushedFromCanvasRef.current = false;
+        settingsPushedFromCanvasRef.current = false;
         setGalleryOpen(false);
         setAboutOpen(false);
         setBetaOpen(false);
+        setSettingsOpen(false);
         setGuideOpen(true);
         return;
       }
@@ -2153,9 +2278,11 @@ export function App() {
         guidePushedFromCanvasRef.current = false;
         aboutPushedFromCanvasRef.current = false;
         betaPushedFromCanvasRef.current = false;
+        settingsPushedFromCanvasRef.current = false;
         setGalleryOpen(false);
         setGuideOpen(false);
         setBetaOpen(false);
+        setSettingsOpen(false);
         setAboutInitialSection(route.view === 'credits' ? 'credits' : undefined);
         setAboutOpen(true);
         return;
@@ -2166,9 +2293,11 @@ export function App() {
         guidePushedFromCanvasRef.current = false;
         aboutPushedFromCanvasRef.current = false;
         betaPushedFromCanvasRef.current = false;
+        settingsPushedFromCanvasRef.current = false;
         setGalleryOpen(false);
         setGuideOpen(false);
         setAboutOpen(false);
+        setSettingsOpen(false);
         setBetaOpen(true);
         return;
       }
@@ -2178,9 +2307,11 @@ export function App() {
         guidePushedFromCanvasRef.current = false;
         aboutPushedFromCanvasRef.current = false;
         betaPushedFromCanvasRef.current = false;
+        settingsPushedFromCanvasRef.current = false;
         setGuideOpen(false);
         setAboutOpen(false);
         setBetaOpen(false);
+        setSettingsOpen(false);
         setGalleryView((prev) => ({ ...prev, tab: route.tab }));
         setGalleryOpen(true);
         window.setTimeout(() => {
@@ -2193,10 +2324,12 @@ export function App() {
       guidePushedFromCanvasRef.current = false;
       aboutPushedFromCanvasRef.current = false;
       betaPushedFromCanvasRef.current = false;
+      settingsPushedFromCanvasRef.current = false;
       setGalleryOpen(false);
       setGuideOpen(false);
       setAboutOpen(false);
       setBetaOpen(false);
+      setSettingsOpen(false);
 
       const navSeq = ++navigationSeqRef.current;
       if (route.view === 'drawing') {
@@ -2332,7 +2465,7 @@ export function App() {
         return;
       }
       const mod = e.metaKey || e.ctrlKey;
-      const modalBlocking = galleryOpen || guideOpen || aboutOpen || betaOpen;
+      const modalBlocking = galleryOpen || guideOpen || aboutOpen || betaOpen || settingsOpen;
       if (mod && e.key.toLowerCase() === 'z') {
         if (modalBlocking || isReplaying) return;
         e.preventDefault();
@@ -2365,7 +2498,9 @@ export function App() {
         if (k === 'escape') {
           closeAllPopovers();
           setEyedropperActive(false);
-          if (betaOpenRef.current) {
+          if (settingsOpenRef.current) {
+            closeSettings();
+          } else if (betaOpenRef.current) {
             closeBeta();
           } else if (aboutOpenRef.current) {
             closeAbout();
@@ -2446,6 +2581,8 @@ export function App() {
     guideOpen,
     aboutOpen,
     betaOpen,
+    settingsOpen,
+    closeSettings,
     isReplaying,
     activePalette,
     selectColor,
@@ -3802,6 +3939,7 @@ export function App() {
         guideOpenRef.current ||
         aboutOpenRef.current ||
         betaOpenRef.current ||
+        settingsOpenRef.current ||
         isReplaying
       ) {
         return;
@@ -4359,7 +4497,7 @@ export function App() {
           controlsOpen={
             colorPickerOpen || toolOptionsOpen || sheetModeOpen || menuOpen || Boolean(exportMenuAnchor)
           }
-          suspended={galleryOpen || guideOpen || aboutOpen || betaOpen}
+          suspended={galleryOpen || guideOpen || aboutOpen || betaOpen || settingsOpen}
           onCommitOperation={handleCommitOperation}
           onPickColor={handleEyedropperPick}
           onUndoGesture={() => {
@@ -4551,6 +4689,7 @@ export function App() {
             togglePencilOnly();
           }}
           onToggleSound={toggleSoundEnabled}
+          onOpenSettings={openSettings}
           onOpenAbout={openAbout}
           onOpenGuide={openGuide}
           onOpenBeta={isWeb ? openBeta : undefined}
@@ -4628,12 +4767,30 @@ export function App() {
       {/* Standalone About & Sheet Credits View (/about and /credits) */}
       {aboutOpen && (
         <AboutView
-          savedCount={savedArtworksLoaded ? savedArtworks.length : (savedCountHint ?? 0)}
           initialSection={aboutInitialSection}
-          onBeforeClearWebData={() => cancelPendingSaves()}
+          onOpenSettings={openSettings}
           onOpenGuide={openGuide}
           onOpenBeta={isWeb ? openBeta : undefined}
           onClose={closeAbout}
+        />
+      )}
+
+      {/* Standalone Settings View (/settings) */}
+      {settingsOpen && (
+        <SettingsView
+          savedCount={savedArtworksLoaded ? savedArtworks.length : (savedCountHint ?? 0)}
+          customTemplateCount={customCategories.reduce((sum, cat) => sum + cat.sheets.length, 0)}
+          customCategoryCount={customCategories.length}
+          themePreference={themePreference}
+          soundEnabled={soundEnabled}
+          pencilOnly={pencilOnly}
+          storageLocation={storageLocation}
+          onChangeTheme={handleChangeTheme}
+          onToggleSound={toggleSoundEnabled}
+          onTogglePencilOnly={togglePencilOnly}
+          onExportArchive={handleExportArchive}
+          onEraseEverything={handleEraseEverything}
+          onClose={closeSettings}
         />
       )}
 

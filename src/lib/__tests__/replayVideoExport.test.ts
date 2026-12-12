@@ -1,4 +1,11 @@
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
+import {
+  formatReplaySpeed,
+  REPLAY_SPEED_OPTIONS,
+  ReplayTimeline,
+} from '../../components/ReplayTimeline';
 import { StrokeTool } from '../../gen/coloring/v1/artwork_pb';
 import {
   ArtworkEngine,
@@ -497,5 +504,30 @@ describe('Replay video & animated GIF export', () => {
       (globalThis as unknown as { document: unknown }).document = origDocument;
       (globalThis as unknown as { ImageData: unknown }).ImageData = origImageData;
     }
+  });
+
+  it('exposes 1x, 2x, 5x, 10x, and MAX (∞) replay speed options and renders the speed trigger cleanly', () => {
+    expect(REPLAY_SPEED_OPTIONS).toEqual([1, 2, 5, 10, 'max']);
+    expect(REPLAY_SPEED_OPTIONS.map(formatReplaySpeed)).toEqual(['1x', '2x', '5x', '10x', '∞']);
+
+    const maxHtml = renderToStaticMarkup(
+      React.createElement(ReplayTimeline, {
+        step: 3,
+        total: 10,
+        playing: true,
+        speed: 'max',
+        frames: [],
+        operations: [],
+        onSeek: () => {},
+        onTogglePlay: () => {},
+        onChangeSpeed: () => {},
+        onRestoreStep: () => {},
+        onClose: () => {},
+      }),
+    );
+    expect(maxHtml).toContain('replay-speed-btn');
+    expect(maxHtml).toContain('is-max');
+    expect(maxHtml).toContain('>∞<');
+    expect(maxHtml).toContain('aria-haspopup="dialog"');
   });
 });

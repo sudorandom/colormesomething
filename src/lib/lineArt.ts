@@ -93,6 +93,16 @@ const resolvedCache = new Map<
 const svgTextCache = new Map<string, string>();
 const materializedTraceGuides = new WeakMap<PreparedLineArt, HTMLCanvasElement>();
 
+/**
+ * Evicts in-memory line-art and SVG text caches without zeroing canvases currently held by
+ * an active ArtworkEngine, so future sheet opens re-rasterize cleanly from source.
+ */
+export function clearLineArtMemoryCache(): void {
+  preparedCache.clear();
+  resolvedCache.clear();
+  svgTextCache.clear();
+}
+
 export interface LineArtSourceSpec {
   svgUrl?: string;
   inlineSvg?: string;

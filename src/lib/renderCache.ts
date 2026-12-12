@@ -9,7 +9,7 @@ const LINE_ART_CACHE_STORE = 'lineArtCache';
 const RENDER_CACHE_SCHEMA_VERSION = 'v1';
 const PAINT_SNAPSHOT_SCHEMA_VERSION = 'v3';
 const MAX_PAINT_SNAPSHOTS = 40;
-const MAX_LINE_ART_ENTRIES = 30;
+const MAX_LINE_ART_ENTRIES = 10;
 const MAX_IN_MEMORY_PAINT_SNAPSHOTS = 6;
 
 export interface PaintSnapshotRecord {
@@ -651,6 +651,130 @@ export async function deleteCachedLineArtRecord(cacheKey: string): Promise<void>
       }),
     undefined,
   );
+}
+
+export interface RenderCacheStats {
+  paintSnapshotCount: number;
+  paintSnapshotBytes: number;
+  lineArtCount: number;
+  lineArtBytes: number;
+  totalBytes: number;
+}
+
+function measureBinaryPayloadBytes(value: Uint8Array | ArrayBuffer | Blob | undefined): number {
+  if (!value) return 0;
+  if (value instanceof Uint8Array) return value.byteLength;
+  if (value instanceof ArrayBuffer) return value.byteLength;
+  if (typeof Blob !== 'undefined' && value instanceof Blob) return value.size;
+  return 0;
+}
+
+/**
+ * Computes entry counts and approximate byte footprint of the persistent render cache
+ * (paint snapshots + pre-rasterized line-art masks).
+ */
+export async function inspectRenderCacheStats(): Promise<RenderCacheStats> {
+  const empty: RenderCacheStats = {
+    paintSnapshotCount: 0,
+    paintSnapshotBytes: 0,
+    lineArtCount: 0,
+    lineArtBytes: 0,
+    totalBytes: 0,
+  };
+  return withRenderCacheDb<RenderCacheStats>(
+    (db) =>
+      new Promise<RenderCacheStats>((resolve, reject) => {
+        const tx = db.transaction([PAINT_SNAPSHOT_STORE, LINE_ART_CACHE_STORE], 'readonly');
+        const paintReq = tx.objectStore(PAINT_SNAPSHOT_STORE).getAll();
+        const lineReq = tx.objectStore(LINE_ART_CACHE_STORE).getAll();
+        let paintRows: StoredPaintSnapshotRecord[] = [];
+        let lineRows: CachedLineArtRecord[] = [];
+        paintReq.onsuccess = () => {
+          paintRows = Array.isArray(paintReq.result)
+            ? (paintReq.result as StoredPaintSnapshotRecord[])
+            : [];
+        };
+        lineReq.onsuccess = () => {
+          lineRows = Array.isArray(lineReq.result)
+            ? (lineReq.result as CachedLineArtRecord[])
+            : [];
+        };
+        tx.oncomplete = () => {
+          let paintSnapshotBytes = 0;
+          for (const rec of paintRows) {
+            paintSnapshotBytes +=
+              measureBinaryPayloadBytes(rec.pngBytes ?? rec.pngBlob) +
+              measureBinaryPayloadBytes(rec.overPngBytes ?? rec.overPngBlob);
+          }
+          let lineArtBytes = 0;
+          for (const rec of lineRows) {
+            lineArtBytes +=
+              measureBinaryPayloadBytes(rec.overlayPngBytes ?? rec.overlayPngBlob) +
+              measureBinaryPayloadBytes(rec.packedBoundaryMask) +
+              (rec.sourceSvg ? rec.sourceSvg.length : 0);
+          }
+          resolve({
+            paintSnapshotCount: paintRows.length,
+            paintSnapshotBytes,
+            lineArtCount: lineRows.length,
+            lineArtBytes,
+            totalBytes: paintSnapshotBytes + lineArtBytes,
+          });
+        };
+        tx.onerror = () => reject(tx.error ?? new Error('Render cache stats read failed'));
+        tx.onabort = () => reject(tx.error ?? new Error('Render cache stats read aborted'));
+      }),
+    empty,
+  );
+}
+
+/**
+ * Clears all temporary render caches (paint snapshots, line-art mask cache, in-memory LRU,
+ * and browser Cache Storage) without touching saved drawings, custom templates, or settings.
+ */
+export async function clearRenderCache(): Promise<{
+  paintSnapshotCount: number;
+  lineArtCount: number;
+  freedBytes: number;
+}> {
+  const before = await inspectRenderCacheStats();
+
+  // Invalidate any in-flight paint snapshot writes so they cannot repopulate after clear
+  for (const [artworkId, gen] of paintSnapshotWriteGen.entries()) {
+    paintSnapshotWriteGen.set(artworkId, gen + 1);
+  }
+  for (const artworkId of memoryPaintSnapshots.keys()) {
+    paintSnapshotWriteGen.set(artworkId, (paintSnapshotWriteGen.get(artworkId) ?? 0) + 1);
+  }
+  memoryPaintSnapshots.clear();
+
+  await withRenderCacheDb<void>(
+    (db) =>
+      new Promise<void>((resolve, reject) => {
+        const tx = db.transaction([PAINT_SNAPSHOT_STORE, LINE_ART_CACHE_STORE], 'readwrite');
+        tx.objectStore(PAINT_SNAPSHOT_STORE).clear();
+        tx.objectStore(LINE_ART_CACHE_STORE).clear();
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error ?? new Error('Render cache clear failed'));
+        tx.onabort = () => reject(tx.error ?? new Error('Render cache clear aborted'));
+      }),
+    undefined,
+  );
+
+  if (typeof caches !== 'undefined' && typeof caches.keys === 'function') {
+    try {
+      const keys = await caches.keys();
+      await Promise.all(keys.map((key) => caches.delete(key)));
+    } catch {
+      // Ignore restricted CacheStorage contexts
+    }
+  }
+
+  return {
+    paintSnapshotCount: before.paintSnapshotCount,
+    lineArtCount: before.lineArtCount,
+    freedBytes: before.totalBytes,
+  };
 }
 
 /**

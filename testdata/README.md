@@ -20,7 +20,11 @@ All stress fixtures contain real 600x600 canvas-rendered PNG pixels matching the
 | `stress-obsessive-crayon-pencil-800.png` | 1040.5 KB | 800 | 800 wide, tilted full-canvas Pencil and Crayon zigzags (~120,000 points). Targets graphite grain-bucket rendering and 8-rib pattern wax strokes. |
 | `stress-obsessive-mega-strokes-300k-points.png` | 733.2 KB | 12 | 12 continuous Lissajous curves with 25,000 points each (300,000 points total). Isolates protobuf decoding, `unpackStrokePoints` allocation, and huge single-stroke rendering. |
 | `stress-obsessive-kitchen-sink-2500.png` | 994.1 KB | 2,500 | ~715 fills interleaved with ~1,785 multi-tool strokes on a custom 16x16 stained-glass lattice SVG. Sets `cursor = 2300` so 200 redo operations sit ahead of the cursor. |
-| `stress-legacy-text-chunk-1000-strokes.png` | 1206.9 KB | 1,000 | Legacy `tEXt` (`pbgzb64:`) chunk with 1,000 unpacked `StrokePoint` strokes (~50,000 points). Tests legacy detection, decode cost, and `zTXt` upgrade on import. |
+| `stress-legacy-text-chunk-1000-strokes.png` | 1232.8 KB | 1,000 | Legacy `tEXt` (`pbgzb64:`) chunk with 1,000 unpacked `StrokePoint` strokes (~50,000 points). Tests legacy detection, decode cost, and `zTXt` upgrade on import. |
+| `stress-obsessive-over-lines-4000.png` | 953.6 KB | 4,000 | 300 fills + 3,700 multi-tool strokes (~88,800 points) on `shapes-art-deco-fan`, including 1,512 `paintOverLines` strokes and ~370 `clipToRegion` strokes. Stresses 2-layer under/over compositing and 2-layer base snapshots. |
+| `stress-obsessive-10k-strokes-mixed-layers.png` | 1613.4 KB | 10,000 | 10,000 strokes (~200,000 points) across all 5 tools on `shapes-3d-tesseract`, mixing 3,450 `paintOverLines` strokes, `clipToRegion` strokes, and erasers on both layers. |
+| `stress-obsessive-10k-fills-and-over-lines.png` | 1340.6 KB | 10,000 | 3,500 fills + 6,500 strokes (2,000 `paintOverLines`, ~104,000 points) on a custom 24x24 stained-glass lattice SVG with `cursor = 9600` (400 redo ops ahead of cursor). |
+| `stress-obsessive-10k-under-lines-worker.png` | 1135.3 KB | 10,000 | 2,000 fills + 8,000 strokes (~144,000 points, zero `paintOverLines`) on `shapes-octagon`. Exercises the 10,000-op Web Worker `OffscreenCanvas` render, filmstrip, and scrubbing pipeline. |
 
 ## Nonsensical & Malformed Fixtures
 

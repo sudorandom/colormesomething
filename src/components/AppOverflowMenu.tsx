@@ -4,19 +4,19 @@ import {
   BookOpen,
   Download,
   FilePlus2,
-  Globe,
   ImagePlus,
   Info,
   PenTool,
   Play,
   Printer,
   RotateCcw,
+  Settings,
   Smartphone,
   Trash2,
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import { LOCALE_META, useI18n, type LanguagePreference } from '../lib/i18n';
+import { useI18n } from '../lib/i18n';
 import { getElementAnchor, type PopoverAnchor } from '../lib/nativeBridge';
 
 export interface AppOverflowMenuProps {
@@ -34,6 +34,7 @@ export interface AppOverflowMenuProps {
   onSaveAsTemplate: () => void;
   onTogglePencilOnly: () => void;
   onToggleSound: () => void;
+  onOpenSettings: () => void;
   onOpenGuide: () => void;
   onOpenAbout: () => void;
   onOpenBeta?: () => void;
@@ -56,20 +57,14 @@ export const AppOverflowMenu: React.FC<AppOverflowMenuProps> = ({
   onSaveAsTemplate,
   onTogglePencilOnly,
   onToggleSound,
+  onOpenSettings,
   onOpenGuide,
   onOpenAbout,
   onOpenBeta,
   onClearPage,
   onDeletePage,
 }) => {
-  const { t, locale, preference, systemLocale, setPreference } = useI18n();
-  const systemMeta = LOCALE_META.find((m) => m.code === systemLocale) ?? LOCALE_META[0];
-  const selectValue: LanguagePreference =
-    preference === 'system' && locale !== 'pseudo' && locale !== systemLocale
-      ? locale
-      : preference === 'pseudo'
-        ? 'system'
-        : preference;
+  const { t } = useI18n();
 
   return (
     <div
@@ -174,25 +169,15 @@ export const AppOverflowMenu: React.FC<AppOverflowMenuProps> = ({
         <span className={`menu-switch ${soundEnabled ? 'on' : ''}`} aria-hidden="true" />
       </button>
 
-      <label className="menu-item menu-select-item">
-        <Globe size={17} aria-hidden="true" />
-        <span className="menu-item-label">{t('common.language')}</span>
-        <select
-          className="menu-lang-select"
-          aria-label={t('common.language')}
-          value={selectValue}
-          onChange={(e) => setPreference(e.target.value as LanguagePreference)}
-        >
-          <option value="system">
-            {t('common.systemLanguage', { language: systemMeta.nativeName })}
-          </option>
-          {LOCALE_META.map((item) => (
-            <option key={item.code} value={item.code}>
-              {item.nativeName}
-            </option>
-          ))}
-        </select>
-      </label>
+      <button
+        type="button"
+        className="menu-item"
+        role="menuitem"
+        onClick={onOpenSettings}
+      >
+        <Settings size={17} />
+        <span className="menu-item-label">{t('menu.settings')}</span>
+      </button>
 
       <div className="menu-divider" />
 

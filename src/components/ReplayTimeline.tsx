@@ -6,6 +6,14 @@ import { useI18n, type MessageKey } from '../lib/i18n';
 import { getElementAnchor, type PopoverAnchor } from '../lib/nativeBridge';
 import type { ReplayExportFormat } from '../lib/replayVideoExport';
 
+export type ReplaySpeed = 1 | 2 | 5 | 10 | 'max';
+
+export const REPLAY_SPEED_OPTIONS: readonly ReplaySpeed[] = [1, 2, 5, 10, 'max'];
+
+export function formatReplaySpeed(speed: ReplaySpeed): string {
+  return speed === 'max' ? '∞' : `${speed}x`;
+}
+
 export interface ReplayExportProgressState {
   active: boolean;
   format: ReplayExportFormat;
@@ -17,7 +25,7 @@ interface ReplayTimelineProps {
   step: number;
   total: number;
   playing: boolean;
-  speed: 1 | 2 | 4;
+  speed: ReplaySpeed;
   frames: ReplayFilmstripFrame[];
   operations: readonly DrawingOperation[];
   filmstripProgress?: { completed: number; total: number } | null;
@@ -25,7 +33,7 @@ interface ReplayTimelineProps {
   exportProgress?: ReplayExportProgressState | null;
   onSeek: (step: number, options?: { immediate?: boolean }) => void;
   onTogglePlay: () => void;
-  onCycleSpeed: () => void;
+  onChangeSpeed: (speed: ReplaySpeed) => void;
   onRestoreStep: (step: number) => void;
   onExport?: (format: ReplayExportFormat, anchor?: PopoverAnchor) => void;
   onCancelExport?: () => void;
@@ -61,7 +69,7 @@ export const ReplayTimeline: React.FC<ReplayTimelineProps> = ({
   exportProgress = null,
   onSeek,
   onTogglePlay,
-  onCycleSpeed,
+  onChangeSpeed,
   onRestoreStep,
   onExport,
   onCancelExport,
@@ -69,19 +77,79 @@ export const ReplayTimeline: React.FC<ReplayTimelineProps> = ({
 }) => {
   const { t } = useI18n();
   const trackRef = useRef<HTMLDivElement>(null);
+  const speedMenuWrapRef = useRef<HTMLDivElement>(null);
+  const speedTriggerRef = useRef<HTMLButtonElement>(null);
+  const speedTrackRef = useRef<HTMLDivElement>(null);
+  const speedDragPointerRef = useRef<number | null>(null);
   const exportMenuWrapRef = useRef<HTMLDivElement>(null);
   const exportTriggerRef = useRef<HTMLButtonElement>(null);
   const scrubbingPointerRef = useRef<number | null>(null);
   const lastScrubStepRef = useRef<number | null>(null);
+  const [speedMenuOpen, setSpeedMenuOpen] = useState(false);
+  const [draggingSpeedRatio, setDraggingSpeedRatio] = useState<number | null>(null);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
 
   const isExporting = Boolean(exportProgress?.active);
+  const speedIndex = Math.max(0, REPLAY_SPEED_OPTIONS.indexOf(speed));
+  const committedSpeedRatio =
+    REPLAY_SPEED_OPTIONS.length > 1 ? speedIndex / (REPLAY_SPEED_OPTIONS.length - 1) : 0;
+  const activeSpeedRatio = draggingSpeedRatio ?? committedSpeedRatio;
 
   useEffect(() => {
     if (isExporting && exportMenuOpen) {
       setExportMenuOpen(false);
     }
-  }, [isExporting, exportMenuOpen]);
+    if (isExporting && speedMenuOpen) {
+      setSpeedMenuOpen(false);
+    }
+  }, [isExporting, exportMenuOpen, speedMenuOpen]);
+
+  useEffect(() => {
+    if (!speedMenuOpen) {
+      setDraggingSpeedRatio(null);
+      speedDragPointerRef.current = null;
+      return;
+    }
+    const onPointerDown = (e: PointerEvent) => {
+      const wrap = speedMenuWrapRef.current;
+      if (wrap && e.target instanceof Node && !wrap.contains(e.target)) {
+        setSpeedMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        setSpeedMenuOpen(false);
+        speedTriggerRef.current?.focus();
+      }
+    };
+    window.addEventListener('pointerdown', onPointerDown, true);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown, true);
+      window.removeEventListener('keydown', onKeyDown, true);
+    };
+  }, [speedMenuOpen]);
+
+  const updateSpeedFromClientY = useCallback(
+    (clientY: number) => {
+      const track = speedTrackRef.current;
+      if (!track) return;
+      const rect = track.getBoundingClientRect();
+      const pad = 11;
+      const usableHeight = Math.max(1, rect.height - pad * 2);
+      const rawRatio = (rect.bottom - pad - clientY) / usableHeight;
+      const ratio = Math.max(0, Math.min(1, rawRatio));
+      setDraggingSpeedRatio(ratio);
+      const idx = Math.round(ratio * (REPLAY_SPEED_OPTIONS.length - 1));
+      const next = REPLAY_SPEED_OPTIONS[idx];
+      if (next !== speed) {
+        onChangeSpeed(next);
+      }
+    },
+    [onChangeSpeed, speed],
+  );
 
   useEffect(() => {
     if (!exportMenuOpen) return;
@@ -198,15 +266,147 @@ export const ReplayTimeline: React.FC<ReplayTimelineProps> = ({
               <SkipForward size={14} />
             </button>
 
-            <button
-              type="button"
-              className="replay-speed-btn"
-              disabled={isExporting}
-              onClick={onCycleSpeed}
-              title={t('replay.playbackSpeed')}
-            >
-              {speed}x
-            </button>
+            <div className="replay-speed-wrap" ref={speedMenuWrapRef}>
+              <button
+                ref={speedTriggerRef}
+                type="button"
+                className={`replay-speed-btn ${speedMenuOpen ? 'open' : ''} ${speed === 'max' ? 'is-max' : ''}`}
+                disabled={isExporting}
+                aria-haspopup="dialog"
+                aria-expanded={speedMenuOpen}
+                aria-label={`${t('replay.playbackSpeed')}: ${speed === 'max' ? t('replay.maxSpeed') : `${speed}x`}`}
+                title={t('replay.playbackSpeed')}
+                onClick={() => {
+                  setExportMenuOpen(false);
+                  setSpeedMenuOpen((prev) => !prev);
+                }}
+              >
+                {formatReplaySpeed(speed)}
+              </button>
+
+              {speedMenuOpen && (
+                <div
+                  className="replay-speed-popover"
+                  role="dialog"
+                  aria-label={t('replay.playbackSpeed')}
+                  onWheel={(e) => {
+                    e.preventDefault();
+                    const dir = e.deltaY < 0 ? 1 : -1;
+                    const nextIdx = Math.max(
+                      0,
+                      Math.min(REPLAY_SPEED_OPTIONS.length - 1, speedIndex + dir),
+                    );
+                    onChangeSpeed(REPLAY_SPEED_OPTIONS[nextIdx]);
+                  }}
+                >
+                  <div
+                    ref={speedTrackRef}
+                    className={`replay-speed-slider ${draggingSpeedRatio !== null ? 'dragging' : ''}`}
+                    role="slider"
+                    tabIndex={0}
+                    aria-orientation="vertical"
+                    aria-label={t('replay.playbackSpeed')}
+                    aria-valuemin={0}
+                    aria-valuemax={REPLAY_SPEED_OPTIONS.length - 1}
+                    aria-valuenow={speedIndex}
+                    aria-valuetext={speed === 'max' ? t('replay.maxSpeed') : `${speed}x`}
+                    style={{ '--speed-ratio': activeSpeedRatio } as React.CSSProperties}
+                    onPointerDown={(e) => {
+                      if (e.pointerType === 'mouse' && e.button !== 0) return;
+                      e.preventDefault();
+                      e.stopPropagation();
+                      speedDragPointerRef.current = e.pointerId;
+                      try {
+                        e.currentTarget.setPointerCapture(e.pointerId);
+                      } catch {
+                        // Ignore synthetic pointer capture errors
+                      }
+                      updateSpeedFromClientY(e.clientY);
+                    }}
+                    onPointerMove={(e) => {
+                      if (speedDragPointerRef.current !== e.pointerId) return;
+                      e.preventDefault();
+                      e.stopPropagation();
+                      updateSpeedFromClientY(e.clientY);
+                    }}
+                    onPointerUp={(e) => {
+                      if (speedDragPointerRef.current !== e.pointerId) return;
+                      speedDragPointerRef.current = null;
+                      setDraggingSpeedRatio(null);
+                      try {
+                        if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                          e.currentTarget.releasePointerCapture(e.pointerId);
+                        }
+                      } catch {
+                        // Ignore synthetic pointer capture errors
+                      }
+                    }}
+                    onPointerCancel={(e) => {
+                      if (speedDragPointerRef.current !== e.pointerId) return;
+                      speedDragPointerRef.current = null;
+                      setDraggingSpeedRatio(null);
+                    }}
+                    onLostPointerCapture={(e) => {
+                      if (speedDragPointerRef.current !== e.pointerId) return;
+                      speedDragPointerRef.current = null;
+                      setDraggingSpeedRatio(null);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'ArrowUp' || e.key === 'ArrowRight') {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        const nextIdx = Math.min(REPLAY_SPEED_OPTIONS.length - 1, speedIndex + 1);
+                        onChangeSpeed(REPLAY_SPEED_OPTIONS[nextIdx]);
+                      } else if (e.key === 'ArrowDown' || e.key === 'ArrowLeft') {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        const nextIdx = Math.max(0, speedIndex - 1);
+                        onChangeSpeed(REPLAY_SPEED_OPTIONS[nextIdx]);
+                      } else if (e.key === 'Home') {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        onChangeSpeed(REPLAY_SPEED_OPTIONS[0]);
+                      } else if (e.key === 'End') {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        onChangeSpeed(REPLAY_SPEED_OPTIONS[REPLAY_SPEED_OPTIONS.length - 1]);
+                      }
+                    }}
+                  >
+                    <div className="replay-speed-slider-fill" aria-hidden="true" />
+                    <div className="replay-speed-slider-ticks" aria-hidden="true">
+                      {[...REPLAY_SPEED_OPTIONS].reverse().map((opt) => (
+                        <span
+                          key={String(opt)}
+                          className={`replay-speed-tick ${opt === speed ? 'active' : ''}`}
+                        />
+                      ))}
+                    </div>
+                    <div className="replay-speed-slider-thumb" aria-hidden="true" />
+                  </div>
+
+                  <div className="replay-speed-stops">
+                    {[...REPLAY_SPEED_OPTIONS].reverse().map((opt) => {
+                      const active = opt === speed;
+                      const isMax = opt === 'max';
+                      return (
+                        <button
+                          key={String(opt)}
+                          type="button"
+                          className={`replay-speed-stop-btn ${active ? 'active' : ''} ${isMax ? 'is-max' : ''}`}
+                          aria-pressed={active}
+                          aria-label={isMax ? t('replay.maxSpeed') : `${opt}x`}
+                          title={isMax ? t('replay.maxSpeed') : `${opt}x`}
+                          onClick={() => onChangeSpeed(opt)}
+                        >
+                          {formatReplaySpeed(opt)}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
 
           <div className="replay-step-readout">
@@ -236,7 +436,10 @@ export const ReplayTimeline: React.FC<ReplayTimelineProps> = ({
                   aria-haspopup="menu"
                   aria-expanded={exportMenuOpen}
                   aria-label={t('replay.exportAria')}
-                  onClick={() => setExportMenuOpen((prev) => !prev)}
+                  onClick={() => {
+                    setSpeedMenuOpen(false);
+                    setExportMenuOpen((prev) => !prev);
+                  }}
                 >
                   <Film size={14} />
                   <span>{t('replay.export')}</span>
