@@ -488,7 +488,15 @@ export function createStrokeOp(params: {
   opacity: number;
   size: number;
   seed: number;
-  points: { x: number; y: number; pressure: number; tilt: number; dtMs?: number; twist?: number }[];
+  points: {
+    x: number;
+    y: number;
+    pressure: number;
+    tilt: number;
+    dtMs?: number;
+    twist?: number;
+    azimuth?: number;
+  }[];
   clipToRegion?: boolean;
   paintOverLines?: boolean;
 }): DrawingOperation {
@@ -513,6 +521,7 @@ export function createStrokeOp(params: {
             tilt: pt.tilt,
             dtMs: pt.dtMs ?? 0,
             twist: pt.twist ?? 0,
+            azimuth: pt.azimuth ?? 0,
           }),
         ),
       }),

@@ -1,5 +1,5 @@
 import { execSync } from 'node:child_process';
-import { readFileSync, rmSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
@@ -186,6 +186,103 @@ function staticSubpagesPlugin(): Plugin {
   };
 }
 
+function devLabTestdataPlugin(): Plugin {
+  const contentTypeFor = (filePath: string): string => {
+    const ext = path.extname(filePath).toLowerCase();
+    if (ext === '.png') return 'image/png';
+    if (ext === '.jpg' || ext === '.jpeg') return 'image/jpeg';
+    if (ext === '.webp') return 'image/webp';
+    if (ext === '.svg') return 'image/svg+xml; charset=utf-8';
+    if (ext === '.json') return 'application/json; charset=utf-8';
+    return 'application/octet-stream';
+  };
+
+  return {
+    name: 'color-me-something-dev-lab-testdata',
+    apply: 'serve',
+    configureServer(server) {
+      const testdataDir = path.resolve(server.config.root, 'testdata');
+      const vecDir = path.join(testdataDir, 'vectorization');
+      server.middlewares.use((req, res, next) => {
+        if (!req.url || !req.url.startsWith('/__dev/testdata/')) {
+          next();
+          return;
+        }
+        const [pathname] = req.url.split('?');
+
+        if (pathname === '/__dev/testdata/index.json') {
+          try {
+            const entries = existsSync(testdataDir) ? readdirSync(testdataDir) : [];
+            const fixtures = entries
+              .filter((name) => name.endsWith('.png'))
+              .sort((a, b) => a.localeCompare(b))
+              .map((filename) => {
+                const full = path.join(testdataDir, filename);
+                const size = statSync(full).size;
+                const kind = filename.startsWith('nonsensical-') ? 'nonsensical' : 'stress';
+                return {
+                  filename,
+                  kind,
+                  size,
+                  url: `/__dev/testdata/file/${encodeURIComponent(filename)}`,
+                };
+              });
+
+            const manifestPath = path.join(vecDir, 'manifest.json');
+            let vectorization: unknown[] = [];
+            if (existsSync(manifestPath)) {
+              vectorization = JSON.parse(readFileSync(manifestPath, 'utf8')) as unknown[];
+            }
+
+            res.statusCode = 200;
+            res.setHeader('Content-Type', 'application/json; charset=utf-8');
+            res.setHeader('Cache-Control', 'no-store');
+            res.end(JSON.stringify({ fixtures, vectorization }));
+          } catch (err) {
+            res.statusCode = 500;
+            res.setHeader('Content-Type', 'application/json; charset=utf-8');
+            res.end(JSON.stringify({ error: String(err) }));
+          }
+          return;
+        }
+
+        if (pathname.startsWith('/__dev/testdata/file/')) {
+          const rawName = decodeURIComponent(pathname.slice('/__dev/testdata/file/'.length));
+          const safeName = path.basename(rawName);
+          const fullPath = path.join(testdataDir, safeName);
+          if (!safeName.endsWith('.png') || !existsSync(fullPath)) {
+            res.statusCode = 404;
+            res.end('Not found');
+            return;
+          }
+          res.statusCode = 200;
+          res.setHeader('Content-Type', 'image/png');
+          res.setHeader('Cache-Control', 'no-store');
+          res.end(readFileSync(fullPath));
+          return;
+        }
+
+        if (pathname.startsWith('/__dev/testdata/vectorization/')) {
+          const rel = decodeURIComponent(pathname.slice('/__dev/testdata/vectorization/'.length));
+          const resolved = path.resolve(vecDir, rel);
+          if (!resolved.startsWith(vecDir + path.sep) || !existsSync(resolved)) {
+            res.statusCode = 404;
+            res.end('Not found');
+            return;
+          }
+          res.statusCode = 200;
+          res.setHeader('Content-Type', contentTypeFor(resolved));
+          res.setHeader('Cache-Control', 'no-store');
+          res.end(readFileSync(resolved));
+          return;
+        }
+
+        next();
+      });
+    },
+  };
+}
+
 export default defineConfig(({ mode }) => {
   const isStoreBuild =
     mode === 'mobile' ||
@@ -198,6 +295,7 @@ export default defineConfig(({ mode }) => {
     plugins: [
       react(),
       staticSubpagesPlugin(),
+      devLabTestdataPlugin(),
       externalCatalogsPlugin(includePokemon),
       stripAnalyticsPlugin(isStoreBuild),
       sitemapPlugin(includePokemon, isStoreBuild),

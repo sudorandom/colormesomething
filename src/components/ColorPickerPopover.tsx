@@ -170,6 +170,7 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
   hsvRef.current = hsv;
   const [hexDraft, setHexDraft] = useState(() => normalizeHex(color));
   const [editingHex, setEditingHex] = useState(false);
+  const initialColorRef = useRef<string>(normalizeHex(color));
   const hexInputRef = useRef<HTMLInputElement>(null);
   const discStageRef = useRef<HTMLDivElement>(null);
   const discCanvasRef = useRef<HTMLCanvasElement>(null);
@@ -271,6 +272,7 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
 
   const pureHueHex = hsvToHex(hsv.h, 100, 100);
   const currentHex = hsvToHex(hsv.h, hsv.s, hsv.v);
+  const previousHex = initialColorRef.current;
   const satStartHex = hsvToHex(hsv.h, 0, hsv.v);
   const satEndHex = hsvToHex(hsv.h, 100, hsv.v);
   const valEndHex = hsvToHex(hsv.h, hsv.s, 100);
@@ -399,9 +401,6 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
               className={`color-disc-swatch ${active ? 'active' : ''}`}
               style={{
                 backgroundColor: hex,
-                boxShadow: light
-                  ? 'inset 0 0 0 1.5px rgba(0, 0, 0, 0.28)'
-                  : 'inset 0 0 0 1.5px rgba(0, 0, 0, 0.16)',
               }}
               onClick={(e) => handleSelectSwatchAndClose(hex, e.currentTarget)}
             >
@@ -475,6 +474,23 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
           </button>
         )}
       </div>
+
+      {previousHex !== currentHex && (
+        <button
+          type="button"
+          className="color-compare-prev-btn"
+          style={{ backgroundColor: previousHex }}
+          aria-label={t('colorPicker.restorePreviousAria', { hex: previousHex })}
+          title={t('colorPicker.restorePreviousTitle', { hex: previousHex })}
+          onClick={() => {
+            const next = hexToHsv(previousHex);
+            hsvRef.current = next;
+            setHsv(next);
+            setHexDraft(previousHex);
+            onChange(previousHex, false);
+          }}
+        />
+      )}
 
       <button
         type="button"

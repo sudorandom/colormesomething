@@ -1,7 +1,7 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -650,6 +650,176 @@ async function moveMouseOffCanvas(cdp) {
   await sleep(40);
 }
 
+async function getPaperRect(cdp) {
+  return evalJs(
+    cdp,
+    `(() => {
+      const canvases = Array.from(document.querySelectorAll('canvas'));
+      const c = canvases.find((el) => el.getBoundingClientRect().width > 120);
+      if (!c) return null;
+      const r = c.getBoundingClientRect();
+      return { x: r.left, y: r.top, w: r.width, h: r.height };
+    })()`,
+  );
+}
+
+async function selectFillTool(cdp) {
+  await evalJs(
+    cdp,
+    `(() => {
+      document.querySelector('.pk-tool-fill')?.click();
+    })()`,
+  );
+  await sleep(120);
+}
+
+async function openBrushPicker(cdp, tabIndex = 4) {
+  await evalJs(
+    cdp,
+    `(() => {
+      const brushBtn = document.querySelector('.pk-tool-brush');
+      if (!brushBtn) return;
+      if (!brushBtn.classList.contains('selected')) {
+        brushBtn.click();
+      }
+    })()`,
+  );
+  await sleep(120);
+  await evalJs(
+    cdp,
+    `(() => {
+      if (!document.querySelector('.brush-picker-popover')) {
+        document.querySelector('.pk-tool-brush')?.click();
+      }
+    })()`,
+  );
+  await sleep(220);
+  await evalJs(
+    cdp,
+    `(() => {
+      const tabs = Array.from(document.querySelectorAll('.brush-picker-rail-btn'));
+      tabs[${tabIndex}]?.click();
+    })()`,
+  );
+  await sleep(240);
+}
+
+async function selectBrushFromPicker(cdp, tabIndex, cardIndex) {
+  await openBrushPicker(cdp, tabIndex);
+  await evalJs(
+    cdp,
+    `(() => {
+      const cards = Array.from(document.querySelectorAll('.brush-picker-card'));
+      cards[${cardIndex}]?.click();
+    })()`,
+  );
+  await sleep(180);
+}
+
+async function setEdgeSlider(cdp, kind, fracFromBottom) {
+  const rect = await evalJs(
+    cdp,
+    `(() => {
+      const el = document.querySelector('.edge-slider-${kind}');
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return { x: r.left + r.width * 0.5, y: r.bottom - r.height * ${fracFromBottom} };
+    })()`,
+  );
+  if (rect) {
+    await clickPoint(cdp, rect.x, rect.y);
+    await sleep(100);
+  }
+}
+
+async function drawArcStroke(cdp, paper, u0, v0, u1, v1, bendV, steps = 16) {
+  const pts = [];
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    const u = u0 + (u1 - u0) * t;
+    const v = v0 + (v1 - v0) * t + Math.sin(t * Math.PI) * bendV;
+    pts.push({
+      x: paper.x + paper.w * u,
+      y: paper.y + paper.h * v,
+    });
+  }
+  await dragStroke(cdp, pts);
+  await sleep(60);
+}
+
+async function paintSpacePupBrushShowcase(cdp, name) {
+  const pupTargets = await findFillTargetsWithBg(cdp, 70);
+  console.log(
+    `  [${name}] Filling & painting Space Pup Brush Showcase (${pupTargets.interior.length} cells + ${pupTargets.background.length} bg)`,
+  );
+  await selectFillTool(cdp);
+  for (let i = 0; i < pupTargets.interior.length; i++) {
+    const r = pupTargets.interior[i];
+    const dist = Math.hypot(r.gx - 0.5, r.gy - 0.46);
+    const key =
+      dist < 0.22
+        ? i % 3 === 0
+          ? '3'
+          : '4'
+        : r.gy > 0.62
+          ? i % 3 === 0
+            ? '6'
+            : '5'
+          : i % 2 === 0
+            ? '1'
+            : '5';
+    await pressKey(cdp, key);
+    await clickPoint(cdp, r.x, r.y);
+    await sleep(11);
+  }
+  // Fill deep cosmic sky background (darken swatch 2 once for rich midnight contrast)
+  await pressKey(cdp, '2');
+  await evalJs(
+    cdp,
+    `(() => {
+      const darkBtn = document.querySelector('.pk-shade-dot-darker');
+      darkBtn?.click();
+    })()`,
+  );
+  await sleep(80);
+  for (const bg of pupTargets.background) {
+    await clickPoint(cdp, bg.x, bg.y);
+    await sleep(12);
+  }
+  await sleep(160);
+
+  const paper = await getPaperRect(cdp);
+  if (paper) {
+    // 1. Soft Watercolor nebula glow across upper-left cosmic sky (Paint tab 3, card 1 = Watercolor)
+    await selectBrushFromPicker(cdp, 3, 1);
+    await setEdgeSlider(cdp, 'size', 0.62);
+    await setEdgeSlider(cdp, 'opacity', 0.62);
+    await pressKey(cdp, '1');
+    await drawArcStroke(cdp, paper, 0.08, 0.24, 0.40, 0.14, -0.05, 16);
+
+    // 2. Luminous Neon orbital arc framing upper sky (Fun tab 4, card 1 = Neon)
+    await selectBrushFromPicker(cdp, 4, 1);
+    await setEdgeSlider(cdp, 'size', 0.34);
+    await setEdgeSlider(cdp, 'opacity', 0.95);
+    await pressKey(cdp, '4');
+    await drawArcStroke(cdp, paper, 0.10, 0.17, 0.88, 0.15, -0.08, 18);
+
+    // 3. Sparkling Glitter stardust swoop across upper-right sky (Fun tab 4, card 0 = Glitter)
+    await selectBrushFromPicker(cdp, 4, 0);
+    await setEdgeSlider(cdp, 'size', 0.44);
+    await setEdgeSlider(cdp, 'opacity', 0.95);
+    await pressKey(cdp, '4');
+    await drawArcStroke(cdp, paper, 0.58, 0.14, 0.92, 0.30, -0.04, 16);
+
+    // 4. Warm Oil Pastel glow near lower-left ground (Sketch tab 1, card 3 = Oil Pastel)
+    await selectBrushFromPicker(cdp, 1, 3);
+    await setEdgeSlider(cdp, 'size', 0.36);
+    await pressKey(cdp, '6');
+    await drawArcStroke(cdp, paper, 0.10, 0.84, 0.34, 0.88, -0.03, 14);
+  }
+  await sleep(220);
+}
+
 async function capturePng(cdp, outPath) {
   fs.mkdirSync(path.dirname(outPath), { recursive: true });
   const { data } = await cdp.send('Page.captureScreenshot', { format: 'png' });
@@ -758,11 +928,32 @@ async function captureViewportSuite(cdp, baseUrl, profile) {
   }
   await sleep(480);
 
-  // --- SCENE 2 (Full-bleed Coloring): Moved vertical right-edge dock + partially-done Mountain Waterfall ---
+  // --- SCENE 2 (Framed Brushes Showcase): Space Pup with Watercolor, Neon, Glitter, Oil Pastel + Brush Picker open ---
+  const isLandscapeViewport = width > height;
+  await setDockAnchor(
+    cdp,
+    isLandscapeViewport
+      ? { rx: 1, ry: 0.5, edge: 'right', orientation: 'vertical' }
+      : { rx: 0.5, ry: 1, edge: 'bottom', orientation: 'horizontal' },
+  );
+  await cdp.send('Page.navigate', { url: `${baseUrl}/sheet/space-bold-moon-rover` });
+  await waitForCanvasReady(cdp);
+  await paintSpacePupBrushShowcase(cdp, name);
+  // Pick vivid sky cyan so live brush previews pop in the Brush Picker (Fun tab: Glitter, Neon, Rainbow, Splatter)
+  await pressKey(cdp, '1');
+  await openBrushPicker(cdp, 4);
+  await moveMouseOffCanvas(cdp);
+  await sleep(360);
+  await captureLocalizedScene(cdp, name, '2-brushes');
+  await selectFillTool(cdp);
+  await sleep(240);
+
+  // --- SCENE 3 (Full-bleed Coloring): Moved vertical right-edge dock + Mountain Waterfall with Watercolor & Glitter touches ---
   // Palette: 1=#38BDF8 (sky/waterfall), 2=#2563EB (deep water/peaks), 3=#2B9348 (pines), 4=#FFE14D (sun), 5=#8AC926 (meadow), 6=#94A3B8 (rocks)
   await setDockAnchor(cdp, { rx: 1, ry: 0.5, edge: 'right', orientation: 'vertical' });
   await cdp.send('Page.navigate', { url: `${baseUrl}/sheet/nature-mountain-waterfall` });
   await waitForCanvasReady(cdp);
+  await selectFillTool(cdp);
 
   const waterfallRegions = await findFillTargets(cdp, 120);
   const waterfallPartial = waterfallRegions.filter((r) => r.gy < 0.62 || r.gx < 0.48);
@@ -785,11 +976,25 @@ async function captureViewportSuite(cdp, baseUrl, profile) {
     }
     await fillInteriorSafely(cdp, key, r.x, r.y);
   }
-  await pressKey(cdp, '1');
+  // Subtle Watercolor sky wash & Glitter waterfall mist accents (with Watercolor active so Edge Sliders show active state)
+  const wfPaper = await getPaperRect(cdp);
+  if (wfPaper) {
+    await selectBrushFromPicker(cdp, 4, 0); // Glitter mist on waterfall splash
+    await setEdgeSlider(cdp, 'size', 0.32);
+    await pressKey(cdp, '1');
+    await drawArcStroke(cdp, wfPaper, 0.43, 0.64, 0.57, 0.64, -0.02, 12);
+
+    await selectBrushFromPicker(cdp, 3, 1); // Watercolor sky wash behind top sky
+    await setEdgeSlider(cdp, 'size', 0.58);
+    await setEdgeSlider(cdp, 'opacity', 0.48);
+    await pressKey(cdp, '1');
+    await drawArcStroke(cdp, wfPaper, 0.14, 0.16, 0.52, 0.14, -0.02, 14);
+  }
   await moveMouseOffCanvas(cdp);
   await sleep(460);
   await captureLocalizedScene(cdp, name, '2-color');
-  await sleep(320);
+  await selectFillTool(cdp);
+  await sleep(240);
 
   // --- SCENE 3 (Full-bleed Replay): Completed Dragon Hatching Day (w/ sky background!) scrubbed to 50% ---
   // Palette: 1=#2B9348 (dragon green), 2=#9333EA (wing/scales), 3=#F77F00 (belly/horns), 4=#FFE14D (egg/accents), 5=#38BDF8 (sky background), 6=#EC4899 (cheeks/stars)
@@ -904,9 +1109,12 @@ async function captureViewportSuite(cdp, baseUrl, profile) {
   await captureLocalizedScene(cdp, name, '4-trace');
 
   // --- EXTRA ARTWORK 5 (for My Book): Completed Birthday Cake & Drink (with sky blue background!) ---
+  // (Space Pup was already painted with cosmic Watercolor/Neon/Glitter in Scene 2!)
   // Palette: 1=#EC4899 (frosting), 2=#FFE14D (cake/lemon), 3=#38BDF8 (sky bg), 4=#E63946 (cherry/stripe), 5=#F77F00 (drink), 6=#8AC926 (leaf/lime)
+  await selectFillTool(cdp);
   await cdp.send('Page.navigate', { url: `${baseUrl}/sheet/food-cake-and-juice` });
   await waitForCanvasReady(cdp);
+  await selectFillTool(cdp);
 
   const cakeTargets = await findFillTargetsWithBg(cdp, 95);
   console.log(
@@ -936,30 +1144,6 @@ async function captureViewportSuite(cdp, baseUrl, profile) {
   }
   for (const bg of cakeTargets.background) {
     await pressKey(cdp, '3');
-    await clickPoint(cdp, bg.x, bg.y);
-    await sleep(12);
-  }
-  await sleep(460);
-
-  // --- EXTRA ARTWORK 6 (for My Book): Completed Space Pup in Helmet (with cosmic background!) ---
-  // Palette: 1=#4A90D9 (space blue), 2=#4B4453 (deep space bg), 3=#C2A692 (pup fur), 4=#BFDDF4 (helmet visor), 5=#E9E3D6 (spacesuit), 6=#E63946 (badge)
-  await cdp.send('Page.navigate', { url: `${baseUrl}/sheet/space-bold-moon-rover` });
-  await waitForCanvasReady(cdp);
-
-  const pupTargets = await findFillTargetsWithBg(cdp, 70);
-  console.log(
-    `  [${name}] Filling Space Pup completely (${pupTargets.interior.length} cells + ${pupTargets.background.length} bg)`,
-  );
-  for (let i = 0; i < pupTargets.interior.length; i++) {
-    const r = pupTargets.interior[i];
-    const dist = Math.hypot(r.gx - 0.5, r.gy - 0.46);
-    const key = dist < 0.22 ? (i % 3 === 0 ? '3' : '4') : r.gy > 0.62 ? (i % 3 === 0 ? '6' : '5') : i % 2 === 0 ? '1' : '5';
-    await pressKey(cdp, key);
-    await clickPoint(cdp, r.x, r.y);
-    await sleep(11);
-  }
-  for (const bg of pupTargets.background) {
-    await pressKey(cdp, '2');
     await clickPoint(cdp, bg.x, bg.y);
     await sleep(12);
   }
@@ -1158,13 +1342,14 @@ async function captureReadmeScreenshots(cdp, baseUrl) {
   await sleep(360);
   await capturePng(cdp, path.join(README_SCREENSHOTS_DIR, 'coloring-light.png'));
 
-  // 2) Dark mode with right-docked vertical palette (Mountain Waterfall)
+  // 2) Dark mode with right-docked vertical palette + subtle Watercolor & Glitter touches (Mountain Waterfall)
   await cdp.send('Emulation.setEmulatedMedia', {
     features: [{ name: 'prefers-color-scheme', value: 'dark' }],
   });
   await setDockAnchor(cdp, { rx: 1, ry: 0.5, edge: 'right', orientation: 'vertical' });
   await cdp.send('Page.navigate', { url: `${baseUrl}/sheet/nature-mountain-waterfall` });
   await waitForCanvasReady(cdp);
+  await selectFillTool(cdp);
 
   const waterfallRegions = await findFillTargets(cdp, 120);
   const waterfallPartial = waterfallRegions.filter((r) => r.gy < 0.62 || r.gx < 0.48);
@@ -1185,10 +1370,54 @@ async function captureReadmeScreenshots(cdp, baseUrl) {
     }
     await fillInteriorSafely(cdp, key, r.x, r.y);
   }
-  await pressKey(cdp, '1');
+  const readmeWfPaper = await getPaperRect(cdp);
+  if (readmeWfPaper) {
+    await selectBrushFromPicker(cdp, 4, 0); // Glitter waterfall splash
+    await setEdgeSlider(cdp, 'size', 0.32);
+    await pressKey(cdp, '1');
+    await drawArcStroke(cdp, readmeWfPaper, 0.43, 0.64, 0.57, 0.64, -0.02, 12);
+
+    await selectBrushFromPicker(cdp, 3, 1); // Watercolor sky wash
+    await setEdgeSlider(cdp, 'size', 0.58);
+    await setEdgeSlider(cdp, 'opacity', 0.48);
+    await pressKey(cdp, '1');
+    await drawArcStroke(cdp, readmeWfPaper, 0.14, 0.16, 0.52, 0.14, -0.02, 14);
+  }
   await moveMouseOffCanvas(cdp);
   await sleep(360);
   await capturePng(cdp, path.join(README_SCREENSHOTS_DIR, 'coloring-dark.png'));
+
+  // 2b) Dark mode Brushes & Brush Picker Showcase (Space Pup with Watercolor, Neon, Glitter, Oil Pastel)
+  await setDockAnchor(cdp, { rx: 1, ry: 0.5, edge: 'right', orientation: 'vertical' });
+  await cdp.send('Page.navigate', { url: `${baseUrl}/sheet/space-bold-moon-rover` });
+  await waitForCanvasReady(cdp);
+  await paintSpacePupBrushShowcase(cdp, 'readme');
+  await pressKey(cdp, '1');
+  await openBrushPicker(cdp, 4);
+  await moveMouseOffCanvas(cdp);
+  await sleep(340);
+  console.log('  [readme] Capturing brushes-picker.png');
+  await capturePng(cdp, path.join(README_SCREENSHOTS_DIR, 'brushes-picker.png'));
+
+  // Also refresh public/beta-preview-light.webp and public/beta-preview-dark.webp from fresh README captures
+  try {
+    const cwebpBin = ['/opt/homebrew/bin/cwebp', '/usr/local/bin/cwebp', '/usr/bin/cwebp'].find((b) =>
+      fs.existsSync(b),
+    ) || 'cwebp';
+    execFileSync(
+      cwebpBin,
+      ['-q', '84', '-resize', '960', '0', path.join(README_SCREENSHOTS_DIR, 'coloring-light.png'), '-o', path.join(PUBLIC_DIR, 'beta-preview-light.webp')],
+      { stdio: 'ignore' },
+    );
+    execFileSync(
+      cwebpBin,
+      ['-q', '84', '-resize', '960', '0', path.join(README_SCREENSHOTS_DIR, 'coloring-dark.png'), '-o', path.join(PUBLIC_DIR, 'beta-preview-dark.webp')],
+      { stdio: 'ignore' },
+    );
+    console.log('  [readme] Updated public/beta-preview-light.webp & public/beta-preview-dark.webp');
+  } catch (err) {
+    console.warn('  [readme] Skipped beta-preview WebP update (cwebp unavailable):', err.message);
+  }
 
   // 3) Light mode Trace Mode with adjustable Tracing Guide popover open
   await cdp.send('Emulation.setEmulatedMedia', {
@@ -1285,11 +1514,16 @@ async function renderHtmlToPng(cdp, html, width, height, outPath) {
 const SLIDE_COPY_BY_LOCALE = {
   en: {
     '01-hero': {
-      eyebrow: '1,000+ PAGES  ·  COLOR, TRACE & DRAW',
+      eyebrow: '1,000+ PAGES  ·  15+ BRUSHES  ·  TRACE',
       headline: 'Just open and\nstart coloring.',
-      subtitle: 'Tap to fill, or sketch with pencil, ink, marker, and crayon.',
+      subtitle: 'Tap to fill, or paint with watercolor, pastel, charcoal, neon, and glitter.',
     },
-    '04-trace': {
+    '02-brushes': {
+      eyebrow: '15+ EXPRESSIVE BRUSHES',
+      headline: 'Watercolor, pastel,\nneon & glitter.',
+      subtitle: 'Pick from realistic brushes with live previews, edge sliders, and smooth smudging.',
+    },
+    '05-trace': {
       eyebrow: 'TRACE MODE',
       headline: 'Learn to draw\nany page.',
       subtitle: 'Fade any outline into a soft blue guide and trace over it at your own pace.',
@@ -1297,11 +1531,16 @@ const SLIDE_COPY_BY_LOCALE = {
   },
   da: {
     '01-hero': {
-      eyebrow: '1.000+ SIDER  ·  FARVELÆG, TEGN AF & TEGN',
+      eyebrow: '1.000+ SIDER  ·  15+ PENSLER  ·  TEGN AF',
       headline: 'Åbn og begynd\nat farvelægge.',
-      subtitle: 'Tryk for at fylde, eller tegn med blyant, blækpen, tusch og farvekridt.',
+      subtitle: 'Tryk for at fylde, eller mal med akvarel, pastel, kul, neon og glimmer.',
     },
-    '04-trace': {
+    '02-brushes': {
+      eyebrow: '15+ UDTRYKSFULDE PENSLER',
+      headline: 'Akvarel, pastel,\nneon & glimmer.',
+      subtitle: 'Vælg realistiske pensler med live-forhåndsvisning, kantskydere og blød udtværing.',
+    },
+    '05-trace': {
       eyebrow: 'TEGN AF',
       headline: 'Lær at tegne\nenhver side.',
       subtitle: 'Dæmp stregerne til en blød blå guide og tegn af i dit eget tempo.',
@@ -1309,11 +1548,16 @@ const SLIDE_COPY_BY_LOCALE = {
   },
   de: {
     '01-hero': {
-      eyebrow: '1.000+ SEITEN  ·  AUSMALEN, ABPAUSEN & ZEICHNEN',
+      eyebrow: '1.000+ SEITEN  ·  15+ PINSEL  ·  ABPAUSEN',
       headline: 'Öffnen und\ndirekt ausmalen.',
-      subtitle: 'Tippen zum Füllen oder zeichnen mit Bleistift, Füller, Filzstift und Wachsmalstift.',
+      subtitle: 'Tippen zum Füllen oder malen mit Aquarell, Pastell, Kohle, Neon und Glitzer.',
     },
-    '04-trace': {
+    '02-brushes': {
+      eyebrow: '15+ AUSDRUCKSSTARKE PINSEL',
+      headline: 'Aquarell, Pastell,\nNeon & Glitzer.',
+      subtitle: 'Wähle realistische Pinsel mit Live-Vorschau, Randreglern und weichem Verwischen.',
+    },
+    '05-trace': {
       eyebrow: 'ABPAUSEN',
       headline: 'Lerne jede\nSeite zu zeichnen.',
       subtitle: 'Verwandle Linien in eine sanfte blaue Vorlage und pause in deinem eigenen Tempo ab.',
@@ -1321,11 +1565,16 @@ const SLIDE_COPY_BY_LOCALE = {
   },
   es: {
     '01-hero': {
-      eyebrow: '1.000+ PÁGINAS  ·  COLOREA, CALCA Y DIBUJA',
+      eyebrow: '1.000+ PÁGINAS  ·  15+ PINCELES  ·  CALCAR',
       headline: 'Solo abre y\nempieza a colorear.',
-      subtitle: 'Toca para rellenar o dibuja con lápiz, pluma, marcador y crayón.',
+      subtitle: 'Toca para rellenar o pinta con acuarela, pastel, carbón, neón y purpurina.',
     },
-    '04-trace': {
+    '02-brushes': {
+      eyebrow: '15+ PINCELES EXPRESIVOS',
+      headline: 'Acuarela, pastel,\nneón y purpurina.',
+      subtitle: 'Elige pinceles realistas con vistas previas, controles laterales y difuminado suave.',
+    },
+    '05-trace': {
       eyebrow: 'MODO CALCAR',
       headline: 'Aprende a dibujar\ncada página.',
       subtitle: 'Convierte cualquier contorno en una guía azul suave y calca a tu propio ritmo.',
@@ -1333,11 +1582,16 @@ const SLIDE_COPY_BY_LOCALE = {
   },
   fr: {
     '01-hero': {
-      eyebrow: '1 000+ PAGES  ·  COLORIER, DÉCALQUER, DESSINER',
+      eyebrow: '1 000+ PAGES  ·  15+ PINCEAUX  ·  DÉCALQUER',
       headline: 'Ouvrez et\ncommencez à colorier.',
-      subtitle: 'Touchez pour remplir ou dessinez au crayon, stylo, feutre et pastel.',
+      subtitle: 'Touchez pour remplir ou peignez à l’aquarelle, au pastel, au néon et aux paillettes.',
     },
-    '04-trace': {
+    '02-brushes': {
+      eyebrow: '15+ PINCEAUX EXPRESSIFS',
+      headline: 'Aquarelle, pastel,\nnéon & paillettes.',
+      subtitle: 'Choisissez des pinceaux réalistes avec aperçu en direct, curseurs latéraux et estompe.',
+    },
+    '05-trace': {
       eyebrow: 'DÉCALQUER',
       headline: 'Apprenez à dessiner\nchaque page.',
       subtitle: 'Transformez chaque tracé en guide bleu doux et décalquez à votre rythme.',
@@ -1347,29 +1601,29 @@ const SLIDE_COPY_BY_LOCALE = {
 
 const FEATURE_GRAPHIC_COPY_BY_LOCALE = {
   en: {
-    pill: '1,000+ Pages · Trace Mode · Works Offline',
-    tagline: 'Color, trace, and draw across 1,000+ pages or import your own photos.',
-    chips: ['1,000+ Pages', 'Trace Mode', 'Stroke Replay', 'Works Offline'],
+    pill: '1,000+ Pages · 15+ Brushes · Works Offline',
+    tagline: 'Color, paint, and trace across 1,000+ pages or import your own photos.',
+    chips: ['15+ Brushes', '1,000+ Pages', 'Trace Mode', 'Stroke Replay'],
   },
   da: {
-    pill: '1.000+ sider · Tegn af · Virker offline',
-    tagline: 'Farvelæg, tegn af og tegn på 1.000+ sider eller importer dine egne fotos.',
-    chips: ['1.000+ sider', 'Tegn af', 'Afspil streger', 'Virker offline'],
+    pill: '1.000+ sider · 15+ pensler · Virker offline',
+    tagline: 'Farvelæg, mal og tegn af på 1.000+ sider eller importer dine egne fotos.',
+    chips: ['15+ pensler', '1.000+ sider', 'Tegn af', 'Afspil streger'],
   },
   de: {
-    pill: '1.000+ Seiten · Abpausen · Offline nutzbar',
-    tagline: 'Ausmalen, abpausen und zeichnen auf 1.000+ Seiten oder eigene Fotos importieren.',
-    chips: ['1.000+ Seiten', 'Abpausen', 'Wiedergabe', 'Offline nutzbar'],
+    pill: '1.000+ Seiten · 15+ Pinsel · Offline nutzbar',
+    tagline: 'Ausmalen, malen und abpausen auf 1.000+ Seiten oder eigene Fotos importieren.',
+    chips: ['15+ Pinsel', '1.000+ Seiten', 'Abpausen', 'Wiedergabe'],
   },
   es: {
-    pill: '1.000+ páginas · Calcar · Funciona sin conexión',
-    tagline: 'Colorea, calca y dibuja en más de 1.000 páginas o importa tus propias fotos.',
-    chips: ['1.000+ páginas', 'Calcar', 'Reproducir', 'Sin conexión'],
+    pill: '1.000+ páginas · 15+ pinceles · Sin conexión',
+    tagline: 'Colorea, pinta y calca en más de 1.000 páginas o importa tus propias fotos.',
+    chips: ['15+ pinceles', '1.000+ páginas', 'Calcar', 'Reproducir'],
   },
   fr: {
-    pill: '1 000+ pages · Décalquer · Hors ligne',
-    tagline: 'Coloriez, décalquez et dessinez sur plus de 1 000 pages ou importez vos photos.',
-    chips: ['1 000+ pages', 'Décalquer', 'Revoir', 'Hors ligne'],
+    pill: '1 000+ pages · 15+ pinceaux · Hors ligne',
+    tagline: 'Coloriez, peignez et décalquez sur plus de 1 000 pages ou importez vos photos.',
+    chips: ['15+ pinceaux', '1 000+ pages', 'Décalquer', 'Revoir'],
   },
 };
 
@@ -1410,26 +1664,38 @@ const SLIDES = [
     slug: '01-hero',
     captureSuffix: '1-hero',
     framed: true,
-    eyebrow: '1,000+ PAGES  ·  COLOR, TRACE & DRAW',
+    eyebrow: '1,000+ PAGES  ·  15+ BRUSHES  ·  TRACE',
     headline: 'Just open and\nstart coloring.',
-    subtitle: 'Tap to fill, or sketch with pencil, ink, marker, and crayon.',
+    subtitle: 'Tap to fill, or paint with watercolor, pastel, charcoal, neon, and glitter.',
     bg: 'radial-gradient(circle at 18% 12%, rgba(245, 158, 11, 0.18) 0%, rgba(245, 158, 11, 0) 48%), linear-gradient(180deg, #141519 0%, #0D0E12 100%)',
     accent: '#FDE047',
     pillBg: 'rgba(251, 191, 36, 0.16)',
     pillBorder: 'rgba(253, 224, 71, 0.34)',
   },
   {
-    slug: '02-color',
+    slug: '02-brushes',
+    captureSuffix: '2-brushes',
+    framed: true,
+    eyebrow: '15+ EXPRESSIVE BRUSHES',
+    headline: 'Watercolor, pastel,\nneon & glitter.',
+    subtitle: 'Pick from realistic brushes with live previews, edge sliders, and smooth smudging.',
+    bg: 'radial-gradient(circle at 82% 14%, rgba(168, 85, 247, 0.22) 0%, rgba(168, 85, 247, 0) 50%), linear-gradient(180deg, #15141C 0%, #0D0E12 100%)',
+    accent: '#D8B4FE',
+    pillBg: 'rgba(168, 85, 247, 0.18)',
+    pillBorder: 'rgba(216, 180, 254, 0.36)',
+  },
+  {
+    slug: '03-color',
     captureSuffix: '2-color',
     framed: false,
   },
   {
-    slug: '03-replay',
+    slug: '04-replay',
     captureSuffix: '3-replay',
     framed: false,
   },
   {
-    slug: '04-trace',
+    slug: '05-trace',
     captureSuffix: '4-trace',
     framed: true,
     eyebrow: 'TRACE MODE',
@@ -1441,12 +1707,12 @@ const SLIDES = [
     pillBorder: 'rgba(147, 197, 253, 0.34)',
   },
   {
-    slug: '05-pages',
+    slug: '06-pages',
     captureSuffix: '5-pages',
     framed: false,
   },
   {
-    slug: '06-my-book',
+    slug: '07-my-book',
     captureSuffix: '6-my-book',
     framed: false,
   },
@@ -1977,14 +2243,14 @@ function buildSocialOgHtml({
       ${
         isFeatureGraphic
           ? featureCopy.tagline
-          : 'A coloring and drawing studio with 1,000+ pages, natural brushes, trace mode, and custom photo import.'
+          : 'A coloring and drawing studio with 1,000+ pages, 15+ expressive brushes, trace mode, and photo import.'
       }
     </p>
     <div class="chips">
-      <span class="chip"><span class="dot" style="background:#F97316"></span>${isFeatureGraphic ? featureCopy.chips[0] : '1,000+ Pages'}</span>
-      <span class="chip"><span class="dot" style="background:#2563EB"></span>${isFeatureGraphic ? featureCopy.chips[1] : 'Trace Mode'}</span>
-      <span class="chip"><span class="dot" style="background:#16A34A"></span>${isFeatureGraphic ? featureCopy.chips[2] : 'Stroke Replay'}</span>
-      <span class="chip"><span class="dot" style="background:#9333EA"></span>${isFeatureGraphic ? featureCopy.chips[3] : 'Works Offline'}</span>
+      <span class="chip"><span class="dot" style="background:#F97316"></span>${isFeatureGraphic ? featureCopy.chips[0] : '15+ Brushes'}</span>
+      <span class="chip"><span class="dot" style="background:#2563EB"></span>${isFeatureGraphic ? featureCopy.chips[1] : '1,000+ Pages'}</span>
+      <span class="chip"><span class="dot" style="background:#16A34A"></span>${isFeatureGraphic ? featureCopy.chips[2] : 'Trace Mode'}</span>
+      <span class="chip"><span class="dot" style="background:#9333EA"></span>${isFeatureGraphic ? featureCopy.chips[3] : 'Stroke Replay'}</span>
     </div>
   </div>
   <div class="showcase">
@@ -2146,12 +2412,12 @@ function buildSquareSocialHtml({ width, height, iconDataUri, colorImgUri, traceI
     <img class="brand-mark" src="${iconDataUri}" alt="" />
     <h1>Color Me Something</h1>
   </div>
-  <p class="tagline">A coloring and drawing studio with 1,000+ pages, natural brushes, trace mode, and custom photo import.</p>
+  <p class="tagline">A coloring and drawing studio with 1,000+ pages, 15+ expressive brushes, trace mode, and photo import.</p>
   <div class="chips">
-    <span class="chip"><span class="dot" style="background:#F97316"></span>1,000+ Pages</span>
-    <span class="chip"><span class="dot" style="background:#2563EB"></span>Trace Mode</span>
-    <span class="chip"><span class="dot" style="background:#16A34A"></span>Stroke Replay</span>
-    <span class="chip"><span class="dot" style="background:#9333EA"></span>Works Offline</span>
+    <span class="chip"><span class="dot" style="background:#F97316"></span>15+ Brushes</span>
+    <span class="chip"><span class="dot" style="background:#2563EB"></span>1,000+ Pages</span>
+    <span class="chip"><span class="dot" style="background:#16A34A"></span>Trace Mode</span>
+    <span class="chip"><span class="dot" style="background:#9333EA"></span>Stroke Replay</span>
   </div>
   <div class="stage">
     <div class="card card-back"><img src="${traceImgUri}" alt="" /></div>
@@ -2366,8 +2632,8 @@ async function main() {
     console.log('3/3 Composing social OG images and store screenshots...');
     const iconDataUri = readLogoMarkDataUri(path.join(PUBLIC_DIR, 'favicon.svg'));
     const desktopColorUri = readDataUri(path.join(CAPTURE_DIR, 'desktop-2-color.png'));
+    const desktopBrushesUri = readDataUri(path.join(CAPTURE_DIR, 'desktop-2-brushes.png'));
     const desktopReplayUri = readDataUri(path.join(CAPTURE_DIR, 'desktop-3-replay.png'));
-    const desktopDragonUri = readDataUri(path.join(CAPTURE_DIR, 'desktop-dragon-done.png'));
     const desktopTraceUri = readDataUri(path.join(CAPTURE_DIR, 'desktop-4-trace.png'));
 
     // Social Open Graph image (1200x630)
@@ -2378,7 +2644,7 @@ async function main() {
         height: 630,
         iconDataUri,
         colorImgUri: desktopColorUri,
-        sunflowerImgUri: desktopDragonUri,
+        sunflowerImgUri: desktopBrushesUri,
         traceImgUri: desktopTraceUri,
         isFeatureGraphic: false,
       }),
@@ -2396,7 +2662,7 @@ async function main() {
         height: 600,
         iconDataUri,
         colorImgUri: desktopColorUri,
-        sunflowerImgUri: desktopDragonUri,
+        sunflowerImgUri: desktopBrushesUri,
         traceImgUri: desktopTraceUri,
         isFeatureGraphic: false,
       }),
@@ -2414,7 +2680,7 @@ async function main() {
         height: 1200,
         iconDataUri,
         colorImgUri: desktopColorUri,
-        traceImgUri: desktopTraceUri,
+        traceImgUri: desktopBrushesUri,
       }),
       1200,
       1200,
@@ -2429,7 +2695,7 @@ async function main() {
         width: 3840,
         height: 1646,
         colorImgUri: desktopColorUri,
-        sunflowerImgUri: desktopDragonUri,
+        sunflowerImgUri: desktopBrushesUri,
         traceImgUri: desktopTraceUri,
         replayImgUri: desktopReplayUri,
       }),
@@ -2446,7 +2712,7 @@ async function main() {
         width: 3840,
         height: 2560,
         colorImgUri: desktopColorUri,
-        sunflowerImgUri: desktopDragonUri,
+        sunflowerImgUri: desktopBrushesUri,
         traceImgUri: desktopTraceUri,
       }),
       3840,
@@ -2464,6 +2730,7 @@ async function main() {
 
       // Google Play Feature Graphic (1024x500), localized per store language
       const localeDesktopColorUri = readDataUri(resolveCapturePath('desktop', '2-color', locale));
+      const localeDesktopBrushesUri = readDataUri(resolveCapturePath('desktop', '2-brushes', locale));
       const localeDesktopTraceUri = readDataUri(resolveCapturePath('desktop', '4-trace', locale));
       await renderHtmlToPng(
         cdp,
@@ -2472,7 +2739,7 @@ async function main() {
           height: 500,
           iconDataUri,
           colorImgUri: localeDesktopColorUri,
-          sunflowerImgUri: desktopDragonUri,
+          sunflowerImgUri: localeDesktopBrushesUri,
           traceImgUri: localeDesktopTraceUri,
           isFeatureGraphic: true,
           featureCopy: FEATURE_GRAPHIC_COPY_BY_LOCALE[locale] ?? FEATURE_GRAPHIC_COPY_BY_LOCALE.en,

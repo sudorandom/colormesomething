@@ -7,6 +7,7 @@ import { PointerRangeSlider, type SliderMark } from './PointerRangeSlider';
 interface SheetModePopoverProps {
   traceMode: boolean;
   colorLineMode: ColorLineMode;
+  hasOverLinesPaint?: boolean;
   guideVisible: boolean;
   guideOpacity: number;
   guideStrokeDelta: number;
@@ -205,8 +206,8 @@ const COLOR_LINE_MODE_OPTIONS: readonly {
   labelKey: MessageKey;
   descKey: MessageKey;
 }[] = [
-  { mode: 'under', labelKey: 'sheetMode.under', descKey: 'sheetMode.descUnder' },
   { mode: 'inside', labelKey: 'sheetMode.inside', descKey: 'sheetMode.descInside' },
+  { mode: 'under', labelKey: 'sheetMode.under', descKey: 'sheetMode.descUnder' },
   { mode: 'over', labelKey: 'sheetMode.over', descKey: 'sheetMode.descOver' },
 ];
 
@@ -258,6 +259,7 @@ const ColorLineModePreview: React.FC<{ mode: ColorLineMode }> = ({ mode }) => {
 export const SheetModePopover: React.FC<SheetModePopoverProps> = ({
   traceMode,
   colorLineMode,
+  hasOverLinesPaint = false,
   guideVisible,
   guideOpacity,
   guideStrokeDelta,
@@ -389,6 +391,11 @@ export const SheetModePopover: React.FC<SheetModePopoverProps> = ({
           </div>
 
           <p className="sheet-guide-footnote">{t(activeLineOption.descKey)}</p>
+          {hasOverLinesPaint && colorLineMode !== 'over' && (
+            <p className="sheet-over-lines-notice" role="note">
+              {t('sheetMode.overLinesNotice')}
+            </p>
+          )}
         </div>
       </div>
 

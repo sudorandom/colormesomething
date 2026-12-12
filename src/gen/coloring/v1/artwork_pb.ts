@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file coloring/v1/artwork.proto.
  */
 export const file_coloring_v1_artwork: GenFile = /*@__PURE__*/
-  fileDesc("Chljb2xvcmluZy92MS9hcnR3b3JrLnByb3RvEgtjb2xvcmluZy52MSJhCgtTdHJva2VQb2ludBIJCgF4GAEgASgCEgkKAXkYAiABKAISEAoIcHJlc3N1cmUYAyABKAISDAoEdGlsdBgEIAEoAhINCgVkdF9tcxgFIAEoAhINCgV0d2lzdBgGIAEoAiLnAQoSUGFja2VkU3Ryb2tlUG9pbnRzEhMKC2Nvb3JkX3NjYWxlGAEgASgNEhIKCmF0dHJfc2NhbGUYAiABKA0SDQoFY291bnQYAyABKA0SCwoDZGR4GAQgAygREgsKA2RkeRgFIAMoERIKCgJkcBgGIAMoERINCgVkdGlsdBgHIAMoERINCgVkdF9tcxgIIAMoDRIOCgZkdHdpc3QYCSADKBESGAoQZGVmYXVsdF9wcmVzc3VyZRgKIAEoDRIUCgxkZWZhdWx0X3RpbHQYCyABKA0SFQoNZGVmYXVsdF90d2lzdBgMIAEoDSKIAgoPU3Ryb2tlT3BlcmF0aW9uEiUKBHRvb2wYASABKA4yFy5jb2xvcmluZy52MS5TdHJva2VUb29sEg0KBWNvbG9yGAIgASgJEg8KB29wYWNpdHkYAyABKAISDAoEc2l6ZRgEIAEoAhIMCgRzZWVkGAUgASgNEigKBnBvaW50cxgGIAMoCzIYLmNvbG9yaW5nLnYxLlN0cm9rZVBvaW50EjYKDXBhY2tlZF9wb2ludHMYByABKAsyHy5jb2xvcmluZy52MS5QYWNrZWRTdHJva2VQb2ludHMSFgoOY2xpcF90b19yZWdpb24YCCABKAgSGAoQcGFpbnRfb3Zlcl9saW5lcxgJIAEoCCJfCg1GaWxsT3BlcmF0aW9uEgkKAXgYASABKAISCQoBeRgCIAEoAhINCgVjb2xvchgDIAEoCRIPCgdvcGFjaXR5GAQgASgCEhgKEGR5bmFtaWNfYm91bmRhcnkYBSABKAgimgEKEERyYXdpbmdPcGVyYXRpb24SCgoCaWQYASABKAkSFAoMdGltZXN0YW1wX21zGAIgASgDEi4KBnN0cm9rZRgDIAEoCzIcLmNvbG9yaW5nLnYxLlN0cm9rZU9wZXJhdGlvbkgAEioKBGZpbGwYBCABKAsyGi5jb2xvcmluZy52MS5GaWxsT3BlcmF0aW9uSABCCAoGYWN0aW9uIswBCgxTYXZlTWV0YWRhdGESGgoSY3JlYXRlZF9ieV92ZXJzaW9uGAEgASgJEh8KF2xhc3Rfd3JpdHRlbl9ieV92ZXJzaW9uGAIgASgJEhwKFGxhc3RfcmVhZF9ieV92ZXJzaW9uGAMgASgJEhcKD2xhc3RfcmVhZF9hdF9tcxgEIAEoAxISCgpzYXZlX2NvdW50GAUgASgNEh0KFWxhc3Rfd3JpdHRlbl9wbGF0Zm9ybRgGIAEoCRIVCg1zZWVuX3ZlcnNpb25zGAcgAygJIrEDCglUb29sU3RhdGUSKgoLYWN0aXZlX3Rvb2wYASABKA4yFS5jb2xvcmluZy52MS5Eb2NrVG9vbBINCgVjb2xvchgCIAEoCRITCgtwZW5jaWxfc2l6ZRgDIAEoAhIQCghwZW5fc2l6ZRgEIAEoAhITCgttYXJrZXJfc2l6ZRgFIAEoAhITCgtjcmF5b25fc2l6ZRgGIAEoAhITCgtlcmFzZXJfc2l6ZRgHIAEoAhIUCgxmaWxsX29wYWNpdHkYCCABKAISFgoOcGVuY2lsX29wYWNpdHkYCSABKAISEwoLcGVuX29wYWNpdHkYCiABKAISFgoObWFya2VyX29wYWNpdHkYCyABKAISFgoOY3JheW9uX29wYWNpdHkYDCABKAISFgoOZXJhc2VyX29wYWNpdHkYDSABKAISFQoNZ3VpZGVfb3BhY2l0eRgOIAEoAhIUCgxndWlkZV9oaWRkZW4YDyABKAgSGgoSZ3VpZGVfc3Ryb2tlX2RlbHRhGBAgASgCEhUKDXN0YXlfaW5fbGluZXMYESABKAgSGAoQcGFpbnRfb3Zlcl9saW5lcxgSIAEoCCLRAgoMU2F2ZWRBcnR3b3JrEgoKAmlkGAEgASgJEhAKCHNoZWV0X2lkGAIgASgJEhMKC3NoZWV0X3RpdGxlGAMgASgJEhgKEGN1c3RvbV9zaGVldF9zdmcYBCABKAkSMQoKb3BlcmF0aW9ucxgFIAMoCzIdLmNvbG9yaW5nLnYxLkRyYXdpbmdPcGVyYXRpb24SDgoGY3Vyc29yGAYgASgNEhUKDWNyZWF0ZWRfYXRfbXMYByABKAMSFQoNdXBkYXRlZF9hdF9tcxgIIAEoAxISCgp0cmFjZV9tb2RlGAkgASgIEhYKDnBhbGV0dGVfY29sb3JzGAogAygJEisKCG1ldGFkYXRhGAsgASgLMhkuY29sb3JpbmcudjEuU2F2ZU1ldGFkYXRhEioKCnRvb2xfc3RhdGUYDCABKAsyFi5jb2xvcmluZy52MS5Ub29sU3RhdGUijwEKE0NvbG9yaW5nQm9va0FyY2hpdmUSFgoOc2NoZW1hX3ZlcnNpb24YASABKA0SKwoIYXJ0d29ya3MYAiADKAsyGS5jb2xvcmluZy52MS5TYXZlZEFydHdvcmsSGwoTZXhwb3J0ZWRfYnlfdmVyc2lvbhgDIAEoCRIWCg5leHBvcnRlZF9hdF9tcxgEIAEoAyqeAQoKU3Ryb2tlVG9vbBIbChdTVFJPS0VfVE9PTF9VTlNQRUNJRklFRBAAEhYKElNUUk9LRV9UT09MX01BUktFUhABEhYKElNUUk9LRV9UT09MX0NSQVlPThACEhYKElNUUk9LRV9UT09MX0VSQVNFUhADEhYKElNUUk9LRV9UT09MX1BFTkNJTBAEEhMKD1NUUk9LRV9UT09MX1BFThAFKqQBCghEb2NrVG9vbBIZChVET0NLX1RPT0xfVU5TUEVDSUZJRUQQABISCg5ET0NLX1RPT0xfRklMTBABEhQKEERPQ0tfVE9PTF9QRU5DSUwQAhIRCg1ET0NLX1RPT0xfUEVOEAMSFAoQRE9DS19UT09MX01BUktFUhAEEhQKEERPQ0tfVE9PTF9DUkFZT04QBRIUChBET0NLX1RPT0xfRVJBU0VSEAZiBnByb3RvMw");
+  fileDesc("Chljb2xvcmluZy92MS9hcnR3b3JrLnByb3RvEgtjb2xvcmluZy52MSJyCgtTdHJva2VQb2ludBIJCgF4GAEgASgCEgkKAXkYAiABKAISEAoIcHJlc3N1cmUYAyABKAISDAoEdGlsdBgEIAEoAhINCgVkdF9tcxgFIAEoAhINCgV0d2lzdBgGIAEoAhIPCgdhemltdXRoGAcgASgCIpICChJQYWNrZWRTdHJva2VQb2ludHMSEwoLY29vcmRfc2NhbGUYASABKA0SEgoKYXR0cl9zY2FsZRgCIAEoDRINCgVjb3VudBgDIAEoDRILCgNkZHgYBCADKBESCwoDZGR5GAUgAygREgoKAmRwGAYgAygREg0KBWR0aWx0GAcgAygREg0KBWR0X21zGAggAygNEg4KBmR0d2lzdBgJIAMoERIYChBkZWZhdWx0X3ByZXNzdXJlGAogASgNEhQKDGRlZmF1bHRfdGlsdBgLIAEoDRIVCg1kZWZhdWx0X3R3aXN0GAwgASgNEhAKCGRhemltdXRoGA0gAygREhcKD2RlZmF1bHRfYXppbXV0aBgOIAEoDSKIAgoPU3Ryb2tlT3BlcmF0aW9uEiUKBHRvb2wYASABKA4yFy5jb2xvcmluZy52MS5TdHJva2VUb29sEg0KBWNvbG9yGAIgASgJEg8KB29wYWNpdHkYAyABKAISDAoEc2l6ZRgEIAEoAhIMCgRzZWVkGAUgASgNEigKBnBvaW50cxgGIAMoCzIYLmNvbG9yaW5nLnYxLlN0cm9rZVBvaW50EjYKDXBhY2tlZF9wb2ludHMYByABKAsyHy5jb2xvcmluZy52MS5QYWNrZWRTdHJva2VQb2ludHMSFgoOY2xpcF90b19yZWdpb24YCCABKAgSGAoQcGFpbnRfb3Zlcl9saW5lcxgJIAEoCCJfCg1GaWxsT3BlcmF0aW9uEgkKAXgYASABKAISCQoBeRgCIAEoAhINCgVjb2xvchgDIAEoCRIPCgdvcGFjaXR5GAQgASgCEhgKEGR5bmFtaWNfYm91bmRhcnkYBSABKAgimgEKEERyYXdpbmdPcGVyYXRpb24SCgoCaWQYASABKAkSFAoMdGltZXN0YW1wX21zGAIgASgDEi4KBnN0cm9rZRgDIAEoCzIcLmNvbG9yaW5nLnYxLlN0cm9rZU9wZXJhdGlvbkgAEioKBGZpbGwYBCABKAsyGi5jb2xvcmluZy52MS5GaWxsT3BlcmF0aW9uSABCCAoGYWN0aW9uIswBCgxTYXZlTWV0YWRhdGESGgoSY3JlYXRlZF9ieV92ZXJzaW9uGAEgASgJEh8KF2xhc3Rfd3JpdHRlbl9ieV92ZXJzaW9uGAIgASgJEhwKFGxhc3RfcmVhZF9ieV92ZXJzaW9uGAMgASgJEhcKD2xhc3RfcmVhZF9hdF9tcxgEIAEoAxISCgpzYXZlX2NvdW50GAUgASgNEh0KFWxhc3Rfd3JpdHRlbl9wbGF0Zm9ybRgGIAEoCRIVCg1zZWVuX3ZlcnNpb25zGAcgAygJIlkKEVRvb2xCcnVzaFNldHRpbmdzEiUKBHRvb2wYASABKA4yFy5jb2xvcmluZy52MS5TdHJva2VUb29sEgwKBHNpemUYAiABKAISDwoHb3BhY2l0eRgDIAEoAiK+BAoJVG9vbFN0YXRlEioKC2FjdGl2ZV90b29sGAEgASgOMhUuY29sb3JpbmcudjEuRG9ja1Rvb2wSDQoFY29sb3IYAiABKAkSEwoLcGVuY2lsX3NpemUYAyABKAISEAoIcGVuX3NpemUYBCABKAISEwoLbWFya2VyX3NpemUYBSABKAISEwoLY3JheW9uX3NpemUYBiABKAISEwoLZXJhc2VyX3NpemUYByABKAISFAoMZmlsbF9vcGFjaXR5GAggASgCEhYKDnBlbmNpbF9vcGFjaXR5GAkgASgCEhMKC3Blbl9vcGFjaXR5GAogASgCEhYKDm1hcmtlcl9vcGFjaXR5GAsgASgCEhYKDmNyYXlvbl9vcGFjaXR5GAwgASgCEhYKDmVyYXNlcl9vcGFjaXR5GA0gASgCEhUKDWd1aWRlX29wYWNpdHkYDiABKAISFAoMZ3VpZGVfaGlkZGVuGA8gASgIEhoKEmd1aWRlX3N0cm9rZV9kZWx0YRgQIAEoAhIVCg1zdGF5X2luX2xpbmVzGBEgASgIEhgKEHBhaW50X292ZXJfbGluZXMYEiABKAgSLQoMYWN0aXZlX2JydXNoGBMgASgOMhcuY29sb3JpbmcudjEuU3Ryb2tlVG9vbBITCgtmaWxsX2FjdGl2ZRgUIAEoCBIVCg1lcmFzZXJfYWN0aXZlGBUgASgIEjAKCHNldHRpbmdzGBYgAygLMh4uY29sb3JpbmcudjEuVG9vbEJydXNoU2V0dGluZ3Mi0QIKDFNhdmVkQXJ0d29yaxIKCgJpZBgBIAEoCRIQCghzaGVldF9pZBgCIAEoCRITCgtzaGVldF90aXRsZRgDIAEoCRIYChBjdXN0b21fc2hlZXRfc3ZnGAQgASgJEjEKCm9wZXJhdGlvbnMYBSADKAsyHS5jb2xvcmluZy52MS5EcmF3aW5nT3BlcmF0aW9uEg4KBmN1cnNvchgGIAEoDRIVCg1jcmVhdGVkX2F0X21zGAcgASgDEhUKDXVwZGF0ZWRfYXRfbXMYCCABKAMSEgoKdHJhY2VfbW9kZRgJIAEoCBIWCg5wYWxldHRlX2NvbG9ycxgKIAMoCRIrCghtZXRhZGF0YRgLIAEoCzIZLmNvbG9yaW5nLnYxLlNhdmVNZXRhZGF0YRIqCgp0b29sX3N0YXRlGAwgASgLMhYuY29sb3JpbmcudjEuVG9vbFN0YXRlIo8BChNDb2xvcmluZ0Jvb2tBcmNoaXZlEhYKDnNjaGVtYV92ZXJzaW9uGAEgASgNEisKCGFydHdvcmtzGAIgAygLMhkuY29sb3JpbmcudjEuU2F2ZWRBcnR3b3JrEhsKE2V4cG9ydGVkX2J5X3ZlcnNpb24YAyABKAkSFgoOZXhwb3J0ZWRfYXRfbXMYBCABKAMquQMKClN0cm9rZVRvb2wSGwoXU1RST0tFX1RPT0xfVU5TUEVDSUZJRUQQABIWChJTVFJPS0VfVE9PTF9NQVJLRVIQARIWChJTVFJPS0VfVE9PTF9DUkFZT04QAhIWChJTVFJPS0VfVE9PTF9FUkFTRVIQAxIWChJTVFJPS0VfVE9PTF9QRU5DSUwQBBITCg9TVFJPS0VfVE9PTF9QRU4QBRIYChRTVFJPS0VfVE9PTF9DSEFSQ09BTBAGEhoKFlNUUk9LRV9UT09MX09JTF9QQVNURUwQBxIZChVTVFJPS0VfVE9PTF9CUlVTSF9QRU4QCBIYChRTVFJPS0VfVE9PTF9NT05PTElORRAJEhoKFlNUUk9LRV9UT09MX1dBVEVSQ09MT1IQChIYChRTVFJPS0VfVE9PTF9BSVJCUlVTSBALEhYKElNUUk9LRV9UT09MX1NNVURHRRAMEhcKE1NUUk9LRV9UT09MX0dMSVRURVIQDRIUChBTVFJPS0VfVE9PTF9ORU9OEA4SFwoTU1RST0tFX1RPT0xfUkFJTkJPVxAPEhgKFFNUUk9LRV9UT09MX1NQTEFUVEVSEBAqpAEKCERvY2tUb29sEhkKFURPQ0tfVE9PTF9VTlNQRUNJRklFRBAAEhIKDkRPQ0tfVE9PTF9GSUxMEAESFAoQRE9DS19UT09MX1BFTkNJTBACEhEKDURPQ0tfVE9PTF9QRU4QAxIUChBET0NLX1RPT0xfTUFSS0VSEAQSFAoQRE9DS19UT09MX0NSQVlPThAFEhQKEERPQ0tfVE9PTF9FUkFTRVIQBmIGcHJvdG8z");
 
 /**
  * Normalized point along a freehand stroke.
@@ -56,6 +56,13 @@ export type StrokePoint = Message<"coloring.v1.StrokePoint"> & {
    * @generated from field: float twist = 6;
    */
   twist: number;
+
+  /**
+   * Stylus tilt azimuth angle in radians in canvas space (0 when unsupported/default).
+   *
+   * @generated from field: float azimuth = 7;
+   */
+  azimuth: number;
 };
 
 /**
@@ -158,6 +165,20 @@ export type PackedStrokePoints = Message<"coloring.v1.PackedStrokePoints"> & {
    * @generated from field: uint32 default_twist = 12;
    */
   defaultTwist: number;
+
+  /**
+   * 1st-order delta-encoded stylus tilt azimuth degrees [0, 360); empty when constant or unused.
+   *
+   * @generated from field: repeated sint32 dazimuth = 13;
+   */
+  dazimuth: number[];
+
+  /**
+   * Constant azimuth degrees fallback when `dazimuth` is empty (0 = unset/none).
+   *
+   * @generated from field: uint32 default_azimuth = 14;
+   */
+  defaultAzimuth: number;
 };
 
 /**
@@ -387,6 +408,35 @@ export const SaveMetadataSchema: GenMessage<SaveMetadata> = /*@__PURE__*/
   messageDesc(file_coloring_v1_artwork, 5);
 
 /**
+ * Per-brush size and opacity setting persisted inside ToolState.
+ *
+ * @generated from message coloring.v1.ToolBrushSettings
+ */
+export type ToolBrushSettings = Message<"coloring.v1.ToolBrushSettings"> & {
+  /**
+   * @generated from field: coloring.v1.StrokeTool tool = 1;
+   */
+  tool: StrokeTool;
+
+  /**
+   * @generated from field: float size = 2;
+   */
+  size: number;
+
+  /**
+   * @generated from field: float opacity = 3;
+   */
+  opacity: number;
+};
+
+/**
+ * Describes the message coloring.v1.ToolBrushSettings.
+ * Use `create(ToolBrushSettingsSchema)` to create a new message.
+ */
+export const ToolBrushSettingsSchema: GenMessage<ToolBrushSettings> = /*@__PURE__*/
+  messageDesc(file_coloring_v1_artwork, 6);
+
+/**
  * Per-drawing active tool, color, brush size, and opacity state persisted with SavedArtwork.
  *
  * @generated from message coloring.v1.ToolState
@@ -497,6 +547,28 @@ export type ToolState = Message<"coloring.v1.ToolState"> & {
    * @generated from field: bool paint_over_lines = 18;
    */
   paintOverLines: boolean;
+
+  /**
+   * Extensible brush state (supersedes legacy fields 1, 3..13 when populated).
+   *
+   * @generated from field: coloring.v1.StrokeTool active_brush = 19;
+   */
+  activeBrush: StrokeTool;
+
+  /**
+   * @generated from field: bool fill_active = 20;
+   */
+  fillActive: boolean;
+
+  /**
+   * @generated from field: bool eraser_active = 21;
+   */
+  eraserActive: boolean;
+
+  /**
+   * @generated from field: repeated coloring.v1.ToolBrushSettings settings = 22;
+   */
+  settings: ToolBrushSettings[];
 };
 
 /**
@@ -504,7 +576,7 @@ export type ToolState = Message<"coloring.v1.ToolState"> & {
  * Use `create(ToolStateSchema)` to create a new message.
  */
 export const ToolStateSchema: GenMessage<ToolState> = /*@__PURE__*/
-  messageDesc(file_coloring_v1_artwork, 6);
+  messageDesc(file_coloring_v1_artwork, 7);
 
 /**
  * Persisted coloring artwork. Stores only the ordered sequence of strokes and fills,
@@ -594,7 +666,7 @@ export type SavedArtwork = Message<"coloring.v1.SavedArtwork"> & {
  * Use `create(SavedArtworkSchema)` to create a new message.
  */
 export const SavedArtworkSchema: GenMessage<SavedArtwork> = /*@__PURE__*/
-  messageDesc(file_coloring_v1_artwork, 7);
+  messageDesc(file_coloring_v1_artwork, 8);
 
 /**
  * Container message for exporting/importing a user's local coloring book archive.
@@ -632,7 +704,7 @@ export type ColoringBookArchive = Message<"coloring.v1.ColoringBookArchive"> & {
  * Use `create(ColoringBookArchiveSchema)` to create a new message.
  */
 export const ColoringBookArchiveSchema: GenMessage<ColoringBookArchive> = /*@__PURE__*/
-  messageDesc(file_coloring_v1_artwork, 8);
+  messageDesc(file_coloring_v1_artwork, 9);
 
 /**
  * @generated from enum coloring.v1.StrokeTool
@@ -667,6 +739,63 @@ export enum StrokeTool {
    * @generated from enum value: STROKE_TOOL_PEN = 5;
    */
   PEN = 5,
+
+  /**
+   * Wave 1 brushes (future brush revisions add new enum values so old strokes replay identically)
+   *
+   * @generated from enum value: STROKE_TOOL_CHARCOAL = 6;
+   */
+  CHARCOAL = 6,
+
+  /**
+   * @generated from enum value: STROKE_TOOL_OIL_PASTEL = 7;
+   */
+  OIL_PASTEL = 7,
+
+  /**
+   * @generated from enum value: STROKE_TOOL_BRUSH_PEN = 8;
+   */
+  BRUSH_PEN = 8,
+
+  /**
+   * @generated from enum value: STROKE_TOOL_MONOLINE = 9;
+   */
+  MONOLINE = 9,
+
+  /**
+   * @generated from enum value: STROKE_TOOL_WATERCOLOR = 10;
+   */
+  WATERCOLOR = 10,
+
+  /**
+   * @generated from enum value: STROKE_TOOL_AIRBRUSH = 11;
+   */
+  AIRBRUSH = 11,
+
+  /**
+   * @generated from enum value: STROKE_TOOL_SMUDGE = 12;
+   */
+  SMUDGE = 12,
+
+  /**
+   * @generated from enum value: STROKE_TOOL_GLITTER = 13;
+   */
+  GLITTER = 13,
+
+  /**
+   * @generated from enum value: STROKE_TOOL_NEON = 14;
+   */
+  NEON = 14,
+
+  /**
+   * @generated from enum value: STROKE_TOOL_RAINBOW = 15;
+   */
+  RAINBOW = 15,
+
+  /**
+   * @generated from enum value: STROKE_TOOL_SPLATTER = 16;
+   */
+  SPLATTER = 16,
 }
 
 /**

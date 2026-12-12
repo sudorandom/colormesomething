@@ -25,12 +25,17 @@ import {
   type WorkerCheckpointSnapshot,
 } from './artworkRenderWorkerProtocol';
 import {
+  isDirectBlendStrokeTool,
+  renderCustomBrushStroke,
+} from './brushes/runtimeRegistry';
+import {
   computeRedundantFillSkipMask,
   hasNonPureMaskOps,
   MIN_SOURCE_OVER_FILL_OPACITY,
 } from './floodFill';
 import { getAdjustedTraceGuideCanvas, type PreparedLineArt } from './lineArt';
 import { renderStrokeToScratch } from './strokeRenderer';
+import type { RenderCanvas2D } from './artworkOpPrimitives';
 
 export const CHECKPOINT_INTERVAL = 50;
 export const PERSISTED_SNAPSHOT_OFFSET = 100;
@@ -871,6 +876,72 @@ export class ArtworkEngine {
   }
 
   /**
+   * Restores the active direct-blend target layer from its pre-stroke GPU snapshot so
+   * continuous full-stroke direct-blend brushes (e.g. unified Watercolor wash) can repaint
+   * cleanly each animation frame without compounding previous frames.
+   */
+  restoreLiveDirectBlendBase(): void {
+    if (this.liveCompositeTarget !== 'over' && this.eraserBaseCanvas) {
+      blitCopy(this.paintCtx, this.eraserBaseCanvas);
+    }
+    if (this.liveCompositeTarget === 'over' && this.overEraserBaseCanvas) {
+      blitCopy(this.overPaintCtx, this.overEraserBaseCanvas);
+    }
+  }
+
+  /**
+   * Copies the current `paintCanvas` region into `scratchCanvas` so a live direct-blend stroke
+   * with Stay Inside Lines enabled can sample existing pixels inside the clipped region.
+   */
+  prepareLiveDirectBlendRegion(region: {
+    minX: number;
+    minY: number;
+    boxWidth: number;
+    boxHeight: number;
+  }): void {
+    const { width, height } = this.lineArt;
+    this.scratchCtx.clearRect(0, 0, width, height);
+    this.scratchCtx.drawImage(
+      this.paintCanvas,
+      region.minX,
+      region.minY,
+      region.boxWidth,
+      region.boxHeight,
+      region.minX,
+      region.minY,
+      region.boxWidth,
+      region.boxHeight,
+    );
+  }
+
+  /**
+   * Stamps the region-masked `scratchCanvas` back into `paintCanvas` over the pre-stroke snapshot
+   * so direct-blend brushes stay strictly inside `region` without corrupting outside pixels.
+   */
+  applyLiveDirectBlendRegion(
+    region: { minX: number; minY: number; boxWidth: number; boxHeight: number },
+    maskCanvas: RenderCanvas2D,
+  ): void {
+    const { minX, minY, boxWidth, boxHeight } = region;
+    this.paintCtx.save();
+    this.paintCtx.globalCompositeOperation = 'destination-out';
+    this.paintCtx.drawImage(maskCanvas, minX, minY);
+    this.paintCtx.globalCompositeOperation = 'source-over';
+    this.paintCtx.drawImage(
+      this.scratchCanvas,
+      minX,
+      minY,
+      boxWidth,
+      boxHeight,
+      minX,
+      minY,
+      boxWidth,
+      boxHeight,
+    );
+    this.paintCtx.restore();
+  }
+
+  /**
    * Restores target paint layer(s) from the pre-stroke GPU snapshot when a live composite stroke is cancelled.
    */
   cancelLiveCompositeStroke(): void {
@@ -1078,6 +1149,79 @@ export class ArtworkEngine {
       if (!scratchClean) {
         this.scratchCtx.clearRect(0, 0, width, height);
       }
+
+      if (isDirectBlendStrokeTool(stroke.tool)) {
+        const useOver = Boolean(stroke.paintOverLines);
+        const targetCanvas = useOver ? this.overPaintCanvas : this.paintCanvas;
+        const targetCtx = useOver ? this.overPaintCtx : this.paintCtx;
+
+        if (stroke.clipToRegion && !useOver && boundaryMask && stroke.points.length > 0) {
+          const start = stroke.points[0];
+          const region = computeRegionClipMask(
+            boundaryMask,
+            width,
+            height,
+            start.x * width,
+            start.y * height,
+          );
+          if (region) {
+            const maskCanvas = createRegionMaskCanvas(region);
+            if (maskCanvas) {
+              try {
+                const { minX, minY, boxWidth, boxHeight } = region;
+                this.scratchCtx.drawImage(
+                  this.paintCanvas,
+                  minX,
+                  minY,
+                  boxWidth,
+                  boxHeight,
+                  minX,
+                  minY,
+                  boxWidth,
+                  boxHeight,
+                );
+                renderCustomBrushStroke(this.scratchCtx, this.scratchCanvas, stroke, width, height);
+                maskCanvasToRegion(this.scratchCtx, maskCanvas, region, width, height);
+                this.paintCtx.save();
+                this.paintCtx.globalCompositeOperation = 'destination-out';
+                this.paintCtx.drawImage(maskCanvas, minX, minY);
+                this.paintCtx.globalCompositeOperation = 'source-over';
+                this.paintCtx.drawImage(
+                  this.scratchCanvas,
+                  minX,
+                  minY,
+                  boxWidth,
+                  boxHeight,
+                  minX,
+                  minY,
+                  boxWidth,
+                  boxHeight,
+                );
+                this.paintCtx.restore();
+                this.scratchCtx.clearRect(minX, minY, boxWidth, boxHeight);
+              } finally {
+                releaseMaskCanvas(maskCanvas);
+              }
+            } else {
+              renderCustomBrushStroke(targetCtx, targetCanvas, stroke, width, height);
+            }
+          } else {
+            renderCustomBrushStroke(targetCtx, targetCanvas, stroke, width, height);
+          }
+        } else {
+          renderCustomBrushStroke(targetCtx, targetCanvas, stroke, width, height);
+          if (useOver) {
+            this.hasOverPaint = true;
+          }
+        }
+
+        this.hasNonPureMaskPaint = true;
+        if (advanceCount) {
+          this.finishInteractiveCommit();
+        }
+        return true;
+      }
+
       let bounds = renderStrokeToScratch(this.scratchCtx, stroke, width, height);
       if (bounds) {
         if (stroke.clipToRegion && !stroke.paintOverLines && boundaryMask && stroke.points.length > 0) {

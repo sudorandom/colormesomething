@@ -59,18 +59,100 @@
     "toolSelectedTitle": "{tool} (tryk igen for størrelse og dækkeevne)",
     "colorsAria": "Farver (valgt {color})",
     "colorsTitle": "Farver ({color})",
+    "darkerShadeAria": "Mørkere nuance ({color})",
+    "darkerShadeTitle": "Mørkere nuance ({color})",
+    "lighterShadeAria": "Lysere nuance ({color})",
+    "lighterShadeTitle": "Lysere nuance ({color})",
     "minimizePalette": "Minimer værktøjslinjen",
     "optionsAria": "Indstillinger for {tool}",
     "closeOptions": "Luk værktøjsindstillinger",
     "size": "Størrelse",
     "strokeSizeAria": "Stregtykkelse",
     "opacity": "Dækkeevne",
+    "intensity": "Intensitet",
     "colorOpacityAria": "Farvens dækkeevne",
     "presetExtraFine": "Ekstra fin",
     "presetFine": "Fin",
     "presetMedium": "Mellem",
     "presetBold": "Bred",
-    "presetJumbo": "Ekstra bred"
+    "presetJumbo": "Ekstra bred",
+    "edgeSlidersAria": "Skydeknapper til penselstørrelse og dækkeevne"
+  },
+  "brushes": {
+    "pickerTitle": "Pensler",
+    "categoryAria": "Penselkategorier",
+    "categoryAll": "Alle",
+    "categorySketch": "Skitse",
+    "categoryInk": "Blæk",
+    "categoryPaint": "Maling",
+    "categoryFun": "Sjov",
+    "recent": "Seneste",
+    "activeBrushAria": "{brush} (tryk igen for at skifte pensel)",
+    "activeBrushTitle": "{brush} (tryk igen for at skifte pensel)",
+    "pencil": {
+      "name": "Blyant",
+      "desc": "Kornet grafit med vippe-skygge"
+    },
+    "charcoal": {
+      "name": "Kul",
+      "desc": "Støvet kulstift med bred skygge"
+    },
+    "crayon": {
+      "name": "Farvekridt",
+      "desc": "Voksstift med varm papirstruktur"
+    },
+    "oilPastel": {
+      "name": "Oliepastel",
+      "desc": "Cremet pastel der blander med farver under"
+    },
+    "pen": {
+      "name": "Blækpen",
+      "desc": "Kalligrafispids der følger hastigheden"
+    },
+    "brushPen": {
+      "name": "Penselpen",
+      "desc": "Fleksibel spids til tykke og tynde streger"
+    },
+    "monoline": {
+      "name": "Fineliner",
+      "desc": "Skarp ensartet streg til rene konturer"
+    },
+    "marker": {
+      "name": "Tusch",
+      "desc": "Halvgennemsigtig filtspids til lagdeling"
+    },
+    "watercolor": {
+      "name": "Akvarel",
+      "desc": "Blød våd farvevask med mørkere kanter"
+    },
+    "airbrush": {
+      "name": "Airbrush",
+      "desc": "Blød spray til overgange og bløde skygger"
+    },
+    "smudge": {
+      "name": "Udtværing",
+      "desc": "Blander og udglatter farver på siden"
+    },
+    "glitter": {
+      "name": "Glimmer",
+      "desc": "Funklende stjerner og glimt i din farve"
+    },
+    "neon": {
+      "name": "Neonglød",
+      "desc": "Lysende kerne med en blød farvet glorie"
+    },
+    "rainbow": {
+      "name": "Regnbue",
+      "desc": "Glat bånd der skifter farve mens du tegner"
+    },
+    "splatter": {
+      "name": "Stænk",
+      "desc": "Organiske malingsdråber og fine prikker"
+    },
+    "eraser": {
+      "name": "Viskelæder",
+      "desc": "Fjerner maling rent tilbage til papiret"
+    }
   },
   "colorPicker": {
     "title": "Farver",
@@ -91,7 +173,10 @@
     "harmoniesAria": "Matchende farveforslag",
     "hue": "Nuance",
     "saturation": "Mætning",
-    "brightness": "Lysstyrke"
+    "brightness": "Lysstyrke",
+    "restorePreviousAria": "Gendan forrige farve {hex}",
+    "restorePreviousTitle": "Forrige farve ({hex}), tryk for at gendanne",
+    "shadeRampAria": "Nuancer og lysere toner af den aktuelle farve"
   },
   "sheetMode": {
     "dialogAria": "Sidetilstand og tegneguide",
@@ -110,6 +195,7 @@
     "descUnder": "Farvelægger frit bag de sorte konturer",
     "descInside": "Holder stregen inden for det felt, hvor du starter",
     "descOver": "Tegner direkte oven på de sorte konturer",
+    "overLinesNotice": "Strøg i Over-tilstand bliver forrest. Skift til Over eller brug Viskelæder for at ændre dem.",
     "blueGuide": "Blå guide",
     "strength": "Styrke",
     "guideOpacityAria": "Guidens synlighed",
@@ -401,6 +487,7 @@
     "redo": "Gentag",
     "traceMode": "Tegn af-tilstand",
     "colorMode": "Farvelægningstilstand",
+    "overLinesStayInFront": "Strøg i Over-tilstand bliver forrest. Skift til Over eller brug Viskelæder for at ændre dem.",
     "pencilOnlyOn": "Kun pen: Til",
     "pencilOnlyOff": "Kun pen: Fra",
     "soundsOn": "Lyde: Til",
@@ -807,6 +894,10 @@
     "themeDark": "Mørkt",
     "soundsDesc": "Diskrete papir-, pensel- og spandlyde",
     "pencilOnlyDesc": "Tegn kun med pen, mens fingre panorerer og zoomer",
+    "sliderSide": "Penselskydeknapper",
+    "sliderSideDesc": "Placer skydeknapper til størrelse og dækkeevne i venstre eller højre side",
+    "sliderLeft": "Venstre",
+    "sliderRight": "Højre",
     "libraryHeading": "Dit bibliotek og sikkerhedskopi",
     "myBookPages": "Sider i Min bog",
     "myBookPagesDesc": "Gemte tegninger med fuld fortrydelses- og afspilningshistorik",

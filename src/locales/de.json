@@ -59,18 +59,100 @@
     "toolSelectedTitle": "{tool} (erneut tippen für Größe und Deckkraft)",
     "colorsAria": "Farben (aktuell {color})",
     "colorsTitle": "Farben ({color})",
+    "darkerShadeAria": "Dunklerer Farbton ({color})",
+    "darkerShadeTitle": "Dunklerer Farbton ({color})",
+    "lighterShadeAria": "Hellerer Farbton ({color})",
+    "lighterShadeTitle": "Hellerer Farbton ({color})",
     "minimizePalette": "Werkzeugleiste minimieren",
     "optionsAria": "Optionen für {tool}",
     "closeOptions": "Werkzeugoptionen schließen",
     "size": "Größe",
     "strokeSizeAria": "Strichstärke",
     "opacity": "Deckkraft",
+    "intensity": "Intensität",
     "colorOpacityAria": "Farbdeckkraft",
     "presetExtraFine": "Extrafein",
     "presetFine": "Fein",
     "presetMedium": "Mittel",
     "presetBold": "Breit",
-    "presetJumbo": "Jumbo"
+    "presetJumbo": "Jumbo",
+    "edgeSlidersAria": "Regler für Pinselgröße und Deckkraft"
+  },
+  "brushes": {
+    "pickerTitle": "Pinsel",
+    "categoryAria": "Pinselkategorien",
+    "categoryAll": "Alle",
+    "categorySketch": "Skizze",
+    "categoryInk": "Tinte",
+    "categoryPaint": "Farbe",
+    "categoryFun": "Spaß",
+    "recent": "Zuletzt",
+    "activeBrushAria": "{brush} (erneut tippen zum Wechseln)",
+    "activeBrushTitle": "{brush} (erneut tippen zum Wechseln)",
+    "pencil": {
+      "name": "Bleistift",
+      "desc": "Körniger Graphit mit Neigungsschattierung"
+    },
+    "charcoal": {
+      "name": "Kohle",
+      "desc": "Staubiger Kohlestift mit breiter Schattierung"
+    },
+    "crayon": {
+      "name": "Wachsmalstift",
+      "desc": "Strukturierter Wachsstift mit Papierkorn"
+    },
+    "oilPastel": {
+      "name": "Ölpastell",
+      "desc": "Cremiges Pastell, das mit Farben darunter mischt"
+    },
+    "pen": {
+      "name": "Tintenstift",
+      "desc": "Kalligrafiefeder mit Geschwindigkeitsverlauf"
+    },
+    "brushPen": {
+      "name": "Pinselstift",
+      "desc": "Flexible Spitze für dicke und feine Linien"
+    },
+    "monoline": {
+      "name": "Fineliner",
+      "desc": "Gleichmäßige Linie für saubere Konturen"
+    },
+    "marker": {
+      "name": "Filzstift",
+      "desc": "Durchscheinende Spitze für weiche Schichten"
+    },
+    "watercolor": {
+      "name": "Aquarell",
+      "desc": "Weiche nasse Lasur mit dunkleren Rändern"
+    },
+    "airbrush": {
+      "name": "Airbrush",
+      "desc": "Seidiger Sprühnebel für weiche Verläufe"
+    },
+    "smudge": {
+      "name": "Verwischen",
+      "desc": "Verblendet vorhandene Farben auf dem Blatt"
+    },
+    "glitter": {
+      "name": "Glitzer",
+      "desc": "Funkelnde Sterne und Glanzpunkte in deiner Farbe"
+    },
+    "neon": {
+      "name": "Neonglühen",
+      "desc": "Leuchtender Kern mit farbigem Schein"
+    },
+    "rainbow": {
+      "name": "Regenbogen",
+      "desc": "Weiches Band mit fließendem Farbverlauf"
+    },
+    "splatter": {
+      "name": "Spritzer",
+      "desc": "Organische Farbtropfen und feine Sprenkel"
+    },
+    "eraser": {
+      "name": "Radierer",
+      "desc": "Entfernt Farbe sauber bis aufs Papier"
+    }
   },
   "colorPicker": {
     "title": "Farben",
@@ -91,7 +173,10 @@
     "harmoniesAria": "Harmonische Farbvorschläge",
     "hue": "Farbton",
     "saturation": "Sättigung",
-    "brightness": "Helligkeit"
+    "brightness": "Helligkeit",
+    "restorePreviousAria": "Vorherige Farbe {hex} wiederherstellen",
+    "restorePreviousTitle": "Vorherige Farbe ({hex}), tippen zum Wiederherstellen",
+    "shadeRampAria": "Schattierungen und Aufhellungen der aktuellen Farbe"
   },
   "sheetMode": {
     "dialogAria": "Blattmodus und Vorlagenhilfe",
@@ -110,6 +195,7 @@
     "descUnder": "Malt frei hinter den schwarzen Konturen",
     "descInside": "Bleibt innerhalb der Fläche, in der du startest",
     "descOver": "Malt direkt über den schwarzen Konturen",
+    "overLinesNotice": "Striche im Über-Modus bleiben im Vordergrund. Wechsle zu Über oder nutze den Radierer, um sie zu bearbeiten.",
     "blueGuide": "Blaue Hilfslinie",
     "strength": "Stärke",
     "guideOpacityAria": "Deckkraft der blauen Hilfslinie",
@@ -401,6 +487,7 @@
     "redo": "Wiederholen",
     "traceMode": "Abpausen-Modus",
     "colorMode": "Ausmalen-Modus",
+    "overLinesStayInFront": "Striche im Über-Modus bleiben im Vordergrund. Wechsle zu Über oder nutze den Radierer, um sie zu bearbeiten.",
     "pencilOnlyOn": "Nur Stift: Ein",
     "pencilOnlyOff": "Nur Stift: Aus",
     "soundsOn": "Töne: Ein",
@@ -807,6 +894,10 @@
     "themeDark": "Dunkel",
     "soundsDesc": "Dezente Papier-, Pinsel- und Füllgeräusche",
     "pencilOnlyDesc": "Nur mit Stift zeichnen, Finger zum Verschieben und Zoomen",
+    "sliderSide": "Pinselregler",
+    "sliderSideDesc": "Regler für Größe und Deckkraft am linken oder rechten Rand anzeigen",
+    "sliderLeft": "Links",
+    "sliderRight": "Rechts",
     "libraryHeading": "Bibliothek & Sicherung",
     "myBookPages": "Seiten in Mein Buch",
     "myBookPagesDesc": "Gespeicherte Zeichnungen mit vollständigem Verlauf",

@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronUp, Film, History, Image, Pause, Play, SkipBack, SkipForward } from 'lucide-react';
-import { StrokeTool, type DrawingOperation } from '../gen/coloring/v1/artwork_pb';
+import type { DrawingOperation } from '../gen/coloring/v1/artwork_pb';
+import { getBrushRuntimeSpec } from '../lib/brushes/runtimeRegistry';
+import { getBrushUiMeta } from './brushes/uiRegistry';
 import type { ReplayFilmstripFrame } from '../lib/artworkEngine';
 import { useI18n, type MessageKey } from '../lib/i18n';
 import { getElementAnchor, type PopoverAnchor } from '../lib/nativeBridge';
@@ -47,12 +49,12 @@ function describeStepOp(op: DrawingOperation | undefined): { labelKey: MessageKe
   }
   if (op.action.case === 'stroke') {
     const tool = op.action.value.tool;
-    const color = tool === StrokeTool.ERASER ? undefined : op.action.value.color;
-    if (tool === StrokeTool.PENCIL) return { labelKey: 'tools.pencil', color };
-    if (tool === StrokeTool.PEN) return { labelKey: 'tools.pen', color };
-    if (tool === StrokeTool.CRAYON) return { labelKey: 'tools.crayon', color };
-    if (tool === StrokeTool.ERASER) return { labelKey: 'tools.eraser' };
-    return { labelKey: 'tools.marker', color };
+    const spec = getBrushRuntimeSpec(tool);
+    const meta = getBrushUiMeta(tool);
+    return {
+      labelKey: meta.nameKey,
+      color: spec.usesColor ? op.action.value.color : undefined,
+    };
   }
   return { labelKey: 'tools.edit' };
 }

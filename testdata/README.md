@@ -25,6 +25,9 @@ All stress fixtures contain real 600x600 canvas-rendered PNG pixels matching the
 | `stress-obsessive-10k-strokes-mixed-layers.png` | 1613.4 KB | 10,000 | 10,000 strokes (~200,000 points) across all 5 tools on `shapes-3d-tesseract`, mixing 3,450 `paintOverLines` strokes, `clipToRegion` strokes, and erasers on both layers. |
 | `stress-obsessive-10k-fills-and-over-lines.png` | 1340.6 KB | 10,000 | 3,500 fills + 6,500 strokes (2,000 `paintOverLines`, ~104,000 points) on a custom 24x24 stained-glass lattice SVG with `cursor = 9600` (400 redo ops ahead of cursor). |
 | `stress-obsessive-10k-under-lines-worker.png` | 1135.3 KB | 10,000 | 2,000 fills + 8,000 strokes (~144,000 points, zero `paintOverLines`) on `shapes-octagon`. Exercises the 10,000-op Web Worker `OffscreenCanvas` render, filmstrip, and scrubbing pipeline. |
+| `stress-new-brushes-showcase-all-16.png` | 716.3 KB | 73 | 6 base fills + 67 strokes covering all 16 concrete `StrokeTool` values (including all 11 Wave 1 brushes), large & fine sizes, stylus azimuth/tilt/timing/twist, `clipToRegion`, `paintOverLines`, Glitter shimmer occlusion by Smudge/Marker, and full extensible 16-brush `ToolState` on `shapes-art-deco-fan`. |
+| `stress-obsessive-new-brushes-and-blending-1200.png` | 1024.4 KB | 1,200 | 40 fills + 1,160 Wave 1 brush strokes (Oil Pastel, Watercolor, Smudge, Charcoal, Glitter, Brush Pen, Monoline, Airbrush, Neon, Rainbow, Splatter; ~26,200 points) with large brush sizes, `clipToRegion`, and 61 thin `paintOverLines` accent strokes on `shapes-3d-tesseract`. |
+| `stress-smudge-matrix-all-tools.png` | 621.6 KB | 126 | 14-tool x 2-column Smudge interaction matrix (Dark on Light Paper & Light on Dark `#18181B` Fill) testing 60% cross-smudge, 95% cross-smudge, and 80% pull-out smudge across Pencil, Charcoal, Crayon, Oil Pastel, Ink Pen, Brush Pen, Monoline, Marker, Watercolor, Airbrush, Glitter, Neon, Rainbow, and Splatter. |
 
 ## Nonsensical & Malformed Fixtures
 

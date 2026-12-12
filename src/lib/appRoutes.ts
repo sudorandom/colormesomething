@@ -1,5 +1,7 @@
 import type { GalleryTab } from '../components/GalleryModal';
 
+export type DevLabSection = 'home' | 'vectorization' | 'smudge';
+
 export type AppRoute =
   | { view: 'home' }
   | { view: 'pages'; tab: GalleryTab }
@@ -8,6 +10,7 @@ export type AppRoute =
   | { view: 'settings' }
   | { view: 'beta' }
   | { view: 'guide' }
+  | { view: 'dev'; section: DevLabSection }
   | { view: 'sheet'; sheetId: string; traceMode?: boolean }
   | { view: 'drawing'; artworkId: string };
 
@@ -30,6 +33,11 @@ export function formatAppRouteUrl(route: AppRoute): string {
   if (route.view === 'guide') {
     return '/guide';
   }
+  if (route.view === 'dev') {
+    if (route.section === 'vectorization') return '/dev/vectorization';
+    if (route.section === 'smudge') return '/dev/smudge';
+    return '/dev';
+  }
   if (route.view === 'drawing') {
     return `/drawing/${encodeURIComponent(route.artworkId)}`;
   }
@@ -43,6 +51,18 @@ export function formatAppRouteUrl(route: AppRoute): string {
 export function parseAppRoute(pathname: string, search = ''): AppRoute {
   const cleanPath = pathname.replace(/\/+$/, '') || '/';
   const params = new URLSearchParams(search);
+
+  if (import.meta.env.DEV) {
+    if (cleanPath === '/dev') {
+      return { view: 'dev', section: 'home' };
+    }
+    if (cleanPath === '/dev/vectorization') {
+      return { view: 'dev', section: 'vectorization' };
+    }
+    if (cleanPath === '/dev/smudge') {
+      return { view: 'dev', section: 'smudge' };
+    }
+  }
 
   if (cleanPath === '/credits') {
     return { view: 'credits' };

@@ -1,5 +1,5 @@
 import { StrokeTool } from '../gen/coloring/v1/artwork_pb';
-import { hexToRgb } from './color';
+import { getBrushRuntimeSpec } from './brushes/runtimeRegistry';
 import {
   clampOpOpacity,
   computeDynamicFloodFill,
@@ -39,17 +39,7 @@ export function getStrokeCompositeOperation(
   opacity: number,
   color?: string,
 ): GlobalCompositeOperation {
-  if (tool === StrokeTool.ERASER) return 'destination-out';
-  if (tool === StrokeTool.MARKER && clampOpOpacity(opacity) < MARKER_MULTIPLY_MAX_OPACITY) {
-    if (color) {
-      const { r, g, b } = hexToRgb(color);
-      if (Math.min(r, g, b) >= MARKER_MULTIPLY_NEAR_WHITE_MIN_RGB) {
-        return 'source-over';
-      }
-    }
-    return 'multiply';
-  }
-  return 'source-over';
+  return getBrushRuntimeSpec(tool).getCompositeOperation(opacity, color);
 }
 
 /**

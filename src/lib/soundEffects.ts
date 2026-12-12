@@ -1,4 +1,5 @@
 import { StrokeTool } from '../gen/coloring/v1/artwork_pb';
+import { getBrushRuntimeSpec } from './brushes/runtimeRegistry';
 
 export const SOUND_STORAGE_KEY = 'cms.soundEffects.v1';
 
@@ -151,17 +152,24 @@ export function writeSoundPreference(enabled: boolean): void {
 }
 
 export function strokeToolToSoundInstrument(tool: StrokeTool): SoundInstrumentId {
-  switch (tool) {
-    case StrokeTool.PENCIL:
+  const profile = getBrushRuntimeSpec(tool).soundProfile;
+  switch (profile) {
+    case 'pencil':
+    case 'charcoal':
       return 'pencil';
-    case StrokeTool.PEN:
+    case 'pen':
       return 'pen';
-    case StrokeTool.MARKER:
-      return 'marker';
-    case StrokeTool.CRAYON:
+    case 'crayon':
       return 'crayon';
-    case StrokeTool.ERASER:
+    case 'eraser':
+    case 'smudge':
       return 'eraser';
+    case 'watercolor':
+    case 'splatter':
+      return 'fill';
+    case 'marker':
+    case 'airbrush':
+    case 'glitter':
     default:
       return 'marker';
   }
@@ -259,6 +267,160 @@ export function computeStrokeAcousticTargets(
         grainRate: 9 + speedNorm * 26,
         grainDepth: 0.26 + speedNorm * 0.08,
         playbackRate: 0.72 + speedNorm * 0.66,
+      };
+
+    case StrokeTool.CHARCOAL:
+      // Broad, velvety, coarse dry-charcoal stick rumbling across heavy cold-press tooth
+      return {
+        primaryFreq: (960 + speedNorm * 1380) * sizePitchScale,
+        primaryQ: 1.45 + speedNorm * 0.3,
+        primaryGain: env * 0.36,
+        secondaryFreq: (2850 + speedNorm * 2350) * sizePitchScale,
+        secondaryQ: 1.9,
+        secondaryGain: env * 0.14,
+        grainRate: 13 + speedNorm * 40,
+        grainDepth: 0.42 + p * 0.18,
+        playbackRate: 0.68 + speedNorm * 0.74,
+      };
+
+    case StrokeTool.OIL_PASTEL:
+      // Thick, buttery oil-pastel drag: deeper and creamier than dry wax crayon
+      return {
+        primaryFreq: (290 + speedNorm * 420) * sizePitchScale,
+        primaryQ: 1.15,
+        primaryGain: env * 0.25,
+        secondaryFreq: (860 + speedNorm * 920) * sizePitchScale,
+        secondaryQ: 1.5,
+        secondaryGain: env * 0.08,
+        grainRate: 9 + speedNorm * 26,
+        grainDepth: 0.22 + p * 0.1,
+        playbackRate: 0.66 + speedNorm * 0.64,
+      };
+
+    case StrokeTool.BRUSH_PEN:
+      // Supple flexible nylon-bristle ink glide
+      return {
+        primaryFreq: (1040 + speedNorm * 1160) * sizePitchScale,
+        primaryQ: 1.65 + speedNorm * 0.25,
+        primaryGain: env * 0.18,
+        secondaryFreq: (2050 + speedNorm * 1250) * sizePitchScale,
+        secondaryQ: 2.8,
+        secondaryGain: env * 0.06,
+        grainRate: 14 + speedNorm * 32,
+        grainDepth: 0.12 + speedNorm * 0.05,
+        playbackRate: 0.76 + speedNorm * 0.62,
+      };
+
+    case StrokeTool.MONOLINE:
+      // Crisp, steady technical fineliner tip on smooth paper
+      return {
+        primaryFreq: (2100 + speedNorm * 1550) * sizePitchScale,
+        primaryQ: 2.4 + speedNorm * 0.35,
+        primaryGain: env * 0.14,
+        secondaryFreq: (3600 + speedNorm * 1450) * sizePitchScale,
+        secondaryQ: 2.9,
+        secondaryGain: env * 0.045,
+        grainRate: 18 + speedNorm * 44,
+        grainDepth: 0.16 + speedNorm * 0.06,
+        playbackRate: 0.84 + speedNorm * 0.56,
+      };
+
+    case StrokeTool.WATERCOLOR:
+      // Soft wet sable-brush swoosh across damp cotton paper
+      return {
+        primaryFreq: (540 + speedNorm * 860) * sizePitchScale,
+        primaryQ: 0.95,
+        primaryGain: env * 0.28,
+        secondaryFreq: (1680 + speedNorm * 1150) * sizePitchScale,
+        secondaryQ: 1.6,
+        secondaryGain: env * 0.09,
+        grainRate: 8 + speedNorm * 18,
+        grainDepth: 0.1 + speedNorm * 0.04,
+        playbackRate: 0.72 + speedNorm * 0.54,
+      };
+
+    case StrokeTool.AIRBRUSH:
+      // Continuous soft pneumatic air-nozzle hiss
+      return {
+        primaryFreq: (3350 + speedNorm * 1850) * sizePitchScale,
+        primaryQ: 0.85,
+        primaryGain: env * 0.26,
+        secondaryFreq: (1450 + speedNorm * 950) * sizePitchScale,
+        secondaryQ: 1.1,
+        secondaryGain: env * 0.11,
+        grainRate: 6 + speedNorm * 12,
+        grainDepth: 0.05,
+        playbackRate: 0.92 + speedNorm * 0.38,
+      };
+
+    case StrokeTool.SMUDGE:
+      // Quiet, velvety fingertip / blending-stump rub across paper
+      return {
+        primaryFreq: (340 + speedNorm * 440) * sizePitchScale,
+        primaryQ: 1.1,
+        primaryGain: env * 0.24,
+        secondaryFreq: (1060 + speedNorm * 780) * sizePitchScale,
+        secondaryQ: 1.35,
+        secondaryGain: env * 0.09,
+        grainRate: 10 + speedNorm * 22,
+        grainDepth: 0.18 + p * 0.08,
+        playbackRate: 0.7 + speedNorm * 0.56,
+      };
+
+    case StrokeTool.GLITTER:
+      // Smooth gel-pen glide with bright crystalline sparkle shimmer
+      return {
+        primaryFreq: (1450 + speedNorm * 1050) * sizePitchScale,
+        primaryQ: 1.8,
+        primaryGain: env * 0.19,
+        secondaryFreq: (5100 + speedNorm * 2100) * sizePitchScale,
+        secondaryQ: 5.8,
+        secondaryGain: env * 0.12,
+        grainRate: 26 + speedNorm * 44,
+        grainDepth: 0.32 + speedNorm * 0.12,
+        playbackRate: 0.86 + speedNorm * 0.64,
+      };
+
+    case StrokeTool.NEON:
+      // Luminous resonant glass-marker hum + silky high sheen
+      return {
+        primaryFreq: (680 + speedNorm * 620) * sizePitchScale,
+        primaryQ: 4.2,
+        primaryGain: env * 0.22,
+        secondaryFreq: (2800 + speedNorm * 1550) * sizePitchScale,
+        secondaryQ: 3.6,
+        secondaryGain: env * 0.09,
+        grainRate: 10 + speedNorm * 18,
+        grainDepth: 0.08,
+        playbackRate: 0.82 + speedNorm * 0.48,
+      };
+
+    case StrokeTool.RAINBOW:
+      // Bright, airy felt-ribbon swoosh with playful harmonic sheen
+      return {
+        primaryFreq: (960 + speedNorm * 1280) * sizePitchScale,
+        primaryQ: 1.4,
+        primaryGain: env * 0.29,
+        secondaryFreq: (2400 + speedNorm * 1650) * sizePitchScale,
+        secondaryQ: 4.5,
+        secondaryGain: env * 0.095,
+        grainRate: 12 + speedNorm * 28,
+        grainDepth: 0.12 + speedNorm * 0.05,
+        playbackRate: 0.78 + speedNorm * 0.68,
+      };
+
+    case StrokeTool.SPLATTER:
+      // Brisk wet bristle flick and rapid droplet patter
+      return {
+        primaryFreq: (1250 + speedNorm * 1680) * sizePitchScale,
+        primaryQ: 1.65,
+        primaryGain: env * 0.26,
+        secondaryFreq: (3250 + speedNorm * 2200) * sizePitchScale,
+        secondaryQ: 2.8,
+        secondaryGain: env * 0.13,
+        grainRate: 28 + speedNorm * 52,
+        grainDepth: 0.44 + speedNorm * 0.12,
+        playbackRate: 0.84 + speedNorm * 0.78,
       };
 
     default:
@@ -807,6 +969,72 @@ export class InstrumentSoundEngine {
         q = randRange(1.3, 1.8);
         peak = 0.15 * p * randRange(0.88, 1.12);
         dur = randRange(0.032, 0.044);
+        break;
+      case StrokeTool.CHARCOAL:
+        freq = randRange(1050, 1550);
+        q = randRange(1.4, 2.0);
+        peak = 0.13 * p * randRange(0.88, 1.12);
+        dur = randRange(0.026, 0.038);
+        break;
+      case StrokeTool.OIL_PASTEL:
+        freq = randRange(310, 460);
+        q = randRange(1.1, 1.6);
+        peak = 0.09 * p * randRange(0.88, 1.12);
+        dur = randRange(0.032, 0.044);
+        break;
+      case StrokeTool.BRUSH_PEN:
+        freq = randRange(1150, 1650);
+        q = randRange(1.5, 2.1);
+        peak = 0.075 * p * randRange(0.88, 1.12);
+        dur = randRange(0.018, 0.026);
+        break;
+      case StrokeTool.MONOLINE:
+        freq = randRange(2100, 2800);
+        q = randRange(2.2, 2.9);
+        peak = 0.06 * p * randRange(0.88, 1.12);
+        dur = randRange(0.012, 0.019);
+        break;
+      case StrokeTool.WATERCOLOR:
+        freq = randRange(540, 820);
+        q = randRange(0.9, 1.3);
+        peak = 0.095 * p * randRange(0.88, 1.12);
+        dur = randRange(0.036, 0.05);
+        break;
+      case StrokeTool.AIRBRUSH:
+        freq = randRange(3200, 4400);
+        q = randRange(0.8, 1.2);
+        peak = 0.07 * p * randRange(0.88, 1.12);
+        dur = randRange(0.034, 0.048);
+        break;
+      case StrokeTool.SMUDGE:
+        freq = randRange(340, 500);
+        q = randRange(1.0, 1.5);
+        peak = 0.08 * p * randRange(0.88, 1.12);
+        dur = randRange(0.03, 0.042);
+        break;
+      case StrokeTool.GLITTER:
+        freq = randRange(4600, 6200);
+        q = randRange(4.2, 6.0);
+        peak = 0.085 * p * randRange(0.88, 1.12);
+        dur = randRange(0.024, 0.036);
+        break;
+      case StrokeTool.NEON:
+        freq = randRange(740, 1020);
+        q = randRange(3.2, 4.4);
+        peak = 0.08 * p * randRange(0.88, 1.12);
+        dur = randRange(0.024, 0.034);
+        break;
+      case StrokeTool.RAINBOW:
+        freq = randRange(1020, 1480);
+        q = randRange(1.4, 2.0);
+        peak = 0.11 * p * randRange(0.88, 1.12);
+        dur = randRange(0.026, 0.036);
+        break;
+      case StrokeTool.SPLATTER:
+        freq = randRange(1650, 2600);
+        q = randRange(1.8, 2.6);
+        peak = 0.11 * p * randRange(0.88, 1.12);
+        dur = randRange(0.02, 0.032);
         break;
       default:
         break;

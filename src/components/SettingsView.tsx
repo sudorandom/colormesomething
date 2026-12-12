@@ -47,6 +47,7 @@ import {
   getLastUnreadableJournalItems,
   type UnreadableJournalItem,
 } from '../lib/storage';
+import type { EdgeSliderSide } from '../lib/studioPrefs';
 import type { ThemePreference } from '../lib/theme';
 
 export interface SettingsViewProps {
@@ -56,10 +57,12 @@ export interface SettingsViewProps {
   themePreference: ThemePreference;
   soundEnabled: boolean;
   pencilOnly: boolean;
+  edgeSliderSide?: EdgeSliderSide;
   storageLocation?: NativeStorageLocation | null;
   onChangeTheme: (pref: ThemePreference) => void;
   onToggleSound: () => void;
   onTogglePencilOnly: () => void;
+  onChangeEdgeSliderSide?: (side: EdgeSliderSide) => void;
   onExportArchive: (anchor?: PopoverAnchor) => Promise<void> | void;
   onAfterClearCache?: () => void;
   onEraseEverything: () => Promise<void>;
@@ -82,10 +85,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   themePreference,
   soundEnabled,
   pencilOnly,
+  edgeSliderSide = 'left',
   storageLocation,
   onChangeTheme,
   onToggleSound,
   onTogglePencilOnly,
+  onChangeEdgeSliderSide,
   onExportArchive,
   onAfterClearCache,
   onEraseEverything,
@@ -541,6 +546,38 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </div>
                 <span className={`menu-switch ${pencilOnly ? 'on' : ''}`} aria-hidden="true" />
               </button>
+
+              {onChangeEdgeSliderSide && (
+                <div className="settings-row">
+                  <div className="settings-row-leading">
+                    <span className="settings-row-icon" aria-hidden="true">
+                      <Layers size={16} />
+                    </span>
+                    <div className="settings-row-copy">
+                      <span className="settings-row-title">{t('settings.sliderSide')}</span>
+                      <span className="settings-row-sub">{t('settings.sliderSideDesc')}</span>
+                    </div>
+                  </div>
+                  <div
+                    className="settings-theme-seg"
+                    role="radiogroup"
+                    aria-label={t('settings.sliderSide')}
+                  >
+                    {(['left', 'right'] as const).map((side) => (
+                      <button
+                        key={side}
+                        type="button"
+                        role="radio"
+                        aria-checked={edgeSliderSide === side}
+                        className={`settings-theme-pill ${edgeSliderSide === side ? 'active' : ''}`}
+                        onClick={() => onChangeEdgeSliderSide(side)}
+                      >
+                        {side === 'left' ? t('settings.sliderLeft') : t('settings.sliderRight')}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           </section>
 

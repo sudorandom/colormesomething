@@ -1,12 +1,18 @@
 import { StrokeTool, type StrokeOperation } from '../gen/coloring/v1/artwork_pb';
 import type { DirtyRect } from './artworkOpPrimitives';
+import {
+  getBrushRuntimeSpec,
+  hasCustomBrushRenderer,
+  renderCustomBrushStroke,
+  renderPackedCustomBrushStroke,
+} from './brushes/runtimeRegistry';
 import { hexToRgb, normalizeHex } from './color';
 import { isStraightLineStroke } from './quickShape';
 
 const MAX_PENCIL_SEGMENT_STEPS = 2048;
 const PENCIL_FLUSH_INTERVAL = 64;
 const TWO_PI = Math.PI * 2;
-const WORKER_POINT_STRIDE = 6;
+const WORKER_POINT_STRIDE = 7;
 const IS_LITTLE_ENDIAN = new Uint8Array(new Uint32Array([0x01020304]).buffer)[0] === 0x04;
 
 // Reusable scratch buffer for per-point radii in renderStrokeToScratch / renderPackedStrokeToScratch
@@ -89,7 +95,25 @@ function clipSegmentToRectInline(
   return true;
 }
 
-export type Render2DContext = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+import {
+  advanceInkSpeed,
+  computeInkSpeedScale,
+  createSeededRng,
+  INK_DEFAULT_SPEED,
+  samplePaperTooth,
+  type Render2DContext,
+  type StrokePointLike,
+} from './strokePrimitives';
+
+export {
+  advanceInkSpeed,
+  computeInkSpeedScale,
+  createSeededRng,
+  INK_DEFAULT_SPEED,
+  samplePaperTooth,
+  type Render2DContext,
+  type StrokePointLike,
+};
 type TileCanvas = HTMLCanvasElement | OffscreenCanvas;
 
 function createTileCanvas(size: number): TileCanvas | null {
@@ -105,49 +129,7 @@ function createTileCanvas(size: number): TileCanvas | null {
   return null;
 }
 
-export interface StrokePointLike {
-  x: number;
-  y: number;
-  pressure: number;
-  tilt: number;
-  dtMs?: number;
-  /** Apple Pencil Pro barrel roll in degrees [0, 360) (0 or omitted = default nib orientation) */
-  twist?: number;
-  /** Optional stylus tilt azimuth angle (radians in canvas space) for physical Pencil side-shading */
-  azimuth?: number;
-}
-
-export const INK_DEFAULT_SPEED = 0.35; // normalized canvas-widths per second (1.0x baseline)
 const INK_SPEED_SMOOTHING = 0.28;
-
-/**
- * Smooth capillary ink-flow multiplier based on drawing speed (canvas-widths / sec).
- * Slower movement pools wider ink (~1.68x); brisk/fast motion pulls thinner (~0.32x).
- */
-export function computeInkSpeedScale(speedWidthsPerSec: number): number {
-  const s = Number.isFinite(speedWidthsPerSec) ? Math.max(0, speedWidthsPerSec) : INK_DEFAULT_SPEED;
-  return 0.32 + 1.36 / (1 + s / INK_DEFAULT_SPEED);
-}
-
-/**
- * Advances the smoothed ink speed (EMA) deterministically from consecutive stroke points.
- * Returns the previous speed unchanged if timing metadata is absent (first point or legacy stroke).
- */
-export function advanceInkSpeed(
-  prevSpeed: number,
-  prev: StrokePointLike,
-  curr: StrokePointLike,
-): number {
-  const dtMs = curr.dtMs ?? 0;
-  if (!Number.isFinite(dtMs) || dtMs <= 0) {
-    return prevSpeed;
-  }
-  const dx = curr.x - prev.x;
-  const dy = curr.y - prev.y;
-  const distNorm = Math.sqrt(dx * dx + dy * dy);
-  const instSpeed = Math.min(8, distNorm / (Math.max(1, dtMs) / 1000));
-  return prevSpeed * (1 - INK_SPEED_SMOOTHING) + instSpeed * INK_SPEED_SMOOTHING;
-}
 
 function advanceInkSpeedCoords(
   prevSpeed: number,
@@ -167,19 +149,7 @@ function advanceInkSpeedCoords(
   return prevSpeed * (1 - INK_SPEED_SMOOTHING) + instSpeed * INK_SPEED_SMOOTHING;
 }
 
-/**
- * Fast, deterministic 32-bit PRNG (Mulberry32) so textured strokes like Crayon
- * replay pixel-for-pixel identically across sessions and devices.
- */
-export function createSeededRng(seed: number): () => number {
-  let state = seed >>> 0;
-  return () => {
-    state = (state + 0x6d2b79f5) >>> 0;
-    let t = Math.imul(state ^ (state >>> 15), 1 | state);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
+
 
 function getEffectiveRadius(
   baseDiameterPx: number,
@@ -224,22 +194,6 @@ function getEffectiveRadius(
  * Deterministic world-space paper-tooth height in [0, 1] at canvas pixel (x, y).
  * Overlapping pencil strokes catch the same underlying paper grain ridges.
  */
-export function samplePaperTooth(x: number, y: number): number {
-  const gx = Math.floor(x * 0.65);
-  const gy = Math.floor(y * 0.65);
-  let h = Math.imul(gx, 374761393) + Math.imul(gy, 668265263);
-  h = Math.imul(h ^ (h >>> 13), 1274126177);
-  const fine = ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-
-  const wx = Math.floor(x * 0.22);
-  const wy = Math.floor(y * 0.22);
-  let w = Math.imul(wx, 2246822519) + Math.imul(wy, 3266489917);
-  w = Math.imul(w ^ (w >>> 15), 668265263);
-  const weave = ((w ^ (w >>> 13)) >>> 0) / 4294967296;
-
-  return fine * 0.72 + weave * 0.28;
-}
-
 const pencilStylesCache = new Map<string, [string, string, string, string]>();
 
 function makePencilStyles(r: number, g: number, b: number): [string, string, string, string] {
@@ -794,6 +748,9 @@ export function getStrokePreviewDiameterPx(
   pressure = 0.65,
   tilt = 0,
 ): number {
+  if (hasCustomBrushRenderer(tool)) {
+    return getBrushRuntimeSpec(tool).getPreviewDiameterPx(size, canvasWidth, pressure, tilt);
+  }
   const baseDiameterPx = Math.max(2, size * canvasWidth);
   return getEffectiveRadius(baseDiameterPx, pressure, tilt, tool, INK_DEFAULT_SPEED) * 2;
 }
@@ -1206,6 +1163,7 @@ function finalizeStrokeDirtyRect(
 export function renderStrokeToScratch(
   scratchCtx: Render2DContext,
   op: Pick<StrokeOperation, 'tool' | 'color' | 'size' | 'seed'> & {
+    opacity?: number;
     points: readonly StrokePointLike[];
   },
   width: number,
@@ -1213,6 +1171,23 @@ export function renderStrokeToScratch(
 ): DirtyRect | null {
   const rawPoints = op.points;
   if (rawPoints.length === 0) return null;
+
+  if (hasCustomBrushRenderer(op.tool)) {
+    return renderCustomBrushStroke(
+      scratchCtx,
+      null,
+      {
+        tool: op.tool,
+        color: op.color,
+        opacity: op.opacity ?? 1,
+        size: op.size,
+        seed: op.seed,
+        points: rawPoints,
+      },
+      width,
+      height,
+    );
+  }
 
   // Fast scan so normal strokes incur zero allocation, while NaN/Infinity points are stripped safely
   let hasNonFinite = false;
@@ -1428,7 +1403,7 @@ export function renderStrokeToScratch(
  */
 export function renderPackedStrokeToScratch(
   scratchCtx: Render2DContext,
-  op: { tool: StrokeTool; color: string; size: number; seed: number },
+  op: { tool: StrokeTool; color: string; opacity?: number; size: number; seed: number },
   pointsBuffer: Float32Array,
   pointOffset: number,
   pointCount: number,
@@ -1436,6 +1411,26 @@ export function renderPackedStrokeToScratch(
   height: number,
 ): DirtyRect | null {
   if (pointCount <= 0) return null;
+
+  if (hasCustomBrushRenderer(op.tool)) {
+    return renderPackedCustomBrushStroke(
+      scratchCtx,
+      null,
+      {
+        tool: op.tool,
+        color: op.color,
+        opacity: op.opacity ?? 1,
+        size: op.size,
+        seed: op.seed,
+      },
+      pointsBuffer,
+      pointOffset,
+      pointCount,
+      WORKER_POINT_STRIDE,
+      width,
+      height,
+    );
+  }
 
   // Fast scan for NaN/Infinity; fall back to filtered object array only on corrupt inputs
   for (let i = 0; i < pointCount; i++) {
@@ -1812,7 +1807,8 @@ export function stabilizeStrokePoint(
   height: number,
   dtMs: number,
 ): { x: number; y: number } {
-  if (tool !== StrokeTool.PEN && tool !== StrokeTool.PENCIL) {
+  const stab = getBrushRuntimeSpec(tool).stabilization;
+  if (!stab) {
     return { x: rawX, y: rawY };
   }
   if (!Number.isFinite(rawX) || !Number.isFinite(rawY) || width <= 0 || height <= 0) {
@@ -1824,10 +1820,7 @@ export function stabilizeStrokePoint(
   const speedPxPerSec = distPx / safeDtSec;
   const speedT = Math.max(0, Math.min(1, (speedPxPerSec - 80) / 700));
 
-  const alpha =
-    tool === StrokeTool.PEN
-      ? 0.46 + 0.42 * speedT
-      : 0.62 + 0.30 * speedT;
+  const alpha = stab.slowAlpha + (stab.fastAlpha - stab.slowAlpha) * speedT;
 
   return {
     x: prev.x + (rawX - prev.x) * alpha,

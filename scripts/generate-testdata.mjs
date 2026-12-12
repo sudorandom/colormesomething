@@ -10,6 +10,8 @@ const ROOT = path.resolve(__dirname, '..');
 const OUT_DIR = path.join(ROOT, 'testdata');
 const TMP_DIR = path.join(ROOT, '.cache', 'testdata-gen');
 const SKIP_RENDER = process.argv.includes('--skip-render');
+const RENDER_FILTER =
+  process.argv.find((arg) => arg.startsWith('--render-filter='))?.slice('--render-filter='.length) ?? '';
 
 fs.mkdirSync(OUT_DIR, { recursive: true });
 
@@ -414,7 +416,7 @@ async function renderStressPngsWithChrome(filenames, keyword) {
             if (req.url === '/__testdata_runner.html') {
               res.statusCode = 200;
               res.setHeader('Content-Type', 'text/html; charset=utf-8');
-              res.end(`<!doctype html>
+              const html = `<!doctype html>
 <html><head><meta charset="utf-8" /></head>
 <body>
 <script type="module">
@@ -474,7 +476,8 @@ window.__renderFixture = async (filename, maxDim = 600) => {
 };
 window.__runnerReady = true;
 </script>
-</body></html>`);
+</body></html>`;
+              res.end(await srv.transformIndexHtml(req.url, html));
               return;
             }
             if (req.url?.startsWith('/__testdata_read/')) {
@@ -533,8 +536,9 @@ window.__runnerReady = true;
     console.log('\nRasterizing actual canvas previews into stress-*.png via headless Chrome...');
     for (const filename of filenames) {
       const t0 = performance.now();
+      const maxDim = filename.includes('smudge-matrix') ? 1200 : 600;
       const evalRes = await cdp.send('Runtime.evaluate', {
-        expression: `window.__renderFixture(${JSON.stringify(filename)}, 600)`,
+        expression: `window.__renderFixture(${JSON.stringify(filename)}, ${maxDim})`,
         awaitPromise: true,
         returnByValue: true,
       });
@@ -590,6 +594,7 @@ async function main() {
       StrokeOperationSchema,
       StrokePointSchema,
       StrokeTool,
+      ToolBrushSettingsSchema,
       ToolStateSchema,
       DockTool,
     } = pb;
@@ -674,6 +679,7 @@ async function main() {
                 tilt: pt.tilt ?? 0,
                 dtMs: pt.dtMs ?? 0,
                 twist: pt.twist ?? 0,
+                azimuth: pt.azimuth ?? 0,
               }),
             ),
           }),
@@ -683,8 +689,17 @@ async function main() {
     const manifest = [];
 
     async function writeEmbeddedPng(filename, basePng, artwork, summary) {
-      const outBytes = await embedArtworkInPng(basePng, artwork);
       const fullPath = path.join(OUT_DIR, filename);
+      if (RENDER_FILTER && !filename.includes(RENDER_FILTER) && fs.existsSync(fullPath)) {
+        manifest.push({
+          filename,
+          bytes: fs.statSync(fullPath).size,
+          ops: artwork.operations.length,
+          summary,
+        });
+        return;
+      }
+      const outBytes = await embedArtworkInPng(basePng, artwork);
       fs.writeFileSync(fullPath, outBytes);
       manifest.push({
         filename,
@@ -696,6 +711,15 @@ async function main() {
 
     function writeRawPng(filename, pngBytes, summary, opsLabel = 'N/A') {
       const fullPath = path.join(OUT_DIR, filename);
+      if (RENDER_FILTER && !filename.includes(RENDER_FILTER) && fs.existsSync(fullPath)) {
+        manifest.push({
+          filename,
+          bytes: fs.statSync(fullPath).size,
+          ops: opsLabel,
+          summary,
+        });
+        return;
+      }
       fs.writeFileSync(fullPath, pngBytes);
       manifest.push({
         filename,
@@ -2055,10 +2079,475 @@ async function main() {
       );
     }
 
+    // =========================================================================
+    // 14. stress-new-brushes-showcase-all-16.png
+    // Showcases ALL 16 StrokeTool brushes, large & fine sizes, varied opacities,
+    // stylus azimuth/tilt/timing/twist, Stay Inside Lines, Color Over Lines,
+    // Glitter occlusion by Smudge/Marker/Fill, and full extensible ToolState.
+    // =========================================================================
+    {
+      const rng = createRng(0x5a77b016);
+      const ops = [];
+      let idx = 0;
+
+      // Base fills across the art-deco fan regions so blending brushes have rich colors underneath
+      const fanSeeds = [
+        [0.5, 0.72, '#FDE047'],
+        [0.32, 0.56, '#38BDF8'],
+        [0.68, 0.56, '#F472B6'],
+        [0.2, 0.34, '#86EFAC'],
+        [0.5, 0.24, '#C084FC'],
+        [0.8, 0.34, '#FDBA74'],
+      ];
+      for (const [fx, fy, col] of fanSeeds) {
+        ops.push(makeFill(idx++, fx, fy, col, 0.92, false));
+      }
+
+      const makeRibbonPts = (x0, y0, x1, y1, count, amp, phase) => {
+        const pts = [];
+        for (let i = 0; i < count; i++) {
+          const t = i / (count - 1);
+          const x = x0 + (x1 - x0) * t;
+          const y = y0 + (y1 - y0) * t + Math.sin(t * Math.PI * 2 + phase) * amp;
+          pts.push({
+            x,
+            y,
+            pressure: 0.22 + Math.sin(t * Math.PI) * 0.72,
+            tilt: 0.15 + Math.sin(t * Math.PI) * 0.55,
+            dtMs: i === 0 ? 0 : 10 + Math.round(Math.sin(t * Math.PI) * 24),
+            twist: (t * 140) % 360,
+            azimuth: 0.35 + t * 1.1,
+          });
+        }
+        return pts;
+      };
+
+      const showcaseBrushes = [
+        { tool: StrokeTool.PENCIL, color: '#1F2937', size: 0.022, opacity: 0.8 },
+        { tool: StrokeTool.CHARCOAL, color: '#111827', size: 0.082, opacity: 0.92 },
+        { tool: StrokeTool.CRAYON, color: '#E63946', size: 0.068, opacity: 0.85 },
+        { tool: StrokeTool.OIL_PASTEL, color: '#2563EB', size: 0.095, opacity: 0.88, clipToRegion: true },
+        { tool: StrokeTool.PEN, color: '#0F172A', size: 0.018, opacity: 0.92 },
+        { tool: StrokeTool.BRUSH_PEN, color: '#7C3AED', size: 0.056, opacity: 0.96, paintOverLines: true },
+        { tool: StrokeTool.MONOLINE, color: '#0EA5E9', size: 0.02, opacity: 1.0, paintOverLines: true },
+        { tool: StrokeTool.MARKER, color: '#F59E0B', size: 0.075, opacity: 0.62 },
+        { tool: StrokeTool.WATERCOLOR, color: '#2563EB', size: 0.15, opacity: 0.65 },
+        { tool: StrokeTool.AIRBRUSH, color: '#EC4899', size: 0.22, opacity: 0.58 },
+        { tool: StrokeTool.SMUDGE, color: '#000000', size: 0.11, opacity: 0.82 },
+        { tool: StrokeTool.GLITTER, color: '#EC4899', size: 0.088, opacity: 0.96 },
+        { tool: StrokeTool.NEON, color: '#22D3EE', size: 0.064, opacity: 1.0, paintOverLines: true },
+        { tool: StrokeTool.RAINBOW, color: '#EF4444', size: 0.072, opacity: 0.92 },
+        { tool: StrokeTool.SPLATTER, color: '#9333EA', size: 0.14, opacity: 0.88 },
+        { tool: StrokeTool.ERASER, color: '#FFFFFF', size: 0.065, opacity: 1.0 },
+      ];
+
+      // 4 bands of all 16 tools with varying sizes, clipToRegion, and paintOverLines
+      for (let band = 0; band < 4; band++) {
+        for (let b = 0; b < showcaseBrushes.length; b++) {
+          const cfg = showcaseBrushes[b];
+          const yBase = 0.09 + ((band * 16 + b) / 64) * 0.82;
+          const xStart = 0.08 + (band % 2) * 0.05;
+          const xEnd = 0.92 - ((band + 1) % 2) * 0.05;
+          const sizeScale = band === 3 ? 1.45 : band === 2 ? 0.72 : 1;
+          ops.push(
+            makeStroke(idx++, {
+              tool: cfg.tool,
+              color: cfg.color,
+              opacity: cfg.opacity,
+              size: Math.min(0.3, cfg.size * sizeScale),
+              seed: Math.floor(rng() * 0xffffffff),
+              points: makeRibbonPts(xStart, yBase, xEnd, yBase, 28, 0.028, b * 0.6 + band),
+              clipToRegion: Boolean(cfg.clipToRegion && band % 2 === 0),
+              paintOverLines: Boolean(cfg.paintOverLines && band % 2 === 1),
+            }),
+          );
+        }
+      }
+
+      // Dedicated Glitter stroke partially smudged & partially covered to exercise live shimmer occlusion
+      ops.push(
+        makeStroke(idx++, {
+          tool: StrokeTool.GLITTER,
+          color: '#F472B6',
+          opacity: 0.95,
+          size: 0.11,
+          seed: 7771,
+          points: makeRibbonPts(0.12, 0.5, 0.88, 0.5, 32, 0.02, 0),
+        }),
+      );
+      ops.push(
+        makeStroke(idx++, {
+          tool: StrokeTool.SMUDGE,
+          color: '#000000',
+          opacity: 0.85,
+          size: 0.14,
+          seed: 7772,
+          points: makeRibbonPts(0.45, 0.44, 0.65, 0.56, 18, 0.01, 0),
+        }),
+      );
+      ops.push(
+        makeStroke(idx++, {
+          tool: StrokeTool.MARKER,
+          color: '#1D4ED8',
+          opacity: 0.98,
+          size: 0.12,
+          seed: 7773,
+          points: makeRibbonPts(0.72, 0.42, 0.84, 0.58, 14, 0.01, 0),
+        }),
+      );
+
+      const allToolSettings = showcaseBrushes.map((cfg) =>
+        create(ToolBrushSettingsSchema, {
+          tool: cfg.tool,
+          size: cfg.size,
+          opacity: cfg.opacity,
+        }),
+      );
+
+      const artwork = create(SavedArtworkSchema, {
+        id: 'testdata-new-brushes-showcase-all-16',
+        sheetId: 'shapes-art-deco-fan',
+        sheetTitle: '[STRESS] All 16 Brushes, Extensible ToolState & Blending Showcase',
+        customSheetSvg: artDecoFanSvg,
+        operations: ops,
+        cursor: ops.length,
+        createdAtMs: BASE_TIMESTAMP,
+        updatedAtMs: BASE_TIMESTAMP + BigInt(ops.length * 25),
+        traceMode: false,
+        paletteColors: PALETTE.slice(0, 6),
+        metadata: makeMeta('new-brushes-showcase-all-16'),
+        toolState: create(ToolStateSchema, {
+          activeTool: DockTool.MARKER,
+          color: '#2563EB',
+          pencilSize: 0.022,
+          penSize: 0.018,
+          markerSize: 0.075,
+          crayonSize: 0.068,
+          eraserSize: 0.065,
+          fillOpacity: 0.92,
+          pencilOpacity: 0.8,
+          penOpacity: 0.92,
+          markerOpacity: 0.62,
+          crayonOpacity: 0.85,
+          eraserOpacity: 1.0,
+          stayInLines: false,
+          paintOverLines: false,
+          activeBrush: StrokeTool.OIL_PASTEL,
+          fillActive: false,
+          eraserActive: false,
+          settings: allToolSettings,
+        }),
+      });
+      await writeEmbeddedPng(
+        'stress-new-brushes-showcase-all-16.png',
+        makeRadialBurstPng(420, PALETTE.slice(0, 8)),
+        artwork,
+        'All 16 concrete StrokeTool brushes + large sizes + azimuth/tilt/timing/twist + Stay Inside Lines + Color Over Lines + Glitter occlusion + extensible ToolState',
+      );
+    }
+
+    // =========================================================================
+    // 15. stress-obsessive-new-brushes-and-blending-1200.png
+    // 1,200-op heavy benchmark flexing all 11 Wave 1 brushes (Oil Pastel, Watercolor,
+    // Smudge, Charcoal, Glitter, Neon, Rainbow, Splatter, Airbrush, Brush Pen, Monoline)
+    // across large brush sizes, clipToRegion, and paintOverLines.
+    // =========================================================================
+    {
+      const rng = createRng(0x6b1e5501);
+      const ops = [];
+      const wave1Tools = [
+        StrokeTool.OIL_PASTEL,
+        StrokeTool.WATERCOLOR,
+        StrokeTool.SMUDGE,
+        StrokeTool.CHARCOAL,
+        StrokeTool.GLITTER,
+        StrokeTool.BRUSH_PEN,
+        StrokeTool.MONOLINE,
+        StrokeTool.AIRBRUSH,
+        StrokeTool.NEON,
+        StrokeTool.RAINBOW,
+        StrokeTool.SPLATTER,
+      ];
+
+      // 40 base fills first
+      for (let i = 0; i < 40; i++) {
+        ops.push(
+          makeFill(
+            i,
+            0.12 + rng() * 0.76,
+            0.12 + rng() * 0.76,
+            PALETTE[i % PALETTE.length],
+            0.85 + rng() * 0.15,
+            i % 4 === 0,
+          ),
+        );
+      }
+
+      // 1,160 strokes cycling across all 11 new brushes with mixed sizes, opacities, and layers
+      for (let i = 40; i < 1200; i++) {
+        const tool = wave1Tools[(i - 40) % wave1Tools.length];
+        const ptCount = 16 + Math.floor(rng() * 14);
+        const startX = 0.08 + rng() * 0.84;
+        const startY = 0.08 + rng() * 0.84;
+        const angle = rng() * Math.PI * 2;
+        const span = 0.12 + rng() * 0.34;
+        const pts = [];
+        for (let p = 0; p < ptCount; p++) {
+          const t = p / (ptCount - 1);
+          const x = Math.max(0.03, Math.min(0.97, startX + Math.cos(angle) * span * t + Math.sin(t * 5) * 0.025));
+          const y = Math.max(0.03, Math.min(0.97, startY + Math.sin(angle) * span * t + Math.cos(t * 5) * 0.025));
+          pts.push({
+            x,
+            y,
+            pressure: 0.25 + rng() * 0.7,
+            tilt: rng() * 0.75,
+            dtMs: p === 0 ? 0 : 8 + Math.floor(rng() * 26),
+            twist: Math.floor(rng() * 360),
+            azimuth: rng() * Math.PI * 2,
+          });
+        }
+        const isOverLines = i % 19 === 0;
+        const isLarge = !isOverLines && i % 9 === 0;
+        const size = isOverLines
+          ? 0.008 + rng() * 0.014
+          : isLarge
+            ? 0.12 + rng() * 0.14
+            : 0.024 + rng() * 0.065;
+        ops.push(
+          makeStroke(i, {
+            tool,
+            color: PALETTE[i % PALETTE.length],
+            opacity: 0.48 + rng() * 0.5,
+            size,
+            seed: Math.floor(rng() * 0xffffffff),
+            points: pts,
+            clipToRegion: !isOverLines && i % 5 === 0,
+            paintOverLines: isOverLines,
+          }),
+        );
+      }
+
+      const artwork = create(SavedArtworkSchema, {
+        id: 'testdata-obsessive-new-brushes-1200',
+        sheetId: 'shapes-3d-tesseract',
+        sheetTitle: '[STRESS] 1,200 New Brushes & Direct-Blend Ops',
+        customSheetSvg: tesseractSvg,
+        operations: ops,
+        cursor: ops.length,
+        createdAtMs: BASE_TIMESTAMP,
+        updatedAtMs: BASE_TIMESTAMP + BigInt(ops.length * 25),
+        traceMode: false,
+        paletteColors: PALETTE.slice(0, 6),
+        metadata: makeMeta('obsessive-new-brushes-1200'),
+        toolState: create(ToolStateSchema, {
+          activeTool: DockTool.MARKER,
+          color: '#38BDF8',
+          activeBrush: StrokeTool.WATERCOLOR,
+          stayInLines: false,
+        }),
+      });
+      await writeEmbeddedPng(
+        'stress-obsessive-new-brushes-and-blending-1200.png',
+        makeSpiralRingsPng(420, PALETTE.slice(2, 10)),
+        artwork,
+        '1,200 ops (40 fills + 1,160 Wave 1 brush strokes including Oil Pastel, Watercolor, Smudge, Charcoal, Glitter, large sizes, clipToRegion & paintOverLines)',
+      );
+    }
+
+    // =========================================================================
+    // 14. stress-smudge-matrix-all-tools.png
+    // Full 14-tool x 2-column Smudge interaction matrix:
+    // Dark on Light paper (transparent paintCanvas) & Light on Dark fill (#18181B),
+    // each testing 60% cross-smudge, 95% cross-smudge, and 80% pull-out smudge.
+    // =========================================================================
+    {
+      const W = 1080;
+      const H = 1480;
+      const cellW = 436;
+      const cellH = 90;
+      const padY = 10;
+      const col1X = 164;
+      const col2X = 624;
+      const startY = 56;
+
+      const matrixTools = [
+        { tool: StrokeTool.PENCIL, name: 'Pencil', size: 0.018, opacity: 0.85 },
+        { tool: StrokeTool.CHARCOAL, name: 'Charcoal', size: 0.032, opacity: 0.92 },
+        { tool: StrokeTool.CRAYON, name: 'Crayon', size: 0.030, opacity: 0.88 },
+        { tool: StrokeTool.OIL_PASTEL, name: 'Oil Pastel', size: 0.032, opacity: 0.90 },
+        { tool: StrokeTool.PEN, name: 'Ink Pen', size: 0.013, opacity: 0.95 },
+        { tool: StrokeTool.BRUSH_PEN, name: 'Brush Pen', size: 0.024, opacity: 0.95 },
+        { tool: StrokeTool.MONOLINE, name: 'Monoline', size: 0.018, opacity: 1.0 },
+        { tool: StrokeTool.MARKER, name: 'Marker', size: 0.032, opacity: 0.65 },
+        { tool: StrokeTool.WATERCOLOR, name: 'Watercolor', size: 0.040, opacity: 0.68 },
+        { tool: StrokeTool.AIRBRUSH, name: 'Airbrush', size: 0.056, opacity: 0.72 },
+        { tool: StrokeTool.GLITTER, name: 'Glitter', size: 0.034, opacity: 0.95 },
+        { tool: StrokeTool.NEON, name: 'Neon', size: 0.030, opacity: 1.0 },
+        { tool: StrokeTool.RAINBOW, name: 'Rainbow', size: 0.032, opacity: 0.95 },
+        { tool: StrokeTool.SPLATTER, name: 'Splatter', size: 0.040, opacity: 0.92 },
+      ];
+
+      const svgParts = [
+        `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">`,
+        `<g font-family="system-ui, -apple-system, sans-serif" fill="#111827">`,
+        `<text x="18" y="26" font-size="18" font-weight="700">Tool</text>`,
+        `<text x="${col1X}" y="24" font-size="16" font-weight="700">Dark on Light Paper</text>`,
+        `<text x="${col2X}" y="24" font-size="16" font-weight="700">Light on Dark Fill (#18181B)</text>`,
+        `<text x="${col1X + 86}" y="44" font-size="12" fill="#374151">60% cross</text>`,
+        `<text x="${col1X + 198}" y="44" font-size="12" fill="#374151">95% cross</text>`,
+        `<text x="${col1X + 314}" y="44" font-size="12" fill="#374151">80% pull-out</text>`,
+        `<text x="${col2X + 86}" y="44" font-size="12" fill="#374151">60% cross</text>`,
+        `<text x="${col2X + 198}" y="44" font-size="12" fill="#374151">95% cross</text>`,
+        `<text x="${col2X + 314}" y="44" font-size="12" fill="#374151">80% pull-out</text>`,
+        `</g>`,
+      ];
+
+      for (let row = 0; row < matrixTools.length; row++) {
+        const y = startY + row * (cellH + padY);
+        svgParts.push(
+          `<text x="18" y="${y + 52}" font-family="system-ui, -apple-system, sans-serif" font-size="16" font-weight="600" fill="#111827">${matrixTools[row].name}</text>`,
+          `<rect x="${col1X}" y="${y}" width="${cellW}" height="${cellH}" fill="none" stroke="#111827" stroke-width="2.5" />`,
+          `<rect x="${col2X}" y="${y}" width="${cellW}" height="${cellH}" fill="none" stroke="#111827" stroke-width="2.5" />`,
+        );
+      }
+      svgParts.push('</svg>');
+      const matrixSvg = svgParts.join('');
+
+      // Match prepareLineArt()'s exact 3% min-dimension margin inset so every fill seed and stroke lands dead-on
+      const insetX = 0.03;
+      const insetY = 0.03 * (W / H);
+      const svgToNorm = (sx, sy) => ({
+        x: insetX + (sx / W) * (1 - 2 * insetX),
+        y: insetY + (sy / H) * (1 - 2 * insetY),
+      });
+
+      const makeCellPts = (cellX, cellY, u0, v0, u1, v1, n = 24) => {
+        const pts = [];
+        for (let i = 0; i < n; i++) {
+          const t = i / (n - 1);
+          const u = u0 + (u1 - u0) * t;
+          const v = v0 + (v1 - v0) * t + Math.sin(t * Math.PI * 2) * 0.035;
+          const norm = svgToNorm(cellX + u * cellW, cellY + v * cellH);
+          pts.push({
+            x: norm.x,
+            y: norm.y,
+            pressure: 0.72,
+            tilt: 0.25,
+            dtMs: i === 0 ? 0 : 14,
+            twist: 0,
+            azimuth: 0,
+          });
+        }
+        return pts;
+      };
+
+      const ops = [];
+      let opIdx = 0;
+
+      // 1. Fill all 14 right-column cells with dark #18181B (seeded dead-center in each cell)
+      for (let row = 0; row < matrixTools.length; row++) {
+        const y = startY + row * (cellH + padY);
+        const seedPt = svgToNorm(col2X + cellW * 0.5, y + cellH * 0.5);
+        ops.push(makeFill(opIdx++, seedPt.x, seedPt.y, '#18181B', 1, false));
+      }
+
+      // 2. For every tool in both columns, paint stroke + 3 smudge passes (60% cross, 95% cross, 80% pull-out)
+      const addSmudges = (cellX, cellY, baseSeed) => {
+        ops.push(
+          makeStroke(opIdx++, {
+            tool: StrokeTool.SMUDGE,
+            color: '#000000',
+            opacity: 0.6,
+            size: 0.026,
+            seed: baseSeed,
+            clipToRegion: true,
+            points: makeCellPts(cellX, cellY, 0.24, 0.14, 0.34, 0.86, 22),
+          }),
+          makeStroke(opIdx++, {
+            tool: StrokeTool.SMUDGE,
+            color: '#000000',
+            opacity: 0.95,
+            size: 0.026,
+            seed: baseSeed + 1,
+            clipToRegion: true,
+            points: makeCellPts(cellX, cellY, 0.50, 0.14, 0.60, 0.86, 22),
+          }),
+          makeStroke(opIdx++, {
+            tool: StrokeTool.SMUDGE,
+            color: '#000000',
+            opacity: 0.8,
+            size: 0.026,
+            seed: baseSeed + 2,
+            clipToRegion: true,
+            points: makeCellPts(cellX, cellY, 0.76, 0.50, 0.88, 0.88, 20),
+          }),
+        );
+      };
+
+      for (let row = 0; row < matrixTools.length; row++) {
+        const cfg = matrixTools[row];
+        const y = startY + row * (cellH + padY);
+
+        // Col 1: Dark paint on Light paper
+        ops.push(
+          makeStroke(opIdx++, {
+            tool: cfg.tool,
+            color: '#1E3A8A',
+            opacity: cfg.opacity,
+            size: cfg.size,
+            seed: 1000 + row * 17,
+            clipToRegion: true,
+            points: makeCellPts(col1X, y, 0.09, 0.50, 0.90, 0.50, 26),
+          }),
+        );
+        addSmudges(col1X, y, 3000 + row * 17);
+
+        // Col 2: Light paint on Dark #18181B fill
+        ops.push(
+          makeStroke(opIdx++, {
+            tool: cfg.tool,
+            color: '#38BDF8',
+            opacity: cfg.opacity,
+            size: cfg.size,
+            seed: 2000 + row * 17,
+            clipToRegion: true,
+            points: makeCellPts(col2X, y, 0.09, 0.50, 0.90, 0.50, 26),
+          }),
+        );
+        addSmudges(col2X, y, 4000 + row * 17);
+      }
+
+      const artwork = create(SavedArtworkSchema, {
+        id: 'testdata-smudge-matrix-all-tools',
+        sheetId: 'custom-smudge-matrix-all-tools',
+        sheetTitle: '[TEST] Smudge x All 14 Tools (Dark on Light & Light on Dark)',
+        customSheetSvg: matrixSvg,
+        operations: ops,
+        cursor: ops.length,
+        createdAtMs: BASE_TIMESTAMP,
+        updatedAtMs: BASE_TIMESTAMP + BigInt(ops.length * 40),
+        traceMode: false,
+        paletteColors: ['#1E3A8A', '#38BDF8', '#18181B', '#FFFFFF', '#E63946', '#FACC15'],
+        metadata: makeMeta('smudge-matrix-all-tools'),
+        toolState: create(ToolStateSchema, {
+          activeTool: DockTool.MARKER,
+          color: '#38BDF8',
+          activeBrush: StrokeTool.SMUDGE,
+          stayInLines: true,
+        }),
+      });
+      await writeEmbeddedPng(
+        'stress-smudge-matrix-all-tools.png',
+        makeSpiralRingsPng(420, PALETTE.slice(0, 8)),
+        artwork,
+        '14-tool x 2-column Smudge interaction matrix (Dark on Light & Light on Dark, testing 60% cross, 95% cross, and 80% pull-out)',
+      );
+    }
+
     if (!SKIP_RENDER) {
       const stressFiles = manifest
         .map((m) => m.filename)
-        .filter((name) => name.startsWith('stress-'));
+        .filter((name) => name.startsWith('stress-') && (!RENDER_FILTER || name.includes(RENDER_FILTER)));
       await renderStressPngsWithChrome(stressFiles, PNG_ARTWORK_KEYWORD);
     }
 

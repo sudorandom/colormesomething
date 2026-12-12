@@ -4,6 +4,7 @@ import {
   BookOpen,
   Download,
   FilePlus2,
+  FlaskConical,
   ImagePlus,
   Info,
   PenTool,
@@ -38,6 +39,7 @@ export interface AppOverflowMenuProps {
   onOpenGuide: () => void;
   onOpenAbout: () => void;
   onOpenBeta?: () => void;
+  onOpenDevLab?: () => void;
   onClearPage: () => void;
   onDeletePage: () => void;
 }
@@ -61,6 +63,7 @@ export const AppOverflowMenu: React.FC<AppOverflowMenuProps> = ({
   onOpenGuide,
   onOpenAbout,
   onOpenBeta,
+  onOpenDevLab,
   onClearPage,
   onDeletePage,
 }) => {
@@ -191,6 +194,21 @@ export const AppOverflowMenu: React.FC<AppOverflowMenuProps> = ({
           <Smartphone size={17} />
           <span className="menu-item-label">{t('menu.getTheApp')}</span>
           <span className="menu-beta-tag">{t('common.beta')}</span>
+        </button>
+      )}
+
+      {onOpenDevLab && (
+        <button
+          type="button"
+          className="menu-item menu-dev-item"
+          role="menuitem"
+          onClick={onOpenDevLab}
+        >
+          <FlaskConical size={17} />
+          {/* i18n-ignore-next-line */}
+          <span className="menu-item-label">Dev Lab</span>
+          {/* i18n-ignore-next-line */}
+          <span className="menu-dev-tag">DEV</span>
         </button>
       )}
 

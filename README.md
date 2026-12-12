@@ -6,16 +6,18 @@ A calm, ad-free coloring and learn-to-draw studio built with Vite, React, TypeSc
 
 ## Screenshots
 
-| Dark Mode & Vertical Dock | Trace Mode (Learn to Draw) |
+| Expressive Brushes & Brush Picker | Dark Mode & Vertical Dock |
 | --- | --- |
-| ![Dark mode with right-docked vertical palette](docs/screenshots/coloring-dark.png) | ![Trace mode with adjustable blue tracing guide](docs/screenshots/trace-mode.png) |
+| ![Brush Picker popover with Watercolor, Neon, Glitter, and Oil Pastel strokes](docs/screenshots/brushes-picker.png) | ![Dark mode with right-docked vertical palette](docs/screenshots/coloring-dark.png) |
 
-![Pages gallery with curated collections and Blank Page](docs/screenshots/pages-gallery.png)
+| Trace Mode (Learn to Draw) | Pages Gallery |
+| --- | --- |
+| ![Trace mode with adjustable blue tracing guide](docs/screenshots/trace-mode.png) | ![Pages gallery with curated collections and Blank Page](docs/screenshots/pages-gallery.png) |
 
 ## Features
 
 - **No Ads, No Upsells, No Accounts**: Open a page and start coloring immediately.
-- **Tap-to-Fill & Natural Freehand Tools**: Flood-fill stained-glass cells cleanly with zero white fringes, or color freely with **Pencil**, **Ink Pen** (calligraphic nib), **Marker**, **Crayon** (deterministic waxy texture), and **Eraser**. Switch between **Under**, **Inside** (clipped to the starting shape), and **Over** line modes, snap rough strokes into crisp geometry with **QuickShape**, and enjoy soft procedural paper and tool sound cues with an instant mute toggle.
+- **Tap-to-Fill & 15+ Expressive Brushes**: Flood-fill regions cleanly with zero white fringes, or paint freely with **Pencil**, **Charcoal**, **Crayon**, **Oil Pastel**, **Ink Pen**, **Brush Pen**, **Monoline**, **Marker**, **Watercolor**, **Airbrush**, **Smudge**, **Glitter** (with live shimmer), **Neon**, **Rainbow**, **Splatter**, and **Eraser**. Browse brushes with live current-color stroke previews, tune size and opacity (or smudge intensity) on vertical edge sliders, step shades darker or lighter directly from the dock, press-and-hold on the canvas to pick colors, switch between **Inside** (default, clipped to the starting shape), **Under**, and **Over** line modes, snap rough strokes into crisp geometry with **QuickShape**, and enjoy per-brush procedural sound cues.
 - **Trace Mode (Learn to Draw)**: Turns any coloring page into an adjustable non-photo blue tracing guide underneath your strokes, with pressure- and tilt-sensitive Apple Pencil support and guide-free PNG export.
 - **Replay Every Stroke & Timelapse Export**: Every fill and stroke is saved as compact event-sourced Protobuf history with a live filmstrip scrubber, a vertical speed slider (`1x`, `2x`, `5x`, `10x`, and `Max ∞`), non-destructive **Restore Here** branching, and MP4/WebM video or animated GIF export.
 - **Editable PNGs, Custom Folders & Backups**: Exported PNGs embed the full Protobuf stroke history and base line art right inside the image file so you can drag them back in anytime, print in one click, point the native iOS/Android app at a custom Files/iCloud Drive folder, or back up all drawings and custom templates into one `.zip` archive.

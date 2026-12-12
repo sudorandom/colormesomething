@@ -9,6 +9,18 @@ enum StrokeTool {
   STROKE_TOOL_ERASER = 3;
   STROKE_TOOL_PENCIL = 4;
   STROKE_TOOL_PEN = 5;
+  // Wave 1 brushes (future brush revisions add new enum values so old strokes replay identically)
+  STROKE_TOOL_CHARCOAL = 6;
+  STROKE_TOOL_OIL_PASTEL = 7;
+  STROKE_TOOL_BRUSH_PEN = 8;
+  STROKE_TOOL_MONOLINE = 9;
+  STROKE_TOOL_WATERCOLOR = 10;
+  STROKE_TOOL_AIRBRUSH = 11;
+  STROKE_TOOL_SMUDGE = 12;
+  STROKE_TOOL_GLITTER = 13;
+  STROKE_TOOL_NEON = 14;
+  STROKE_TOOL_RAINBOW = 15;
+  STROKE_TOOL_SPLATTER = 16;
 }
 
 // Normalized point along a freehand stroke.
@@ -24,6 +36,8 @@ message StrokePoint {
   float dt_ms = 5;
   // Apple Pencil Pro barrel roll angle in degrees [0, 360) (0 when unsupported/default).
   float twist = 6;
+  // Stylus tilt azimuth angle in radians in canvas space (0 when unsupported/default).
+  float azimuth = 7;
 }
 
 // Compact, quantized delta-encoded representation of a stroke's point stream.
@@ -56,6 +70,10 @@ message PackedStrokePoints {
   uint32 default_tilt = 11;
   // Constant twist degrees fallback when `dtwist` is empty.
   uint32 default_twist = 12;
+  // 1st-order delta-encoded stylus tilt azimuth degrees [0, 360); empty when constant or unused.
+  repeated sint32 dazimuth = 13;
+  // Constant azimuth degrees fallback when `dazimuth` is empty (0 = unset/none).
+  uint32 default_azimuth = 14;
 }
 
 message StrokeOperation {
@@ -127,6 +145,13 @@ enum DockTool {
   DOCK_TOOL_ERASER = 6;
 }
 
+// Per-brush size and opacity setting persisted inside ToolState.
+message ToolBrushSettings {
+  StrokeTool tool = 1;
+  float size = 2;
+  float opacity = 3;
+}
+
 // Per-drawing active tool, color, brush size, and opacity state persisted with SavedArtwork.
 message ToolState {
   DockTool active_tool = 1;
@@ -155,6 +180,11 @@ message ToolState {
   bool stay_in_lines = 17;
   // When true (Color mode), paint renders on top of the black outlines instead of behind them.
   bool paint_over_lines = 18;
+  // Extensible brush state (supersedes legacy fields 1, 3..13 when populated).
+  StrokeTool active_brush = 19;
+  bool fill_active = 20;
+  bool eraser_active = 21;
+  repeated ToolBrushSettings settings = 22;
 }
 
 // Persisted coloring artwork. Stores only the ordered sequence of strokes and fills,

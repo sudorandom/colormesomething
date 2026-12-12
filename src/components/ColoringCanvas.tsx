@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import {
   StrokeTool,
   type DrawingOperation,
@@ -44,7 +44,17 @@ import {
   exportReplayMedia,
   type ReplayExportFormat,
 } from '../lib/replayVideoExport';
-import { clamp } from '../lib/color';
+import {
+  extractGlitterSparkles,
+  renderGlitterShimmerFrame,
+  type GlitterSparkleAnchor,
+} from '../lib/brushes/glitterShimmer';
+import {
+  getBrushRuntimeSpec,
+  type ConcreteStrokeTool,
+} from '../lib/brushes/runtimeRegistry';
+import type { BrushRenderContext, BrushStrokeState } from '../lib/brushes/types';
+import { clamp, hexToRgb, normalizeHex } from '../lib/color';
 import {
   advancePinchRotation,
   computePinchRotateView,
@@ -197,6 +207,8 @@ interface ActiveStrokeState {
   lastRawPoint: StrokePointLike | null;
   compositeOp: GlobalCompositeOperation;
   usesLiveComposite: boolean;
+  isDirectBlend: boolean;
+  brushState: BrushStrokeState | null;
   soundStarted: boolean;
 }
 
@@ -225,7 +237,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       guideOpacity,
       guideVisible,
       guideStrokeDelta = 0,
-      stayInLines = false,
+      stayInLines = true,
       paintOverLines = false,
       eyedropperActive,
       pencilOnly,
@@ -251,11 +263,13 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
     const brushCursorVisibleRef = useRef(false);
     const brushCursorPosRef = useRef<{ x: number; y: number } | null>(null);
     const brushCursorNibTwistRef = useRef<string>('0.0deg');
-    // 4 GPU-composited stacked canvases: paint (under lines), scratch (live stroke), line (outlines/guide), overPaint (over lines)
+    // GPU-composited stacked canvases: paint (under lines), scratch (live stroke), line (outlines/guide), overPaint (over lines), shimmer (ephemeral glitter glints)
     const paintCanvasRef = useRef<HTMLCanvasElement>(null);
     const scratchCanvasRef = useRef<HTMLCanvasElement>(null);
     const lineCanvasRef = useRef<HTMLCanvasElement>(null);
     const overPaintCanvasRef = useRef<HTMLCanvasElement>(null);
+    const shimmerCanvasRef = useRef<HTMLCanvasElement>(null);
+    const glitterSparklesRef = useRef<GlitterSparkleAnchor[]>([]);
     const stageRectRef = useRef<{ left: number; top: number; width: number; height: number } | null>(
       null,
     );
@@ -729,6 +743,103 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       ctx.drawImage(source, 0, 0);
     }, [artwork.id, lineArt, loading, isTraceMode, guideStrokeDelta, canvasRestoreGen]);
 
+    // Check quickly whether any active stroke uses Glitter so non-glitter pages never allocate a shimmer GPU canvas
+    const hasActiveGlitter = useMemo(() => {
+      const limit = Math.max(0, Math.min(artwork.cursor, artwork.operations.length));
+      for (let i = 0; i < limit; i++) {
+        const op = artwork.operations[i];
+        if (op.action.case === 'stroke' && op.action.value.tool === StrokeTool.GLITTER) {
+          return true;
+        }
+      }
+      return false;
+    }, [artwork.operations, artwork.cursor]);
+
+    // Ephemeral live shimmer animation for committed Glitter strokes (0 GPU memory & 0 CPU when page has no glitter)
+    useEffect(() => {
+      if (!hasActiveGlitter || !lineArt || loading) {
+        glitterSparklesRef.current = [];
+        return;
+      }
+      const shimmerEl = shimmerCanvasRef.current;
+      if (!shimmerEl) {
+        glitterSparklesRef.current = [];
+        return;
+      }
+      const shimmerCtx = shimmerEl.getContext('2d');
+      if (!shimmerCtx) return;
+
+      const shimmerW = shimmerEl.width;
+      const shimmerH = shimmerEl.height;
+
+      const reducedMotion =
+        typeof window !== 'undefined' &&
+        window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      if (reducedMotion || suspended || replayProgress.active || renderProgress.active) {
+        glitterSparklesRef.current = [];
+        shimmerCtx.clearRect(0, 0, shimmerW, shimmerH);
+        return;
+      }
+
+      const engine = engineRef.current;
+      const sparkles = extractGlitterSparkles(
+        artwork.operations,
+        artwork.cursor,
+        lineArt.width,
+        lineArt.height,
+        {
+          paintCtx: engine?.paintCtx ?? null,
+          overPaintCtx: engine?.hasOverPaint ? engine.overPaintCtx : null,
+          boundaryMask: isTraceMode || isBlankPage ? null : lineArt.boundaryMask,
+        },
+      );
+      glitterSparklesRef.current = sparkles;
+
+      if (sparkles.length === 0) {
+        shimmerCtx.clearRect(0, 0, shimmerW, shimmerH);
+        return;
+      }
+
+      const scaleX = shimmerW / lineArt.width;
+      const scaleY = shimmerH / lineArt.height;
+      let rafId = 0;
+      let lastDrawAt = 0;
+      const tick = (now: number) => {
+        rafId = requestAnimationFrame(tick);
+        if (typeof document !== 'undefined' && document.hidden) return;
+        if (now - lastDrawAt < 42) return; // ~24 fps keeps shimmer silky and battery-friendly
+        lastDrawAt = now;
+        shimmerCtx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
+        renderGlitterShimmerFrame(
+          shimmerCtx,
+          glitterSparklesRef.current,
+          now * 0.001,
+          lineArt.width,
+          lineArt.height,
+        );
+      };
+      rafId = requestAnimationFrame(tick);
+      return () => {
+        cancelAnimationFrame(rafId);
+        shimmerCtx.setTransform(1, 0, 0, 1, 0, 0);
+        shimmerCtx.clearRect(0, 0, shimmerW, shimmerH);
+      };
+    }, [
+      hasActiveGlitter,
+      artwork.id,
+      artwork.operations,
+      artwork.cursor,
+      lineArt,
+      loading,
+      suspended,
+      replayProgress.active,
+      renderProgress.active,
+      isTraceMode,
+      isBlankPage,
+      engineVersion,
+      canvasRestoreGen,
+    ]);
+
     // Refit cleanly on container resize (e.g. iPad orientation flip)
     useEffect(() => {
       if (!lineArt) return;
@@ -1127,6 +1238,191 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       const pts = active.points;
       const { width, height } = engine.lineArt;
       const isEraser = active.tool === StrokeTool.ERASER;
+      const spec = getBrushRuntimeSpec(active.tool);
+
+      if (active.brushState && spec.renderSegment) {
+        const drawColor = spec.usesColor ? normalizeHex(active.color) : '#000000';
+        const rgb = hexToRgb(drawColor);
+        const baseDiameterPx = Math.max(2, active.size * width);
+        const makeBrushRc = (
+          ctx: CanvasRenderingContext2D,
+          sourceCanvas: HTMLCanvasElement | null,
+        ): BrushRenderContext => ({
+          ctx,
+          sourceCanvas,
+          width,
+          height,
+          color: drawColor,
+          rgb,
+          opacity: active.opacity,
+          size: active.size,
+          baseDiameterPx,
+          clipRegion: active.clipRegion,
+          clipMaskCanvas: active.clipMaskCanvas,
+        });
+
+        if (active.needsFullRedraw) {
+          active.needsFullRedraw = false;
+          spec.disposeStrokeState?.(active.brushState);
+          active.brushState = spec.createStrokeState
+            ? spec.createStrokeState(
+                active.seed,
+                drawColor,
+                rgb,
+                active.opacity,
+                active.size,
+                width,
+                height,
+              )
+            : active.brushState;
+
+          if (active.isDirectBlend) {
+            engine.cancelLiveCompositeStroke();
+            engine.beginLiveCompositeStroke(active.paintOverLines ? 'over' : 'under');
+            if (active.clipRegion && active.clipMaskCanvas) {
+              engine.prepareLiveDirectBlendRegion(active.clipRegion);
+              const rc = makeBrushRc(engine.scratchCtx, engine.scratchCanvas);
+              if (pts.length === 1) {
+                spec.renderSegment(active.brushState, pts[0], pts[0], rc);
+              } else {
+                for (let i = 0; i < pts.length - 1; i++) {
+                  spec.renderSegment(active.brushState, pts[i], pts[i + 1], rc);
+                }
+              }
+              spec.flushLiveFrame?.(active.brushState, rc);
+              maskCanvasToRegion(
+                engine.scratchCtx,
+                active.clipMaskCanvas,
+                active.clipRegion,
+                width,
+                height,
+              );
+              engine.applyLiveDirectBlendRegion(active.clipRegion, active.clipMaskCanvas);
+            } else {
+              const targetCanvas = active.paintOverLines ? engine.overPaintCanvas : engine.paintCanvas;
+              const targetCtx = active.paintOverLines ? engine.overPaintCtx : engine.paintCtx;
+              const rc = makeBrushRc(targetCtx, targetCanvas);
+              if (pts.length === 1) {
+                spec.renderSegment(active.brushState, pts[0], pts[0], rc);
+              } else {
+                for (let i = 0; i < pts.length - 1; i++) {
+                  spec.renderSegment(active.brushState, pts[i], pts[i + 1], rc);
+                }
+              }
+              spec.flushLiveFrame?.(active.brushState, rc);
+              if (active.paintOverLines) {
+                engine.hasOverPaint = true;
+              }
+            }
+          } else {
+            engine.scratchCtx.clearRect(0, 0, width, height);
+            const rc = makeBrushRc(engine.scratchCtx, null);
+            if (pts.length === 1) {
+              spec.renderSegment(active.brushState, pts[0], pts[0], rc);
+            } else {
+              for (let i = 0; i < pts.length - 1; i++) {
+                spec.renderSegment(active.brushState, pts[i], pts[i + 1], rc);
+              }
+            }
+            spec.flushLiveFrame?.(active.brushState, rc);
+            if (active.clipRegion && active.clipMaskCanvas) {
+              maskCanvasToRegion(
+                engine.scratchCtx,
+                active.clipMaskCanvas,
+                active.clipRegion,
+                width,
+                height,
+              );
+            }
+            if (active.usesLiveComposite) {
+              engine.applyLiveCompositeStroke(active.compositeOp, active.opacity);
+            }
+          }
+          active.lastDrawnIndex = pts.length - 1;
+          return;
+        }
+
+        let drewCustom = false;
+        if (active.isDirectBlend) {
+          if (active.clipRegion && active.clipMaskCanvas) {
+            const rc = makeBrushRc(engine.scratchCtx, engine.scratchCanvas);
+            while (active.lastDrawnIndex < pts.length - 1) {
+              spec.renderSegment(
+                active.brushState,
+                pts[active.lastDrawnIndex],
+                pts[active.lastDrawnIndex + 1],
+                rc,
+              );
+              active.lastDrawnIndex += 1;
+              drewCustom = true;
+            }
+            if (drewCustom) {
+              if (spec.flushLiveFrame) {
+                engine.restoreLiveDirectBlendBase();
+                engine.prepareLiveDirectBlendRegion(active.clipRegion);
+                spec.flushLiveFrame(active.brushState, rc);
+              }
+              maskCanvasToRegion(
+                engine.scratchCtx,
+                active.clipMaskCanvas,
+                active.clipRegion,
+                width,
+                height,
+              );
+              engine.applyLiveDirectBlendRegion(active.clipRegion, active.clipMaskCanvas);
+            }
+          } else {
+            const targetCanvas = active.paintOverLines ? engine.overPaintCanvas : engine.paintCanvas;
+            const targetCtx = active.paintOverLines ? engine.overPaintCtx : engine.paintCtx;
+            const rc = makeBrushRc(targetCtx, targetCanvas);
+            while (active.lastDrawnIndex < pts.length - 1) {
+              spec.renderSegment(
+                active.brushState,
+                pts[active.lastDrawnIndex],
+                pts[active.lastDrawnIndex + 1],
+                rc,
+              );
+              active.lastDrawnIndex += 1;
+              drewCustom = true;
+            }
+            if (drewCustom && spec.flushLiveFrame) {
+              engine.restoreLiveDirectBlendBase();
+              spec.flushLiveFrame(active.brushState, rc);
+            }
+            if (drewCustom && active.paintOverLines) {
+              engine.hasOverPaint = true;
+            }
+          }
+        } else {
+          const rc = makeBrushRc(engine.scratchCtx, null);
+          while (active.lastDrawnIndex < pts.length - 1) {
+            spec.renderSegment(
+              active.brushState,
+              pts[active.lastDrawnIndex],
+              pts[active.lastDrawnIndex + 1],
+              rc,
+            );
+            active.lastDrawnIndex += 1;
+            drewCustom = true;
+          }
+          if (drewCustom) {
+            spec.flushLiveFrame?.(active.brushState, rc);
+          }
+          if (drewCustom && active.clipRegion && active.clipMaskCanvas) {
+            maskCanvasToRegion(
+              engine.scratchCtx,
+              active.clipMaskCanvas,
+              active.clipRegion,
+              width,
+              height,
+            );
+          }
+          if (drewCustom && active.usesLiveComposite) {
+            engine.applyLiveCompositeStroke(active.compositeOp, active.opacity);
+          }
+        }
+        return;
+      }
 
       if (active.needsFullRedraw) {
         active.needsFullRedraw = false;
@@ -2573,6 +2869,10 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       }
       if (activeStrokeRef.current && engine) {
         const usedLiveComposite = activeStrokeRef.current.usesLiveComposite;
+        const brushSpec = getBrushRuntimeSpec(activeStrokeRef.current.tool);
+        if (activeStrokeRef.current.brushState) {
+          brushSpec.disposeStrokeState?.(activeStrokeRef.current.brushState);
+        }
         releaseMaskCanvas(activeStrokeRef.current.clipMaskCanvas);
         activeStrokeRef.current = null;
         if (usedLiveComposite) {
@@ -3320,8 +3620,12 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
 
       const scratchEl = scratchCanvasRef.current;
       const isEraser = freehandTool === StrokeTool.ERASER;
+      const toolSpec = getBrushRuntimeSpec(freehandTool);
+      const isDirectBlend = toolSpec.pipeline === 'direct-blend';
+      const hasCustomRenderer = Boolean(toolSpec.renderSegment);
       const compositeOp = getStrokeCompositeOperation(freehandTool, opacity, color);
-      const usesLiveComposite = compositeOp === 'destination-out' || compositeOp === 'multiply';
+      const usesLiveComposite =
+        isDirectBlend || compositeOp === 'destination-out' || compositeOp === 'multiply';
       let clipRegion: FloodFillResult | null = null;
       let clipMaskCanvas: RenderCanvas2D | null = null;
       if (stayInLines && !isPaintOverLines && !isTraceMode && !isBlankPage && lineArt.boundaryMask) {
@@ -3341,7 +3645,115 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       }
 
       const strokePaintOverLines = isPaintOverLines && !isEraser;
-      if (usesLiveComposite) {
+      const customDrawColor = toolSpec.usesColor ? normalizeHex(color) : '#000000';
+      const customRgb = hexToRgb(customDrawColor);
+      const brushState: BrushStrokeState | null =
+        hasCustomRenderer && toolSpec.createStrokeState
+          ? toolSpec.createStrokeState(
+              seed,
+              customDrawColor,
+              customRgb,
+              opacity,
+              brushSize,
+              lineArt.width,
+              lineArt.height,
+            )
+          : null;
+
+      if (isDirectBlend && brushState && toolSpec.renderSegment) {
+        if (scratchEl) scratchEl.style.opacity = '0';
+        engineRef.current.beginLiveCompositeStroke(strokePaintOverLines ? 'over' : 'under');
+        const baseDiameterPx = Math.max(2, brushSize * lineArt.width);
+        if (clipRegion && clipMaskCanvas) {
+          engineRef.current.prepareLiveDirectBlendRegion(clipRegion);
+          const initRc: BrushRenderContext = {
+            ctx: engineRef.current.scratchCtx,
+            sourceCanvas: engineRef.current.scratchCanvas,
+            width: lineArt.width,
+            height: lineArt.height,
+            color: customDrawColor,
+            rgb: customRgb,
+            opacity,
+            size: brushSize,
+            baseDiameterPx,
+            clipRegion,
+            clipMaskCanvas,
+          };
+          toolSpec.renderSegment(brushState, firstPt, firstPt, initRc);
+          toolSpec.flushLiveFrame?.(brushState, initRc);
+          maskCanvasToRegion(
+            engineRef.current.scratchCtx,
+            clipMaskCanvas,
+            clipRegion,
+            lineArt.width,
+            lineArt.height,
+          );
+          engineRef.current.applyLiveDirectBlendRegion(clipRegion, clipMaskCanvas);
+        } else {
+          const targetCanvas = strokePaintOverLines
+            ? engineRef.current.overPaintCanvas
+            : engineRef.current.paintCanvas;
+          const targetCtx = strokePaintOverLines
+            ? engineRef.current.overPaintCtx
+            : engineRef.current.paintCtx;
+          const initRc: BrushRenderContext = {
+            ctx: targetCtx,
+            sourceCanvas: targetCanvas,
+            width: lineArt.width,
+            height: lineArt.height,
+            color: customDrawColor,
+            rgb: customRgb,
+            opacity,
+            size: brushSize,
+            baseDiameterPx,
+            clipRegion: null,
+            clipMaskCanvas: null,
+          };
+          toolSpec.renderSegment(brushState, firstPt, firstPt, initRc);
+          toolSpec.flushLiveFrame?.(brushState, initRc);
+          if (strokePaintOverLines) {
+            engineRef.current.hasOverPaint = true;
+          }
+        }
+      } else if (hasCustomRenderer && brushState && toolSpec.renderSegment) {
+        const baseDiameterPx = Math.max(2, brushSize * lineArt.width);
+        if (usesLiveComposite) {
+          if (scratchEl) scratchEl.style.opacity = '0';
+          engineRef.current.beginLiveCompositeStroke(strokePaintOverLines ? 'over' : 'under');
+        } else {
+          if (scratchEl) {
+            scratchEl.style.opacity = String(Math.max(0.05, Math.min(1, opacity)));
+          }
+          engineRef.current.scratchCtx.clearRect(0, 0, lineArt.width, lineArt.height);
+        }
+        const initRc: BrushRenderContext = {
+          ctx: engineRef.current.scratchCtx,
+          sourceCanvas: null,
+          width: lineArt.width,
+          height: lineArt.height,
+          color: customDrawColor,
+          rgb: customRgb,
+          opacity,
+          size: brushSize,
+          baseDiameterPx,
+          clipRegion,
+          clipMaskCanvas,
+        };
+        toolSpec.renderSegment(brushState, firstPt, firstPt, initRc);
+        toolSpec.flushLiveFrame?.(brushState, initRc);
+        if (clipRegion && clipMaskCanvas) {
+          maskCanvasToRegion(
+            engineRef.current.scratchCtx,
+            clipMaskCanvas,
+            clipRegion,
+            lineArt.width,
+            lineArt.height,
+          );
+        }
+        if (usesLiveComposite) {
+          engineRef.current.applyLiveCompositeStroke(compositeOp, opacity);
+        }
+      } else if (usesLiveComposite) {
         // Composite Eraser (destination-out) and translucent Marker (multiply) directly on target paint layer(s)
         // via a GPU snapshot so CSS mix-blend-mode/isolation never destabilizes WebKit canvas layers.
         if (scratchEl) scratchEl.style.opacity = '0';
@@ -3448,6 +3860,8 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         lastRawPoint: firstPt,
         compositeOp,
         usesLiveComposite,
+        isDirectBlend,
+        brushState,
         soundStarted: native.pointerType !== 'touch',
       };
       // Defer touch stroke audio until finger drag commits so 2-finger pinches and hold-eyedropper stay silent
@@ -4024,6 +4438,10 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         }
         if (cancelled) {
           const usedLiveComposite = active.usesLiveComposite;
+          const brushSpec = getBrushRuntimeSpec(active.tool);
+          if (active.brushState) {
+            brushSpec.disposeStrokeState?.(active.brushState);
+          }
           releaseMaskCanvas(active.clipMaskCanvas);
           activeStrokeRef.current = null;
           if (usedLiveComposite) {
@@ -4034,12 +4452,12 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           return;
         }
 
-        // Catch up stabilized Pen/Pencil tip to the exact final raw lift coordinate
+        // Catch up stabilized tip to the exact final raw lift coordinate
         if (
           !active.quickShapeSnapped &&
           active.straightAnchorIndex === null &&
           active.lastRawPoint &&
-          (active.tool === StrokeTool.PEN || active.tool === StrokeTool.PENCIL)
+          Boolean(getBrushRuntimeSpec(active.tool as ConcreteStrokeTool).stabilization)
         ) {
           const lastDrawn = active.points[active.points.length - 1];
           const tailDistPx = Math.hypot(
@@ -4059,6 +4477,35 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         flushPendingStrokePoints();
         const didClipToRegion = Boolean(active.clipRegion);
         const usedLiveComposite = active.usesLiveComposite;
+        const brushSpec = getBrushRuntimeSpec(active.tool);
+        if (active.brushState && brushSpec.finalizeStroke && !brushSpec.flushLiveFrame && !active.isDirectBlend) {
+          const finColor = brushSpec.usesColor ? normalizeHex(active.color) : '#000000';
+          brushSpec.finalizeStroke(active.brushState, {
+            ctx: engine.scratchCtx,
+            sourceCanvas: null,
+            width: engine.lineArt.width,
+            height: engine.lineArt.height,
+            color: finColor,
+            rgb: hexToRgb(finColor),
+            opacity: active.opacity,
+            size: active.size,
+            baseDiameterPx: Math.max(2, active.size * engine.lineArt.width),
+            clipRegion: active.clipRegion,
+            clipMaskCanvas: active.clipMaskCanvas,
+          });
+          if (active.clipRegion && active.clipMaskCanvas) {
+            maskCanvasToRegion(
+              engine.scratchCtx,
+              active.clipMaskCanvas,
+              active.clipRegion,
+              engine.lineArt.width,
+              engine.lineArt.height,
+            );
+          }
+        }
+        if (active.brushState) {
+          brushSpec.disposeStrokeState?.(active.brushState);
+        }
         releaseMaskCanvas(active.clipMaskCanvas);
         activeStrokeRef.current = null;
 
@@ -4222,6 +4669,17 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
                 height={lineArt.height}
                 aria-hidden="true"
               />
+
+              {/* Layer 5: Conditional half-res live Glitter shimmer glints (0 GPU memory when page has no glitter) */}
+              {hasActiveGlitter && (
+                <canvas
+                  ref={shimmerCanvasRef}
+                  className="coloring-canvas canvas-layer canvas-layer-shimmer"
+                  width={Math.max(1, Math.ceil(lineArt.width * 0.5))}
+                  height={Math.max(1, Math.ceil(lineArt.height * 0.5))}
+                  aria-hidden="true"
+                />
+              )}
             </div>
           </div>
         )}

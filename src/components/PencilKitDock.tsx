@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronDown,
   ChevronLeft,
@@ -11,7 +11,11 @@ import {
   Undo2,
 } from 'lucide-react';
 import { StrokeTool } from '../gen/coloring/v1/artwork_pb';
-import { useI18n, type MessageKey } from '../lib/i18n';
+import { buildShadeRamp } from '../lib/brushes/pigmentMix';
+import type { ConcreteStrokeTool } from '../lib/brushes/runtimeRegistry';
+import { normalizeHex } from '../lib/color';
+import { useI18n } from '../lib/i18n';
+import { BrushToolArtwork, getBrushUiMeta } from './brushes/uiRegistry';
 import {
   penInteraction,
   shouldIgnoreControlTouch,
@@ -38,9 +42,11 @@ export type DockToolId = 'fill' | 'pencil' | 'pen' | 'marker' | 'crayon' | 'eras
 
 interface PencilKitDockProps {
   activeTool: DockToolId;
+  activeBrush: ConcreteStrokeTool;
   color: string;
   opacity: number;
   colorPickerOpen: boolean;
+  brushPickerOpen: boolean;
   eyedropperActive: boolean;
   collapsed: boolean;
   dockAnchor: DockAnchor;
@@ -51,8 +57,9 @@ interface PencilKitDockProps {
   onDockRectChange?: (rect: ClampedDockRect) => void;
   onSelectTool: (tool: DockToolId) => void;
   onTapActiveTool: (tool: DockToolId) => void;
-  onOpenToolOptions: (tool: DockToolId) => void;
+  onOpenBrushPicker: () => void;
   onOpenColorMixer: () => void;
+  onStepShadeColor?: (hex: string) => void;
   onToggleCollapsed: () => void;
   onUndo: () => void;
   onRedo: () => void;
@@ -251,209 +258,6 @@ const FillBucketToolSvg: React.FC<{
   );
 };
 
-const PencilToolSvg: React.FC<{ color: string; opacity: number }> = ({ color, opacity }) => (
-  <svg viewBox="0 0 40 88" className="pk-tool-svg" aria-hidden="true">
-    <defs>
-      <linearGradient id="pk-pencil-grad" x1="0%" y1="0%" x2="100%" y2="0%">
-        <stop offset="0%" stopColor="var(--pk-tool-barrel-lo)" />
-        <stop offset="32%" stopColor="var(--pk-tool-barrel-hi)" />
-        <stop offset="68%" stopColor="var(--pk-tool-barrel-mid)" />
-        <stop offset="100%" stopColor="var(--pk-tool-barrel-lo)" />
-      </linearGradient>
-    </defs>
-    {/* Wood cone */}
-    <path
-      d="M15.8 14 L12 24 L28 24 L24.2 14 Z"
-      fill="var(--pk-tool-wood)"
-      stroke="var(--pk-tool-stroke)"
-      strokeWidth="1.35"
-      strokeLinejoin="round"
-    />
-    {/* Graphite/colored tip */}
-    <path d="M20 4 L15.8 14 L24.2 14 Z" fill={color} fillOpacity={Math.max(0.45, opacity)} />
-    {/* Crisp outline on tip */}
-    <path
-      d="M20 4 L12 24 L28 24 Z"
-      fill="none"
-      stroke="var(--pk-tool-stroke)"
-      strokeWidth="1.4"
-      strokeLinejoin="round"
-    />
-    {/* Wooden hexagonal barrel extending past bottom clip edge */}
-    <path
-      d="M12 24 L12 92 L28 92 L28 24 Z"
-      fill="url(#pk-pencil-grad)"
-      stroke="var(--pk-tool-stroke)"
-      strokeWidth="1.4"
-    />
-    {/* Colored collar band */}
-    <rect x="12.7" y="29" width="14.6" height="8" fill={color} fillOpacity={Math.max(0.38, opacity)} />
-    {/* Facet lines */}
-    <line x1="17.2" y1="24" x2="17.2" y2="92" stroke="var(--pk-tool-facet)" strokeWidth="1.1" />
-    <line x1="22.8" y1="24" x2="22.8" y2="92" stroke="var(--pk-tool-facet)" strokeWidth="1.1" />
-  </svg>
-);
-
-const PenToolSvg: React.FC<{ color: string; opacity: number }> = ({ color, opacity }) => (
-  <svg viewBox="0 0 40 88" className="pk-tool-svg" aria-hidden="true">
-    <defs>
-      <linearGradient id="pk-pen-grad" x1="0%" y1="0%" x2="100%" y2="0%">
-        <stop offset="0%" stopColor="var(--pk-tool-barrel-lo)" />
-        <stop offset="32%" stopColor="var(--pk-tool-barrel-hi)" />
-        <stop offset="68%" stopColor="var(--pk-tool-barrel-mid)" />
-        <stop offset="100%" stopColor="var(--pk-tool-barrel-lo)" />
-      </linearGradient>
-    </defs>
-    {/* Metallic fountain-pen nib */}
-    <path
-      d="M20 3.5 L26.2 15.5 L23.2 23 L16.8 23 L13.8 15.5 Z"
-      fill="var(--pk-tool-nib)"
-      stroke="var(--pk-tool-stroke)"
-      strokeWidth="1.35"
-      strokeLinejoin="round"
-    />
-    {/* Ink-dipped tip */}
-    <path
-      d="M20 3.5 L23 9.8 L17 9.8 Z"
-      fill={color}
-      fillOpacity={Math.max(0.5, opacity)}
-    />
-    {/* Nib slit and breather hole (dark ink against metallic silver nib) */}
-    <line x1="20" y1="4.5" x2="20" y2="14.5" stroke="#1C1C1E" strokeWidth="1.2" strokeLinecap="round" />
-    <circle cx="20" cy="15.2" r="1.55" fill="#1C1C1E" />
-    {/* Tapered dark grip section */}
-    <path
-      d="M15.2 23 L24.8 23 L27.6 31.5 L12.4 31.5 Z"
-      fill="var(--pk-tool-grip)"
-      stroke="var(--pk-tool-stroke)"
-      strokeWidth="1.35"
-      strokeLinejoin="round"
-    />
-    {/* Glossy ink pen barrel extending past bottom clip edge */}
-    <rect
-      x="11.8"
-      y="31.5"
-      width="16.4"
-      height="60"
-      rx="1.5"
-      fill="url(#pk-pen-grad)"
-      stroke="var(--pk-tool-stroke)"
-      strokeWidth="1.4"
-    />
-    {/* Metallic collar ring */}
-    <rect x="12.5" y="32.2" width="15" height="2.6" fill="var(--pk-tool-ring)" />
-    {/* Live ink color band */}
-    <rect
-      x="12.6"
-      y="36.5"
-      width="14.8"
-      height="13"
-      fill={color}
-      fillOpacity={Math.max(0.38, opacity)}
-    />
-    {/* Specular barrel highlight */}
-    <rect x="14.6" y="34" width="2.4" height="54" rx="1.2" fill="var(--pk-tool-sheen)" />
-  </svg>
-);
-
-const MarkerToolSvg: React.FC<{ color: string; opacity: number }> = ({ color, opacity }) => (
-  <svg viewBox="0 0 40 88" className="pk-tool-svg" aria-hidden="true">
-    <defs>
-      <linearGradient id="pk-marker-grad" x1="0%" y1="0%" x2="100%" y2="0%">
-        <stop offset="0%" stopColor="var(--pk-tool-barrel-lo)" />
-        <stop offset="32%" stopColor="var(--pk-tool-barrel-hi)" />
-        <stop offset="68%" stopColor="var(--pk-tool-barrel-mid)" />
-        <stop offset="100%" stopColor="var(--pk-tool-barrel-lo)" />
-      </linearGradient>
-    </defs>
-    {/* Round bullet felt nib */}
-    <path
-      d="M15 16 L15 10.5 C15 6.2 25 6.2 25 10.5 L25 16 Z"
-      fill={color}
-      fillOpacity={Math.max(0.42, opacity)}
-      stroke="var(--pk-tool-stroke)"
-      strokeWidth="1.4"
-      strokeLinejoin="round"
-    />
-    {/* Tapered collar */}
-    <path
-      d="M13 16 L27 16 L30 27 L10 27 Z"
-      fill="var(--pk-tool-collar)"
-      stroke="var(--pk-tool-stroke)"
-      strokeWidth="1.4"
-      strokeLinejoin="round"
-    />
-    {/* Wide marker barrel extending past bottom clip edge */}
-    <rect
-      x="10"
-      y="27"
-      width="20"
-      height="65"
-      rx="2"
-      fill="url(#pk-marker-grad)"
-      stroke="var(--pk-tool-stroke)"
-      strokeWidth="1.4"
-    />
-    {/* Color grip band */}
-    <rect
-      x="10.7"
-      y="32"
-      width="18.6"
-      height="14"
-      fill={color}
-      fillOpacity={Math.max(0.35, opacity)}
-    />
-    {/* Soft specular highlight */}
-    <rect x="13.5" y="29" width="3" height="58" rx="1.5" fill="var(--pk-tool-sheen)" />
-  </svg>
-);
-
-const CrayonToolSvg: React.FC<{ color: string; opacity: number }> = ({ color, opacity }) => (
-  <svg viewBox="0 0 40 88" className="pk-tool-svg" aria-hidden="true">
-    {/* Tapered wax tip */}
-    <path
-      d="M16.5 7 L23.5 7 L27 23 L13 23 Z"
-      fill={color}
-      fillOpacity={Math.max(0.45, opacity)}
-      stroke="var(--pk-tool-crayon-edge)"
-      strokeWidth="1.4"
-      strokeLinejoin="round"
-    />
-    {/* Paper wrapper body extending past bottom clip edge */}
-    <rect
-      x="11.5"
-      y="23"
-      width="17"
-      height="69"
-      rx="1.5"
-      fill={color}
-      fillOpacity={Math.max(0.34, opacity * 0.88)}
-      stroke="var(--pk-tool-crayon-edge)"
-      strokeWidth="1.4"
-    />
-    {/* Classic crayon wrapper stripes */}
-    <rect x="12.3" y="29" width="15.4" height="3.2" fill="var(--pk-tool-crayon-mark)" fillOpacity="0.72" />
-    <path
-      d="M12.3 36 Q16 33.5 20 36 T27.7 36"
-      fill="none"
-      stroke="var(--pk-tool-crayon-mark)"
-      strokeWidth="1.8"
-      strokeOpacity="0.65"
-    />
-    <ellipse cx="20" cy="48" rx="4.5" ry="6.5" fill="var(--pk-tool-crayon-mark)" fillOpacity="0.24" />
-    <path
-      d="M12.3 61 Q16 58.5 20 61 T27.7 61"
-      fill="none"
-      stroke="var(--pk-tool-crayon-mark)"
-      strokeWidth="1.8"
-      strokeOpacity="0.58"
-    />
-    <rect x="12.3" y="65" width="15.4" height="3.2" fill="var(--pk-tool-crayon-mark)" fillOpacity="0.65" />
-    {/* Soft wax/paper specular highlight */}
-    <rect x="14.2" y="25" width="2.4" height="60" rx="1.2" fill="var(--pk-tool-sheen)" />
-  </svg>
-);
-
 const EraserToolSvg: React.FC = () => (
   <svg viewBox="0 0 40 88" className="pk-tool-svg" aria-hidden="true">
     <defs>
@@ -488,15 +292,6 @@ const EraserToolSvg: React.FC = () => (
   </svg>
 );
 
-const TOOLS: { id: DockToolId; labelKey: MessageKey }[] = [
-  { id: 'fill', labelKey: 'tools.fill' },
-  { id: 'pencil', labelKey: 'tools.pencil' },
-  { id: 'pen', labelKey: 'tools.pen' },
-  { id: 'marker', labelKey: 'tools.marker' },
-  { id: 'crayon', labelKey: 'tools.crayon' },
-  { id: 'eraser', labelKey: 'tools.eraser' },
-];
-
 export function strokeToolToDockId(tool: StrokeTool): DockToolId {
   if (tool === StrokeTool.PENCIL) return 'pencil';
   if (tool === StrokeTool.PEN) return 'pen';
@@ -507,9 +302,11 @@ export function strokeToolToDockId(tool: StrokeTool): DockToolId {
 
 export const PencilKitDock: React.FC<PencilKitDockProps> = ({
   activeTool,
+  activeBrush,
   color,
   opacity,
   colorPickerOpen,
+  brushPickerOpen,
   eyedropperActive,
   collapsed,
   dockAnchor,
@@ -520,13 +317,24 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
   onDockRectChange,
   onSelectTool,
   onTapActiveTool,
-  onOpenToolOptions,
+  onOpenBrushPicker,
   onOpenColorMixer,
+  onStepShadeColor,
   onToggleCollapsed,
   onUndo,
   onRedo,
 }) => {
   const { t } = useI18n();
+  const normalizedColor = normalizeHex(color);
+  const { darkerShade, lighterShade } = useMemo(() => {
+    const ramp = buildShadeRamp(normalizedColor);
+    return {
+      darkerShade: ramp[1] ?? normalizedColor,
+      lighterShade: ramp[3] ?? normalizedColor,
+    };
+  }, [normalizedColor]);
+  const canStepDarker = darkerShade !== normalizedColor;
+  const canStepLighter = lighterShade !== normalizedColor;
   const longPressTimerRef = useRef<number | null>(null);
   const longPressPointerIdRef = useRef<number | null>(null);
   const longPressTriggeredRef = useRef(false);
@@ -1163,92 +971,150 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
           {isVertical ? <GripHorizontal size={15} /> : <GripVertical size={15} />}
         </div>
 
-        {/* Illustrated PencilKit tools (point inward toward the canvas on all 4 edges) */}
+        {/* Compact 3-Slot Hotbar: Fill Bucket + Active Brush (opens Brush Picker) + Eraser */}
         <div className="pk-tools-group" role="group" aria-label={t('tools.toolsGroup')}>
-          {TOOLS.map((tool) => {
-            const isSelected = activeTool === tool.id && !eyedropperActive;
-            const toolLabel = t(tool.labelKey);
+          {(() => {
+            const isFillSelected = activeTool === 'fill' && !eyedropperActive;
+            const isBrushSelected =
+              activeTool !== 'fill' && activeTool !== 'eraser' && !eyedropperActive;
+            const isEraserSelected = activeTool === 'eraser' && !eyedropperActive;
+            const activeBrushMeta = getBrushUiMeta(activeBrush);
+            const activeBrushLabel = t(activeBrushMeta.nameKey);
+            const fillLabel = t('tools.fill');
+            const eraserLabel = t('tools.eraser');
+
             return (
-              <button
-                key={tool.id}
-                type="button"
-                className={`pk-tool-slot pk-tool-${tool.id} ${isSelected ? 'selected' : ''}`}
-                aria-pressed={isSelected}
-                aria-label={
-                  isSelected
-                    ? t('tools.toolSelectedAria', { tool: toolLabel })
-                    : toolLabel
-                }
-                title={
-                  isSelected
-                    ? t('tools.toolSelectedTitle', { tool: toolLabel })
-                    : toolLabel
-                }
-                onPointerDown={(e) => startLongPress(e, () => onOpenToolOptions(tool.id))}
-                onPointerMove={moveLongPress}
-                onPointerUp={(e) => clearLongPress(e.pointerId)}
-                onPointerLeave={(e) => clearLongPress(e.pointerId)}
-                onPointerCancel={(e) => clearLongPress(e.pointerId)}
-                onContextMenu={(e) => {
-                  e.preventDefault();
-                  clearLongPress();
-                  onOpenToolOptions(tool.id);
-                }}
-                onClick={() => {
-                  if (longPressTriggeredRef.current) {
-                    longPressTriggeredRef.current = false;
-                    return;
-                  }
-                  clearLongPress();
-                  if (isSelected) {
-                    onTapActiveTool(tool.id);
-                  } else {
-                    onSelectTool(tool.id);
-                  }
-                }}
-              >
-                <span className="pk-tool-visual">
-                  {tool.id === 'fill' && (
+              <>
+                <button
+                  type="button"
+                  className={`pk-tool-slot pk-tool-fill ${isFillSelected ? 'selected' : ''}`}
+                  aria-pressed={isFillSelected}
+                  aria-label={fillLabel}
+                  title={fillLabel}
+                  onClick={() => onSelectTool('fill')}
+                >
+                  <span className="pk-tool-visual">
                     <FillBucketToolSvg
                       color={color}
                       opacity={opacity}
-                      selected={isSelected}
+                      selected={isFillSelected}
                       edge={effectiveEdge}
                     />
-                  )}
-                  {tool.id === 'pencil' && <PencilToolSvg color={color} opacity={opacity} />}
-                  {tool.id === 'pen' && <PenToolSvg color={color} opacity={opacity} />}
-                  {tool.id === 'marker' && <MarkerToolSvg color={color} opacity={opacity} />}
-                  {tool.id === 'crayon' && <CrayonToolSvg color={color} opacity={opacity} />}
-                  {tool.id === 'eraser' && <EraserToolSvg />}
-                </span>
-              </button>
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  className={`pk-tool-slot pk-tool-brush ${isBrushSelected ? 'selected' : ''} ${brushPickerOpen ? 'picker-open' : ''}`}
+                  aria-pressed={isBrushSelected}
+                  aria-haspopup="dialog"
+                  aria-expanded={brushPickerOpen}
+                  aria-label={t('brushes.activeBrushAria', { brush: activeBrushLabel })}
+                  title={t('brushes.activeBrushTitle', { brush: activeBrushLabel })}
+                  onPointerDown={(e) => startLongPress(e, onOpenBrushPicker)}
+                  onPointerMove={moveLongPress}
+                  onPointerUp={(e) => clearLongPress(e.pointerId)}
+                  onPointerLeave={(e) => clearLongPress(e.pointerId)}
+                  onPointerCancel={(e) => clearLongPress(e.pointerId)}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    clearLongPress();
+                    onOpenBrushPicker();
+                  }}
+                  onClick={() => {
+                    if (longPressTriggeredRef.current) {
+                      longPressTriggeredRef.current = false;
+                      return;
+                    }
+                    clearLongPress();
+                    if (isBrushSelected) {
+                      onTapActiveTool(activeTool);
+                    } else {
+                      onSelectTool('marker');
+                    }
+                  }}
+                >
+                  <span className="pk-tool-visual">
+                    <svg className="pk-tool-svg" viewBox="0 0 44 68" aria-hidden="true">
+                      <defs>
+                        <linearGradient id="pkActiveBrushGrad" x1="0" y1="0" x2="1" y2="0">
+                          <stop offset="0%" stopColor="var(--pk-tool-barrel-lo)" />
+                          <stop offset="32%" stopColor="var(--pk-tool-barrel-hi)" />
+                          <stop offset="68%" stopColor="var(--pk-tool-barrel-mid)" />
+                          <stop offset="100%" stopColor="var(--pk-tool-barrel-lo)" />
+                        </linearGradient>
+                      </defs>
+                      <BrushToolArtwork
+                        tool={activeBrush}
+                        color={color}
+                        opacity={opacity}
+                        gradId="pkActiveBrushGrad"
+                      />
+                    </svg>
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  className={`pk-tool-slot pk-tool-eraser ${isEraserSelected ? 'selected' : ''}`}
+                  aria-pressed={isEraserSelected}
+                  aria-label={eraserLabel}
+                  title={eraserLabel}
+                  onClick={() => onSelectTool('eraser')}
+                >
+                  <span className="pk-tool-visual">
+                    <EraserToolSvg />
+                  </span>
+                </button>
+              </>
             );
-          })}
+          })()}
         </div>
 
         <div className="pk-divider" aria-hidden="true" />
 
-        {/* Active Color Wheel + History + Collapse */}
+        {/* Active Color Wheel with Darker/Lighter Quick Shade Dots + History + Collapse */}
         <div className="pk-colors-group">
           <div className="pk-tail-actions">
-            {/* Active Color Circle with Spectrum Ring */}
-            <button
-              type="button"
-              className={`pk-wheel-btn ${colorPickerOpen ? 'active' : ''}`}
-              onClick={onOpenColorMixer}
-              aria-label={t('tools.colorsAria', { color })}
-              aria-haspopup="dialog"
-              aria-expanded={colorPickerOpen}
-              title={t('tools.colorsTitle', { color })}
-            >
-              <span className="pk-wheel-ring" aria-hidden="true" />
-              <span
-                className="pk-wheel-center"
-                style={{ backgroundColor: color, opacity }}
-                aria-hidden="true"
+            <div className="pk-color-cluster" role="group" aria-label={t('colorPicker.shadeRampAria')}>
+              <button
+                type="button"
+                className="pk-shade-dot pk-shade-dot-darker"
+                style={{ backgroundColor: darkerShade }}
+                disabled={!canStepDarker}
+                onClick={() => onStepShadeColor?.(darkerShade)}
+                aria-label={t('tools.darkerShadeAria', { color: darkerShade })}
+                title={t('tools.darkerShadeTitle', { color: darkerShade })}
               />
-            </button>
+
+              {/* Active Color Circle with Spectrum Ring */}
+              <button
+                type="button"
+                className={`pk-wheel-btn ${colorPickerOpen ? 'active' : ''}`}
+                onClick={onOpenColorMixer}
+                aria-label={t('tools.colorsAria', { color })}
+                aria-haspopup="dialog"
+                aria-expanded={colorPickerOpen}
+                title={t('tools.colorsTitle', { color })}
+              >
+                <span className="pk-wheel-ring" aria-hidden="true" />
+                <span
+                  className="pk-wheel-center"
+                  style={{ backgroundColor: color, opacity }}
+                  aria-hidden="true"
+                />
+              </button>
+
+              <button
+                type="button"
+                className="pk-shade-dot pk-shade-dot-lighter"
+                style={{ backgroundColor: lighterShade }}
+                disabled={!canStepLighter}
+                onClick={() => onStepShadeColor?.(lighterShade)}
+                aria-label={t('tools.lighterShadeAria', { color: lighterShade })}
+                title={t('tools.lighterShadeTitle', { color: lighterShade })}
+              />
+            </div>
 
             <div className="pk-divider pk-tail-divider" aria-hidden="true" />
 

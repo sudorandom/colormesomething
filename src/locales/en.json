@@ -59,18 +59,100 @@
     "toolSelectedTitle": "{tool} (tap again for size & opacity)",
     "colorsAria": "Colors (current {color})",
     "colorsTitle": "Colors ({color})",
+    "darkerShadeAria": "Darker shade ({color})",
+    "darkerShadeTitle": "Darker shade ({color})",
+    "lighterShadeAria": "Lighter shade ({color})",
+    "lighterShadeTitle": "Lighter shade ({color})",
     "minimizePalette": "Minimize tool palette",
     "optionsAria": "{tool} options",
     "closeOptions": "Close tool options",
     "size": "Size",
     "strokeSizeAria": "Stroke size",
     "opacity": "Opacity",
+    "intensity": "Intensity",
     "colorOpacityAria": "Color opacity",
     "presetExtraFine": "Extra Fine",
     "presetFine": "Fine",
     "presetMedium": "Medium",
     "presetBold": "Bold",
-    "presetJumbo": "Jumbo"
+    "presetJumbo": "Jumbo",
+    "edgeSlidersAria": "Brush size and opacity sliders"
+  },
+  "brushes": {
+    "pickerTitle": "Brushes",
+    "categoryAria": "Brush categories",
+    "categoryAll": "All",
+    "categorySketch": "Sketch",
+    "categoryInk": "Ink",
+    "categoryPaint": "Paint",
+    "categoryFun": "Fun",
+    "recent": "Recent",
+    "activeBrushAria": "{brush} brush (tap again to switch brushes)",
+    "activeBrushTitle": "{brush} (tap again to switch brushes)",
+    "pencil": {
+      "name": "Pencil",
+      "desc": "Grainy graphite with tilt shading"
+    },
+    "charcoal": {
+      "name": "Charcoal",
+      "desc": "Dusty compressed stick with wide tilt shading"
+    },
+    "crayon": {
+      "name": "Crayon",
+      "desc": "Textured wax stick with warm paper tooth"
+    },
+    "oilPastel": {
+      "name": "Oil Pastel",
+      "desc": "Creamy pastel that blends with colors beneath"
+    },
+    "pen": {
+      "name": "Ink Pen",
+      "desc": "Calligraphic fountain nib that reacts to speed"
+    },
+    "brushPen": {
+      "name": "Brush Pen",
+      "desc": "Flexible pointed tip for thick and thin strokes"
+    },
+    "monoline": {
+      "name": "Monoline",
+      "desc": "Crisp uniform liner for clean outlines"
+    },
+    "marker": {
+      "name": "Marker",
+      "desc": "Translucent felt tip that blends like alcohol ink"
+    },
+    "watercolor": {
+      "name": "Watercolor",
+      "desc": "Soft wet pigment wash with darkened edges"
+    },
+    "airbrush": {
+      "name": "Airbrush",
+      "desc": "Silky soft spray for gradients and blush"
+    },
+    "smudge": {
+      "name": "Smudge",
+      "desc": "Feathers and blends colors already on the page"
+    },
+    "glitter": {
+      "name": "Glitter",
+      "desc": "Sparkling star and gem trail in your color"
+    },
+    "neon": {
+      "name": "Neon Glow",
+      "desc": "Bright glowing filament with a soft halo"
+    },
+    "rainbow": {
+      "name": "Rainbow",
+      "desc": "Smooth ribbon that cycles hues as you draw"
+    },
+    "splatter": {
+      "name": "Splatter",
+      "desc": "Organic paint droplets and fine speckles"
+    },
+    "eraser": {
+      "name": "Eraser",
+      "desc": "Cleanly lifts paint back to paper"
+    }
   },
   "colorPicker": {
     "title": "Colors",
@@ -91,7 +173,10 @@
     "harmoniesAria": "Harmonious color suggestions",
     "hue": "Hue",
     "saturation": "Saturation",
-    "brightness": "Brightness"
+    "brightness": "Brightness",
+    "restorePreviousAria": "Restore previous color {hex}",
+    "restorePreviousTitle": "Previous color ({hex}), tap to restore",
+    "shadeRampAria": "Shades and tints of current color"
   },
   "sheetMode": {
     "dialogAria": "Sheet mode and tracing guide",
@@ -110,6 +195,7 @@
     "descUnder": "Colors freely behind the black outlines",
     "descInside": "Clips brush strokes inside the starting shape",
     "descOver": "Draws paint on top of the black outlines",
+    "overLinesNotice": "Over-Lines paint stays in front. Switch to Over or use Eraser to edit it.",
     "blueGuide": "Blue Guide",
     "strength": "Strength",
     "guideOpacityAria": "Tracing guide opacity",
@@ -401,6 +487,7 @@
     "redo": "Redo",
     "traceMode": "Trace Mode",
     "colorMode": "Color Mode",
+    "overLinesStayInFront": "Over-Lines paint stays in front. Switch to Over or use Eraser to edit it.",
     "pencilOnlyOn": "Pencil Only: On",
     "pencilOnlyOff": "Pencil Only: Off",
     "soundsOn": "Sounds: On",
@@ -807,6 +894,10 @@
     "themeDark": "Dark",
     "soundsDesc": "Subtle paper, brush, and bucket sound cues",
     "pencilOnlyDesc": "Draw only with stylus while fingers pan and zoom",
+    "sliderSide": "Brush Sliders",
+    "sliderSideDesc": "Place the vertical Size and Opacity sliders on the left or right edge",
+    "sliderLeft": "Left",
+    "sliderRight": "Right",
     "libraryHeading": "Your Library & Backup",
     "myBookPages": "Pages in My Book",
     "myBookPagesDesc": "Saved drawings with full undo and replay history",

@@ -1,7 +1,8 @@
 import { StrokeTool, type DrawingOperation } from '../gen/coloring/v1/artwork_pb';
+import { getBrushRuntimeSpec } from './brushes/runtimeRegistry';
 import type { StrokePointLike } from './strokeRenderer';
 
-export const WORKER_POINT_STRIDE = 6; // x, y, pressure, tilt, dtMs, twist
+export const WORKER_POINT_STRIDE = 7; // x, y, pressure, tilt, dtMs, twist, azimuth
 
 export type WorkerOp =
   | {
@@ -259,7 +260,13 @@ export function shouldUseAsyncRender(
       const stroke = op.action.value;
       const pts = stroke.points.length;
       totalPoints += pts;
-      if (stroke.tool === StrokeTool.CRAYON || stroke.tool === StrokeTool.PENCIL) {
+      const spec = getBrushRuntimeSpec(stroke.tool);
+      if (
+        stroke.tool === StrokeTool.CRAYON ||
+        stroke.tool === StrokeTool.PENCIL ||
+        spec.pipeline === 'direct-blend' ||
+        spec.preserveRawCadence
+      ) {
         heavyBrushPoints += pts;
         if (heavyBrushPoints > 600) return true;
       }
@@ -332,6 +339,7 @@ export function packWorkerOperations(
         pointsBuffer[base + 3] = pt.tilt;
         pointsBuffer[base + 4] = pt.dtMs;
         pointsBuffer[base + 5] = pt.twist;
+        pointsBuffer[base + 6] = pt.azimuth ?? 0;
       }
       pointCursor += pts.length;
       ops[outIdx] = {
@@ -371,6 +379,7 @@ export function unpackWorkerStrokePoints(
       tilt: pointsBuffer[base + 3],
       dtMs: pointsBuffer[base + 4],
       twist: pointsBuffer[base + 5],
+      azimuth: pointsBuffer[base + 6],
     };
   }
   return out;

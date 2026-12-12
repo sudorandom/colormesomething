@@ -1,0 +1,1315 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowRight,
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  Download,
+  FlaskConical,
+  FolderHeart,
+  Image as ImageIcon,
+  Layers,
+  Loader2,
+  Paintbrush,
+  RefreshCw,
+  Search,
+  SlidersHorizontal,
+  Sparkles,
+  X,
+} from 'lucide-react';
+import { StrokeTool } from '../gen/coloring/v1/artwork_pb';
+import type { DevLabSection } from '../lib/appRoutes';
+import {
+  getBrushRuntimeSpec,
+  isDirectBlendStrokeTool,
+  renderCustomBrushStroke,
+} from '../lib/brushes/runtimeRegistry';
+import { renderStrokeToScratch } from '../lib/strokeRenderer';
+import type { StrokePointLike } from '../lib/strokePrimitives';
+
+export interface DevTestdataFixture {
+  filename: string;
+  kind: 'stress' | 'nonsensical';
+  size: number;
+  url: string;
+}
+
+export interface DevVectorizationEntry {
+  name: string;
+  category: string;
+  note: string;
+  inputFile: string;
+  inputRel: string;
+  outputSvgRel: string;
+  legacySvgRel: string;
+  comparisonRel: string;
+  width: number;
+  height: number;
+  route: string;
+  totalMs: number;
+  inkPct: number;
+  svgBytes: number;
+  legacySvgBytes: number;
+  suggestedColors?: string[];
+}
+
+interface DevTestdataIndex {
+  fixtures: DevTestdataFixture[];
+  vectorization: DevVectorizationEntry[];
+}
+
+export interface DevLabViewProps {
+  section: DevLabSection;
+  onChangeSection: (section: DevLabSection) => void;
+  onImportTestdataFiles: (
+    files: { filename: string; url: string }[],
+    options?: { openFirst?: boolean },
+  ) => Promise<{ added: number; skipped: number }>;
+  onOpenVectorizedSvg: (title: string, svgText: string) => Promise<void>;
+  onOpenMyBook: () => void;
+  onClose: () => void;
+}
+
+interface SmudgeToolRowConfig {
+  tool: StrokeTool;
+  name: string;
+  size: number;
+  opacity: number;
+}
+
+const SMUDGE_MATRIX_TOOLS: SmudgeToolRowConfig[] = [
+  { tool: StrokeTool.PENCIL, name: 'Pencil', size: 0.045, opacity: 0.85 },
+  { tool: StrokeTool.CHARCOAL, name: 'Charcoal', size: 0.08, opacity: 0.92 },
+  { tool: StrokeTool.CRAYON, name: 'Crayon', size: 0.075, opacity: 0.88 },
+  { tool: StrokeTool.OIL_PASTEL, name: 'Oil Pastel', size: 0.08, opacity: 0.9 },
+  { tool: StrokeTool.PEN, name: 'Ink Pen', size: 0.032, opacity: 0.95 },
+  { tool: StrokeTool.BRUSH_PEN, name: 'Brush Pen', size: 0.06, opacity: 0.95 },
+  { tool: StrokeTool.MONOLINE, name: 'Monoline', size: 0.045, opacity: 1.0 },
+  { tool: StrokeTool.MARKER, name: 'Marker', size: 0.08, opacity: 0.65 },
+  { tool: StrokeTool.WATERCOLOR, name: 'Watercolor', size: 0.1, opacity: 0.68 },
+  { tool: StrokeTool.AIRBRUSH, name: 'Airbrush', size: 0.14, opacity: 0.72 },
+  { tool: StrokeTool.GLITTER, name: 'Glitter', size: 0.085, opacity: 0.95 },
+  { tool: StrokeTool.NEON, name: 'Neon', size: 0.075, opacity: 1.0 },
+  { tool: StrokeTool.RAINBOW, name: 'Rainbow', size: 0.08, opacity: 0.95 },
+  { tool: StrokeTool.SPLATTER, name: 'Splatter', size: 0.1, opacity: 0.92 },
+];
+
+const CELL_W = 420;
+const CELL_H = 88;
+
+function formatKb(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 KB';
+  if (bytes < 1024) return `${bytes} B`;
+  const kb = bytes / 1024;
+  return kb >= 1024 ? `${(kb / 1024).toFixed(2)} MB` : `${kb.toFixed(1)} KB`;
+}
+
+function makeWavePoints(
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  count = 24,
+  waveAmp = 0.038,
+): StrokePointLike[] {
+  const pts: StrokePointLike[] = [];
+  for (let i = 0; i < count; i++) {
+    const t = i / (count - 1);
+    pts.push({
+      x: x0 + (x1 - x0) * t,
+      y: y0 + (y1 - y0) * t + Math.sin(t * Math.PI * 2) * waveAmp,
+      pressure: 0.72,
+      tilt: 0.25,
+      dtMs: i === 0 ? 0 : 14,
+      twist: 0,
+      azimuth: 0,
+    });
+  }
+  return pts;
+}
+
+function paintToolIntoSurface(
+  paintCanvas: HTMLCanvasElement,
+  pctx: CanvasRenderingContext2D,
+  cfg: SmudgeToolRowConfig,
+  color: string,
+  seed: number,
+  w: number,
+  h: number,
+): void {
+  const spec = getBrushRuntimeSpec(cfg.tool);
+  const pts = makeWavePoints(0.09, 0.5, 0.9, 0.5, 26);
+  if (isDirectBlendStrokeTool(cfg.tool)) {
+    renderCustomBrushStroke(
+      pctx,
+      paintCanvas,
+      {
+        tool: cfg.tool,
+        color,
+        opacity: cfg.opacity,
+        size: cfg.size,
+        seed,
+        points: pts,
+      },
+      w,
+      h,
+    );
+    return;
+  }
+
+  const scratch = document.createElement('canvas');
+  scratch.width = w;
+  scratch.height = h;
+  const sctx = scratch.getContext('2d');
+  if (!sctx) return;
+  if (spec.renderSegment) {
+    renderCustomBrushStroke(
+      sctx,
+      null,
+      { tool: cfg.tool, color, opacity: 1, size: cfg.size, seed, points: pts },
+      w,
+      h,
+    );
+  } else {
+    renderStrokeToScratch(
+      sctx,
+      { tool: cfg.tool, color, size: cfg.size, seed, points: pts },
+      w,
+      h,
+    );
+  }
+  pctx.save();
+  pctx.globalCompositeOperation = spec.getCompositeOperation(cfg.opacity, color);
+  pctx.globalAlpha = cfg.opacity;
+  pctx.drawImage(scratch, 0, 0);
+  pctx.restore();
+}
+
+function renderSmudgePairIntoCanvases(
+  lightCanvas: HTMLCanvasElement,
+  darkCanvas: HTMLCanvasElement,
+  cfg: SmudgeToolRowConfig,
+  rowIdx: number,
+  darkInkColor: string,
+  lightInkColor: string,
+  smudgeSize: number,
+  medIntensity: number,
+  highIntensity: number,
+): void {
+  const applySmudges = (canvas: HTMLCanvasElement, ctx: CanvasRenderingContext2D, seedBase: number) => {
+    const medPts = makeWavePoints(0.24, 0.14, 0.34, 0.86, 22);
+    const hiPts = makeWavePoints(0.5, 0.14, 0.6, 0.86, 22);
+    const pullPts = makeWavePoints(0.76, 0.5, 0.88, 0.88, 20);
+    renderCustomBrushStroke(
+      ctx,
+      canvas,
+      { tool: StrokeTool.SMUDGE, color: '#000000', opacity: medIntensity, size: smudgeSize, seed: seedBase, points: medPts },
+      CELL_W,
+      CELL_H,
+    );
+    renderCustomBrushStroke(
+      ctx,
+      canvas,
+      { tool: StrokeTool.SMUDGE, color: '#000000', opacity: highIntensity, size: smudgeSize, seed: seedBase + 1, points: hiPts },
+      CELL_W,
+      CELL_H,
+    );
+    renderCustomBrushStroke(
+      ctx,
+      canvas,
+      { tool: StrokeTool.SMUDGE, color: '#000000', opacity: 0.8, size: smudgeSize, seed: seedBase + 2, points: pullPts },
+      CELL_W,
+      CELL_H,
+    );
+  };
+
+  // Column 1: Dark on Light paper (transparent paint layer composited over white paper)
+  const lCtx = lightCanvas.getContext('2d', { willReadFrequently: true });
+  if (lCtx) {
+    const paint = document.createElement('canvas');
+    paint.width = CELL_W;
+    paint.height = CELL_H;
+    const pctx = paint.getContext('2d', { willReadFrequently: true });
+    if (pctx) {
+      paintToolIntoSurface(paint, pctx, cfg, darkInkColor, 100 + rowIdx * 17, CELL_W, CELL_H);
+      applySmudges(paint, pctx, 500 + rowIdx * 17);
+      lCtx.fillStyle = '#FFFFFF';
+      lCtx.fillRect(0, 0, CELL_W, CELL_H);
+      lCtx.drawImage(paint, 0, 0);
+    }
+  }
+
+  // Column 2: Light on Dark fill (opaque #18181B paint layer)
+  const dCtx = darkCanvas.getContext('2d', { willReadFrequently: true });
+  if (dCtx) {
+    dCtx.fillStyle = '#18181B';
+    dCtx.fillRect(0, 0, CELL_W, CELL_H);
+    paintToolIntoSurface(darkCanvas, dCtx, cfg, lightInkColor, 200 + rowIdx * 17, CELL_W, CELL_H);
+    applySmudges(darkCanvas, dCtx, 600 + rowIdx * 17);
+  }
+}
+
+const DevLabView: React.FC<DevLabViewProps> = ({
+  section,
+  onChangeSection,
+  onImportTestdataFiles,
+  onOpenVectorizedSvg,
+  onOpenMyBook,
+  onClose,
+}) => {
+  const [indexData, setIndexData] = useState<DevTestdataIndex | null>(null);
+  const [indexLoading, setIndexLoading] = useState(true);
+  const [indexError, setIndexError] = useState<string | null>(null);
+
+  // Bulk import state
+  const [importingKind, setImportingKind] = useState<'stress' | 'nonsensical' | 'single' | null>(null);
+  const [importResult, setImportResult] = useState<{ added: number; skipped: number; label: string } | null>(null);
+  const [showFixtureList, setShowFixtureList] = useState(false);
+
+  // Vectorization page state
+  const [vecCategory, setVecCategory] = useState<string>('all');
+  const [vecSearch, setVecSearch] = useState('');
+  const [showLegacySvg, setShowLegacySvg] = useState(false);
+  const [compareItem, setCompareItem] = useState<DevVectorizationEntry | null>(null);
+  const [compareSplit, setCompareSplit] = useState(50);
+  const [openingVecName, setOpeningVecName] = useState<string | null>(null);
+
+  // Smudge Matrix page state
+  const [smudgeSize, setSmudgeSize] = useState(0.065);
+  const [medIntensity, setMedIntensity] = useState(0.6);
+  const [highIntensity, setHighIntensity] = useState(0.95);
+  const [darkInkColor, setDarkInkColor] = useState('#1E3A8A');
+  const [lightInkColor, setLightInkColor] = useState('#38BDF8');
+  const [matrixRenderMs, setMatrixRenderMs] = useState<number | null>(null);
+  const [matrixNonce, setMatrixNonce] = useState(0);
+  const [wcAlphaReport, setWcAlphaReport] = useState<{ before: number; after: number } | null>(null);
+  const lightCanvasRefs = useRef<(HTMLCanvasElement | null)[]>([]);
+  const darkCanvasRefs = useRef<(HTMLCanvasElement | null)[]>([]);
+  const wcScrubCanvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  // Interactive smudge scratchpad state
+  const [padTool, setPadTool] = useState<StrokeTool>(StrokeTool.NEON);
+  const [padBackdrop, setPadBackdrop] = useState<'light' | 'dark'>('light');
+  const [padResetNonce, setPadResetNonce] = useState(0);
+  const padCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const padPaintRef = useRef<HTMLCanvasElement | null>(null);
+  const padStrokeStateRef = useRef<{
+    active: boolean;
+    points: StrokePointLike[];
+    lastPt: StrokePointLike | null;
+  }>({ active: false, points: [], lastPt: null });
+
+  const loadIndex = useCallback(async () => {
+    setIndexLoading(true);
+    setIndexError(null);
+    try {
+      const resp = await fetch('/__dev/testdata/index.json', { cache: 'no-store' });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const json = (await resp.json()) as DevTestdataIndex;
+      setIndexData(json);
+    } catch (err) {
+      setIndexError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setIndexLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadIndex();
+  }, [loadIndex]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (compareItem) {
+          setCompareItem(null);
+        } else {
+          onClose();
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [compareItem, onClose]);
+
+  const stressFixtures = useMemo(
+    () => (indexData?.fixtures ?? []).filter((f) => f.kind === 'stress'),
+    [indexData],
+  );
+  const nonsensicalFixtures = useMemo(
+    () => (indexData?.fixtures ?? []).filter((f) => f.kind === 'nonsensical'),
+    [indexData],
+  );
+
+  const vecCategories = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const item of indexData?.vectorization ?? []) {
+      counts.set(item.category, (counts.get(item.category) ?? 0) + 1);
+    }
+    return Array.from(counts.entries()).sort((a, b) => a[0].localeCompare(b[0]));
+  }, [indexData]);
+
+  const filteredVectorization = useMemo(() => {
+    const q = vecSearch.trim().toLowerCase();
+    return (indexData?.vectorization ?? []).filter((item) => {
+      if (vecCategory !== 'all' && item.category !== vecCategory) return false;
+      if (!q) return true;
+      return (
+        item.name.toLowerCase().includes(q) ||
+        item.note.toLowerCase().includes(q) ||
+        item.route.toLowerCase().includes(q)
+      );
+    });
+  }, [indexData, vecCategory, vecSearch]);
+
+  const handleAddFixtures = useCallback(
+    async (kind: 'stress' | 'nonsensical') => {
+      const target = kind === 'stress' ? stressFixtures : nonsensicalFixtures;
+      if (target.length === 0 || importingKind) return;
+      setImportingKind(kind);
+      setImportResult(null);
+      try {
+        const res = await onImportTestdataFiles(
+          target.map((f) => ({ filename: f.filename, url: f.url })),
+          { openFirst: false },
+        );
+        setImportResult({
+          ...res,
+          label: kind === 'stress' ? 'test coloring pages' : 'malformed test fixtures',
+        });
+      } finally {
+        setImportingKind(null);
+      }
+    },
+    [stressFixtures, nonsensicalFixtures, importingKind, onImportTestdataFiles],
+  );
+
+  const handleOpenSingleFixture = useCallback(
+    async (fixture: DevTestdataFixture) => {
+      if (importingKind) return;
+      setImportingKind('single');
+      try {
+        await onImportTestdataFiles([{ filename: fixture.filename, url: fixture.url }], {
+          openFirst: true,
+        });
+        onClose();
+      } finally {
+        setImportingKind(null);
+      }
+    },
+    [importingKind, onImportTestdataFiles, onClose],
+  );
+
+  const handleColorVectorized = useCallback(
+    async (item: DevVectorizationEntry) => {
+      setOpeningVecName(item.name);
+      try {
+        const resp = await fetch(`/__dev/testdata/vectorization/${item.outputSvgRel}`, {
+          cache: 'no-store',
+        });
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const svgText = await resp.text();
+        await onOpenVectorizedSvg(item.name, svgText);
+        onClose();
+      } finally {
+        setOpeningVecName(null);
+      }
+    },
+    [onOpenVectorizedSvg, onClose],
+  );
+
+  // Render all 14 live Smudge matrix rows + Watercolor 4x scrub check when on Smudge tab
+  useEffect(() => {
+    if (section !== 'smudge') return;
+    let rafId = requestAnimationFrame(() => {
+      const t0 = performance.now();
+      for (let i = 0; i < SMUDGE_MATRIX_TOOLS.length; i++) {
+        const lc = lightCanvasRefs.current[i];
+        const dc = darkCanvasRefs.current[i];
+        if (!lc || !dc) continue;
+        renderSmudgePairIntoCanvases(
+          lc,
+          dc,
+          SMUDGE_MATRIX_TOOLS[i],
+          i,
+          darkInkColor,
+          lightInkColor,
+          smudgeSize,
+          medIntensity,
+          highIntensity,
+        );
+      }
+
+      // Render Watercolor 4x back-and-forth scrub verification strip
+      const wcCanvas = wcScrubCanvasRef.current;
+      if (wcCanvas) {
+        const w = wcCanvas.width;
+        const h = wcCanvas.height;
+        const paint = document.createElement('canvas');
+        paint.width = w;
+        paint.height = h;
+        const pctx = paint.getContext('2d', { willReadFrequently: true });
+        const outCtx = wcCanvas.getContext('2d');
+        if (pctx && outCtx) {
+          renderCustomBrushStroke(
+            pctx,
+            paint,
+            {
+              tool: StrokeTool.WATERCOLOR,
+              color: '#000000',
+              opacity: 0.55,
+              size: 0.14,
+              seed: 4242,
+              points: makeWavePoints(0.08, 0.5, 0.92, 0.5, 28, 0.04),
+            },
+            w,
+            h,
+          );
+          const beforeData = pctx.getImageData(0, 0, w, h).data;
+          let maxBefore = 0;
+          for (let k = 3; k < beforeData.length; k += 4) {
+            if (beforeData[k] > maxBefore) maxBefore = beforeData[k];
+          }
+
+          // Scrub 4x back and forth across the right half
+          const scrubPts = [
+            ...makeWavePoints(0.45, 0.5, 0.85, 0.5, 16, 0.02),
+            ...makeWavePoints(0.85, 0.5, 0.45, 0.5, 16, -0.02),
+            ...makeWavePoints(0.45, 0.5, 0.85, 0.5, 16, 0.02),
+            ...makeWavePoints(0.85, 0.5, 0.45, 0.5, 16, -0.02),
+          ];
+          renderCustomBrushStroke(
+            pctx,
+            paint,
+            {
+              tool: StrokeTool.SMUDGE,
+              color: '#000000',
+              opacity: medIntensity,
+              size: smudgeSize,
+              seed: 9999,
+              points: scrubPts,
+            },
+            w,
+            h,
+          );
+          const afterData = pctx.getImageData(0, 0, w, h).data;
+          let maxAfter = 0;
+          for (let k = 3; k < afterData.length; k += 4) {
+            if (afterData[k] > maxAfter) maxAfter = afterData[k];
+          }
+          setWcAlphaReport({ before: maxBefore, after: maxAfter });
+
+          outCtx.fillStyle = '#FFFFFF';
+          outCtx.fillRect(0, 0, w, h);
+          outCtx.drawImage(paint, 0, 0);
+        }
+      }
+
+      setMatrixRenderMs(performance.now() - t0);
+    });
+    return () => cancelAnimationFrame(rafId);
+  }, [section, darkInkColor, lightInkColor, smudgeSize, medIntensity, highIntensity, matrixNonce]);
+
+  // Initialize / reset the live interactive smudge scratchpad
+  const flushPadDisplay = useCallback(() => {
+    const display = padCanvasRef.current;
+    const paint = padPaintRef.current;
+    if (!display || !paint) return;
+    const dctx = display.getContext('2d');
+    if (!dctx) return;
+    dctx.fillStyle = padBackdrop === 'dark' ? '#18181B' : '#FFFFFF';
+    dctx.fillRect(0, 0, display.width, display.height);
+    dctx.drawImage(paint, 0, 0);
+  }, [padBackdrop]);
+
+  useEffect(() => {
+    if (section !== 'smudge') return;
+    const display = padCanvasRef.current;
+    if (!display) return;
+    const w = display.width;
+    const h = display.height;
+    const paint = document.createElement('canvas');
+    paint.width = w;
+    paint.height = h;
+    const pctx = paint.getContext('2d', { willReadFrequently: true });
+    if (!pctx) return;
+    if (padBackdrop === 'dark') {
+      pctx.fillStyle = '#18181B';
+      pctx.fillRect(0, 0, w, h);
+    }
+    const cfg =
+      SMUDGE_MATRIX_TOOLS.find((t) => t.tool === padTool) ?? SMUDGE_MATRIX_TOOLS[0];
+    paintToolIntoSurface(
+      paint,
+      pctx,
+      cfg,
+      padBackdrop === 'dark' ? lightInkColor : darkInkColor,
+      777 + padTool,
+      w,
+      h,
+    );
+    padPaintRef.current = paint;
+    flushPadDisplay();
+  }, [section, padTool, padBackdrop, darkInkColor, lightInkColor, padResetNonce, flushPadDisplay]);
+
+  const toPadNormPoint = (e: React.PointerEvent<HTMLCanvasElement>): StrokePointLike => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    return {
+      x: Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width))),
+      y: Math.max(0, Math.min(1, (e.clientY - rect.top) / Math.max(1, rect.height))),
+      pressure: e.pressure > 0 && e.pressure <= 1 ? e.pressure : 0.72,
+      tilt: 0.2,
+      dtMs: 12,
+      twist: 0,
+      azimuth: 0,
+    };
+  };
+
+  const padLiveSpec = useMemo(() => getBrushRuntimeSpec(StrokeTool.SMUDGE), []);
+  const padBrushStateRef = useRef<ReturnType<NonNullable<typeof padLiveSpec.createStrokeState>> | null>(
+    null,
+  );
+
+  const handlePadPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const paint = padPaintRef.current;
+    if (!paint || !padLiveSpec.createStrokeState || !padLiveSpec.renderSegment) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const pt = toPadNormPoint(e);
+    const pctx = paint.getContext('2d', { willReadFrequently: true });
+    if (!pctx) return;
+    const state = padLiveSpec.createStrokeState(
+      Date.now() & 0xffffffff,
+      '#000000',
+      { r: 0, g: 0, b: 0 },
+      highIntensity,
+      smudgeSize,
+      paint.width,
+      paint.height,
+    );
+    padBrushStateRef.current = state;
+    padStrokeStateRef.current = { active: true, points: [pt], lastPt: pt };
+    padLiveSpec.renderSegment(state, pt, pt, {
+      ctx: pctx,
+      sourceCanvas: paint,
+      width: paint.width,
+      height: paint.height,
+      color: '#000000',
+      rgb: { r: 0, g: 0, b: 0 },
+      opacity: highIntensity,
+      size: smudgeSize,
+      baseDiameterPx: smudgeSize * paint.width,
+    });
+    flushPadDisplay();
+  };
+
+  const handlePadPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!padStrokeStateRef.current.active || !padBrushStateRef.current) return;
+    const paint = padPaintRef.current;
+    const prev = padStrokeStateRef.current.lastPt;
+    if (!paint || !prev || !padLiveSpec.renderSegment) return;
+    const pctx = paint.getContext('2d', { willReadFrequently: true });
+    if (!pctx) return;
+    const curr = toPadNormPoint(e);
+    padLiveSpec.renderSegment(padBrushStateRef.current, prev, curr, {
+      ctx: pctx,
+      sourceCanvas: paint,
+      width: paint.width,
+      height: paint.height,
+      color: '#000000',
+      rgb: { r: 0, g: 0, b: 0 },
+      opacity: highIntensity,
+      size: smudgeSize,
+      baseDiameterPx: smudgeSize * paint.width,
+    });
+    padStrokeStateRef.current.lastPt = curr;
+    flushPadDisplay();
+  };
+
+  const handlePadPointerUp = () => {
+    padStrokeStateRef.current.active = false;
+    padStrokeStateRef.current.lastPt = null;
+    padBrushStateRef.current = null;
+  };
+
+  const smudgeMatrixFixture = useMemo(
+    () => stressFixtures.find((f) => f.filename === 'stress-smudge-matrix-all-tools.png'),
+    [stressFixtures],
+  );
+
+  return (
+    <div className="gallery-view devlab-view" role="region" aria-label="Developer Lab">
+      <header className="gallery-header">
+        <div className="gallery-header-inner devlab-header-inner">
+          <div className="devlab-brand">
+            <FlaskConical size={20} />
+            <h1 className="gallery-title">Dev Lab</h1>
+            <span className="devlab-env-pill">LOCAL DEV ONLY</span>
+          </div>
+
+          <div className="gallery-tabs devlab-tabs" role="tablist" aria-label="Dev Lab sections">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={section === 'home'}
+              className={`gallery-tab ${section === 'home' ? 'active' : ''}`}
+              onClick={() => onChangeSection('home')}
+            >
+              <FlaskConical size={14} />
+              <span>Menu</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={section === 'vectorization'}
+              className={`gallery-tab ${section === 'vectorization' ? 'active' : ''}`}
+              onClick={() => onChangeSection('vectorization')}
+            >
+              <ImageIcon size={14} />
+              <span>Vectorization</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={section === 'smudge'}
+              className={`gallery-tab ${section === 'smudge' ? 'active' : ''}`}
+              onClick={() => onChangeSection('smudge')}
+            >
+              <Paintbrush size={14} />
+              <span>Smudge Matrix</span>
+            </button>
+          </div>
+
+          <div className="gallery-header-right">
+            <button type="button" className="gallery-done-btn" onClick={onClose}>
+              Done
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <div className="devlab-body">
+        {indexError && (
+          <div className="devlab-banner error">
+            <span>Could not load local testdata index ({indexError}).</span>
+            <button type="button" className="devlab-btn-secondary" onClick={() => void loadIndex()}>
+              Retry
+            </button>
+          </div>
+        )}
+
+        {/* ===================================================================
+            SECTION 1: HUB / SECRET MENU (/dev)
+           =================================================================== */}
+        {section === 'home' && (
+          <div className="devlab-hub">
+            <div className="devlab-hero-grid">
+              <button
+                type="button"
+                className="devlab-nav-card"
+                onClick={() => onChangeSection('vectorization')}
+              >
+                <div className="devlab-nav-card-icon vec">
+                  <ImageIcon size={22} />
+                </div>
+                <div className="devlab-nav-card-body">
+                  <div className="devlab-nav-card-top">
+                    <h2>Vectorization Lab</h2>
+                    <span className="devlab-count-pill">
+                      {indexLoading ? '...' : `${indexData?.vectorization.length ?? 0} images`}
+                    </span>
+                  </div>
+                  <p>
+                    Inspect every testdata photo, sketch, illustration, and 3D render side by side:
+                    original image to vectorized SVG, with swipe comparison and 1-click coloring.
+                  </p>
+                </div>
+                <ArrowRight size={18} className="devlab-nav-arrow" />
+              </button>
+
+              <button
+                type="button"
+                className="devlab-nav-card"
+                onClick={() => onChangeSection('smudge')}
+              >
+                <div className="devlab-nav-card-icon smudge">
+                  <Paintbrush size={22} />
+                </div>
+                <div className="devlab-nav-card-body">
+                  <div className="devlab-nav-card-top">
+                    <h2>Smudge Interactions Matrix</h2>
+                    <span className="devlab-count-pill">14 tools x 2 backdrops</span>
+                  </div>
+                  <p>
+                    Live-rendered Smudge matrix across all 14 drawing tools on Dark-on-Light paper
+                    and Light-on-Dark fills, plus an interactive scratchpad and Watercolor scrub
+                    check.
+                  </p>
+                </div>
+                <ArrowRight size={18} className="devlab-nav-arrow" />
+              </button>
+            </div>
+
+            {/* Bulk Action Card: Add All Test Coloring Pages */}
+            <section className="devlab-card">
+              <div className="devlab-card-head">
+                <div>
+                  <h2>Test Coloring Pages</h2>
+                  <p className="devlab-muted">
+                    Import prebuilt PNG artworks from <code>testdata/</code> straight into My Book.
+                  </p>
+                </div>
+                <div className="devlab-action-row">
+                  <button
+                    type="button"
+                    className="devlab-btn-primary"
+                    disabled={indexLoading || stressFixtures.length === 0 || importingKind !== null}
+                    onClick={() => void handleAddFixtures('stress')}
+                  >
+                    {importingKind === 'stress' ? (
+                      <Loader2 size={16} className="devlab-spin" />
+                    ) : (
+                      <Download size={16} />
+                    )}
+                    <span>
+                      {importingKind === 'stress'
+                        ? 'Adding Test Pages...'
+                        : `Add All Test Coloring Pages (${stressFixtures.length})`}
+                    </span>
+                  </button>
+
+                  {nonsensicalFixtures.length > 0 && (
+                    <button
+                      type="button"
+                      className="devlab-btn-secondary"
+                      disabled={indexLoading || importingKind !== null}
+                      onClick={() => void handleAddFixtures('nonsensical')}
+                    >
+                      {importingKind === 'nonsensical' ? (
+                        <Loader2 size={15} className="devlab-spin" />
+                      ) : (
+                        <Layers size={15} />
+                      )}
+                      <span>Add Malformed Fixtures ({nonsensicalFixtures.length})</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {importResult && (
+                <div className="devlab-banner success">
+                  <div className="devlab-banner-text">
+                    <CheckCircle2 size={17} />
+                    <span>
+                      Added <strong>{importResult.added}</strong> {importResult.label} to My Book
+                      {importResult.skipped > 0
+                        ? ` (${importResult.skipped} intentionally corrupt files skipped).`
+                        : '.'}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    className="devlab-btn-secondary"
+                    onClick={() => {
+                      onClose();
+                      onOpenMyBook();
+                    }}
+                  >
+                    <FolderHeart size={15} />
+                    <span>Open My Book</span>
+                  </button>
+                </div>
+              )}
+
+              <button
+                type="button"
+                className="devlab-collapse-toggle"
+                onClick={() => setShowFixtureList((prev) => !prev)}
+                aria-expanded={showFixtureList}
+              >
+                {showFixtureList ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
+                <span>
+                  Browse individual fixtures ({(indexData?.fixtures ?? []).length} PNG files in{' '}
+                  <code>testdata/</code>)
+                </span>
+              </button>
+
+              {showFixtureList && (
+                <div className="devlab-fixture-list">
+                  {(indexData?.fixtures ?? []).map((fixture) => (
+                    <div key={fixture.filename} className="devlab-fixture-row">
+                      <img
+                        src={fixture.url}
+                        alt={fixture.filename}
+                        className="devlab-fixture-thumb"
+                        loading="lazy"
+                      />
+                      <div className="devlab-fixture-meta">
+                        <span className="devlab-fixture-name">{fixture.filename}</span>
+                        <span className="devlab-fixture-sub">
+                          <span className={`devlab-kind-pill ${fixture.kind}`}>
+                            {fixture.kind}
+                          </span>
+                          <span>{formatKb(fixture.size)}</span>
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        className="devlab-btn-secondary"
+                        disabled={importingKind !== null}
+                        onClick={() => void handleOpenSingleFixture(fixture)}
+                      >
+                        Add & Open
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+
+            <p className="devlab-shortcut-note">
+              Shortcut: press <kbd>Shift</kbd> + <kbd>Alt</kbd> + <kbd>D</kbd> anywhere in local dev
+              or visit <code>/dev</code>, <code>/dev/vectorization</code>, or{' '}
+              <code>/dev/smudge</code>. Stripped completely from production builds.
+            </p>
+          </div>
+        )}
+
+        {/* ===================================================================
+            SECTION 2: VECTORIZATION LAB (/dev/vectorization)
+           =================================================================== */}
+        {section === 'vectorization' && (
+          <div className="devlab-vec">
+            <div className="devlab-toolbar">
+              <div className="devlab-filter-pills" role="group" aria-label="Filter by category">
+                <button
+                  type="button"
+                  className={`devlab-pill-btn ${vecCategory === 'all' ? 'active' : ''}`}
+                  onClick={() => setVecCategory('all')}
+                >
+                  All ({indexData?.vectorization.length ?? 0})
+                </button>
+                {vecCategories.map(([cat, count]) => (
+                  <button
+                    key={cat}
+                    type="button"
+                    className={`devlab-pill-btn ${vecCategory === cat ? 'active' : ''}`}
+                    onClick={() => setVecCategory(cat)}
+                  >
+                    {cat} ({count})
+                  </button>
+                ))}
+              </div>
+
+              <div className="devlab-toolbar-right">
+                <label className="devlab-search">
+                  <Search size={14} />
+                  <input
+                    type="search"
+                    value={vecSearch}
+                    onChange={(e) => setVecSearch(e.target.value)}
+                    placeholder="Filter cases..."
+                  />
+                </label>
+
+                <label className="devlab-checkbox">
+                  <input
+                    type="checkbox"
+                    checked={showLegacySvg}
+                    onChange={(e) => setShowLegacySvg(e.target.checked)}
+                  />
+                  <span>Show legacy baseline</span>
+                </label>
+              </div>
+            </div>
+
+            {indexLoading ? (
+              <div className="devlab-empty">
+                <Loader2 size={22} className="devlab-spin" />
+                <span>Loading vectorization manifest...</span>
+              </div>
+            ) : (
+              <div className="devlab-vec-grid">
+                {filteredVectorization.map((item) => {
+                  const origUrl = `/__dev/testdata/vectorization/${item.inputRel}`;
+                  const vecUrl = `/__dev/testdata/vectorization/${item.outputSvgRel}`;
+                  const legacyUrl = `/__dev/testdata/vectorization/${item.legacySvgRel}`;
+                  return (
+                    <article key={item.name} className="devlab-vec-card">
+                      <div className="devlab-vec-card-head">
+                        <div>
+                          <h3>{item.name}</h3>
+                          <p className="devlab-muted">{item.note}</p>
+                        </div>
+                        <div className="devlab-vec-badges">
+                          <span className="devlab-kind-pill">{item.category}</span>
+                          <span className="devlab-metric-pill">{item.route}</span>
+                          <span className="devlab-metric-pill">{item.totalMs} ms</span>
+                          <span className="devlab-metric-pill">{formatKb(item.svgBytes)}</span>
+                        </div>
+                      </div>
+
+                      <div className={`devlab-vec-pair ${showLegacySvg ? 'three-up' : ''}`}>
+                        <figure className="devlab-vec-pane">
+                          <figcaption>Original</figcaption>
+                          <div className="devlab-vec-frame">
+                            <img src={origUrl} alt={`${item.name} original`} loading="lazy" />
+                          </div>
+                        </figure>
+
+                        <div className="devlab-vec-arrow" aria-hidden="true">
+                          <ArrowRight size={18} />
+                        </div>
+
+                        <figure className="devlab-vec-pane">
+                          <figcaption>Vectorized SVG</figcaption>
+                          <div className="devlab-vec-frame paper">
+                            <img src={vecUrl} alt={`${item.name} vectorized`} loading="lazy" />
+                          </div>
+                        </figure>
+
+                        {showLegacySvg && (
+                          <figure className="devlab-vec-pane">
+                            <figcaption>Legacy ({formatKb(item.legacySvgBytes)})</figcaption>
+                            <div className="devlab-vec-frame paper">
+                              <img
+                                src={legacyUrl}
+                                alt={`${item.name} legacy vectorized`}
+                                loading="lazy"
+                              />
+                            </div>
+                          </figure>
+                        )}
+                      </div>
+
+                      <div className="devlab-vec-card-foot">
+                        <div className="devlab-swatches">
+                          {(item.suggestedColors ?? []).map((hex) => (
+                            <span
+                              key={hex}
+                              className="devlab-swatch"
+                              style={{ background: hex }}
+                              title={hex}
+                            />
+                          ))}
+                        </div>
+                        <div className="devlab-action-row">
+                          <button
+                            type="button"
+                            className="devlab-btn-secondary"
+                            onClick={() => {
+                              setCompareSplit(50);
+                              setCompareItem(item);
+                            }}
+                          >
+                            <SlidersHorizontal size={14} />
+                            <span>Swipe Compare</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="devlab-btn-primary compact"
+                            disabled={openingVecName !== null}
+                            onClick={() => void handleColorVectorized(item)}
+                          >
+                            {openingVecName === item.name ? (
+                              <Loader2 size={14} className="devlab-spin" />
+                            ) : (
+                              <Sparkles size={14} />
+                            )}
+                            <span>Color This</span>
+                          </button>
+                        </div>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ===================================================================
+            SECTION 3: SMUDGE INTERACTIONS MATRIX (/dev/smudge)
+           =================================================================== */}
+        {section === 'smudge' && (
+          <div className="devlab-smudge">
+            {/* Live controls bar */}
+            <section className="devlab-card devlab-smudge-controls">
+              <div className="devlab-control-group">
+                <label>
+                  <span>Smudge Size: {Math.round(smudgeSize * 100)}%</span>
+                  <input
+                    type="range"
+                    min={0.03}
+                    max={0.14}
+                    step={0.005}
+                    value={smudgeSize}
+                    onChange={(e) => setSmudgeSize(Number(e.target.value))}
+                  />
+                </label>
+                <label>
+                  <span>Medium Cross: {Math.round(medIntensity * 100)}%</span>
+                  <input
+                    type="range"
+                    min={0.2}
+                    max={0.9}
+                    step={0.05}
+                    value={medIntensity}
+                    onChange={(e) => setMedIntensity(Number(e.target.value))}
+                  />
+                </label>
+                <label>
+                  <span>High Cross: {Math.round(highIntensity * 100)}%</span>
+                  <input
+                    type="range"
+                    min={0.4}
+                    max={1}
+                    step={0.05}
+                    value={highIntensity}
+                    onChange={(e) => setHighIntensity(Number(e.target.value))}
+                  />
+                </label>
+                <label className="devlab-color-input">
+                  <span>Dark ink</span>
+                  <input
+                    type="color"
+                    value={darkInkColor}
+                    onChange={(e) => setDarkInkColor(e.target.value)}
+                  />
+                </label>
+                <label className="devlab-color-input">
+                  <span>Light ink</span>
+                  <input
+                    type="color"
+                    value={lightInkColor}
+                    onChange={(e) => setLightInkColor(e.target.value)}
+                  />
+                </label>
+              </div>
+
+              <div className="devlab-action-row">
+                {matrixRenderMs !== null && (
+                  <span className="devlab-metric-pill">
+                    Rendered live in {matrixRenderMs.toFixed(0)} ms
+                  </span>
+                )}
+                <button
+                  type="button"
+                  className="devlab-btn-secondary"
+                  onClick={() => setMatrixNonce((n) => n + 1)}
+                >
+                  <RefreshCw size={14} />
+                  <span>Re-render</span>
+                </button>
+                {smudgeMatrixFixture && (
+                  <button
+                    type="button"
+                    className="devlab-btn-primary compact"
+                    disabled={importingKind !== null}
+                    onClick={() => void handleOpenSingleFixture(smudgeMatrixFixture)}
+                  >
+                    <Paintbrush size={14} />
+                    <span>Open Matrix in Canvas</span>
+                  </button>
+                )}
+              </div>
+            </section>
+
+            {/* Interactive Scratchpad + Watercolor Scrub Regression Check */}
+            <div className="devlab-smudge-top-grid">
+              <section className="devlab-card">
+                <div className="devlab-card-head compact">
+                  <div>
+                    <h3>Interactive Smudge Scratchpad</h3>
+                    <p className="devlab-muted">
+                      Drag directly across the canvas to test Smudge live at{' '}
+                      {Math.round(highIntensity * 100)}% intensity.
+                    </p>
+                  </div>
+                  <div className="devlab-action-row">
+                    <select
+                      className="devlab-select"
+                      value={padTool}
+                      onChange={(e) => setPadTool(Number(e.target.value) as StrokeTool)}
+                      aria-label="Scratchpad tool"
+                    >
+                      {SMUDGE_MATRIX_TOOLS.map((item) => (
+                        <option key={item.tool} value={item.tool}>
+                          {item.name}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      className="devlab-btn-secondary"
+                      onClick={() => setPadBackdrop((b) => (b === 'light' ? 'dark' : 'light'))}
+                    >
+                      {padBackdrop === 'light' ? 'Dark on Light' : 'Light on Dark'}
+                    </button>
+                    <button
+                      type="button"
+                      className="devlab-btn-secondary"
+                      onClick={() => setPadResetNonce((n) => n + 1)}
+                    >
+                      Reset
+                    </button>
+                  </div>
+                </div>
+                <canvas
+                  ref={padCanvasRef}
+                  width={520}
+                  height={120}
+                  className="devlab-scratchpad-canvas"
+                  onPointerDown={handlePadPointerDown}
+                  onPointerMove={handlePadPointerMove}
+                  onPointerUp={handlePadPointerUp}
+                  onPointerCancel={handlePadPointerUp}
+                />
+              </section>
+
+              <section className="devlab-card">
+                <div className="devlab-card-head compact">
+                  <div>
+                    <h3>Watercolor 4x Back-and-Forth Scrub Check</h3>
+                    <p className="devlab-muted">
+                      Left half untouched black watercolor; right half scrubbed 4x with Smudge.
+                    </p>
+                  </div>
+                  {wcAlphaReport && (
+                    <span className="devlab-metric-pill">
+                      Max alpha: {wcAlphaReport.before} -&gt; {wcAlphaReport.after} / 255
+                    </span>
+                  )}
+                </div>
+                <canvas
+                  ref={wcScrubCanvasRef}
+                  width={520}
+                  height={120}
+                  className="devlab-wc-scrub-canvas"
+                />
+              </section>
+            </div>
+
+            {/* Full 14-tool x 2-backdrop live matrix */}
+            <section className="devlab-card devlab-matrix-card">
+              <div className="devlab-matrix-header">
+                <div className="devlab-matrix-col-tool">Tool</div>
+                <div className="devlab-matrix-col">
+                  <strong>Dark on Light Paper</strong>
+                  <div className="devlab-matrix-sublabels">
+                    <span>{Math.round(medIntensity * 100)}% cross</span>
+                    <span>{Math.round(highIntensity * 100)}% cross</span>
+                    <span>80% pull-out</span>
+                  </div>
+                </div>
+                <div className="devlab-matrix-col">
+                  <strong>Light on Dark Fill (#18181B)</strong>
+                  <div className="devlab-matrix-sublabels">
+                    <span>{Math.round(medIntensity * 100)}% cross</span>
+                    <span>{Math.round(highIntensity * 100)}% cross</span>
+                    <span>80% pull-out</span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="devlab-matrix-rows">
+                {SMUDGE_MATRIX_TOOLS.map((cfg, idx) => (
+                  <div key={cfg.tool} className="devlab-matrix-row">
+                    <div className="devlab-matrix-col-tool">
+                      <strong>{cfg.name}</strong>
+                      <span className="devlab-muted">op {Math.round(cfg.opacity * 100)}%</span>
+                    </div>
+                    <div className="devlab-matrix-col">
+                      <canvas
+                        ref={(el) => {
+                          lightCanvasRefs.current[idx] = el;
+                        }}
+                        width={CELL_W}
+                        height={CELL_H}
+                        className="devlab-matrix-canvas light"
+                      />
+                    </div>
+                    <div className="devlab-matrix-col">
+                      <canvas
+                        ref={(el) => {
+                          darkCanvasRefs.current[idx] = el;
+                        }}
+                        width={CELL_W}
+                        height={CELL_H}
+                        className="devlab-matrix-canvas dark"
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+          </div>
+        )}
+      </div>
+
+      {/* Swipe Compare Lightbox Modal for Vectorization */}
+      {compareItem && (
+        <div
+          className="devlab-lightbox-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Swipe compare ${compareItem.name}`}
+          onClick={() => setCompareItem(null)}
+        >
+          <div className="devlab-lightbox" onClick={(e) => e.stopPropagation()}>
+            <div className="devlab-lightbox-head">
+              <div>
+                <strong>{compareItem.name}</strong>
+                <span className="devlab-muted">
+                  {' '}
+                  ({compareItem.route}, {compareItem.totalMs} ms, {formatKb(compareItem.svgBytes)})
+                </span>
+              </div>
+              <button
+                type="button"
+                className="devlab-icon-close"
+                aria-label="Close compare modal"
+                onClick={() => setCompareItem(null)}
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="devlab-swipe-stage">
+              <img
+                src={`/__dev/testdata/vectorization/${compareItem.outputSvgRel}`}
+                alt={`${compareItem.name} vectorized`}
+                className="devlab-swipe-img vec"
+              />
+              <div
+                className="devlab-swipe-overlay"
+                style={{ clipPath: `inset(0 ${100 - compareSplit}% 0 0)` }}
+              >
+                <img
+                  src={`/__dev/testdata/vectorization/${compareItem.inputRel}`}
+                  alt={`${compareItem.name} original`}
+                  className="devlab-swipe-img orig"
+                />
+              </div>
+              <div className="devlab-swipe-divider" style={{ left: `${compareSplit}%` }} />
+            </div>
+
+            <div className="devlab-swipe-controls">
+              <span>Original</span>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                value={compareSplit}
+                onChange={(e) => setCompareSplit(Number(e.target.value))}
+                aria-label="Compare split position"
+              />
+              <span>Vectorized</span>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+export default DevLabView;

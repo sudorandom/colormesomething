@@ -22,6 +22,10 @@ import {
   type WorkerOp,
 } from './artworkRenderWorkerProtocol';
 import { MIN_SOURCE_OVER_FILL_OPACITY } from './floodFill';
+import {
+  isDirectBlendStrokeTool,
+  renderPackedCustomBrushStroke,
+} from './brushes/runtimeRegistry';
 import { renderPackedStrokeToScratch } from './strokeRenderer';
 
 const SLICE_BUDGET_MS = 16;
@@ -178,11 +182,92 @@ function applyWorkerOperation(
 
   if (op.kind === 'stroke') {
     if (op.pointCount === 0) return true;
+    if (isDirectBlendStrokeTool(op.tool)) {
+      if (op.clipToRegion && boundaryMask) {
+        const startBase = op.pointOffset * WORKER_POINT_STRIDE;
+        const startX = pointsBuffer[startBase];
+        const startY = pointsBuffer[startBase + 1];
+        const region = computeRegionClipMask(
+          boundaryMask,
+          width,
+          height,
+          startX * width,
+          startY * height,
+        );
+        if (region) {
+          const maskCanvas = createRegionMaskCanvas(region);
+          if (maskCanvas) {
+            try {
+              const { minX, minY, boxWidth, boxHeight } = region;
+              sCtx.drawImage(
+                pCtx.canvas,
+                minX,
+                minY,
+                boxWidth,
+                boxHeight,
+                minX,
+                minY,
+                boxWidth,
+                boxHeight,
+              );
+              renderPackedCustomBrushStroke(
+                sCtx,
+                sCanvas,
+                {
+                  tool: op.tool,
+                  color: op.color,
+                  opacity: op.opacity,
+                  size: op.size,
+                  seed: op.seed,
+                },
+                pointsBuffer,
+                op.pointOffset,
+                op.pointCount,
+                WORKER_POINT_STRIDE,
+                width,
+                height,
+              );
+              maskCanvasToRegion(sCtx, maskCanvas, region, width, height);
+              pCtx.save();
+              pCtx.globalCompositeOperation = 'destination-out';
+              pCtx.drawImage(maskCanvas, minX, minY);
+              pCtx.globalCompositeOperation = 'source-over';
+              pCtx.drawImage(sCanvas, minX, minY, boxWidth, boxHeight, minX, minY, boxWidth, boxHeight);
+              pCtx.restore();
+              sCtx.clearRect(minX, minY, boxWidth, boxHeight);
+            } finally {
+              releaseMaskCanvas(maskCanvas);
+            }
+            return true;
+          }
+        }
+      }
+      renderPackedCustomBrushStroke(
+        pCtx,
+        pCtx.canvas,
+        {
+          tool: op.tool,
+          color: op.color,
+          opacity: op.opacity,
+          size: op.size,
+          seed: op.seed,
+        },
+        pointsBuffer,
+        op.pointOffset,
+        op.pointCount,
+        WORKER_POINT_STRIDE,
+        width,
+        height,
+      );
+      return true;
+    }
+
     let bounds = renderPackedStrokeToScratch(
       sCtx,
       {
         tool: op.tool,
         color: op.color,
+        opacity: op.opacity,
         size: op.size,
         seed: op.seed,
       },

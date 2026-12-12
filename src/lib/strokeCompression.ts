@@ -11,6 +11,7 @@ import {
   type SavedArtwork,
   type StrokePoint,
 } from '../gen/coloring/v1/artwork_pb';
+import { getBrushRuntimeSpec } from './brushes/runtimeRegistry';
 import type { StrokePointLike } from './strokeRenderer';
 
 /** Fixed-point scale for normalized coordinates [0, 1] (~0.07px at 1200px canvas). */
@@ -35,20 +36,32 @@ function clamp(v: number, min: number, max: number): number {
 }
 
 function toolUsesTilt(tool: StrokeTool): boolean {
-  return (
-    tool === StrokeTool.CRAYON ||
-    tool === StrokeTool.PENCIL ||
-    tool === StrokeTool.PEN ||
-    tool === StrokeTool.UNSPECIFIED
-  );
+  return tool === StrokeTool.UNSPECIFIED || getBrushRuntimeSpec(tool).usesTilt;
 }
 
 function toolUsesTiming(tool: StrokeTool): boolean {
-  return tool === StrokeTool.PEN || tool === StrokeTool.UNSPECIFIED;
+  return tool === StrokeTool.UNSPECIFIED || getBrushRuntimeSpec(tool).usesTiming;
 }
 
 function toolUsesTwist(tool: StrokeTool): boolean {
-  return tool === StrokeTool.PEN || tool === StrokeTool.UNSPECIFIED;
+  return tool === StrokeTool.UNSPECIFIED || getBrushRuntimeSpec(tool).usesTwist;
+}
+
+function toolUsesAzimuth(tool: StrokeTool): boolean {
+  return tool === StrokeTool.UNSPECIFIED || getBrushRuntimeSpec(tool).usesAzimuth;
+}
+
+function radiansToEncodedDegrees(rad: number | undefined): number {
+  if (rad === undefined || !Number.isFinite(rad) || Math.abs(rad) < 1e-6) return 0;
+  // Store [1..360] so 0 uniquely represents "unset/none" while 360 represents 0 deg
+  const deg = normalizeDegrees((rad * 180) / Math.PI);
+  return deg === 0 ? 360 : deg;
+}
+
+function encodedDegreesToRadians(encoded: number): number {
+  if (!Number.isFinite(encoded) || encoded <= 0) return 0;
+  const deg = encoded === 360 ? 0 : encoded % 360;
+  return (deg * Math.PI) / 180;
 }
 
 function normalizeDegrees(deg: number): number {
@@ -73,8 +86,8 @@ export function simplifyStrokePoints(
   options?: SimplifyStrokeOptions,
 ): StrokePointLike[] {
   const n = points.length;
-  // Preserve raw Crayon point cadence so per-segment wax overlap matches live drawing identically
-  if (n <= 2 || tool === StrokeTool.CRAYON) {
+  // Preserve raw point cadence for textured/blending brushes so overlap matches live drawing identically
+  if (n <= 2 || getBrushRuntimeSpec(tool).preserveRawCadence) {
     return points.map((pt) => ({ ...pt }));
   }
 
@@ -342,6 +355,28 @@ export function packStrokePoints(
     }
   }
 
+  // Stylus tilt azimuth (only stored for directional tilt brushes when non-zero)
+  const dazimuth: number[] = [];
+  let defaultAzimuth = 0;
+  if (toolUsesAzimuth(tool)) {
+    const qAz = new Array<number>(count);
+    let azConstant = true;
+    for (let i = 0; i < count; i++) {
+      const qa = radiansToEncodedDegrees(points[i].azimuth);
+      qAz[i] = qa;
+      if (i > 0 && qa !== qAz[0]) {
+        azConstant = false;
+      }
+    }
+    defaultAzimuth = qAz[0];
+    if (!azConstant) {
+      dazimuth.push(qAz[0]);
+      for (let i = 1; i < count; i++) {
+        dazimuth.push(qAz[i] - qAz[i - 1]);
+      }
+    }
+  }
+
   return create(PackedStrokePointsSchema, {
     coordScale,
     attrScale,
@@ -355,6 +390,8 @@ export function packStrokePoints(
     defaultPressure,
     defaultTilt,
     defaultTwist,
+    dazimuth,
+    defaultAzimuth,
   });
 }
 
@@ -383,6 +420,7 @@ export function unpackStrokePoints(packed: PackedStrokePoints): StrokePoint[] {
   const hasDtilt = packed.dtilt.length >= count;
   const hasDt = packed.dtMs.length >= count;
   const hasDtwist = packed.dtwist.length >= count;
+  const hasDazimuth = packed.dazimuth.length >= count;
 
   const points: StrokePoint[] = new Array(count);
 
@@ -393,6 +431,7 @@ export function unpackStrokePoints(packed: PackedStrokePoints): StrokePoint[] {
   let qp = packed.defaultPressure;
   let qt = packed.defaultTilt;
   let qtw = packed.defaultTwist;
+  let qaz = packed.defaultAzimuth;
 
   for (let i = 0; i < count; i++) {
     if (i === 0) {
@@ -403,6 +442,7 @@ export function unpackStrokePoints(packed: PackedStrokePoints): StrokePoint[] {
       if (hasDp) qp = packed.dp[0];
       if (hasDtilt) qt = packed.dtilt[0];
       if (hasDtwist) qtw = normalizeDegrees(packed.dtwist[0]);
+      if (hasDazimuth) qaz = packed.dazimuth[0];
     } else {
       dx += packed.ddx[i];
       dy += packed.ddy[i];
@@ -411,6 +451,7 @@ export function unpackStrokePoints(packed: PackedStrokePoints): StrokePoint[] {
       if (hasDp) qp += packed.dp[i];
       if (hasDtilt) qt += packed.dtilt[i];
       if (hasDtwist) qtw = normalizeDegrees(qtw + packed.dtwist[i]);
+      if (hasDazimuth) qaz += packed.dazimuth[i];
     }
 
     points[i] = create(StrokePointSchema, {
@@ -420,6 +461,7 @@ export function unpackStrokePoints(packed: PackedStrokePoints): StrokePoint[] {
       tilt: clamp(qt * invAttr, 0, 1),
       dtMs: hasDt ? packed.dtMs[i] : 0,
       twist: qtw,
+      azimuth: encodedDegreesToRadians(qaz),
     });
   }
 

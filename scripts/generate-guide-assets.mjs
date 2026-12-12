@@ -441,28 +441,65 @@ try {
   await cdp.click(paper.x + paper.w * 0.60, paper.y + paper.h * 0.70);
   await sleep(160);
 
-  // Draw a couple marker/crayon star accents so Replay has lively strokes too
-  await clickSelector('.pk-tool-marker');
+  // Helper: open the new Brush Picker popover and select a category tab (0=Recent, 1=Sketch, 2=Ink, 3=Paint, 4=Fun, 5=All)
+  const openBrushPickerTab = async (tabIndex = 4) => {
+    await cdp.eval(`(() => {
+      const btn = document.querySelector('.pk-tool-brush');
+      if (btn && !btn.classList.contains('selected')) btn.click();
+    })()`);
+    await sleep(120);
+    await cdp.eval(`(() => {
+      if (!document.querySelector('.brush-picker-popover')) {
+        document.querySelector('.pk-tool-brush')?.click();
+      }
+    })()`);
+    await sleep(220);
+    await cdp.eval(`(() => {
+      const tabs = Array.from(document.querySelectorAll('.brush-picker-rail-btn'));
+      tabs[${tabIndex}]?.click();
+    })()`);
+    await sleep(220);
+  };
+
+  const selectBrush = async (tabIndex, cardIndex) => {
+    await openBrushPickerTab(tabIndex);
+    await cdp.eval(`(() => {
+      const cards = Array.from(document.querySelectorAll('.brush-picker-card'));
+      cards[${cardIndex}]?.click();
+    })()`);
+    await sleep(180);
+  };
+
+  const setEdgeSlider = async (kind, fracFromBottom) => {
+    const rect = await getRect(`.edge-slider-${kind}`);
+    if (rect) {
+      await cdp.click(rect.cx, rect.y + rect.h * (1 - fracFromBottom));
+      await sleep(120);
+    }
+  };
+
+  // Draw expressive Neon & Glitter accents so Replay and Brush Picker screenshots pop
+  await selectBrush(4, 1); // Fun -> Neon
+  await setEdgeSlider('size', 0.36);
   await pickSwatch(5, 4); // bright teal
   await drawStroke([
-    [paper.x + paper.w * 0.19, paper.y + paper.h * 0.25],
-    [paper.x + paper.w * 0.24, paper.y + paper.h * 0.21],
+    [paper.x + paper.w * 0.17, paper.y + paper.h * 0.25],
+    [paper.x + paper.w * 0.23, paper.y + paper.h * 0.19],
     [paper.x + paper.w * 0.29, paper.y + paper.h * 0.26],
   ]);
-  await clickSelector('.pk-tool-crayon');
+  await selectBrush(4, 0); // Fun -> Glitter
+  await setEdgeSlider('size', 0.42);
   await pickSwatch(9, 4); // vivid magenta
   await drawStroke([
-    [paper.x + paper.w * 0.72, paper.y + paper.h * 0.22],
-    [paper.x + paper.w * 0.77, paper.y + paper.h * 0.27],
-    [paper.x + paper.w * 0.82, paper.y + paper.h * 0.22],
+    [paper.x + paper.w * 0.71, paper.y + paper.h * 0.22],
+    [paper.x + paper.w * 0.77, paper.y + paper.h * 0.28],
+    [paper.x + paper.w * 0.83, paper.y + paper.h * 0.22],
   ]);
   await sleep(200);
 
-  // --- 1a. Static Screenshot: Tool Options popover ---
-  await clickSelector('.pk-tool-marker');
-  await sleep(140);
-  await clickSelector('.pk-tool-marker'); // tap selected tool again to open size/opacity popover
-  await sleep(260);
+  // --- 1a. Static Screenshot: Brush Picker Popover & Vertical Edge Sliders ---
+  await openBrushPickerTab(4); // Fun tab showing Glitter, Neon, Rainbow, Splatter live previews
+  await sleep(280);
   const toolsPng = path.join(TMP_DIR, 'tools-popover.png');
   await cdp.screenshotPng(toolsPng);
   saveStaticWebp(toolsPng, 'tools-popover.webp');
@@ -470,14 +507,20 @@ try {
   await cdp.click(40, 120);
   await sleep(180);
 
-  // --- 1b. Animated WebP: Switching tools & moving dock to edges ---
+  // --- 1b. Animated WebP: Switching tools/brushes & moving compact dock to edges ---
   console.log('2) Capturing dock-move.webp...');
   const dockFrames = [];
   dockFrames.push(await grabFrame(650));
-  for (const sel of ['.pk-tool-pencil', '.pk-tool-pen', '.pk-tool-marker', '.pk-tool-crayon']) {
-    await clickSelector(sel);
-    dockFrames.push(await grabFrame(340, sel === '.pk-tool-crayon'));
-  }
+  await clickSelector('.pk-tool-fill');
+  dockFrames.push(await grabFrame(340));
+  await selectBrush(3, 1); // Paint -> Watercolor
+  dockFrames.push(await grabFrame(380, true));
+  await selectBrush(4, 1); // Fun -> Neon
+  dockFrames.push(await grabFrame(340));
+  await clickSelector('.pk-tool-eraser');
+  dockFrames.push(await grabFrame(340));
+  await clickSelector('.pk-tool-brush');
+  dockFrames.push(await grabFrame(320));
 
   const dragDockSmooth = async (targetX, targetY, steps = 7) => {
     const handle = await getRect('.pk-drag-handle');
@@ -588,7 +631,8 @@ try {
   // Close popover & draw a smooth, multi-point marker stroke across the face to show Inside clipping live
   await clickSelector('button[aria-label="Close sheet mode options"]');
   await sleep(160);
-  await clickSelector('.pk-tool-marker');
+  await selectBrush(3, 0); // Paint -> Marker
+  await setEdgeSlider('size', 0.34);
   await pickSwatch(2, 4); // sunny yellow so clipping against the orange bear face is crystal clear
   modeFrames.push(await grabFrame(320));
   const insidePts = [];
@@ -683,7 +727,8 @@ try {
   // --- 1f. Animated WebP: Touch Gestures (2-finger Undo, 3-finger Redo, Pinch/Rotate) ---
   console.log('6) Capturing gestures-undo.webp...');
   const gestureFrames = [];
-  await clickSelector('.pk-tool-pen');
+  await selectBrush(2, 1); // Ink -> Brush Pen
+  await setEdgeSlider('size', 0.32);
   await pickSwatch(8, 4); // vivid purple-pink
   gestureFrames.push(await grabFrame(420));
   const gestureStrokePts = [];
@@ -772,17 +817,8 @@ try {
   await openUrl('/sheet/blank-page');
   const blankPaper = await getPaperRect();
   if (!blankPaper) throw new Error('Blank paper not found');
-  await clickSelector('.pk-tool-pen');
-  // Increase Pen brush size so the snapped shapes look crisp and bold at guide scale
-  await clickSelector('.pk-tool-pen');
-  await sleep(220);
-  const sizeSlider = await getRect('.tool-options-popover [aria-label="Stroke size"]');
-  if (sizeSlider) {
-    await cdp.click(sizeSlider.x + sizeSlider.w * 0.44, sizeSlider.cy);
-    await sleep(160);
-  }
-  await cdp.click(40, 120); // close Tool Options popover
-  await sleep(160);
+  await selectBrush(2, 2); // Ink -> Monoline (crisp uniform line for snapped shapes)
+  await setEdgeSlider('size', 0.36);
   await pickSwatch(6, 4); // vivid cobalt blue
 
   const qsFrames = [];

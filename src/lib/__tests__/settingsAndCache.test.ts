@@ -162,6 +162,14 @@ describe('Settings view, /settings route, and render cache management', () => {
     expect(parseAppRoute('/settings')).toEqual({ view: 'settings' });
     expect(parseAppRoute('/settings/')).toEqual({ view: 'settings' });
     expect(formatAppRouteUrl({ view: 'settings' })).toBe('/settings');
+
+    // Dev Lab routes parse in local dev/test mode and format cleanly
+    expect(parseAppRoute('/dev')).toEqual({ view: 'dev', section: 'home' });
+    expect(parseAppRoute('/dev/vectorization')).toEqual({ view: 'dev', section: 'vectorization' });
+    expect(parseAppRoute('/dev/smudge')).toEqual({ view: 'dev', section: 'smudge' });
+    expect(formatAppRouteUrl({ view: 'dev', section: 'home' })).toBe('/dev');
+    expect(formatAppRouteUrl({ view: 'dev', section: 'vectorization' })).toBe('/dev/vectorization');
+    expect(formatAppRouteUrl({ view: 'dev', section: 'smudge' })).toBe('/dev/smudge');
   });
 
   it('inspects and clears both paintSnapshots and lineArtCache accurately', async () => {

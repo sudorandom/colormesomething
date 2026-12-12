@@ -4,6 +4,7 @@ import {
   type StrokeOperation,
 } from '../gen/coloring/v1/artwork_pb';
 import { ArtworkEngine } from './artworkEngine';
+import { getBrushRuntimeSpec } from './brushes/runtimeRegistry';
 import { normalizeHex } from './color';
 import { computeDynamicFloodFill, computeFloodFillRegion } from './floodFill';
 import type { PreparedLineArt } from './lineArt';
@@ -50,7 +51,11 @@ function strokeRadiusPx(
   if (tool === StrokeTool.ERASER) {
     return Math.max(3, (baseDiameterPx * (0.7 + p * 0.45)) / 2);
   }
-  return Math.max(2, (baseDiameterPx * (0.72 + p * 0.3)) / 2);
+  if (tool === StrokeTool.MARKER || tool === StrokeTool.UNSPECIFIED) {
+    return Math.max(2, (baseDiameterPx * (0.72 + p * 0.3)) / 2);
+  }
+  const spec = getBrushRuntimeSpec(tool);
+  return Math.max(1.2, spec.getPreviewDiameterPx(baseDiameterPx / 1000, 1000, p, t) / 2);
 }
 
 /**
@@ -65,6 +70,7 @@ export function buildStrokeSvgElement(
 ): string | null {
   const rawPts = stroke.points;
   if (!rawPts || rawPts.length === 0) return null;
+  if (stroke.tool === StrokeTool.SMUDGE) return null;
 
   const isEraser = stroke.tool === StrokeTool.ERASER;
   const color = isEraser ? '#FFFFFF' : normalizeHex(stroke.color || '#1C1C1E');

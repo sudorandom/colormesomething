@@ -59,18 +59,100 @@
     "toolSelectedTitle": "{tool} (toucher encore pour taille et opacité)",
     "colorsAria": "Couleurs (actuelle {color})",
     "colorsTitle": "Couleurs ({color})",
+    "darkerShadeAria": "Teinte plus foncée ({color})",
+    "darkerShadeTitle": "Teinte plus foncée ({color})",
+    "lighterShadeAria": "Teinte plus claire ({color})",
+    "lighterShadeTitle": "Teinte plus claire ({color})",
     "minimizePalette": "Réduire la barre d'outils",
     "optionsAria": "Options de {tool}",
     "closeOptions": "Fermer les options d'outil",
     "size": "Taille",
     "strokeSizeAria": "Épaisseur du trait",
     "opacity": "Opacité",
+    "intensity": "Intensité",
     "colorOpacityAria": "Opacité de la couleur",
     "presetExtraFine": "Très fin",
     "presetFine": "Fin",
     "presetMedium": "Moyen",
     "presetBold": "Épais",
-    "presetJumbo": "Géant"
+    "presetJumbo": "Géant",
+    "edgeSlidersAria": "Curseurs de taille et d'opacité du pinceau"
+  },
+  "brushes": {
+    "pickerTitle": "Pinceaux",
+    "categoryAria": "Catégories de pinceaux",
+    "categoryAll": "Tous",
+    "categorySketch": "Croquis",
+    "categoryInk": "Encre",
+    "categoryPaint": "Peinture",
+    "categoryFun": "Effets",
+    "recent": "Récents",
+    "activeBrushAria": "{brush} (touche encore pour changer de pinceau)",
+    "activeBrushTitle": "{brush} (touche encore pour changer de pinceau)",
+    "pencil": {
+      "name": "Crayon",
+      "desc": "Graphite granuleux avec ombrage à l'inclinaison"
+    },
+    "charcoal": {
+      "name": "Fusain",
+      "desc": "Bâton poudreux avec large ombrage incliné"
+    },
+    "crayon": {
+      "name": "Pastel cire",
+      "desc": "Cire texturée au grain de papier chaleureux"
+    },
+    "oilPastel": {
+      "name": "Pastel gras",
+      "desc": "Pastel crémeux qui se fond avec les couleurs dessous"
+    },
+    "pen": {
+      "name": "Plume",
+      "desc": "Plume calligraphique sensible à la vitesse"
+    },
+    "brushPen": {
+      "name": "Feutre pinceau",
+      "desc": "Pointe souple pour pleins et déliés"
+    },
+    "monoline": {
+      "name": "Feutre fin",
+      "desc": "Trait net et régulier pour les contours"
+    },
+    "marker": {
+      "name": "Feutre",
+      "desc": "Pointe translucide façon marqueur à alcool"
+    },
+    "watercolor": {
+      "name": "Aquarelle",
+      "desc": "Lavis humide doux aux bords plus soutenus"
+    },
+    "airbrush": {
+      "name": "Aérographe",
+      "desc": "Brume soyeuse pour dégradés et ombres douces"
+    },
+    "smudge": {
+      "name": "Estompe",
+      "desc": "Fond et adoucit les couleurs déjà posées"
+    },
+    "glitter": {
+      "name": "Paillettes",
+      "desc": "Traînée scintillante d'étoiles dans ta couleur"
+    },
+    "neon": {
+      "name": "Néon",
+      "desc": "Cœur lumineux entouré d'un halo coloré"
+    },
+    "rainbow": {
+      "name": "Arc-en-ciel",
+      "desc": "Ruban lisse qui fait défiler les teintes"
+    },
+    "splatter": {
+      "name": "Éclaboussures",
+      "desc": "Gouttelettes organiques et fines mouchetures"
+    },
+    "eraser": {
+      "name": "Gomme",
+      "desc": "Efface proprement la peinture jusqu'au papier"
+    }
   },
   "colorPicker": {
     "title": "Couleurs",
@@ -91,7 +173,10 @@
     "harmoniesAria": "Suggestions de couleurs harmonieuses",
     "hue": "Teinte",
     "saturation": "Saturation",
-    "brightness": "Luminosité"
+    "brightness": "Luminosité",
+    "restorePreviousAria": "Rétablir la couleur précédente {hex}",
+    "restorePreviousTitle": "Couleur précédente ({hex}), toucher pour rétablir",
+    "shadeRampAria": "Nuances et teintes de la couleur active"
   },
   "sheetMode": {
     "dialogAria": "Mode de feuille et guide de décalque",
@@ -110,6 +195,7 @@
     "descUnder": "Colorie librement derrière les contours noirs",
     "descInside": "Garde le pinceau à l'intérieur de la zone de départ",
     "descOver": "Peint directement par-dessus les contours noirs",
+    "overLinesNotice": "Les traits en mode Dessus restent au premier plan. Passez en Dessus ou utilisez la Gomme pour les modifier.",
     "blueGuide": "Guide bleu",
     "strength": "Intensité",
     "guideOpacityAria": "Opacité du guide de décalque",
@@ -401,6 +487,7 @@
     "redo": "Rétablir",
     "traceMode": "Mode Décalquer",
     "colorMode": "Mode Colorier",
+    "overLinesStayInFront": "Les traits en mode Dessus restent au premier plan. Passez en Dessus ou utilisez la Gomme pour les modifier.",
     "pencilOnlyOn": "Stylet uniquement : Activé",
     "pencilOnlyOff": "Stylet uniquement : Désactivé",
     "soundsOn": "Sons : Activés",
@@ -807,6 +894,10 @@
     "themeDark": "Sombre",
     "soundsDesc": "Sons discrets de papier, pinceau et pot de peinture",
     "pencilOnlyDesc": "Dessiner au stylet uniquement pendant que les doigts déplacent la page",
+    "sliderSide": "Curseurs du pinceau",
+    "sliderSideDesc": "Place les curseurs de taille et d'opacité sur le bord gauche ou droit",
+    "sliderLeft": "Gauche",
+    "sliderRight": "Droite",
     "libraryHeading": "Votre bibliothèque et sauvegarde",
     "myBookPages": "Pages dans Mon cahier",
     "myBookPagesDesc": "Dessins enregistrés avec historique complet et relecture",
