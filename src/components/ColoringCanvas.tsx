@@ -80,8 +80,11 @@ import {
 import { reportAppError } from '../lib/errorReporter';
 import { exportArtworkToSvg } from '../lib/svgExport';
 import {
+  canStartHoldEyedropper,
   computePenTiltAndAzimuth,
+  HOLD_EYEDROPPER_MS,
   isPalmLikeTouch,
+  isWithinHoldEyedropperTolerance,
   mapPenPressure,
   PEN_LOCKOUT_MS,
   penInteraction,
@@ -206,8 +209,6 @@ interface GesturePoint {
 }
 
 const MAX_SCALE = 6.0;
-const TOUCH_EYEDROPPER_HOLD_MS = 420;
-const TOUCH_EYEDROPPER_MOVE_TOL_PX = 9;
 
 export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCanvasProps>(
   (
@@ -491,13 +492,17 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       kind: QuickShapeKind;
       constrained: boolean;
     } | null>(null);
-    const touchEyedropperTimerRef = useRef<number | null>(null);
-    const touchEyedropperPendingRef = useRef<{
+    const holdEyedropperTimerRef = useRef<number | null>(null);
+    const holdEyedropperPendingRef = useRef<{
       pointerId: number;
+      pointerType: string;
       startX: number;
       startY: number;
+      currentX: number;
+      currentY: number;
     } | null>(null);
-    const touchHoldEyedropperRef = useRef(false);
+    const holdEyedropperRef = useRef(false);
+    const [holdEyedropperActive, setHoldEyedropperActive] = useState(false);
     const touchPointersRef = useRef<Map<number, GesturePoint>>(new Map());
     const lastTouchTimeRef = useRef(0);
     const maxTouchCountRef = useRef(0);
@@ -531,6 +536,26 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
     } | null>(null);
     const eyedropperPointerRef = useRef<number | null>(null);
     const penSeenRef = useRef(false);
+
+    const clearHoldEyedropperTimer = useCallback(() => {
+      if (holdEyedropperTimerRef.current !== null) {
+        window.clearTimeout(holdEyedropperTimerRef.current);
+        holdEyedropperTimerRef.current = null;
+      }
+      holdEyedropperPendingRef.current = null;
+    }, []);
+
+    const exitHoldEyedropper = useCallback((clearLoupe = false) => {
+      if (holdEyedropperRef.current) {
+        holdEyedropperRef.current = false;
+        setHoldEyedropperActive(false);
+      }
+      if (clearLoupe) {
+        eyedropperPointerRef.current = null;
+        loupeRef.current = null;
+        setLoupe(null);
+      }
+    }, []);
 
     const isTraceMode = traceMode && !isBlankPage;
     const isPaintOverLines = !isTraceMode && !isBlankPage && paintOverLines;
@@ -2176,6 +2201,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
 
         if (activeQuick.pointerType === 'pen' || activeQuick.pathLengthPx >= 32) {
           if (trySnapActiveQuickShape()) {
+            clearHoldEyedropperTimer();
             lastQuickShapeSecondaryDownRef.current = { at: now, x: clientX, y: clientY };
             quickShapeConstraintTouchesRef.current.set(key, {
               startX: clientX,
@@ -2189,7 +2215,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
 
         return false;
       },
-      [refreshActiveQuickShape, trySnapActiveQuickShape],
+      [refreshActiveQuickShape, trySnapActiveQuickShape, clearHoldEyedropperTimer],
     );
 
     const handleQuickShapeSecondaryUp = useCallback(
@@ -2323,6 +2349,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         }
 
         if (e.key === 'Shift') {
+          clearHoldEyedropperTimer();
           const isNewPress = !shiftPressedRef.current;
           shiftPressedRef.current = true;
           if (isNewPress) {
@@ -2344,6 +2371,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         if (e.code === 'Space') {
           if (isInteractiveControl(e.target)) return;
           e.preventDefault();
+          clearHoldEyedropperTimer();
           setSpacePressed(true);
           return;
         }
@@ -2412,6 +2440,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       refreshActiveQuickShape,
       trySnapActiveQuickShape,
       commitLiveView,
+      clearHoldEyedropperTimer,
     ]);
 
     const refreshStageRect = useCallback(() => {
@@ -2495,17 +2524,18 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       );
     }, [commitLiveView]);
 
-    const clearTouchEyedropperTimer = useCallback(() => {
-      if (touchEyedropperTimerRef.current !== null) {
-        window.clearTimeout(touchEyedropperTimerRef.current);
-        touchEyedropperTimerRef.current = null;
+    useEffect(() => {
+      if (suspended || replayProgress.active) {
+        clearHoldEyedropperTimer();
+        exitHoldEyedropper(true);
+      } else if (eyedropperActive) {
+        clearHoldEyedropperTimer();
       }
-      touchEyedropperPendingRef.current = null;
-    }, []);
+    }, [suspended, replayProgress.active, eyedropperActive, clearHoldEyedropperTimer, exitHoldEyedropper]);
 
     useEffect(() => {
       return () => {
-        clearTouchEyedropperTimer();
+        clearHoldEyedropperTimer();
         if (viewRafRef.current !== null) {
           cancelAnimationFrame(viewRafRef.current);
           viewRafRef.current = null;
@@ -2515,11 +2545,11 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           viewSyncTimerRef.current = null;
         }
       };
-    }, [clearTouchEyedropperTimer]);
+    }, [clearHoldEyedropperTimer]);
 
     const resetTouchGestures = useCallback(() => {
-      clearTouchEyedropperTimer();
-      touchHoldEyedropperRef.current = false;
+      clearHoldEyedropperTimer();
+      exitHoldEyedropper(false);
       touchPointersRef.current.clear();
       suppressedTouchIdsRef.current.clear();
       pinchStartRef.current = null;
@@ -2530,7 +2560,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         panDragRef.current = null;
         setIsPanning(false);
       }
-    }, [clearTouchEyedropperTimer]);
+    }, [clearHoldEyedropperTimer, exitHoldEyedropper]);
 
     const cancelActiveStroke = useCallback(() => {
       quickShapeConstraintTouchesRef.current.clear();
@@ -2834,12 +2864,9 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
     // pinch-to-zoom or pan once the Pencil lifts.
     useEffect(() => {
       return penInteraction.subscribePenDown(() => {
-        clearTouchEyedropperTimer();
-        if (touchHoldEyedropperRef.current) {
-          touchHoldEyedropperRef.current = false;
-          eyedropperPointerRef.current = null;
-          loupeRef.current = null;
-          setLoupe(null);
+        clearHoldEyedropperTimer();
+        if (holdEyedropperRef.current) {
+          exitHoldEyedropper(true);
         }
         if (panDragRef.current?.isTouch) {
           panDragRef.current = null;
@@ -2856,7 +2883,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           wasMultiTouchRef.current = false;
         }
       });
-    }, []);
+    }, [clearHoldEyedropperTimer, exitHoldEyedropper]);
 
     // When a control popover opens in Apple Pencil Only mode, suppress any already-resting wrist
     // on the drawing area so adjusting color or brush width never drifts or zooms the canvas.
@@ -2882,6 +2909,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       lineArt &&
         !loading &&
         !eyedropperActive &&
+        !holdEyedropperActive &&
         !spacePressed &&
         !isPanning &&
         !replayProgress.active,
@@ -2940,6 +2968,70 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       },
       [showBrushCursor, hideBrushCursor, refreshStageRect, freehandTool],
     );
+
+    const armHoldEyedropper = (
+      pointerId: number,
+      pointerType: string,
+      clientX: number,
+      clientY: number,
+    ) => {
+      clearHoldEyedropperTimer();
+      holdEyedropperPendingRef.current = {
+        pointerId,
+        pointerType,
+        startX: clientX,
+        startY: clientY,
+        currentX: clientX,
+        currentY: clientY,
+      };
+      holdEyedropperTimerRef.current = window.setTimeout(() => {
+        holdEyedropperTimerRef.current = null;
+        const pending = holdEyedropperPendingRef.current;
+        holdEyedropperPendingRef.current = null;
+        if (
+          !pending ||
+          pending.pointerId !== pointerId ||
+          renderActiveRef.current ||
+          !engineRef.current
+        ) {
+          return;
+        }
+        if (
+          pointerType === 'touch' &&
+          (wasMultiTouchRef.current ||
+            touchPointersRef.current.size !== 1 ||
+            penInteraction.isPenActive())
+        ) {
+          return;
+        }
+        const touchPt = pointerType === 'touch' ? touchPointersRef.current.get(pointerId) : undefined;
+        const cx = touchPt?.x ?? pending.currentX;
+        const cy = touchPt?.y ?? pending.currentY;
+        const sampleCoords = clientToCanvas(cx, cy);
+        if (!sampleCoords || !sampleCoords.inside) return;
+
+        // Cancel any stationary pan, fill tap, or uncommitted 1-dot stroke before entering eyedropper
+        if (panDragRef.current?.pointerId === pointerId) {
+          panDragRef.current = null;
+          setIsPanning(false);
+        }
+        if (pendingFillTapRef.current?.pointerId === pointerId) {
+          pendingFillTapRef.current = null;
+        }
+        if (activeStrokeRef.current?.pointerId === pointerId) {
+          cancelActiveStroke();
+        }
+
+        hideBrushCursor();
+        const sampled = engineRef.current.sampleColorAt(sampleCoords.px, sampleCoords.py);
+        eyedropperPointerRef.current = pointerId;
+        holdEyedropperRef.current = true;
+        setHoldEyedropperActive(true);
+        const nextLoupe = { x: cx, y: cy, hex: sampled };
+        loupeRef.current = nextLoupe;
+        setLoupe(nextLoupe);
+      }, HOLD_EYEDROPPER_MS);
+    };
 
     const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
       if (!lineArt || !engineRef.current || replayProgress.active) return;
@@ -3036,12 +3128,9 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         }
 
         if (touchPointersRef.current.size >= 2) {
-          clearTouchEyedropperTimer();
-          if (touchHoldEyedropperRef.current) {
-            touchHoldEyedropperRef.current = false;
-            eyedropperPointerRef.current = null;
-            loupeRef.current = null;
-            setLoupe(null);
+          clearHoldEyedropperTimer();
+          if (holdEyedropperRef.current) {
+            exitHoldEyedropper(true);
           }
           wasMultiTouchRef.current = true;
           pendingFillTapRef.current = null;
@@ -3091,56 +3180,17 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           return;
         }
 
-        // Start 1-finger touch-and-hold eyedropper timer (Procreate muscle memory).
-        // Cancels automatically if the finger moves > 9px, a 2nd finger lands, or a pen touches down.
-        if (!eyedropperActive && !renderActiveRef.current) {
-          const holdCoords = clientToCanvas(native.clientX, native.clientY);
-          if (holdCoords && holdCoords.inside) {
-            clearTouchEyedropperTimer();
-            const holdPointerId = native.pointerId;
-            const holdX = native.clientX;
-            const holdY = native.clientY;
-            touchEyedropperPendingRef.current = {
-              pointerId: holdPointerId,
-              startX: holdX,
-              startY: holdY,
-            };
-            touchEyedropperTimerRef.current = window.setTimeout(() => {
-              touchEyedropperTimerRef.current = null;
-              const pending = touchEyedropperPendingRef.current;
-              touchEyedropperPendingRef.current = null;
-              if (
-                !pending ||
-                pending.pointerId !== holdPointerId ||
-                wasMultiTouchRef.current ||
-                touchPointersRef.current.size !== 1 ||
-                penInteraction.isPenActive() ||
-                !engineRef.current
-              ) {
-                return;
-              }
-              const touchPt = touchPointersRef.current.get(holdPointerId);
-              const cx = touchPt?.x ?? holdX;
-              const cy = touchPt?.y ?? holdY;
-              const sampleCoords = clientToCanvas(cx, cy);
-              if (!sampleCoords || !sampleCoords.inside) return;
-
-              // Cancel any stationary pan, fill tap, or 1-dot touch stroke before entering eyedropper
-              panDragRef.current = null;
-              setIsPanning(false);
-              pendingFillTapRef.current = null;
-              if (activeStrokeRef.current?.pointerId === holdPointerId) {
-                cancelActiveStroke();
-              }
-
-              const sampled = engineRef.current.sampleColorAt(sampleCoords.px, sampleCoords.py);
-              eyedropperPointerRef.current = holdPointerId;
-              touchHoldEyedropperRef.current = true;
-              const nextLoupe = { x: cx, y: cy, hex: sampled };
-              loupeRef.current = nextLoupe;
-              setLoupe(nextLoupe);
-            }, TOUCH_EYEDROPPER_HOLD_MS);
-          }
+        // Start 1-finger press-and-hold eyedropper timer (cancels if moved > 9px, 2nd finger lands, or pen touches down).
+        if (
+          canStartHoldEyedropper({
+            pointerType: native.pointerType,
+            button: native.button,
+            insideTarget: Boolean(clientToCanvas(native.clientX, native.clientY)?.inside),
+            eyedropperActive,
+            renderActive: renderActiveRef.current,
+          })
+        ) {
+          armHoldEyedropper(native.pointerId, native.pointerType, native.clientX, native.clientY);
         }
 
         if (pencilOnly) {
@@ -3158,6 +3208,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       }
 
       if (native.button === 1 || native.button === 2 || spacePressed) {
+        clearHoldEyedropperTimer();
         panDragRef.current = {
           pointerId: native.pointerId,
           startX: native.clientX,
@@ -3203,36 +3254,44 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       if (!coords.inside) return;
       if (renderActiveRef.current) return;
 
+      // Press-and-hold on a single spot switches to the eyedropper loupe for mouse and Apple Pencil too.
+      if (
+        native.pointerType !== 'touch' &&
+        canStartHoldEyedropper({
+          pointerType: native.pointerType,
+          button: native.button,
+          insideTarget: coords.inside,
+          eyedropperActive,
+          renderActive: renderActiveRef.current,
+          spacePressed,
+          shiftPressed: !isFillTool && (native.shiftKey || shiftPressedRef.current),
+        })
+      ) {
+        armHoldEyedropper(native.pointerId, native.pointerType, native.clientX, native.clientY);
+      }
+
       // FILL TOOL:
       // Both Color and Trace modes dynamically respect hand-drawn strokes and painted boundaries;
       // Color mode on a coloring sheet additionally treats the printed black outlines as boundaries.
-      // For pen/mouse, fill immediately on down for instant response.
-      // For touch, defer until pointerup so a 2-finger pinch-to-zoom never accidentally fills a section!
+      // Defer fill until pointerup so press-and-hold on a single spot (and 2-finger pinch on touch)
+      // can switch to the eyedropper or zoom without accidentally filling first.
       if (isFillTool) {
         const useDynamicFill = traceMode || isBlankPage;
-        if (native.pointerType === 'touch') {
-          pendingFillTapRef.current = {
-            pointerId: native.pointerId,
-            startX: native.clientX,
-            startY: native.clientY,
-            nx: clamp(coords.nx, 0, 1),
-            ny: clamp(coords.ny, 0, 1),
-            dynamicBoundary: useDynamicFill,
-          };
-          return;
+        if (native.pointerType !== 'touch') {
+          try {
+            e.currentTarget.setPointerCapture(native.pointerId);
+          } catch {
+            // Ignore capture errors on synthetic pointers
+          }
         }
-        const op = createFillOp({
-          x: clamp(coords.nx, 0, 1),
-          y: clamp(coords.ny, 0, 1),
-          color,
-          opacity,
+        pendingFillTapRef.current = {
+          pointerId: native.pointerId,
+          startX: native.clientX,
+          startY: native.clientY,
+          nx: clamp(coords.nx, 0, 1),
+          ny: clamp(coords.ny, 0, 1),
           dynamicBoundary: useDynamicFill,
-        });
-        const applied = engineRef.current.applyOperation(op, true);
-        if (applied) {
-          instrumentSound.playFillSound(opacity);
-          onCommitOperation(op);
-        }
+        };
         return;
       }
 
@@ -3484,30 +3543,35 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           );
           return;
         }
+      }
 
-        // Cancel pending touch-and-hold eyedropper if finger moves noticeably before hold triggers
+      // Track current position & cancel pending press-and-hold eyedropper if pointer moves off the spot
+      if (
+        holdEyedropperPendingRef.current &&
+        holdEyedropperPendingRef.current.pointerId === native.pointerId
+      ) {
+        holdEyedropperPendingRef.current.currentX = native.clientX;
+        holdEyedropperPendingRef.current.currentY = native.clientY;
         if (
-          touchEyedropperPendingRef.current &&
-          touchEyedropperPendingRef.current.pointerId === native.pointerId
+          !isWithinHoldEyedropperTolerance(
+            holdEyedropperPendingRef.current.startX,
+            holdEyedropperPendingRef.current.startY,
+            native.clientX,
+            native.clientY,
+          )
         ) {
-          const holdMove = Math.hypot(
-            native.clientX - touchEyedropperPendingRef.current.startX,
-            native.clientY - touchEyedropperPendingRef.current.startY,
-          );
-          if (holdMove > TOUCH_EYEDROPPER_MOVE_TOL_PX) {
-            clearTouchEyedropperTimer();
-          }
+          clearHoldEyedropperTimer();
         }
+      }
 
-        // Cancel pending touch fill tap if finger dragged noticeably
-        if (pendingFillTapRef.current && pendingFillTapRef.current.pointerId === native.pointerId) {
-          const d = Math.hypot(
-            native.clientX - pendingFillTapRef.current.startX,
-            native.clientY - pendingFillTapRef.current.startY,
-          );
-          if (d > 14) {
-            pendingFillTapRef.current = null;
-          }
+      // Cancel pending fill tap if pointer dragged noticeably
+      if (pendingFillTapRef.current && pendingFillTapRef.current.pointerId === native.pointerId) {
+        const d = Math.hypot(
+          native.clientX - pendingFillTapRef.current.startX,
+          native.clientY - pendingFillTapRef.current.startY,
+        );
+        if (d > 14) {
+          pendingFillTapRef.current = null;
         }
       }
 
@@ -3535,6 +3599,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
               return;
             }
             activePan.activated = true;
+            clearHoldEyedropperTimer();
             // Re-anchor smoothly right behind the fingertip so motion begins immediately with zero jump
             activePan.startX = native.clientX - (native.clientX - activePan.startX) * 0.25;
             activePan.startY = native.clientY - (native.clientY - activePan.startY) * 0.25;
@@ -3552,7 +3617,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         return;
       }
 
-      if ((eyedropperActive || touchHoldEyedropperRef.current) && engineRef.current) {
+      if ((eyedropperActive || holdEyedropperRef.current) && engineRef.current) {
         const isDraggingEyedropper = eyedropperPointerRef.current === native.pointerId;
         const isHoveringEyedropper =
           eyedropperActive &&
@@ -3803,11 +3868,12 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         return;
       }
 
+      if (holdEyedropperPendingRef.current?.pointerId === native.pointerId) {
+        clearHoldEyedropperTimer();
+      }
+
       if (native.pointerType === 'touch') {
         suppressedTouchIdsRef.current.delete(native.pointerId);
-        if (touchEyedropperPendingRef.current?.pointerId === native.pointerId) {
-          clearTouchEyedropperTimer();
-        }
       }
 
       if (native.pointerType === 'touch' && touchPointersRef.current.has(native.pointerId)) {
@@ -3876,11 +3942,22 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         }
       }
 
-      // Commit deferred single-finger touch Fill tap (only if not cancelled by pinch-to-zoom)
+      // Commit deferred Fill tap (only if not cancelled by pinch-to-zoom, drag, or hold-eyedropper)
       if (pendingFillTapRef.current && pendingFillTapRef.current.pointerId === native.pointerId) {
         const pending = pendingFillTapRef.current;
         pendingFillTapRef.current = null;
-        if (!cancelled && !wasMultiTouchRef.current && engineRef.current) {
+        try {
+          if (e.currentTarget.hasPointerCapture(native.pointerId)) {
+            e.currentTarget.releasePointerCapture(native.pointerId);
+          }
+        } catch {
+          // Ignore synthetic pointer capture errors
+        }
+        if (
+          !cancelled &&
+          (native.pointerType !== 'touch' || !wasMultiTouchRef.current) &&
+          engineRef.current
+        ) {
           const op = createFillOp({
             x: pending.nx,
             y: pending.ny,
@@ -3907,7 +3984,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
 
       if (eyedropperPointerRef.current === native.pointerId) {
         eyedropperPointerRef.current = null;
-        touchHoldEyedropperRef.current = false;
+        exitHoldEyedropper(false);
         try {
           if (e.currentTarget.hasPointerCapture(native.pointerId)) {
             e.currentTarget.releasePointerCapture(native.pointerId);
@@ -3921,6 +3998,16 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         }
         loupeRef.current = null;
         setLoupe(null);
+        if (native.pointerType !== 'touch') {
+          const rect = stageRectRef.current ?? refreshStageRect();
+          if (rect) {
+            brushCursorPosRef.current = {
+              x: native.clientX - rect.left,
+              y: native.clientY - rect.top,
+            };
+            brushCursorVisibleRef.current = !cancelled;
+          }
+        }
         return;
       }
 
@@ -4007,7 +4094,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
     const stageClass = [
       'canvas-stage',
       replayProgress.active ? 'mode-replay' : '',
-      eyedropperActive ? 'mode-eyedropper' : '',
+      eyedropperActive || holdEyedropperActive ? 'mode-eyedropper' : '',
       spacePressed || isPanning ? 'mode-pan' : '',
       showBrushCursor ? 'mode-brush-cursor' : '',
     ]
@@ -4211,7 +4298,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           />
         )}
 
-        {/* Live Eyedropper Loupe (toolbar eyedropper or 1-finger touch-and-hold) */}
+        {/* Live Eyedropper Loupe (toolbar eyedropper or press-and-hold on a single spot) */}
         {loupe && <CanvasEyedropperLoupe loupe={loupe} />}
       </div>
     );

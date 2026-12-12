@@ -351,9 +351,13 @@ import {
   vectorizeRasterOffMainThread,
 } from '../lineArtVectorizeWorkerClient';
 import {
+  canStartHoldEyedropper,
   computePenTiltAndAzimuth,
   computeRangeValueFromClientX,
+  HOLD_EYEDROPPER_MOVE_TOL_PX,
+  HOLD_EYEDROPPER_MS,
   isPalmLikeTouch,
+  isWithinHoldEyedropperTolerance,
   mapPenPressure,
   PALM_CONTACT_PX,
   PEN_LOCKOUT_MS,
@@ -2530,6 +2534,113 @@ describe('Apple Pencil only mode & wrist-rejection interaction rules', () => {
     expect(shouldTakeControlPointer({ id: 2, type: 'pen' }, { id: 4, type: 'touch', isPrimary: true })).toBe(false);
     expect(shouldTakeControlPointer({ id: 1, type: 'touch' }, { id: 5, type: 'touch', isPrimary: false })).toBe(false);
     expect(shouldTakeControlPointer({ id: 1, type: 'touch' }, { id: 5, type: 'touch', isPrimary: true })).toBe(true);
+  });
+
+  it('arms press-and-hold eyedropper on a single spot for touch, mouse, and pen while cancelling on movement', () => {
+    expect(HOLD_EYEDROPPER_MS).toBeGreaterThanOrEqual(350);
+    expect(HOLD_EYEDROPPER_MOVE_TOL_PX).toBeGreaterThanOrEqual(6);
+
+    // Touch, primary mouse click, and stylus tip inside target arm the hold-eyedropper
+    expect(
+      canStartHoldEyedropper({
+        pointerType: 'touch',
+        button: 0,
+        insideTarget: true,
+        eyedropperActive: false,
+      }),
+    ).toBe(true);
+    expect(
+      canStartHoldEyedropper({
+        pointerType: 'mouse',
+        button: 0,
+        insideTarget: true,
+        eyedropperActive: false,
+      }),
+    ).toBe(true);
+    expect(
+      canStartHoldEyedropper({
+        pointerType: 'pen',
+        button: 0,
+        insideTarget: true,
+        eyedropperActive: false,
+      }),
+    ).toBe(true);
+    expect(
+      canStartHoldEyedropper({
+        pointerType: 'pen',
+        button: -1,
+        insideTarget: true,
+        eyedropperActive: false,
+      }),
+    ).toBe(true);
+
+    // Secondary buttons, outside canvas, active eyedropper/render, Space pan, or Shift straight-line never arm it
+    expect(
+      canStartHoldEyedropper({
+        pointerType: 'mouse',
+        button: 2,
+        insideTarget: true,
+        eyedropperActive: false,
+      }),
+    ).toBe(false);
+    expect(
+      canStartHoldEyedropper({
+        pointerType: 'pen',
+        button: 2,
+        insideTarget: true,
+        eyedropperActive: false,
+      }),
+    ).toBe(false);
+    expect(
+      canStartHoldEyedropper({
+        pointerType: 'mouse',
+        button: 0,
+        insideTarget: false,
+        eyedropperActive: false,
+      }),
+    ).toBe(false);
+    expect(
+      canStartHoldEyedropper({
+        pointerType: 'mouse',
+        button: 0,
+        insideTarget: true,
+        eyedropperActive: true,
+      }),
+    ).toBe(false);
+    expect(
+      canStartHoldEyedropper({
+        pointerType: 'mouse',
+        button: 0,
+        insideTarget: true,
+        eyedropperActive: false,
+        renderActive: true,
+      }),
+    ).toBe(false);
+    expect(
+      canStartHoldEyedropper({
+        pointerType: 'mouse',
+        button: 0,
+        insideTarget: true,
+        eyedropperActive: false,
+        spacePressed: true,
+      }),
+    ).toBe(false);
+    expect(
+      canStartHoldEyedropper({
+        pointerType: 'mouse',
+        button: 0,
+        insideTarget: true,
+        eyedropperActive: false,
+        shiftPressed: true,
+      }),
+    ).toBe(false);
+
+    // Staying within tolerance preserves the hold; dragging past it cancels
+    expect(isWithinHoldEyedropperTolerance(100, 100, 100, 100)).toBe(true);
+    expect(isWithinHoldEyedropperTolerance(100, 100, 106, 106)).toBe(true);
+    expect(isWithinHoldEyedropperTolerance(100, 100, 100 + HOLD_EYEDROPPER_MOVE_TOL_PX, 100)).toBe(true);
+    expect(isWithinHoldEyedropperTolerance(100, 100, 100 + HOLD_EYEDROPPER_MOVE_TOL_PX + 1, 100)).toBe(false);
+    expect(isWithinHoldEyedropperTolerance(100, 100, 108, 108)).toBe(false);
   });
 
   it('maps pointer-driven range slider positions cleanly to stepped brush size and opacity values', () => {

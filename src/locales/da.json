@@ -521,7 +521,7 @@
     "dockMoveCaption": "Træk i grebet for at sætte værktøjslinjen fast på en hvilken som helst kant af skærmen.",
     "colorsHeading": "Valg af farver og pipette",
     "colorsP1": "Regnbueringen på værktøjslinjen åbner farvevælgeren. Fire faner langs venstre side skifter mellem Gitter, Farvehjul til nuance og mætning, Skydere til HSB samt Harmonier ud fra din valgte farve. Dine seneste 15 farver bliver liggende i hurtigrækken, så du nemt kan finde den samme nuance igen.",
-    "colorsP2": "Pipetten sidder lige ved siden af hex-feltet. Tryk på den og træk luppen hen over et farvet område for at fange den præcise farve. På en touchskærm kan du springe farvevælgeren over og bare holde én finger nede på lærredet et halvt sekund. Du kan også trykke i forhåndsvisningen under i-knappen for at hente farver fra originalbilledet.",
+    "colorsP2": "Pipetten sidder lige ved siden af hex-feltet. Tryk på den og træk luppen hen over et farvet område for at fange den præcise farve. Du kan også springe farvevælgeren over ved at trykke og holde på et enkelt punkt på lærredet eller i forhåndsvisningen under i-knappen et halvt sekund.",
     "colorPickerCaption": "Skift mellem Gitter, Farvehjul, Skydere og Harmonier i venstre side, eller skriv en hex-kode direkte.",
     "eyedropperCaption": "Pipetteluppen zoomer ind på pixelen under din finger og sender den valgte farve ned til værktøjslinjen.",
     "modesHeading": "Under, Indeni, Over og Tegn af-tilstand",

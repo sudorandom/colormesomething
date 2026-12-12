@@ -521,7 +521,7 @@
     "dockMoveCaption": "Arrastra el agarre lateral para acoplar la barra de herramientas a cualquier borde de la pantalla.",
     "colorsHeading": "Elegir colores y usar el cuentagotas",
     "colorsP1": "El anillo arcoíris de la barra abre el selector de color. Cuatro pestañas a la izquierda cambian entre Cuadrícula, Disco de tono y saturación, Deslizadores HSB y Armonías basadas en tu color actual. Tus últimos 15 colores se quedan a mano en la fila rápida para no buscar el mismo tono dos veces.",
-    "colorsP2": "El cuentagotas está junto al cuadro hex. Tócalo y arrastra la lupa sobre cualquier zona pintada para capturar ese color exacto. En una pantalla táctil puedes saltarte el selector y mantener pulsado un dedo sobre el lienzo durante medio segundo. También puedes tocar dentro de la vista previa del botón i para tomar colores de la imagen original.",
+    "colorsP2": "El cuentagotas está junto al cuadro hex. Tócalo y arrastra la lupa sobre cualquier zona pintada para capturar ese color exacto. También puedes saltarte el selector manteniendo pulsado un mismo punto en el lienzo o en la vista previa del botón i durante medio segundo.",
     "colorPickerCaption": "Cambia entre Cuadrícula, Disco, Deslizadores y Armonías desde el lateral izquierdo, o escribe un código hex directamente.",
     "eyedropperCaption": "La lupa del cuentagotas acerca el píxel bajo tu dedo y envía el color elegido hasta la barra.",
     "modesHeading": "Modos Debajo, Dentro, Encima y Calcar",

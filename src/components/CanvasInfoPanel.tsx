@@ -3,6 +3,11 @@ import { Check, FilePlus2, Pencil, X } from 'lucide-react';
 import type { SavedArtwork } from '../gen/coloring/v1/artwork_pb';
 import { rgbToHex } from '../lib/color';
 import { useI18n } from '../lib/i18n';
+import {
+  canStartHoldEyedropper,
+  HOLD_EYEDROPPER_MS,
+  isWithinHoldEyedropperTolerance,
+} from '../lib/pencilInteraction';
 import { MAX_ARTWORK_TITLE_LENGTH, type SavedArtworkListItem } from '../lib/storage';
 import type { ColoringSheet } from '../types/sheets';
 import { CanvasInfoDetails } from './CanvasInfoDetails';
@@ -42,6 +47,8 @@ export const CanvasInfoPanel: React.FC<CanvasInfoPanelProps> = ({
   const titleInputRef = useRef<HTMLInputElement | null>(null);
   const [corsFallbackSrc, setCorsFallbackSrc] = useState<string | null>(null);
   const [loupe, setLoupe] = useState<CanvasLoupeState | null>(null);
+  const [holdEyedropperActive, setHoldEyedropperActive] = useState(false);
+  const previewBoxRef = useRef<HTMLDivElement | null>(null);
   const previewImgRef = useRef<HTMLImageElement | null>(null);
   const sampleCacheRef = useRef<{
     src: string;
@@ -49,6 +56,23 @@ export const CanvasInfoPanel: React.FC<CanvasInfoPanelProps> = ({
     ctx: CanvasRenderingContext2D;
   } | null>(null);
   const eyedropperPointerRef = useRef<number | null>(null);
+  const holdEyedropperRef = useRef(false);
+  const holdEyedropperTimerRef = useRef<number | null>(null);
+  const holdEyedropperPendingRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    currentX: number;
+    currentY: number;
+  } | null>(null);
+
+  const clearHoldEyedropperTimer = useCallback(() => {
+    if (holdEyedropperTimerRef.current !== null) {
+      window.clearTimeout(holdEyedropperTimerRef.current);
+      holdEyedropperTimerRef.current = null;
+    }
+    holdEyedropperPendingRef.current = null;
+  }, []);
 
   const originalPreviewSrc = useMemo(() => {
     if (isBlankPage) return null;
@@ -81,23 +105,29 @@ export const CanvasInfoPanel: React.FC<CanvasInfoPanelProps> = ({
       sampleCacheRef.current.canvas.height = 0;
       sampleCacheRef.current = null;
     }
+    clearHoldEyedropperTimer();
+    holdEyedropperRef.current = false;
+    setHoldEyedropperActive(false);
     setLoupe(null);
     eyedropperPointerRef.current = null;
     return () => {
+      clearHoldEyedropperTimer();
       if (sampleCacheRef.current) {
         sampleCacheRef.current.canvas.width = 0;
         sampleCacheRef.current.canvas.height = 0;
         sampleCacheRef.current = null;
       }
     };
-  }, [originalPreviewSrc]);
+  }, [originalPreviewSrc, clearHoldEyedropperTimer]);
 
   useEffect(() => {
-    if (!eyedropperActive) {
+    if (!eyedropperActive && !holdEyedropperRef.current) {
       setLoupe(null);
       eyedropperPointerRef.current = null;
+    } else if (eyedropperActive) {
+      clearHoldEyedropperTimer();
     }
-  }, [eyedropperActive]);
+  }, [eyedropperActive, clearHoldEyedropperTimer]);
 
   const samplePreviewColor = useCallback(
     (clientX: number, clientY: number): string | null => {
@@ -255,24 +285,89 @@ export const CanvasInfoPanel: React.FC<CanvasInfoPanelProps> = ({
           )}
         </div>
         <div
-          className={`canvas-info-preview ${eyedropperActive && originalPreviewSrc ? 'mode-eyedropper' : ''}`}
-          onPointerDown={(e) => {
-            if (!eyedropperActive || !originalPreviewSrc) return;
-            e.preventDefault();
-            e.stopPropagation();
-            eyedropperPointerRef.current = e.pointerId;
-            try {
-              e.currentTarget.setPointerCapture(e.pointerId);
-            } catch {
-              // Ignore unsupported capture
+          ref={previewBoxRef}
+          className={`canvas-info-preview ${(eyedropperActive || holdEyedropperActive) && originalPreviewSrc ? 'mode-eyedropper' : ''}`}
+          onContextMenu={(e) => {
+            if (originalPreviewSrc) {
+              e.preventDefault();
             }
-            const hex = samplePreviewColor(e.clientX, e.clientY);
-            if (hex) {
-              setLoupe({ x: e.clientX, y: e.clientY, hex });
+          }}
+          onPointerDown={(e) => {
+            if (!originalPreviewSrc) return;
+            if (eyedropperActive) {
+              e.preventDefault();
+              e.stopPropagation();
+              eyedropperPointerRef.current = e.pointerId;
+              try {
+                e.currentTarget.setPointerCapture(e.pointerId);
+              } catch {
+                // Ignore unsupported capture
+              }
+              const hex = samplePreviewColor(e.clientX, e.clientY);
+              if (hex) {
+                setLoupe({ x: e.clientX, y: e.clientY, hex });
+              }
+              return;
+            }
+            if (
+              canStartHoldEyedropper({
+                pointerType: e.pointerType,
+                button: e.button,
+                insideTarget: true,
+                eyedropperActive: false,
+              })
+            ) {
+              clearHoldEyedropperTimer();
+              const holdPointerId = e.pointerId;
+              holdEyedropperPendingRef.current = {
+                pointerId: holdPointerId,
+                startX: e.clientX,
+                startY: e.clientY,
+                currentX: e.clientX,
+                currentY: e.clientY,
+              };
+              holdEyedropperTimerRef.current = window.setTimeout(() => {
+                holdEyedropperTimerRef.current = null;
+                const pending = holdEyedropperPendingRef.current;
+                holdEyedropperPendingRef.current = null;
+                if (!pending || pending.pointerId !== holdPointerId) return;
+                const hex = samplePreviewColor(pending.currentX, pending.currentY);
+                if (!hex) {
+                  onToast(t('info.remoteSampleFailed'));
+                  return;
+                }
+                eyedropperPointerRef.current = holdPointerId;
+                holdEyedropperRef.current = true;
+                setHoldEyedropperActive(true);
+                try {
+                  previewBoxRef.current?.setPointerCapture(holdPointerId);
+                } catch {
+                  // Ignore unsupported capture
+                }
+                setLoupe({ x: pending.currentX, y: pending.currentY, hex });
+              }, HOLD_EYEDROPPER_MS);
             }
           }}
           onPointerMove={(e) => {
-            if (!eyedropperActive || !originalPreviewSrc) return;
+            if (!originalPreviewSrc) return;
+            if (
+              holdEyedropperPendingRef.current &&
+              holdEyedropperPendingRef.current.pointerId === e.pointerId
+            ) {
+              holdEyedropperPendingRef.current.currentX = e.clientX;
+              holdEyedropperPendingRef.current.currentY = e.clientY;
+              if (
+                !isWithinHoldEyedropperTolerance(
+                  holdEyedropperPendingRef.current.startX,
+                  holdEyedropperPendingRef.current.startY,
+                  e.clientX,
+                  e.clientY,
+                )
+              ) {
+                clearHoldEyedropperTimer();
+              }
+            }
+            if (!eyedropperActive && !holdEyedropperRef.current) return;
             if (
               eyedropperPointerRef.current !== null &&
               eyedropperPointerRef.current !== e.pointerId
@@ -281,8 +376,7 @@ export const CanvasInfoPanel: React.FC<CanvasInfoPanelProps> = ({
             }
             if (
               eyedropperPointerRef.current !== null ||
-              e.pointerType === 'mouse' ||
-              e.pointerType === 'pen'
+              (eyedropperActive && (e.pointerType === 'mouse' || e.pointerType === 'pen'))
             ) {
               const hex = samplePreviewColor(e.clientX, e.clientY);
               if (hex) {
@@ -291,10 +385,17 @@ export const CanvasInfoPanel: React.FC<CanvasInfoPanelProps> = ({
             }
           }}
           onPointerUp={(e) => {
+            if (holdEyedropperPendingRef.current?.pointerId === e.pointerId) {
+              clearHoldEyedropperTimer();
+            }
             if (eyedropperPointerRef.current !== e.pointerId) return;
             e.preventDefault();
             e.stopPropagation();
             eyedropperPointerRef.current = null;
+            if (holdEyedropperRef.current) {
+              holdEyedropperRef.current = false;
+              setHoldEyedropperActive(false);
+            }
             try {
               e.currentTarget.releasePointerCapture(e.pointerId);
             } catch {
@@ -309,19 +410,30 @@ export const CanvasInfoPanel: React.FC<CanvasInfoPanelProps> = ({
             }
           }}
           onPointerCancel={(e) => {
+            if (holdEyedropperPendingRef.current?.pointerId === e.pointerId) {
+              clearHoldEyedropperTimer();
+            }
             if (eyedropperPointerRef.current === e.pointerId) {
               eyedropperPointerRef.current = null;
+              holdEyedropperRef.current = false;
+              setHoldEyedropperActive(false);
               setLoupe(null);
             }
           }}
           onLostPointerCapture={(e) => {
+            if (holdEyedropperPendingRef.current?.pointerId === e.pointerId) {
+              clearHoldEyedropperTimer();
+            }
             if (eyedropperPointerRef.current === e.pointerId) {
               eyedropperPointerRef.current = null;
+              holdEyedropperRef.current = false;
+              setHoldEyedropperActive(false);
               setLoupe(null);
             }
           }}
           onPointerLeave={() => {
             if (eyedropperPointerRef.current === null) {
+              clearHoldEyedropperTimer();
               setLoupe(null);
             }
           }}

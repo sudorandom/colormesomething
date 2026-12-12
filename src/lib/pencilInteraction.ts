@@ -38,6 +38,58 @@ export const PEN_DRAGGABLE_TAP_MAX_MOVE_PX = 6;
  */
 export const PEN_CLICK_SUPPRESS_MS = 450;
 
+/**
+ * Duration (ms) to hold still on a single canvas spot before switching to the eyedropper loupe.
+ */
+export const HOLD_EYEDROPPER_MS = 420;
+
+/**
+ * Maximum pointer travel (CSS px) during a press-and-hold before the hold-eyedropper cancels.
+ */
+export const HOLD_EYEDROPPER_MOVE_TOL_PX = 9;
+
+export interface HoldEyedropperStartCheck {
+  pointerType: string;
+  button: number;
+  insideTarget: boolean;
+  eyedropperActive: boolean;
+  renderActive?: boolean;
+  spacePressed?: boolean;
+  shiftPressed?: boolean;
+}
+
+/**
+ * Determines whether a pointerdown may arm the press-and-hold eyedropper timer.
+ * Supports single-finger touch, primary mouse button, and stylus tip contact.
+ */
+export function canStartHoldEyedropper(input: HoldEyedropperStartCheck): boolean {
+  if (!input.insideTarget || input.eyedropperActive || input.renderActive || input.spacePressed) {
+    return false;
+  }
+  if (input.pointerType === 'touch') return true;
+  if (input.pointerType === 'mouse') {
+    return input.button === 0 && !input.shiftPressed;
+  }
+  if (input.pointerType === 'pen') {
+    return (input.button === 0 || input.button === -1) && !input.shiftPressed;
+  }
+  return false;
+}
+
+/**
+ * Checks whether a pointer has remained close enough to its initial press spot to still trigger
+ * the press-and-hold eyedropper.
+ */
+export function isWithinHoldEyedropperTolerance(
+  startX: number,
+  startY: number,
+  currentX: number,
+  currentY: number,
+  tolerancePx = HOLD_EYEDROPPER_MOVE_TOL_PX,
+): boolean {
+  return Math.hypot(currentX - startX, currentY - startY) <= tolerancePx;
+}
+
 export function isPalmLikeTouch(
   pointerType: string,
   width: number,

@@ -521,7 +521,7 @@
     "dockMoveCaption": "Glisse la poignée pour aimanter la barre d'outils sur n'importe quel bord de l'écran.",
     "colorsHeading": "Choisir des couleurs et utiliser la pipette",
     "colorsP1": "L'anneau arc-en-ciel de la barre ouvre le sélecteur de couleurs. Quatre onglets sur la gauche alternent entre la Grille, le Disque teinte/saturation, les Curseurs HSB et les Harmonies créées autour de ta couleur active. Tes 15 dernières couleurs restent dans la rangée rapide pour retrouver la même nuance en un geste.",
-    "colorsP2": "La pipette se trouve à côté du champ hex. Touche-la et glisse la loupe sur n'importe quelle zone colorée pour capter la couleur exacte. Sur écran tactile, tu peux aussi appuyer longuement un doigt sur la feuille pendant une demi-seconde. Tu peux même toucher l'aperçu dans le panneau i pour prélever des couleurs de l'image d'origine.",
+    "colorsP2": "La pipette se trouve à côté du champ hex. Touche-la et glisse la loupe sur n'importe quelle zone colorée pour capter la couleur exacte. Tu peux aussi passer le sélecteur en maintenant appuyé un même point sur la feuille ou sur l'aperçu du panneau i pendant une demi-seconde.",
     "colorPickerCaption": "Passe de la Grille au Disque, aux Curseurs ou aux Harmonies sur la gauche, ou saisis un code hex.",
     "eyedropperCaption": "La loupe pipette zoome sur le pixel sous ton doigt et envoie la couleur choisie vers la barre.",
     "modesHeading": "Modes Dessous, Dedans, Dessus et Décalquer",
