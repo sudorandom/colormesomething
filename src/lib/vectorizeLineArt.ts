@@ -721,15 +721,16 @@ function estimateLocalPaperLuminance(
 }
 
 /**
- * Vectorizes an anti-aliased black-and-white raster scan or photographed sketch (RGBA buffer)
- * into smooth Bezier SVG curves while normalizing uneven paper shadows and preserving 1px hairlines.
+ * Computes a local paper-normalized continuous ink field (0..1) from an RGBA scan/sketch.
+ * `detail` (-100..+100) shifts sensitivity: positive picks up lighter pencil marks,
+ * negative rejects faint paper shadows and bleed-through.
  */
-export function vectorizeBwRgbaToSvg(
+export function extractBwInkField(
   rawData: Uint8ClampedArray,
   w: number,
   h: number,
-  options?: VectorizeOptions,
-): string {
+  detail: number = 0,
+): Float32Array {
   const total = w * h;
   const lumArr = new Float32Array(total);
   for (let p = 0, i = 0; p < total; p++, i += 4) {
@@ -741,14 +742,15 @@ export function vectorizeBwRgbaToSvg(
   }
 
   const localPaper = estimateLocalPaperLuminance(lumArr, w, h);
+  const detailClamped = Math.max(-100, Math.min(100, detail));
+  // Shift paper cutoff margin: detail +100 -> -14 (captures faint pencil), detail -100 -> +34 (strict dark ink only)
+  const cutoffOffset = detailClamped >= 0 ? -detailClamped * 0.14 : -detailClamped * 0.34;
   const ink = new Float32Array(total);
   for (let p = 0; p < total; p++) {
     const paperWhite = Math.max(140, Math.min(255, localPaper[p]));
-    // On pure white scans (paperWhite=255), paperCutoff=225 and inkBlack=75 (exact classic ramp).
-    // On shadowed paper corners, paperCutoff adapts downward so shadows stay clean white paper.
-    const paperCutoff = Math.min(225, paperWhite - 22);
+    const paperCutoff = Math.max(95, Math.min(246, Math.min(225, paperWhite - 22) - cutoffOffset));
     const inkBlack = Math.min(75, paperCutoff - 65);
-    const range = Math.max(45, paperCutoff - inkBlack);
+    const range = Math.max(40, paperCutoff - inkBlack);
     const strength = (paperCutoff - lumArr[p]) / range;
     ink[p] = strength <= 0 ? 0 : strength >= 1 ? 1 : strength;
   }
@@ -774,6 +776,21 @@ export function vectorizeBwRgbaToSvg(
       }
     }
   }
+
+  return boosted;
+}
+
+/**
+ * Vectorizes an anti-aliased black-and-white raster scan or photographed sketch (RGBA buffer)
+ * into smooth Bezier SVG curves while normalizing uneven paper shadows and preserving 1px hairlines.
+ */
+export function vectorizeBwRgbaToSvg(
+  rawData: Uint8ClampedArray,
+  w: number,
+  h: number,
+  options?: VectorizeOptions,
+): string {
+  const boosted = extractBwInkField(rawData, w, h, 0);
 
   return vectorizeInkFieldToSvg(boosted, w, h, {
     blurPasses: options?.blurPasses ?? 1,

@@ -562,6 +562,8 @@ export function formatPdfPageSheetTitle(
 
 interface RenderPdfPagesOptions {
   maxPages?: number;
+  startPage?: number;
+  endPage?: number;
   onDocumentReady?: (totalPages: number) => void;
   onPageStart?: (pageNumber: number, totalPages: number) => void;
   signal?: AbortSignal;
@@ -601,10 +603,19 @@ async function renderPdfPagesInternal(
   );
   try {
     const maxPages = Math.max(1, options?.maxPages ?? MAX_PDF_IMPORT_PAGES);
-    const pageCount = Math.min(doc.numPages, maxPages);
+    const totalDocPages = Math.min(doc.numPages, MAX_PDF_IMPORT_PAGES);
+    const firstPage = Math.max(1, Math.min(totalDocPages, options?.startPage ?? 1));
+    const lastPage = Math.max(
+      firstPage,
+      Math.min(
+        totalDocPages,
+        options?.endPage ?? Math.min(doc.numPages, firstPage + maxPages - 1),
+      ),
+    );
+    const pageCount = options?.startPage || options?.endPage ? totalDocPages : Math.min(doc.numPages, maxPages);
     options?.onDocumentReady?.(pageCount);
 
-    for (let pageNumber = 1; pageNumber <= pageCount; pageNumber++) {
+    for (let pageNumber = firstPage; pageNumber <= lastPage; pageNumber++) {
       if (options?.signal?.aborted) {
         throw makeAbortError();
       }
@@ -684,7 +695,7 @@ export async function forEachRenderedPdfPage(
  */
 export async function renderPdfPagesToCanvases(
   bytes: Uint8Array,
-  options?: Omit<RenderPdfPagesOptions, 'onDocumentReady'>,
+  options?: RenderPdfPagesOptions,
 ): Promise<RenderedPdfPage[]> {
   const rendered: RenderedPdfPage[] = [];
   try {

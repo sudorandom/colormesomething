@@ -452,6 +452,8 @@ function estimatePercentileFromHistogram(
 export interface PhotoLineArtOptions {
   /** True when cropping card/illustration art that benefits from slightly firmer suppression */
   isCroppedArt?: boolean;
+  /** -100..+100 sensitivity adjustment (0 = default; positive captures finer lines, negative keeps boldest contours) */
+  detail?: number;
 }
 
 /**
@@ -909,12 +911,15 @@ export function extractPerceptualLineArtMask(
   const activeEnvMean = activeEnvCount > 64 ? activeEnvSum / activeEnvCount : overallEnvMean;
   const quietScale = Math.max(0.55, Math.min(1.0, overallEnvMean / 2.2));
 
+  const detailClamped = Math.max(-100, Math.min(100, options?.detail ?? 0));
+  // Positive detail lowers threshold to pick up subtler lines; negative detail raises threshold to simplify busy texture
+  const detailScale = Math.pow(2, -detailClamped / 95);
   const p75 = estimatePercentileFromHistogram(nmsHist, nmsCount, 0.75, histScale);
-  const highFloor = (options?.isCroppedArt ? 7.2 : 6.4) * quietScale;
-  const highCeil = options?.isCroppedArt ? 12.6 : 11.6;
-  const globalHigh = Math.max(highFloor, Math.min(highCeil, p75 * 0.94));
-  const absLocalHighFloor = Math.max(3.2, 4.4 * quietScale);
-  const absLocalLowFloor = Math.max(1.4, 1.8 * quietScale);
+  const highFloor = (options?.isCroppedArt ? 7.2 : 6.4) * quietScale * detailScale;
+  const highCeil = (options?.isCroppedArt ? 12.6 : 11.6) * detailScale;
+  const globalHigh = Math.max(highFloor, Math.min(highCeil, p75 * 0.94 * detailScale));
+  const absLocalHighFloor = Math.max(1.8, 4.4 * quietScale * detailScale);
+  const absLocalLowFloor = Math.max(0.8, 1.8 * quietScale * detailScale);
 
   const thinMask = new Uint8Array(total);
   const localLowArr = tmpL;

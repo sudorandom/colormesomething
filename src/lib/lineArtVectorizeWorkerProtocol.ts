@@ -1,11 +1,14 @@
-import type { VectorizeStage } from './rasterLineArtCore';
+import type { AutoDetectedKind, VectorizeStage, VectorizeTuning } from './rasterLineArtCore';
 
 export interface VectorizeWorkerRequest {
   jobId: number;
+  kind?: 'vectorize' | 'preview-base-mask';
   rgbaBuffer: ArrayBuffer;
   width: number;
   height: number;
   isCroppedArt: boolean;
+  tuning?: VectorizeTuning;
+  cachedAutoKind?: AutoDetectedKind | null;
 }
 
 export type VectorizeWorkerResponse =
@@ -19,6 +22,12 @@ export type VectorizeWorkerResponse =
       type: 'done';
       svg: string;
       suggestedColors: string[];
+    }
+  | {
+      jobId: number;
+      type: 'preview-base-mask-done';
+      baseMaskBuffer: ArrayBuffer;
+      autoKind: AutoDetectedKind | null;
     }
   | {
       jobId: number;

@@ -9459,4 +9459,240 @@ describe('QuickShape recognition and live adjustment', () => {
     expect(usedOrder.slice(0, 2)).toEqual(['old-1', 'undated-2']);
     expect(usedOrder.slice(2)).toEqual(['undated-1', 'new-a1', 'new-a2', 'new-b1']);
   });
+
+  it('tunes line thickness, cleanup despeckle, dark-fill hollowing, SVG rotation, and renders ImportStudioModal', async () => {
+    const {
+      VECTORIZE_PRESETS,
+      extractTunedLineArtMask,
+      vectorizeRasterRgbaToLineArt,
+    } = await import('../rasterLineArtCore');
+    const { rotateSvgString } = await import('../lineArt');
+    const { ImportStudioModal } = await import('../../components/ImportStudioModal');
+    const React = await import('react');
+    const { renderToStaticMarkup } = await import('react-dom/server');
+
+    // Synthetic 96x96 white image with a 36x36 solid black block + an isolated 2x2 noise speck
+    const w = 96;
+    const h = 96;
+    const rgba = new Uint8ClampedArray(w * h * 4);
+    rgba.fill(255);
+    const paintBlack = (x0: number, y0: number, x1: number, y1: number) => {
+      for (let y = y0; y < y1; y++) {
+        for (let x = x0; x < x1; x++) {
+          const i = (y * w + x) * 4;
+          rgba[i] = 0;
+          rgba[i + 1] = 0;
+          rgba[i + 2] = 0;
+          rgba[i + 3] = 255;
+        }
+      }
+    };
+    paintBlack(30, 30, 66, 66);
+    paintBlack(8, 8, 10, 10); // tiny 4px speck
+
+    const countInk = (mask: Uint8Array) => {
+      let n = 0;
+      for (let i = 0; i < mask.length; i++) if (mask[i]) n++;
+      return n;
+    };
+
+    // Cleanup = 0 keeps the 2x2 speck; cleanup = 60 removes it while keeping the main square;
+    // cleanup = 100 is aggressive enough to remove medium clutter blobs too
+    const rawMask = extractTunedLineArtMask(rgba, w, h, {
+      tuning: { ...VECTORIZE_PRESETS.lineart, cleanup: 0, hollowDarkFills: false },
+    });
+    const cleanMask = extractTunedLineArtMask(rgba, w, h, {
+      tuning: { ...VECTORIZE_PRESETS.lineart, cleanup: 60, hollowDarkFills: false },
+    });
+    expect(rawMask[8 * w + 8]).toBe(1);
+    expect(cleanMask[8 * w + 8]).toBe(0);
+    expect(cleanMask[48 * w + 48]).toBe(1);
+
+    // Add a medium 16x16 (256px) clutter island: kept at 25% cleanup, removed at 100% cleanup
+    const withClutter = new Uint8ClampedArray(rgba);
+    for (let y = 74; y < 90; y++) {
+      for (let x = 4; x < 20; x++) {
+        const i = (y * w + x) * 4;
+        withClutter[i] = 0;
+        withClutter[i + 1] = 0;
+        withClutter[i + 2] = 0;
+      }
+    }
+    const mildCleanup = extractTunedLineArtMask(withClutter, w, h, {
+      tuning: { ...VECTORIZE_PRESETS.lineart, cleanup: 25, hollowDarkFills: false },
+    });
+    const maxCleanup = extractTunedLineArtMask(withClutter, w, h, {
+      tuning: { ...VECTORIZE_PRESETS.lineart, cleanup: 100, hollowDarkFills: false },
+    });
+    expect(mildCleanup[80 * w + 10]).toBe(1);
+    expect(maxCleanup[80 * w + 10]).toBe(0);
+    expect(maxCleanup[48 * w + 48]).toBe(1);
+
+    // Hollow dark fills empties the interior center of the 36x36 solid block while preserving its perimeter
+    const hollowMask = extractTunedLineArtMask(rgba, w, h, {
+      tuning: { ...VECTORIZE_PRESETS.lineart, cleanup: 40, hollowDarkFills: true },
+    });
+    expect(hollowMask[48 * w + 48]).toBe(0);
+    expect(hollowMask[30 * w + 48]).toBe(1);
+
+    // Positive thickness increases stroke weight monotonically
+    const boldMask = extractTunedLineArtMask(rgba, w, h, {
+      tuning: { ...VECTORIZE_PRESETS.lineart, cleanup: 40, hollowDarkFills: true, thickness: 2 },
+    });
+    expect(countInk(boldMask)).toBeGreaterThan(countInk(hollowMask));
+
+    // Full vectorization with custom tuning produces valid SVG paths
+    const vectorized = vectorizeRasterRgbaToLineArt(rgba, w, h, {
+      tuning: { ...VECTORIZE_PRESETS.lineart, cleanup: 40, hollowDarkFills: true, thickness: 1 },
+    });
+    expect(vectorized.svg).toContain('<svg');
+    expect(vectorized.svg).toContain('<path');
+
+    // Rotating an SVG 90deg swaps width and height cleanly
+    const rotated = rotateSvgString('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 100"><path d="M0 0h10"/></svg>', 90);
+    expect(rotated).toContain('viewBox="0 0 100 200"');
+    expect(rotated).toContain('rotate(90)');
+
+    // ImportStudioModal renders presets and knobs cleanly
+    const mockFile = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], 'cute-cat.png', {
+      type: 'image/png',
+    });
+    const studioHtml = renderToStaticMarkup(
+      React.createElement(ImportStudioModal, {
+        files: [mockFile],
+        mode: 'gallery',
+        customCategories: [],
+        initialCategoryId: 'my-pages',
+        onConfirm: () => {},
+        onCancel: () => {},
+      }),
+    );
+    expect(studioHtml).toContain('Import Coloring Page');
+    expect(studioHtml).toContain('Auto');
+    expect(studioHtml).toContain('Photo');
+    expect(studioHtml).toContain('Sketch');
+    expect(studioHtml).toContain('Line Art');
+    expect(studioHtml).toContain('Detail');
+    expect(studioHtml).toContain('Line Thickness');
+    expect(studioHtml).toContain('Cleanup');
+    expect(studioHtml).toContain('Hollow Dark Fills');
+  });
+
+  it('auto-classifies colored marker line art separately from solid white-backdrop renders and renders per-item queue controls', async () => {
+    const { classifyRasterForAuto } = await import('../rasterLineArtCore');
+    const { ImportStudioModal } = await import('../../components/ImportStudioModal');
+    const React = await import('react');
+    const { renderToStaticMarkup } = await import('react-dom/server');
+
+    const w = 180;
+    const h = 180;
+
+    // 1. Clean B&W scan (black lines on white paper)
+    const bw = new Uint8ClampedArray(w * h * 4);
+    bw.fill(255);
+    for (let y = 30; y < 150; y += 20) {
+      for (let x = 30; x < 150; x++) {
+        for (let dy = 0; dy < 2; dy++) {
+          const idx = ((y + dy) * w + x) * 4;
+          bw[idx] = 10;
+          bw[idx + 1] = 10;
+          bw[idx + 2] = 10;
+        }
+      }
+    }
+    expect(classifyRasterForAuto(bw, w, h)).toBe('bw-scan');
+
+    // 2. Colored marker doodle on bright paper with thin vivid strokes (like a notebook doodle page)
+    const marker = new Uint8ClampedArray(w * h * 4);
+    for (let i = 0; i < w * h; i++) {
+      marker[i * 4] = 242;
+      marker[i * 4 + 1] = 240;
+      marker[i * 4 + 2] = 236;
+      marker[i * 4 + 3] = 255;
+    }
+    const strokeColors: Array<[number, number, number]> = [
+      [210, 40, 50],
+      [30, 90, 210],
+      [35, 145, 70],
+    ];
+    for (let k = 0; k < 6; k++) {
+      const [r, g, b] = strokeColors[k % strokeColors.length];
+      const yBase = 32 + k * 20;
+      for (let x = 28; x < 152; x++) {
+        for (let dy = 0; dy < 2; dy++) {
+          const idx = ((yBase + dy) * w + x) * 4;
+          marker[idx] = r;
+          marker[idx + 1] = g;
+          marker[idx + 2] = b;
+        }
+      }
+    }
+    expect(classifyRasterForAuto(marker, w, h)).toBe('colored-lineart');
+
+    // 3. Solid colored object on a bright white backdrop (like a 3D plush toy or Lego render)
+    const solidObj = new Uint8ClampedArray(w * h * 4);
+    solidObj.fill(255);
+    for (let y = 55; y < 125; y++) {
+      for (let x = 55; x < 125; x++) {
+        const idx = (y * w + x) * 4;
+        solidObj[idx] = 60;
+        solidObj[idx + 1] = 155;
+        solidObj[idx + 2] = 95;
+      }
+    }
+    expect(classifyRasterForAuto(solidObj, w, h)).toBe('photo');
+
+    // 4. Multi-file ImportStudioModal shows per-item queue controls (Page 1 / 2, Skip, Copy to all)
+    const fileA = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], 'first-sheet.png', {
+      type: 'image/png',
+    });
+    const fileB = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], 'second-sheet.png', {
+      type: 'image/png',
+    });
+    const queueHtml = renderToStaticMarkup(
+      React.createElement(ImportStudioModal, {
+        files: [fileA, fileB],
+        mode: 'gallery',
+        customCategories: [],
+        initialCategoryId: 'my-pages',
+        onConfirm: () => {},
+        onCancel: () => {},
+      }),
+    );
+    expect(queueHtml).toContain('Page 1 / 2');
+    expect(queueHtml).toContain('Skip');
+    expect(queueHtml).toContain('Copy to all');
+    expect(queueHtml).toContain('Import 2 Pages');
+    expect(queueHtml).toContain('pointer-slider-track-fill');
+    expect(queueHtml).toContain('pointer-slider-marks');
+
+    // 5. Two-stage cached mask pipeline matches extractTunedLineArtMask bit-for-bit
+    const {
+      VECTORIZE_PRESETS,
+      applyPostMaskTuning,
+      extractBaseLineArtMask,
+      extractTunedLineArtMask,
+    } = await import('../rasterLineArtCore');
+    const customTuning = { ...VECTORIZE_PRESETS.lineart, thickness: 2, cleanup: 45, hollowDarkFills: true };
+    const directMask = extractTunedLineArtMask(marker, w, h, { tuning: customTuning });
+    const stage1 = extractBaseLineArtMask(marker, w, h, { tuning: customTuning });
+    const stagedMask = applyPostMaskTuning(stage1.baseMask, w, h, customTuning, stage1.autoKind);
+    expect(Array.from(stagedMask)).toEqual(Array.from(directMask));
+
+    // 6. In-app ConfirmDialog renders accessible alertdialog with optional "Don't ask again" checkbox
+    const { ConfirmDialog } = await import('../../components/ConfirmDialog');
+    const confirmHtml = renderToStaticMarkup(
+      React.createElement(ConfirmDialog, {
+        title: 'Remove Custom Page?',
+        message: 'Remove "My Sheet" from your custom pages?',
+        confirmLabel: 'Remove',
+        dontAskAgainLabel: "Don't ask again for removing pages",
+        onConfirm: () => {},
+        onCancel: () => {},
+      }),
+    );
+    expect(confirmHtml).toContain('role="alertdialog"');
+    expect(confirmHtml).toContain('Remove Custom Page?');
+    expect(confirmHtml).toContain('Don&#x27;t ask again for removing pages');
+  });
 });

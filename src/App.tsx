@@ -31,6 +31,8 @@ import { CanvasInfoPanel } from './components/CanvasInfoPanel';
 import { GuideView } from './components/GuideView';
 import { EyedropperFlight, type EyedropperFlightEvent } from './components/EyedropperFlight';
 import { GalleryModal, type GalleryTab, type GalleryViewState } from './components/GalleryModal';
+import { ConfirmDialog } from './components/ConfirmDialog';
+import { ImportStudioModal, type ImportStudioResult } from './components/ImportStudioModal';
 import { PencilKitDock, type DockToolId } from './components/PencilKitDock';
 import { ToolOptionsPopover } from './components/ToolOptionsPopover';
 import { SheetModeGlyph, SheetModePopover } from './components/SheetModePopover';
@@ -136,13 +138,12 @@ import { isZipBytes } from './lib/zipArchive';
 import {
   appendTemplatesToCustomCategory,
   buildCustomTemplateTitle,
-  buildTemplateSheetsFromFiles,
+  buildTemplateSheetsFromStudioItems,
   CUSTOM_TEMPLATES_CATEGORY_ID,
   customSheetToColoringSheet,
   deleteCustomCategory,
   formatAddedTemplatesToast,
   formatSkippedImportFilesMessage,
-  humanizeFilename,
   isImportAbortError,
   isImportableTemplateImageFile,
   listCustomCategories,
@@ -154,6 +155,7 @@ import {
   type CustomCategory,
   type CustomCategorySheet,
   type SkippedImportFile,
+  type StudioBatchImportItem,
   type TemplateImportProgress,
 } from './lib/customPacks';
 import {
@@ -559,6 +561,12 @@ export function App() {
     kind: 'info' | 'error';
     detail?: string;
     copied?: boolean;
+  } | null>(null);
+  const [pendingConfirm, setPendingConfirm] = useState<{
+    title: string;
+    message: string;
+    confirmLabel: string;
+    onConfirm: () => void;
   } | null>(null);
 
   const toastTimerRef = useRef<number | null>(null);
@@ -2766,14 +2774,8 @@ export function App() {
     [traceMode, flushPendingSave, backfillSingleArtworkInBackground],
   );
 
-  const handleDeleteSaved = useCallback(
+  const executeDeleteSaved = useCallback(
     async (id: string) => {
-      const target = savedArtworks.find((item) => item.artwork.id === id);
-      const label =
-        target?.artwork.sheetTitle || (id === artwork.id ? artwork.sheetTitle : '') || 'this drawing';
-      if (!window.confirm(`Delete "${label}" from your coloring book? This cannot be undone.`)) {
-        return;
-      }
       cancelPendingSaves(id);
       await deleteArtwork(id);
       deleteStoredStudioToolState(id);
@@ -2807,9 +2809,7 @@ export function App() {
       showToast(translate('toasts.drawingDeleted'));
     },
     [
-      savedArtworks,
       artwork.id,
-      artwork.sheetTitle,
       traceMode,
       cancelPendingSaves,
       refreshSavedList,
@@ -2818,10 +2818,25 @@ export function App() {
     ],
   );
 
-  const handleClearPage = useCallback(() => {
-    setMenuOpen(false);
-    if (artwork.cursor === 0) return;
-    if (!window.confirm('Clear all marks from this page? You can still undo if needed.')) return;
+  const handleDeleteSaved = useCallback(
+    (id: string) => {
+      const target = savedArtworks.find((item) => item.artwork.id === id);
+      const label =
+        target?.artwork.sheetTitle || (id === artwork.id ? artwork.sheetTitle : '') || 'this drawing';
+      setPendingConfirm({
+        title: translate('confirm.deleteDrawingTitle'),
+        message: translate('confirm.deleteDrawingMessage', { title: label }),
+        confirmLabel: translate('confirm.delete'),
+        onConfirm: () => {
+          setPendingConfirm(null);
+          void executeDeleteSaved(id);
+        },
+      });
+    },
+    [savedArtworks, artwork.id, artwork.sheetTitle, executeDeleteSaved],
+  );
+
+  const executeClearPage = useCallback(() => {
     const next = stampArtworkWrite(
       create(SavedArtworkSchema, {
         ...artwork,
@@ -2837,6 +2852,20 @@ export function App() {
     }
     showToast(translate('toasts.pageCleared'));
   }, [artwork, traceMode, persistArtwork, showToast]);
+
+  const handleClearPage = useCallback(() => {
+    setMenuOpen(false);
+    if (artwork.cursor === 0) return;
+    setPendingConfirm({
+      title: translate('confirm.clearPageTitle'),
+      message: translate('confirm.clearPageMessage'),
+      confirmLabel: translate('confirm.clearPage'),
+      onConfirm: () => {
+        setPendingConfirm(null);
+        executeClearPage();
+      },
+    });
+  }, [artwork.cursor, executeClearPage]);
 
   const handleDownloadPng = useCallback(
     async (
@@ -3093,6 +3122,11 @@ export function App() {
   );
 
   const [isDraggingFile, setIsDraggingFile] = useState(false);
+  const [importStudioSession, setImportStudioSession] = useState<{
+    files: File[];
+    mode: 'gallery' | 'canvas';
+    targetCategoryId: string;
+  } | null>(null);
   const dragDepthRef = useRef(0);
   const menuImportRef = useRef<HTMLInputElement>(null);
   const lastImportedDropRef = useRef<{ signature: string; at: number } | null>(null);
@@ -3185,24 +3219,18 @@ export function App() {
     [attachBaseSvgForPersistence, renderArtworkToEmbeddedPngBytes, traceMode],
   );
 
-  const handleDropTemplatesOnPages = useCallback(
-    async (files: readonly File[], source: 'drop' | 'paste' = 'drop') => {
-      const imageFiles = files.filter(isImportableTemplateImageFile);
-      if (imageFiles.length === 0) return false;
-
-      const now = performance.now();
-      const signature = `tpl:${imageFiles.length}:${imageFiles.map((f) => `${f.name}:${f.size}`).join('|')}`;
-      const prev = lastImportedDropRef.current;
-      if (source === 'drop' && prev && prev.signature === signature && now - prev.at < 450) {
-        return true;
-      }
-      lastImportedDropRef.current = { signature, at: now };
-
+  const runTemplateImportBatch = useCallback(
+    async (
+      items: readonly StudioBatchImportItem[],
+      targetCategoryId: string,
+      openImmediately: boolean = false,
+    ) => {
+      if (items.length === 0) return false;
       const targetCategory = resolveEditableTemplateTargetCategory(
         customCategoriesRef.current,
-        galleryViewRef.current.category,
+        targetCategoryId,
       );
-      const pendingTitles = imageFiles.map((f) => humanizeFilename(f.name) || 'Custom Page');
+      const pendingTitles = items.map((item) => item.title || 'Custom Page');
       const controller = new AbortController();
       templateImportAbortRef.current?.abort();
       templateImportAbortRef.current = controller;
@@ -3221,7 +3249,7 @@ export function App() {
       }
       setTemplateImportProgress({
         completed: 0,
-        total: imageFiles.length,
+        total: items.length,
         currentTitle: pendingTitles[0],
         stage: 'analyzing',
         pendingTitles,
@@ -3232,9 +3260,9 @@ export function App() {
       const batchSheets: CustomCategorySheet[] = [];
       const failedFiles: SkippedImportFile[] = [];
       try {
-        const addedSheets = await buildTemplateSheetsFromFiles(
+        const addedSheets = await buildTemplateSheetsFromStudioItems(
           targetCategory.id,
-          imageFiles,
+          items,
           (progress) => {
             if (templateImportAbortRef.current === controller) {
               setTemplateImportProgress(progress);
@@ -3265,9 +3293,17 @@ export function App() {
           showToast(msg);
           return true;
         }
-        showToast(formatAddedTemplatesToast(addedSheets, targetCategory.label));
+        const updated = mergeStreamedBatchIntoCustomCategory(
+          customCategoriesRef.current,
+          targetCategory,
+          addedSheets,
+        );
+        showToast(formatAddedTemplatesToast(addedSheets, updated.label));
         const skippedMsg = formatSkippedImportFilesMessage(failedFiles);
         if (skippedMsg) setTemplateImportError(skippedMsg);
+        if (openImmediately && addedSheets.length === 1) {
+          handleSelectSheet(customSheetToColoringSheet(updated, addedSheets[0]));
+        }
       } catch (err) {
         if (isImportAbortError(err)) {
           if (templateImportAbortRef.current === controller) {
@@ -3290,7 +3326,104 @@ export function App() {
       }
       return true;
     },
-    [closeAllPopovers, handleSaveCustomCategory, showToast, updateGalleryView],
+    [closeAllPopovers, handleSaveCustomCategory, handleSelectSheet, showToast, updateGalleryView],
+  );
+
+  const handleDropTemplatesOnPages = useCallback(
+    async (files: readonly File[], source: 'drop' | 'paste' = 'drop') => {
+      const imageFiles = files.filter(isImportableTemplateImageFile);
+      if (imageFiles.length === 0) return false;
+
+      const now = performance.now();
+      const signature = `tpl:${imageFiles.length}:${imageFiles.map((f) => `${f.name}:${f.size}`).join('|')}`;
+      const prev = lastImportedDropRef.current;
+      if (source === 'drop' && prev && prev.signature === signature && now - prev.at < 450) {
+        return true;
+      }
+      lastImportedDropRef.current = { signature, at: now };
+
+      const targetCategory = resolveEditableTemplateTargetCategory(
+        customCategoriesRef.current,
+        galleryViewRef.current.category,
+      );
+      setGuideOpen(false);
+      setAboutOpen(false);
+      closeAllPopovers();
+      setTemplateImportError(null);
+      setImportStudioSession({
+        files: imageFiles,
+        mode: 'gallery',
+        targetCategoryId: targetCategory.id,
+      });
+      return true;
+    },
+    [closeAllPopovers],
+  );
+
+  const handleConfirmImportStudio = useCallback(
+    async (result: ImportStudioResult) => {
+      const session = importStudioSession;
+      setImportStudioSession(null);
+      if (!session) return;
+
+      if (session.mode === 'canvas') {
+        if (result.vectorizedSingle) {
+          handleUploadCustomSheet(result.title, result.vectorizedSingle.svg);
+        }
+        return;
+      }
+
+      const targetCategory = resolveEditableTemplateTargetCategory(
+        customCategoriesRef.current,
+        result.categoryId,
+      );
+      if (result.batchItems && result.batchItems.length > 0) {
+        await runTemplateImportBatch(result.batchItems, targetCategory.id, result.openImmediately);
+        return;
+      }
+
+      if (result.vectorizedSingle) {
+        const sheet: CustomCategorySheet = {
+          id: `${targetCategory.id}:studio-${Date.now().toString(36)}`,
+          title: result.title,
+          difficulty: 'medium',
+          svgUrl: '',
+          inlineSvg: result.vectorizedSingle.svg,
+          suggestedColors:
+            result.vectorizedSingle.suggestedColors.length >= 2
+              ? result.vectorizedSingle.suggestedColors
+              : undefined,
+        };
+        const updated = mergeStreamedBatchIntoCustomCategory(
+          customCategoriesRef.current,
+          targetCategory,
+          [sheet],
+        );
+        if (galleryViewRef.current.category !== updated.id) {
+          updateGalleryView({
+            tab: 'sheets',
+            category: updated.id,
+            searchQuery: '',
+            scrollTop: 0,
+          });
+        }
+        await handleSaveCustomCategory(
+          updated,
+          formatAddedTemplatesToast([sheet], updated.label),
+        );
+        if (result.openImmediately) {
+          handleSelectSheet(customSheetToColoringSheet(updated, sheet));
+        }
+      }
+    },
+    [
+      importStudioSession,
+      handleUploadCustomSheet,
+      runTemplateImportBatch,
+      updateGalleryView,
+      handleSaveCustomCategory,
+      handleSelectSheet,
+    ],
   );
 
   const handleFileDrop = useCallback(
@@ -3372,13 +3505,14 @@ export function App() {
               return;
             }
           }
-          showToast('Tracing coloring page...');
-          const svg = await convertUploadedFileToSvg(file);
-          const cleanName = resolveImportedSheetTitle(file.name, source);
           setGuideOpen(false);
           setAboutOpen(false);
           closeAllPopovers();
-          handleUploadCustomSheet(cleanName, svg);
+          setImportStudioSession({
+            files: [file],
+            mode: 'canvas',
+            targetCategoryId: CUSTOM_TEMPLATES_CATEGORY_ID,
+          });
           return;
         }
 
@@ -4553,6 +4687,28 @@ export function App() {
           }
         }}
       />
+
+      {importStudioSession && importStudioSession.files.length > 0 && (
+        <ImportStudioModal
+          files={importStudioSession.files}
+          mode={importStudioSession.mode}
+          customCategories={customCategories}
+          initialCategoryId={importStudioSession.targetCategoryId}
+          pencilOnly={pencilOnly}
+          onCancel={() => setImportStudioSession(null)}
+          onConfirm={(result) => void handleConfirmImportStudio(result)}
+        />
+      )}
+
+      {pendingConfirm && (
+        <ConfirmDialog
+          title={pendingConfirm.title}
+          message={pendingConfirm.message}
+          confirmLabel={pendingConfirm.confirmLabel}
+          onConfirm={pendingConfirm.onConfirm}
+          onCancel={() => setPendingConfirm(null)}
+        />
+      )}
 
       {eyedropperFlight && (
         <EyedropperFlight

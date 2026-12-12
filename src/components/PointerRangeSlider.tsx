@@ -1,4 +1,4 @@
-import React, { useCallback, useRef } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import { clamp } from '../lib/color';
 import {
   computeRangeValueFromClientX,
@@ -33,6 +33,10 @@ interface PointerRangeSliderProps {
   marksVariant?: 'text' | 'visual';
   marksHeightPx?: number;
   accentColor?: string;
+  /** Draws a filled active track segment (left-to-thumb, or 0-to-thumb for bipolar ranges) */
+  showTrackFill?: boolean;
+  onDragStart?: () => void;
+  onDragEnd?: () => void;
   onChange: (value: number) => void;
 }
 
@@ -60,10 +64,21 @@ export const PointerRangeSlider: React.FC<PointerRangeSliderProps> = ({
   marksVariant = 'text',
   marksHeightPx,
   accentColor,
+  showTrackFill = false,
+  onDragStart,
+  onDragEnd,
   onChange,
 }) => {
   const trackRef = useRef<HTMLDivElement>(null);
   const activePointerRef = useRef<{ id: number; type: string } | null>(null);
+  const [dragging, setDragging] = useState(false);
+
+  const endActiveDrag = useCallback(() => {
+    if (!activePointerRef.current) return;
+    activePointerRef.current = null;
+    setDragging(false);
+    onDragEnd?.();
+  }, [onDragEnd]);
 
   const updateFromClientX = useCallback(
     (clientX: number) => {
@@ -86,6 +101,9 @@ export const PointerRangeSlider: React.FC<PointerRangeSliderProps> = ({
   );
 
   const ratio = max > min ? clamp((value - min) / (max - min), 0, 1) : 0;
+  const zeroRatio = min < 0 && max > 0 ? clamp((0 - min) / (max - min), 0, 1) : 0;
+  const fillStartRatio = min < 0 && max > 0 ? Math.min(zeroRatio, ratio) : 0;
+  const fillEndRatio = min < 0 && max > 0 ? Math.max(zeroRatio, ratio) : ratio;
   const hasMarks = Boolean(marks && marks.length > 0);
 
   const sliderEl = (
@@ -98,7 +116,7 @@ export const PointerRangeSlider: React.FC<PointerRangeSliderProps> = ({
       aria-valuemax={max}
       aria-valuenow={value}
       aria-disabled={disabled || undefined}
-      className={`pointer-slider ${variant === 'opacity' ? 'pointer-slider-opacity' : variant === 'color' ? 'pointer-slider-color' : ''} ${disabled ? 'disabled' : ''}`}
+      className={`pointer-slider ${variant === 'opacity' ? 'pointer-slider-opacity' : variant === 'color' ? 'pointer-slider-color' : ''} ${dragging ? 'is-dragging' : ''} ${disabled ? 'disabled' : ''}`}
       onPointerDown={(e) => {
         if (disabled) return;
         if (e.pointerType === 'mouse' && e.button !== 0) return;
@@ -135,7 +153,12 @@ export const PointerRangeSlider: React.FC<PointerRangeSliderProps> = ({
 
         e.preventDefault();
         e.stopPropagation();
+        const wasDragging = activePointerRef.current !== null;
         activePointerRef.current = { id: e.pointerId, type: e.pointerType };
+        if (!wasDragging) {
+          setDragging(true);
+          onDragStart?.();
+        }
         try {
           e.currentTarget.setPointerCapture(e.pointerId);
         } catch {
@@ -154,7 +177,6 @@ export const PointerRangeSlider: React.FC<PointerRangeSliderProps> = ({
       onPointerUp={(e) => {
         const current = activePointerRef.current;
         if (!current || current.id !== e.pointerId) return;
-        activePointerRef.current = null;
         try {
           if (e.currentTarget.hasPointerCapture(e.pointerId)) {
             e.currentTarget.releasePointerCapture(e.pointerId);
@@ -162,16 +184,17 @@ export const PointerRangeSlider: React.FC<PointerRangeSliderProps> = ({
         } catch {
           // Ignore synthetic capture errors
         }
+        endActiveDrag();
       }}
       onPointerCancel={(e) => {
         const current = activePointerRef.current;
         if (!current || current.id !== e.pointerId) return;
-        activePointerRef.current = null;
+        endActiveDrag();
       }}
       onLostPointerCapture={(e) => {
         const current = activePointerRef.current;
         if (!current || current.id !== e.pointerId) return;
-        activePointerRef.current = null;
+        endActiveDrag();
       }}
       onKeyDown={(e) => {
         if (disabled) return;
@@ -212,7 +235,18 @@ export const PointerRangeSlider: React.FC<PointerRangeSliderProps> = ({
           style={fillGradient ? { background: fillGradient } : undefined}
         />
       ) : (
-        <div className="pointer-slider-track" />
+        <div className="pointer-slider-track">
+          {showTrackFill && (
+            <div
+              className="pointer-slider-track-fill"
+              style={{
+                left: `calc(12px + (100% - 24px) * ${fillStartRatio})`,
+                width: `calc((100% - 24px) * ${Math.max(0, fillEndRatio - fillStartRatio)})`,
+                ...(accentColor ? { backgroundColor: accentColor } : undefined),
+              }}
+            />
+          )}
+        </div>
       )}
 
       {hasMarks &&

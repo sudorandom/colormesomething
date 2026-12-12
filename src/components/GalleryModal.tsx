@@ -36,7 +36,7 @@ import {
 } from '../lib/nativeBridge';
 import { TEMPLATE_IMPORT_ACCEPT } from '../lib/importFormats';
 import {
-  buildTemplateSheetsFromFiles,
+  buildTemplateSheetsFromStudioItems,
   CUSTOM_TEMPLATES_CATEGORY_ID,
   CUSTOM_TEMPLATES_CATEGORY_LABEL,
   customSheetToColoringSheet,
@@ -44,7 +44,6 @@ import {
   formatAddedTemplatesToast,
   formatSkippedImportFilesMessage,
   formatTemplateImportProgressLabel,
-  humanizeFilename,
   isImportAbortError,
   mergeStreamedBatchIntoCustomCategory,
   removeSheetFromCustomCategory,
@@ -53,6 +52,7 @@ import {
   type CustomCategory,
   type CustomCategorySheet,
   type SkippedImportFile,
+  type StudioBatchImportItem,
   type TemplateImportProgress,
 } from '../lib/customPacks';
 import { convertUploadedFileToLineArt } from '../lib/lineArt';
@@ -90,6 +90,8 @@ import {
 } from '../lib/collageLayout';
 import { ArtworkInfoPopover } from './ArtworkInfoPopover';
 import { CategoryCreatorModal } from './CategoryCreatorModal';
+import { ConfirmDialog } from './ConfirmDialog';
+import { ImportStudioModal, type ImportStudioResult } from './ImportStudioModal';
 import { StorageFolderControl } from './StorageFolderControl';
 import {
   ExportFormatPopover,
@@ -322,6 +324,26 @@ const BLANK_SEARCH_KEYWORDS = [
   'paper',
 ];
 
+const SKIP_REMOVE_CUSTOM_PAGE_CONFIRM_KEY = 'cms.skipConfirm.removeCustomPage';
+
+function readSkipRemoveCustomPageConfirm(): boolean {
+  try {
+    return typeof sessionStorage !== 'undefined' && sessionStorage.getItem(SKIP_REMOVE_CUSTOM_PAGE_CONFIRM_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function writeSkipRemoveCustomPageConfirm(skip: boolean): void {
+  try {
+    if (typeof sessionStorage === 'undefined') return;
+    if (skip) sessionStorage.setItem(SKIP_REMOVE_CUSTOM_PAGE_CONFIRM_KEY, '1');
+    else sessionStorage.removeItem(SKIP_REMOVE_CUSTOM_PAGE_CONFIRM_KEY);
+  } catch {
+    // Ignore storage restriction errors
+  }
+}
+
 export const GalleryModal: React.FC<GalleryModalProps> = ({
   viewState,
   onChangeViewState,
@@ -508,6 +530,13 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
   } | null>(null);
   const infoOpenTimerRef = useRef<number | null>(null);
   const infoCloseTimerRef = useRef<number | null>(null);
+  const [pendingConfirm, setPendingConfirm] = useState<{
+    title: string;
+    message: string;
+    confirmLabel: string;
+    dontAskAgainLabel?: string;
+    onConfirm: (opts: { dontAskAgain: boolean }) => void;
+  } | null>(null);
 
   const clearInfoTimers = useCallback(() => {
     if (infoOpenTimerRef.current !== null) {
@@ -849,8 +878,12 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
     }
   }, [category, searchQuery, sheetSort, mixedSeed, sheetsBodyEl]);
 
-  // Custom category modal & pack action state
+  // Custom category modal, Import Studio, & pack action state
   const [creatorOpen, setCreatorOpen] = useState(false);
+  const [studioSession, setStudioSession] = useState<{
+    files: File[];
+    targetCategoryId: string;
+  } | null>(null);
   const [packBusy, setPackBusy] = useState(false);
   const [refreshingPack, setRefreshingPack] = useState(false);
   const [replacingSheetImage, setReplacingSheetImage] = useState(false);
@@ -1062,7 +1095,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
 
   // Focus the active scroll body when opening or switching tabs (never steal focus from text inputs)
   useEffect(() => {
-    if (creatorOpen) return;
+    if (creatorOpen || studioSession) return;
     const activeScroller = tab === 'sheets' ? sheetsBodyEl : savedBodyEl;
     if (!activeScroller) return;
     const focused = document.activeElement;
@@ -1075,11 +1108,11 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
       return;
     }
     activeScroller.focus({ preventScroll: true });
-  }, [tab, sheetsBodyEl, savedBodyEl, creatorOpen]);
+  }, [tab, sheetsBodyEl, savedBodyEl, creatorOpen, studioSession, pendingConfirm]);
 
   // Support PageDown/PageUp/Space/Arrow/Home/End scrolling inside the active gallery body
   useEffect(() => {
-    if (creatorOpen) return;
+    if (creatorOpen || studioSession || pendingConfirm) return;
 
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target;
@@ -1121,162 +1154,164 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [tab, sheetsBodyEl, savedBodyEl, creatorOpen]);
+  }, [tab, sheetsBodyEl, savedBodyEl, creatorOpen, studioSession, pendingConfirm]);
 
-  const handleSheetUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const runBatchTemplateImport = useCallback(
+    async (
+      items: readonly StudioBatchImportItem[],
+      targetCategoryId: string,
+      openImmediately: boolean = false,
+    ) => {
+      if (items.length === 0) return;
+      const targetCustom = resolveEditableTemplateTargetCategory(
+        customCategoriesRef.current,
+        targetCategoryId,
+      );
+      const pendingTitles = items.map((item) => item.title || 'Custom Page');
+      const controller = new AbortController();
+      importAbortRef.current = controller;
+      setImportError(null);
+      onDismissExternalImportError?.();
+      setUploading(true);
+      setPackBusy(true);
+      if (category !== targetCustom.id) {
+        setCategory(targetCustom.id);
+      }
+      setImportProgress({
+        completed: 0,
+        total: items.length,
+        currentTitle: pendingTitles[0],
+        stage: 'analyzing',
+        pendingTitles,
+        targetCategoryId: targetCustom.id,
+      });
+      await new Promise<void>((resolve) => window.setTimeout(resolve, 24));
+      const batchSheets: CustomCategorySheet[] = [];
+      const failedFiles: SkippedImportFile[] = [];
+      try {
+        const addedSheets = await buildTemplateSheetsFromStudioItems(
+          targetCustom.id,
+          items,
+          (progress) => setImportProgress(progress),
+          controller.signal,
+          {
+            onSheetReady: async (sheet) => {
+              batchSheets.push(sheet);
+              const updated = mergeStreamedBatchIntoCustomCategory(
+                customCategoriesRef.current,
+                targetCustom,
+                batchSheets,
+              );
+              await onSaveCustomCategory(updated, null);
+            },
+            onFileError: (file, err) => {
+              const detail =
+                err instanceof Error && err.message ? err.message : 'Unsupported or unreadable file';
+              failedFiles.push({ name: file.name || 'file', detail });
+              reportAppError('Template Import', err);
+            },
+          },
+        );
+        if (controller.signal.aborted) return;
+        if (addedSheets.length === 0) {
+          setImportError('Could not create a coloring page from those files.');
+          return;
+        }
+        const updated = mergeStreamedBatchIntoCustomCategory(
+          customCategoriesRef.current,
+          targetCustom,
+          addedSheets,
+        );
+        await onSaveCustomCategory(updated, formatAddedTemplatesToast(addedSheets, updated.label));
+        const skippedMsg = formatSkippedImportFilesMessage(failedFiles);
+        if (skippedMsg) setImportError(skippedMsg);
+        if (openImmediately && addedSheets.length === 1) {
+          handleSelectSheetWithRecency(customSheetToColoringSheet(updated, addedSheets[0]));
+        }
+      } catch (err) {
+        if (isImportAbortError(err)) return;
+        const detail = err instanceof Error && err.message ? err.message : 'Could not read that file.';
+        setImportError(`Could not import file: ${detail}`);
+        reportAppError('Template Import', err);
+      } finally {
+        if (importAbortRef.current === controller) {
+          importAbortRef.current = null;
+          setImportProgress(null);
+        }
+        setUploading(false);
+        setPackBusy(false);
+      }
+    },
+    [
+      category,
+      handleSelectSheetWithRecency,
+      onDismissExternalImportError,
+      onSaveCustomCategory,
+      setCategory,
+    ],
+  );
+
+  const handleStudioConfirm = useCallback(
+    async (result: ImportStudioResult) => {
+      setStudioSession(null);
+      const targetCustom = resolveEditableTemplateTargetCategory(
+        customCategoriesRef.current,
+        result.categoryId,
+      );
+
+      if (result.batchItems && result.batchItems.length > 0) {
+        await runBatchTemplateImport(result.batchItems, targetCustom.id, result.openImmediately);
+        return;
+      }
+
+      if (result.vectorizedSingle) {
+        const sheet: CustomCategorySheet = {
+          id: `${targetCustom.id}:studio-${Date.now().toString(36)}`,
+          title: result.title,
+          difficulty: 'medium',
+          svgUrl: '',
+          inlineSvg: result.vectorizedSingle.svg,
+          suggestedColors:
+            result.vectorizedSingle.suggestedColors.length >= 2
+              ? result.vectorizedSingle.suggestedColors
+              : undefined,
+        };
+        const updated = mergeStreamedBatchIntoCustomCategory(
+          customCategoriesRef.current,
+          targetCustom,
+          [sheet],
+        );
+        if (category !== updated.id) {
+          setCategory(updated.id);
+        }
+        await onSaveCustomCategory(updated, formatAddedTemplatesToast([sheet], updated.label));
+        if (result.openImmediately) {
+          handleSelectSheetWithRecency(customSheetToColoringSheet(updated, sheet));
+        }
+      }
+    },
+    [category, handleSelectSheetWithRecency, onSaveCustomCategory, runBatchTemplateImport, setCategory],
+  );
+
+  const handleSheetUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const inputEl = e.currentTarget;
     const picked = Array.from(inputEl.files ?? []);
-    if (picked.length === 0) {
-      inputEl.value = '';
-      return;
-    }
+    inputEl.value = '';
+    if (picked.length === 0) return;
     const targetCustom = resolveEditableTemplateTargetCategory(customCategories, category);
-    const pendingTitles = picked.map((f) => humanizeFilename(f.name) || 'Custom Page');
-    const controller = new AbortController();
-    importAbortRef.current = controller;
     setImportError(null);
     onDismissExternalImportError?.();
-    setUploading(true);
-    if (category !== targetCustom.id) {
-      setCategory(targetCustom.id);
-    }
-    setImportProgress({
-      completed: 0,
-      total: picked.length,
-      currentTitle: pendingTitles[0],
-      stage: 'analyzing',
-      pendingTitles,
-      targetCategoryId: targetCustom.id,
-    });
-    // Yield one frame so iOS/iPadOS paints the loading placeholders and banner immediately after the picker closes
-    await new Promise<void>((resolve) => window.setTimeout(resolve, 24));
-    const batchSheets: CustomCategorySheet[] = [];
-    const failedFiles: SkippedImportFile[] = [];
-    try {
-      const addedSheets = await buildTemplateSheetsFromFiles(
-        targetCustom.id,
-        picked,
-        (progress) => setImportProgress(progress),
-        controller.signal,
-        {
-          onSheetReady: async (sheet) => {
-            batchSheets.push(sheet);
-            const updated = mergeStreamedBatchIntoCustomCategory(
-              customCategoriesRef.current,
-              targetCustom,
-              batchSheets,
-            );
-            await onSaveCustomCategory(updated, null);
-          },
-          onFileError: (file, err) => {
-            const detail = err instanceof Error && err.message ? err.message : 'Unsupported or unreadable file';
-            failedFiles.push({ name: file.name || 'file', detail });
-            reportAppError('Template Import', err);
-          },
-        },
-      );
-      if (controller.signal.aborted) return;
-      if (addedSheets.length === 0) {
-        setImportError('Could not create a coloring page from those files.');
-        return;
-      }
-      const updated = mergeStreamedBatchIntoCustomCategory(
-        customCategoriesRef.current,
-        targetCustom,
-        addedSheets,
-      );
-      await onSaveCustomCategory(updated, formatAddedTemplatesToast(addedSheets, updated.label));
-      const skippedMsg = formatSkippedImportFilesMessage(failedFiles);
-      if (skippedMsg) setImportError(skippedMsg);
-    } catch (err) {
-      if (isImportAbortError(err)) return;
-      const detail = err instanceof Error && err.message ? err.message : 'Could not read that file.';
-      setImportError(`Could not import file: ${detail}`);
-      reportAppError('Template Import', err);
-    } finally {
-      if (importAbortRef.current === controller) {
-        importAbortRef.current = null;
-        setImportProgress(null);
-      }
-      inputEl.value = '';
-      setUploading(false);
-    }
+    setStudioSession({ files: picked, targetCategoryId: targetCustom.id });
   };
 
-  const handleAppendLocalFiles = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleAppendLocalFiles = (e: React.ChangeEvent<HTMLInputElement>) => {
     const inputEl = e.currentTarget;
-    const files = Array.from(inputEl.files ?? []);
-    if (files.length === 0 || !activeCustomCategory) {
-      inputEl.value = '';
-      return;
-    }
-    const targetCategory = activeCustomCategory;
-    const pendingTitles = files.map((f) => humanizeFilename(f.name) || 'Custom Page');
-    const controller = new AbortController();
-    importAbortRef.current = controller;
+    const picked = Array.from(inputEl.files ?? []);
+    inputEl.value = '';
+    if (picked.length === 0 || !activeCustomCategory) return;
     setImportError(null);
     onDismissExternalImportError?.();
-    setPackBusy(true);
-    setImportProgress({
-      completed: 0,
-      total: files.length,
-      currentTitle: pendingTitles[0],
-      stage: 'analyzing',
-      pendingTitles,
-      targetCategoryId: targetCategory.id,
-    });
-    await new Promise<void>((resolve) => window.setTimeout(resolve, 24));
-    const batchSheets: CustomCategorySheet[] = [];
-    const failedFiles: SkippedImportFile[] = [];
-    try {
-      const added = await buildTemplateSheetsFromFiles(
-        targetCategory.id,
-        files,
-        (progress) => setImportProgress(progress),
-        controller.signal,
-        {
-          onSheetReady: async (sheet) => {
-            batchSheets.push(sheet);
-            const updated = mergeStreamedBatchIntoCustomCategory(
-              customCategoriesRef.current,
-              targetCategory,
-              batchSheets,
-            );
-            await onSaveCustomCategory(updated, null);
-          },
-          onFileError: (file, err) => {
-            const detail = err instanceof Error && err.message ? err.message : 'Unsupported or unreadable file';
-            failedFiles.push({ name: file.name || 'file', detail });
-            reportAppError('Template Import', err);
-          },
-        },
-      );
-      if (controller.signal.aborted) return;
-      if (added.length === 0) {
-        setImportError('Could not create a coloring page from those files.');
-        return;
-      }
-      const updated = mergeStreamedBatchIntoCustomCategory(
-        customCategoriesRef.current,
-        targetCategory,
-        added,
-      );
-      await onSaveCustomCategory(updated, formatAddedTemplatesToast(added, updated.label));
-      const skippedMsg = formatSkippedImportFilesMessage(failedFiles);
-      if (skippedMsg) setImportError(skippedMsg);
-    } catch (err) {
-      if (isImportAbortError(err)) return;
-      const detail = err instanceof Error && err.message ? err.message : 'Could not read those files.';
-      setImportError(`Could not import file: ${detail}`);
-      reportAppError('Template Import', err);
-    } finally {
-      if (importAbortRef.current === controller) {
-        importAbortRef.current = null;
-        setImportProgress(null);
-      }
-      inputEl.value = '';
-      setPackBusy(false);
-    }
+    setStudioSession({ files: picked, targetCategoryId: activeCustomCategory.id });
   };
 
   const handleRefreshRemoteCategory = async () => {
@@ -1293,17 +1328,14 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
         createdAtMs: activeCustomCategory.createdAtMs,
       });
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'Could not refresh pack');
+      setImportError(err instanceof Error ? err.message : 'Could not refresh pack');
     } finally {
       setRefreshingPack(false);
     }
   };
 
-  const handleDeleteCustomSheet = useCallback(
+  const executeDeleteCustomSheet = useCallback(
     async (categoryId: string, sheetId: string, sheetTitle: string) => {
-      if (!window.confirm(`Remove "${sheetTitle}" from your custom pages?`)) {
-        return;
-      }
       const { updatedCategory } = removeSheetFromCustomCategory(
         customCategoriesRef.current,
         categoryId,
@@ -1314,6 +1346,29 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
       }
     },
     [onSaveCustomCategory],
+  );
+
+  const handleDeleteCustomSheet = useCallback(
+    (categoryId: string, sheetId: string, sheetTitle: string) => {
+      if (readSkipRemoveCustomPageConfirm()) {
+        void executeDeleteCustomSheet(categoryId, sheetId, sheetTitle);
+        return;
+      }
+      setPendingConfirm({
+        title: t('confirm.removeCustomPageTitle'),
+        message: t('confirm.removeCustomPageMessage', { title: sheetTitle }),
+        confirmLabel: t('confirm.remove'),
+        dontAskAgainLabel: t('confirm.dontAskAgain'),
+        onConfirm: ({ dontAskAgain }) => {
+          if (dontAskAgain) {
+            writeSkipRemoveCustomPageConfirm(true);
+          }
+          setPendingConfirm(null);
+          void executeDeleteCustomSheet(categoryId, sheetId, sheetTitle);
+        },
+      });
+    },
+    [executeDeleteCustomSheet, t],
   );
 
   const handleCardDeleteCustomSheet = useCallback(
@@ -1795,7 +1850,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                           {refreshingPack ? t('gallery.refreshingPack') : t('gallery.refreshPack')}
                         </span>
                       </button>
-                    ) : (
+                    ) : activeCustomCategory.id !== CUSTOM_TEMPLATES_CATEGORY_ID ? (
                       <>
                         <input
                           ref={appendCatFilesRef}
@@ -1819,21 +1874,23 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                           <span>{packBusy ? t('gallery.importing') : t('gallery.addImages')}</span>
                         </button>
                       </>
-                    )}
+                    ) : null}
                     {activeCustomCategory.id !== CUSTOM_TEMPLATES_CATEGORY_ID && (
                       <button
                         type="button"
                         className="icon-btn custom-pack-delete-btn"
-                        onClick={async () => {
-                          if (
-                            !window.confirm(
-                              `Remove "${activeCustomCategory.label}"? Drawings saved in My Book will still be kept.`,
-                            )
-                          ) {
-                            return;
-                          }
-                          await onDeleteCustomCategory(activeCustomCategory.id);
-                          setCategory('all');
+                        onClick={() => {
+                          const catId = activeCustomCategory.id;
+                          const catLabel = activeCustomCategory.label;
+                          setPendingConfirm({
+                            title: t('confirm.removeCategoryTitle'),
+                            message: t('confirm.removeCategoryMessage', { label: catLabel }),
+                            confirmLabel: t('confirm.remove'),
+                            onConfirm: () => {
+                              setPendingConfirm(null);
+                              void onDeleteCustomCategory(catId).then(() => setCategory('all'));
+                            },
+                          });
                         }}
                       >
                         <Trash2 size={14} />
@@ -2598,6 +2655,28 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
           onPointerLeavePopover={() => {
             scheduleInfoClose();
           }}
+        />
+      )}
+
+      {studioSession && studioSession.files.length > 0 && (
+        <ImportStudioModal
+          files={studioSession.files}
+          mode="gallery"
+          customCategories={customCategories}
+          initialCategoryId={studioSession.targetCategoryId}
+          onCancel={() => setStudioSession(null)}
+          onConfirm={(result) => void handleStudioConfirm(result)}
+        />
+      )}
+
+      {pendingConfirm && (
+        <ConfirmDialog
+          title={pendingConfirm.title}
+          message={pendingConfirm.message}
+          confirmLabel={pendingConfirm.confirmLabel}
+          dontAskAgainLabel={pendingConfirm.dontAskAgainLabel}
+          onConfirm={pendingConfirm.onConfirm}
+          onCancel={() => setPendingConfirm(null)}
         />
       )}
 

@@ -11,13 +11,19 @@ import {
 } from './importFormats';
 import {
   createImportAbortError,
+  extractBaseLineArtMaskOffMainThread,
   isImportAbortError,
   vectorizeRasterOffMainThread,
 } from './lineArtVectorizeWorkerClient';
 import {
+  applyPostMaskTuning,
+  classifyRasterForAuto,
   extractPaletteFromRgba,
+  extractTunedLineArtMask,
   isShadedOrColoredRaster,
+  type AutoDetectedKind,
   type VectorizeStage,
+  type VectorizeTuning,
 } from './rasterLineArtCore';
 import {
   canvasToPngBlob,
@@ -830,15 +836,428 @@ export function despeckleLineArtMask(
   return cleanMask;
 }
 
+export interface NormalizedCropRect {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+export type StudioRotationDeg = 0 | 90 | 180 | 270;
+
+export type StudioDecodedSource =
+  | {
+      kind: 'svg';
+      svg: string;
+      suggestedColors: string[];
+    }
+  | {
+      kind: 'raster';
+      canvas: HTMLCanvasElement;
+      suggestedColors: string[];
+      isColored: boolean;
+      autoKind: AutoDetectedKind;
+      pdfBytes?: Uint8Array;
+      pdfPageCount?: number;
+      pdfPageNumber?: number;
+    };
+
+/**
+ * Renders a rotated and optionally cropped copy of a source HTMLImageElement or HTMLCanvasElement
+ * capped to `maxDim` along its longest side.
+ */
+export function renderTransformedCanvas(
+  source: HTMLImageElement | HTMLCanvasElement,
+  rotateDeg: StudioRotationDeg = 0,
+  cropRect: NormalizedCropRect | null = null,
+  maxDim: number = 1200,
+): HTMLCanvasElement {
+  const natW = Math.max(1, ('naturalWidth' in source ? source.naturalWidth : source.width) || 800);
+  const natH = Math.max(1, ('naturalHeight' in source ? source.naturalHeight : source.height) || 800);
+
+  // First apply rotation onto an intermediate canvas only if rotated, otherwise draw directly
+  const rotatedW = rotateDeg === 90 || rotateDeg === 270 ? natH : natW;
+  const rotatedH = rotateDeg === 90 || rotateDeg === 270 ? natW : natH;
+
+  let workingSource: HTMLImageElement | HTMLCanvasElement = source;
+  let tempRotated: HTMLCanvasElement | null = null;
+  if (rotateDeg !== 0) {
+    const rotScale = Math.min(1, Math.max(maxDim, 1400) / Math.max(rotatedW, rotatedH));
+    const rw = Math.max(1, Math.round(rotatedW * rotScale));
+    const rh = Math.max(1, Math.round(rotatedH * rotScale));
+    tempRotated = document.createElement('canvas');
+    tempRotated.width = rw;
+    tempRotated.height = rh;
+    const rCtx = tempRotated.getContext('2d', { willReadFrequently: true });
+    if (!rCtx) throw new Error('Canvas unavailable');
+    rCtx.imageSmoothingEnabled = true;
+    rCtx.imageSmoothingQuality = 'high';
+    rCtx.translate(rw / 2, rh / 2);
+    rCtx.rotate((rotateDeg * Math.PI) / 180);
+    const drawW = rotateDeg === 90 || rotateDeg === 270 ? rh : rw;
+    const drawH = rotateDeg === 90 || rotateDeg === 270 ? rw : rh;
+    rCtx.drawImage(source, -drawW / 2, -drawH / 2, drawW, drawH);
+    workingSource = tempRotated;
+  }
+
+  const fullW = Math.max(1, 'naturalWidth' in workingSource ? workingSource.naturalWidth : workingSource.width);
+  const fullH = Math.max(1, 'naturalHeight' in workingSource ? workingSource.naturalHeight : workingSource.height);
+
+  const sx = cropRect ? Math.round(fullW * Math.max(0, Math.min(0.95, cropRect.left))) : 0;
+  const sy = cropRect ? Math.round(fullH * Math.max(0, Math.min(0.95, cropRect.top))) : 0;
+  const ex = cropRect ? Math.round(fullW * Math.max(0.05, Math.min(1, cropRect.right))) : fullW;
+  const ey = cropRect ? Math.round(fullH * Math.max(0.05, Math.min(1, cropRect.bottom))) : fullH;
+  const sw = Math.max(1, ex - sx);
+  const sh = Math.max(1, ey - sy);
+
+  const scale = maxDim / Math.max(sw, sh);
+  const outW = Math.max(32, Math.round(sw * Math.min(scale, 2.5)));
+  const outH = Math.max(32, Math.round(sh * Math.min(scale, 2.5)));
+
+  const out = document.createElement('canvas');
+  out.width = outW;
+  out.height = outH;
+  const ctx = out.getContext('2d', { willReadFrequently: true });
+  if (!ctx) {
+    if (tempRotated) {
+      tempRotated.width = 0;
+      tempRotated.height = 0;
+    }
+    throw new Error('Canvas unavailable');
+  }
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.clearRect(0, 0, outW, outH);
+  ctx.drawImage(workingSource, sx, sy, sw, sh, 0, 0, outW, outH);
+
+  if (tempRotated) {
+    tempRotated.width = 0;
+    tempRotated.height = 0;
+  }
+  return out;
+}
+
+/**
+ * Rotates an SVG document cleanly in 90-degree clockwise increments by updating viewBox
+ * and wrapping inner markup in a geometric rotation transform.
+ */
+export function rotateSvgString(svg: string, rotateDeg: StudioRotationDeg): string {
+  if (rotateDeg === 0) return svg;
+  const vbMatch = svg.match(/viewBox="([^"]+)"/i);
+  if (!vbMatch) return svg;
+  const parts = vbMatch[1].trim().split(/[\s,]+/).map(Number);
+  if (parts.length !== 4 || parts.some((n) => !Number.isFinite(n))) return svg;
+  const [vx, vy, vw, vh] = parts;
+  if (vw <= 0 || vh <= 0) return svg;
+
+  const openMatch = svg.match(/<svg\b[^>]*>/i);
+  const closeIdx = svg.lastIndexOf('</svg>');
+  if (!openMatch || closeIdx < 0) return svg;
+  const inner = svg.slice(openMatch.index! + openMatch[0].length, closeIdx);
+
+  let outW = vw;
+  let outH = vh;
+  let transform = '';
+  if (rotateDeg === 90) {
+    outW = vh;
+    outH = vw;
+    transform = `translate(${vh + vy} ${-vx}) rotate(90)`;
+  } else if (rotateDeg === 180) {
+    transform = `translate(${vw + vx} ${vh + vy}) rotate(180)`;
+  } else if (rotateDeg === 270) {
+    outW = vh;
+    outH = vw;
+    transform = `translate(${-vy} ${vw + vx}) rotate(270)`;
+  }
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${Math.round(outW)}" height="${Math.round(outH)}" viewBox="0 0 ${outW} ${outH}"><g transform="${transform}">${inner}</g></svg>`;
+}
+
+export interface StudioPreviewRenderer {
+  hasWarmStage: (tuning: VectorizeTuning, isCroppedArt: boolean) => boolean;
+  prepareStageAsync: (
+    tuning: VectorizeTuning,
+    isCroppedArt: boolean,
+    signal?: AbortSignal,
+  ) => Promise<void>;
+  renderFromCacheTo: (
+    targetCanvas: HTMLCanvasElement,
+    tuning: VectorizeTuning,
+    isCroppedArt: boolean,
+  ) => boolean;
+  dispose: () => void;
+}
+
+const STUDIO_STAGE_CACHE_MAX = 8;
+
+function writeBinaryMaskToImageData(mask: Uint8Array, out: Uint8ClampedArray): void {
+  for (let p = 0, i = 0; p < mask.length; p++, i += 4) {
+    const v = mask[p] ? 17 : 255;
+    out[i] = v;
+    out[i + 1] = v;
+    out[i + 2] = v;
+    out[i + 3] = 255;
+  }
+}
+
+/**
+ * Creates a stage-cached full-resolution preview renderer for a transformed studio canvas.
+ * - Keeps an LRU cache of crisp Stage 1 masks keyed by `(preset, detail, crop)`.
+ * - Runs cold Stage 1 extractions off-thread via Web Worker so the UI can cleanly display the
+ *   original image while loading without blocking slider drags or rendering blurry placeholders.
+ * - Applies Stage 2 (Thickness, Cleanup, Hollow Dark Fills) synchronously in < 5ms from cache.
+ */
+export function createStudioPreviewRenderer(
+  sourceCanvas: HTMLCanvasElement,
+): StudioPreviewRenderer | null {
+  const fullW = sourceCanvas.width;
+  const fullH = sourceCanvas.height;
+  if (fullW <= 0 || fullH <= 0) return null;
+  const srcCtx = sourceCanvas.getContext('2d', { willReadFrequently: true });
+  if (!srcCtx) return null;
+
+  const fullRawData = srcCtx.getImageData(0, 0, fullW, fullH).data;
+  const cachedAutoKind = classifyRasterForAuto(fullRawData, fullW, fullH);
+
+  const stageCache = new Map<
+    string,
+    { baseMask: Uint8Array; autoKind: AutoDetectedKind | null }
+  >();
+  let fullOutImg: ImageData | null = null;
+  let disposed = false;
+
+  const makeStageKey = (tuning: VectorizeTuning, isCroppedArt: boolean) =>
+    `${tuning.preset}|${tuning.detail}|${isCroppedArt ? 1 : 0}`;
+
+  const putStageCache = (
+    key: string,
+    entry: { baseMask: Uint8Array; autoKind: AutoDetectedKind | null },
+  ) => {
+    stageCache.delete(key);
+    stageCache.set(key, entry);
+    while (stageCache.size > STUDIO_STAGE_CACHE_MAX) {
+      const oldest = stageCache.keys().next().value;
+      if (!oldest) break;
+      stageCache.delete(oldest);
+    }
+  };
+
+  return {
+    hasWarmStage(tuning, isCroppedArt) {
+      return stageCache.has(makeStageKey(tuning, isCroppedArt));
+    },
+    async prepareStageAsync(tuning, isCroppedArt, signal) {
+      const key = makeStageKey(tuning, isCroppedArt);
+      if (stageCache.has(key) || disposed) return;
+      const entry = await extractBaseLineArtMaskOffMainThread(fullRawData, fullW, fullH, {
+        isCroppedArt,
+        tuning,
+        cachedAutoKind,
+        signal,
+      });
+      if (disposed || signal?.aborted) return;
+      putStageCache(key, entry);
+    },
+    renderFromCacheTo(targetCanvas, tuning, isCroppedArt) {
+      if (disposed) return false;
+      const key = makeStageKey(tuning, isCroppedArt);
+      const cached = stageCache.get(key);
+      if (!cached) return false;
+      // Touch LRU order
+      stageCache.delete(key);
+      stageCache.set(key, cached);
+
+      if (targetCanvas.width !== fullW || targetCanvas.height !== fullH) {
+        targetCanvas.width = fullW;
+        targetCanvas.height = fullH;
+      }
+      const dstCtx = targetCanvas.getContext('2d');
+      if (!dstCtx) return false;
+
+      const mask = applyPostMaskTuning(cached.baseMask, fullW, fullH, tuning, cached.autoKind);
+      if (!fullOutImg || fullOutImg.width !== fullW || fullOutImg.height !== fullH) {
+        fullOutImg = dstCtx.createImageData(fullW, fullH);
+      }
+      writeBinaryMaskToImageData(mask, fullOutImg.data);
+      dstCtx.putImageData(fullOutImg, 0, 0);
+      return true;
+    },
+    dispose() {
+      disposed = true;
+      stageCache.clear();
+      fullOutImg = null;
+    },
+  };
+}
+
+/**
+ * Renders a fast binary ink preview of a raster canvas onto `targetCanvas` using the
+ * exact same tuned mask logic as final SVG export.
+ */
+export function renderTunedMaskPreviewToCanvas(
+  sourceCanvas: HTMLCanvasElement,
+  targetCanvas: HTMLCanvasElement,
+  tuning: VectorizeTuning,
+  isCroppedArt: boolean = false,
+): void {
+  const w = sourceCanvas.width;
+  const h = sourceCanvas.height;
+  if (w <= 0 || h <= 0) return;
+  const srcCtx = sourceCanvas.getContext('2d', { willReadFrequently: true });
+  if (!srcCtx) return;
+  const rawData = srcCtx.getImageData(0, 0, w, h).data;
+  const mask = extractTunedLineArtMask(rawData, w, h, { isCroppedArt, tuning });
+
+  if (targetCanvas.width !== w || targetCanvas.height !== h) {
+    targetCanvas.width = w;
+    targetCanvas.height = h;
+  }
+  const dstCtx = targetCanvas.getContext('2d');
+  if (!dstCtx) return;
+  const outImg = dstCtx.createImageData(w, h);
+  writeBinaryMaskToImageData(mask, outImg.data);
+  dstCtx.putImageData(outImg, 0, 0);
+}
+
+/**
+ * Decodes any supported file (SVG, PNG, JPG, WebP, HEIC, PSD, PDF, Procreate, Krita, ORA)
+ * into a reusable studio source for live interactive preview and vectorization.
+ */
+export async function decodeFileForStudio(
+  file: File,
+  options?: { signal?: AbortSignal; pdfPage?: number },
+): Promise<StudioDecodedSource> {
+  if (options?.signal?.aborted) throw createImportAbortError();
+  const bytes = await readBlobBytes(file, { signal: options?.signal });
+  if (options?.signal?.aborted) throw createImportAbortError();
+  const header = bytes.subarray(0, Math.min(bytes.byteLength, 64));
+  const format = detectImportFormat(file, header);
+
+  if (format === 'svg') {
+    const rawSvg = new TextDecoder('utf-8').decode(bytes);
+    const { svg, suggestedColors } = convertColoredSvgToLineArt(rawSvg);
+    return { kind: 'svg', svg, suggestedColors };
+  }
+
+  let canvas: HTMLCanvasElement;
+  let pdfBytes: Uint8Array | undefined;
+  let pdfPageCount: number | undefined;
+  let pdfPageNumber: number | undefined;
+
+  if (format === 'pdf') {
+    const pageNum = Math.max(1, options?.pdfPage ?? 1);
+    let totalPages = 1;
+    const pages = await renderPdfPagesToCanvases(bytes, {
+      startPage: pageNum,
+      endPage: pageNum,
+      signal: options?.signal,
+      onDocumentReady: (n) => {
+        totalPages = n;
+      },
+    });
+    if (pages.length === 0) {
+      throw new Error('This PDF has no renderable pages.');
+    }
+    canvas = pages[0].canvas;
+    pdfBytes = bytes;
+    pdfPageCount = totalPages;
+    pdfPageNumber = pageNum;
+  } else if (format === 'psd') {
+    canvas = await decodePsdToCanvas(bytes);
+  } else if (format === 'procreate' || format === 'kra' || format === 'ora') {
+    const previewBlob = await extractArtArchivePreviewBlob(bytes, format);
+    if (options?.signal?.aborted) throw createImportAbortError();
+    const img = await decodeBlobToImage(previewBlob, options?.signal);
+    canvas = renderTransformedCanvas(img, 0, null, 1400);
+  } else {
+    const copy = new Uint8Array(bytes.byteLength);
+    copy.set(bytes);
+    const localBlob = new Blob([copy], {
+      type: inferRasterMimeFromBytes(bytes, file.name, file.type),
+    });
+    let img: HTMLImageElement;
+    if (format === 'heic') {
+      try {
+        img = await decodeBlobToImage(localBlob, options?.signal);
+      } catch (err) {
+        if (isImportAbortError(err)) throw err;
+        const pngBlob = await decodeHeicToPngBlob(localBlob, options?.signal);
+        if (options?.signal?.aborted) throw createImportAbortError();
+        img = await decodeBlobToImage(pngBlob, options?.signal);
+      }
+    } else {
+      try {
+        img = await decodeBlobToImage(localBlob, options?.signal);
+      } catch (err) {
+        if (isImportAbortError(err)) throw err;
+        if (isHeicBytes(header)) {
+          const pngBlob = await decodeHeicToPngBlob(localBlob, options?.signal);
+          if (options?.signal?.aborted) throw createImportAbortError();
+          img = await decodeBlobToImage(pngBlob, options?.signal);
+        } else {
+          throw err;
+        }
+      }
+    }
+    canvas = renderTransformedCanvas(img, 0, null, 1400);
+  }
+
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  let suggestedColors: string[] = [];
+  let isColored = false;
+  let autoKind: AutoDetectedKind = 'photo';
+  if (ctx) {
+    const sample = renderTransformedCanvas(canvas, 0, null, 360);
+    const sCtx = sample.getContext('2d', { willReadFrequently: true });
+    if (sCtx) {
+      const data = sCtx.getImageData(0, 0, sample.width, sample.height).data;
+      suggestedColors = extractPaletteFromRgba(data, 6);
+      autoKind = classifyRasterForAuto(data, sample.width, sample.height);
+      isColored = autoKind === 'photo';
+    }
+    sample.width = 0;
+    sample.height = 0;
+  }
+
+  return {
+    kind: 'raster',
+    canvas,
+    suggestedColors,
+    isColored,
+    autoKind,
+    pdfBytes,
+    pdfPageCount,
+    pdfPageNumber,
+  };
+}
+
+export async function renderPdfPageCanvasForStudio(
+  pdfBytes: Uint8Array,
+  pageNumber: number,
+  signal?: AbortSignal,
+): Promise<HTMLCanvasElement> {
+  const pages = await renderPdfPagesToCanvases(pdfBytes, {
+    startPage: pageNumber,
+    endPage: pageNumber,
+    signal,
+  });
+  if (pages.length === 0) {
+    throw new Error(`Could not render PDF page ${pageNumber}.`);
+  }
+  return pages[0].canvas;
+}
+
 /**
  * Converts a decoded raster image (black-and-white scan OR colored illustration/sprite PNG/JPG/WebP)
  * into a crisp black-and-white coloring page wrapped in an inline SVG, plus extracted palette colors.
  */
 async function convertRasterImageToLineArtSvg(
   img: HTMLImageElement | HTMLCanvasElement,
-  cropRect?: { left: number; top: number; right: number; bottom: number },
+  cropRect?: NormalizedCropRect,
   onStage?: (stage: VectorizeStage) => void,
   signal?: AbortSignal,
+  tuning?: VectorizeTuning,
+  rotateDeg: StudioRotationDeg = 0,
 ): Promise<{
   svg: string;
   suggestedColors: string[];
@@ -846,30 +1265,21 @@ async function convertRasterImageToLineArtSvg(
   if (signal?.aborted) throw createImportAbortError();
   const fullW = Math.max(1, ('naturalWidth' in img ? img.naturalWidth : img.width) || 800);
   const fullH = Math.max(1, ('naturalHeight' in img ? img.naturalHeight : img.height) || 800);
-  const sx = cropRect ? Math.round(fullW * cropRect.left) : 0;
-  const sy = cropRect ? Math.round(fullH * cropRect.top) : 0;
-  const sw = cropRect ? Math.max(1, Math.round(fullW * (cropRect.right - cropRect.left))) : fullW;
-  const sh = cropRect ? Math.max(1, Math.round(fullH * (cropRect.bottom - cropRect.top))) : fullH;
+  const rotW = rotateDeg === 90 || rotateDeg === 270 ? fullH : fullW;
+  const rotH = rotateDeg === 90 || rotateDeg === 270 ? fullW : fullH;
+  const sw = cropRect ? Math.max(1, Math.round(rotW * (cropRect.right - cropRect.left))) : rotW;
+  const sh = cropRect ? Math.max(1, Math.round(rotH * (cropRect.bottom - cropRect.top))) : rotH;
   const maxNat = Math.max(sw, sh);
 
   // Upscale cropped card art (~600px) and smaller illustrations/sprites (<850px) so outlines render silky smooth,
   // while capping large camera photos at 1050px before Bezier vectorization for fast iPad/mobile imports.
   const targetMax = cropRect ? 1050 : maxNat < 850 ? 900 : Math.min(1050, maxNat);
-  const scale = targetMax / maxNat;
-  const w = Math.max(64, Math.round(sw * scale));
-  const h = Math.max(64, Math.round(sh * scale));
 
-  const rawCanvas = document.createElement('canvas');
-  rawCanvas.width = w;
-  rawCanvas.height = h;
+  const rawCanvas = renderTransformedCanvas(img, rotateDeg, cropRect ?? null, targetMax);
+  const w = rawCanvas.width;
+  const h = rawCanvas.height;
   const rawCtx = rawCanvas.getContext('2d', { willReadFrequently: true });
   if (!rawCtx) throw new Error('Canvas unavailable');
-
-  // Keep transparent background intact first so we can detect alpha silhouettes and sprite bounds
-  rawCtx.imageSmoothingEnabled = true;
-  rawCtx.imageSmoothingQuality = 'high';
-  rawCtx.clearRect(0, 0, w, h);
-  rawCtx.drawImage(img, sx, sy, sw, sh, 0, 0, w, h);
 
   const rawData = rawCtx.getImageData(0, 0, w, h).data;
   rawCanvas.width = 0;
@@ -877,6 +1287,7 @@ async function convertRasterImageToLineArtSvg(
 
   return vectorizeRasterOffMainThread(rawData, w, h, {
     isCroppedArt: Boolean(cropRect),
+    tuning,
     onStage,
     signal,
   });
@@ -1034,12 +1445,25 @@ export function fetchRemoteSheetAsLineArt(
  */
 export async function convertCanvasToLineArt(
   canvas: HTMLCanvasElement,
-  options?: { onStage?: (stage: VectorizeStage) => void; signal?: AbortSignal },
+  options?: {
+    onStage?: (stage: VectorizeStage) => void;
+    signal?: AbortSignal;
+    tuning?: VectorizeTuning;
+    cropRect?: NormalizedCropRect;
+    rotateDeg?: StudioRotationDeg;
+  },
 ): Promise<{
   svg: string;
   suggestedColors: string[];
 }> {
-  return convertRasterImageToLineArtSvg(canvas, undefined, options?.onStage, options?.signal);
+  return convertRasterImageToLineArtSvg(
+    canvas,
+    options?.cropRect,
+    options?.onStage,
+    options?.signal,
+    options?.tuning,
+    options?.rotateDeg ?? 0,
+  );
 }
 
 async function decodeBlobToImage(blob: Blob, signal?: AbortSignal): Promise<HTMLImageElement> {
@@ -1101,7 +1525,14 @@ async function decodeBlobToImage(blob: Blob, signal?: AbortSignal): Promise<HTML
  */
 export async function convertUploadedFileToLineArt(
   file: File,
-  options?: { onStage?: (stage: VectorizeStage) => void; signal?: AbortSignal; bytes?: Uint8Array },
+  options?: {
+    onStage?: (stage: VectorizeStage) => void;
+    signal?: AbortSignal;
+    bytes?: Uint8Array;
+    tuning?: VectorizeTuning;
+    cropRect?: NormalizedCropRect;
+    rotateDeg?: StudioRotationDeg;
+  },
 ): Promise<{
   svg: string;
   suggestedColors: string[];
@@ -1120,21 +1551,38 @@ export async function convertUploadedFileToLineArt(
     const rawSvg = new TextDecoder('utf-8').decode(bytes);
     if (options?.signal?.aborted) throw createImportAbortError();
     const { svg, suggestedColors } = convertColoredSvgToLineArt(rawSvg);
-    return { svg, suggestedColors };
+    return {
+      svg: options?.rotateDeg ? rotateSvgString(svg, options.rotateDeg) : svg,
+      suggestedColors,
+    };
   }
 
   if (format === 'procreate' || format === 'kra' || format === 'ora') {
     const previewBlob = await extractArtArchivePreviewBlob(bytes, format);
     if (options?.signal?.aborted) throw createImportAbortError();
     const img = await decodeBlobToImage(previewBlob, options?.signal);
-    return convertRasterImageToLineArtSvg(img, undefined, options?.onStage, options?.signal);
+    return convertRasterImageToLineArtSvg(
+      img,
+      options?.cropRect,
+      options?.onStage,
+      options?.signal,
+      options?.tuning,
+      options?.rotateDeg ?? 0,
+    );
   }
 
   if (format === 'psd') {
     const canvas = await decodePsdToCanvas(bytes);
     try {
       if (options?.signal?.aborted) throw createImportAbortError();
-      return await convertRasterImageToLineArtSvg(canvas, undefined, options?.onStage, options?.signal);
+      return await convertRasterImageToLineArtSvg(
+        canvas,
+        options?.cropRect,
+        options?.onStage,
+        options?.signal,
+        options?.tuning,
+        options?.rotateDeg ?? 0,
+      );
     } finally {
       canvas.width = 0;
       canvas.height = 0;
@@ -1154,9 +1602,11 @@ export async function convertUploadedFileToLineArt(
       if (options?.signal?.aborted) throw createImportAbortError();
       return await convertRasterImageToLineArtSvg(
         pageCanvas,
-        undefined,
+        options?.cropRect,
         options?.onStage,
         options?.signal,
+        options?.tuning,
+        options?.rotateDeg ?? 0,
       );
     } finally {
       pageCanvas.width = 0;
@@ -1175,9 +1625,11 @@ export async function convertUploadedFileToLineArt(
       const nativeImg = await decodeBlobToImage(localBlob, options?.signal);
       return await convertRasterImageToLineArtSvg(
         nativeImg,
-        undefined,
+        options?.cropRect,
         options?.onStage,
         options?.signal,
+        options?.tuning,
+        options?.rotateDeg ?? 0,
       );
     } catch (err) {
       if (isImportAbortError(err)) throw err;
@@ -1186,16 +1638,25 @@ export async function convertUploadedFileToLineArt(
       const decodedImg = await decodeBlobToImage(pngBlob, options?.signal);
       return await convertRasterImageToLineArtSvg(
         decodedImg,
-        undefined,
+        options?.cropRect,
         options?.onStage,
         options?.signal,
+        options?.tuning,
+        options?.rotateDeg ?? 0,
       );
     }
   }
 
   try {
     const img = await decodeBlobToImage(localBlob, options?.signal);
-    return await convertRasterImageToLineArtSvg(img, undefined, options?.onStage, options?.signal);
+    return await convertRasterImageToLineArtSvg(
+      img,
+      options?.cropRect,
+      options?.onStage,
+      options?.signal,
+      options?.tuning,
+      options?.rotateDeg ?? 0,
+    );
   } catch (err) {
     if (isImportAbortError(err)) throw err;
     if (isHeicBytes(header)) {
@@ -1204,9 +1665,11 @@ export async function convertUploadedFileToLineArt(
       const decodedImg = await decodeBlobToImage(pngBlob, options?.signal);
       return await convertRasterImageToLineArtSvg(
         decodedImg,
-        undefined,
+        options?.cropRect,
         options?.onStage,
         options?.signal,
+        options?.tuning,
+        options?.rotateDeg ?? 0,
       );
     }
     throw err;

@@ -1,6 +1,6 @@
 /// <reference lib="webworker" />
 
-import { vectorizeRasterRgbaToLineArt } from './rasterLineArtCore';
+import { extractBaseLineArtMask, vectorizeRasterRgbaToLineArt } from './rasterLineArtCore';
 import type {
   VectorizeWorkerRequest,
   VectorizeWorkerResponse,
@@ -8,16 +8,40 @@ import type {
 
 const workerScope = self as unknown as DedicatedWorkerGlobalScope;
 
-function post(msg: VectorizeWorkerResponse): void {
-  workerScope.postMessage(msg);
+function post(msg: VectorizeWorkerResponse, transfer?: Transferable[]): void {
+  if (transfer && transfer.length > 0) {
+    workerScope.postMessage(msg, transfer);
+  } else {
+    workerScope.postMessage(msg);
+  }
 }
 
 workerScope.onmessage = (event: MessageEvent<VectorizeWorkerRequest>) => {
-  const { jobId, rgbaBuffer, width, height, isCroppedArt } = event.data;
+  const { jobId, kind, rgbaBuffer, width, height, isCroppedArt, tuning, cachedAutoKind } =
+    event.data;
   try {
     const rawData = new Uint8ClampedArray(rgbaBuffer);
+    if (kind === 'preview-base-mask') {
+      const { baseMask, autoKind } = extractBaseLineArtMask(rawData, width, height, {
+        isCroppedArt,
+        tuning,
+        cachedAutoKind,
+      });
+      const baseMaskBuffer = baseMask.slice().buffer;
+      post(
+        {
+          jobId,
+          type: 'preview-base-mask-done',
+          baseMaskBuffer,
+          autoKind,
+        },
+        [baseMaskBuffer],
+      );
+      return;
+    }
     const { svg, suggestedColors } = vectorizeRasterRgbaToLineArt(rawData, width, height, {
       isCroppedArt,
+      tuning,
       onStage: (stage) => {
         post({ jobId, type: 'progress', stage });
       },
