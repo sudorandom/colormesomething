@@ -204,7 +204,19 @@
     "restoreHereTitle": "Neue Kopie der Zeichnung ab Schritt {step} erstellen",
     "exitReplay": "Wiedergabe beenden",
     "scrubAria": "Durch Zeichenverlauf spulen",
-    "stepValueText": "Schritt {step} von {total}: {label}"
+    "stepValueText": "Schritt {step} von {total}: {label}",
+    "export": "Exportieren",
+    "exportAria": "Wiedergabe exportieren",
+    "exportVideoTitle": "Video ({format})",
+    "exportVideoDesc": "1080p-Zeitraffervideo",
+    "exportVideoUnavailable": "In diesem Browser nicht unterstützt",
+    "exportGifTitle": "Animiertes GIF",
+    "exportGifDesc": "Kompakte 480px-Schleife",
+    "exportingVideo": "Video wird exportiert...",
+    "exportingGif": "GIF wird exportiert...",
+    "exportSavedVideo": "Wiedergabevideo gespeichert",
+    "exportSavedGif": "Wiedergabe-GIF gespeichert",
+    "exportFailed": "Wiedergabe konnte nicht exportiert werden"
   },
   "info": {
     "templatePreviewAria": "Vorlagenvorschau und Details",

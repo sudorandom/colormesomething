@@ -204,7 +204,19 @@
     "restoreHereTitle": "Lav en ny kopi af tegningen fra trin {step}",
     "exitReplay": "Afslut afspilning",
     "scrubAria": "Spol i tegnehistorikken",
-    "stepValueText": "Trin {step} af {total}: {label}"
+    "stepValueText": "Trin {step} af {total}: {label}",
+    "export": "Eksportér",
+    "exportAria": "Eksportér afspilning",
+    "exportVideoTitle": "Video ({format})",
+    "exportVideoDesc": "1080p timelapse-video",
+    "exportVideoUnavailable": "Ikke understøttet i denne browser",
+    "exportGifTitle": "Animeret GIF",
+    "exportGifDesc": "Kompakt 480px loop",
+    "exportingVideo": "Eksporterer video...",
+    "exportingGif": "Eksporterer GIF...",
+    "exportSavedVideo": "Afspilningsvideo gemt",
+    "exportSavedGif": "Afspilnings-GIF gemt",
+    "exportFailed": "Kunne ikke eksportere afspilning"
   },
   "info": {
     "templatePreviewAria": "Forhåndsvisning og detaljer",

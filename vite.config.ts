@@ -1,5 +1,6 @@
 import { execSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, rmSync } from 'node:fs';
+import path from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { loadExternalCatalogs } from './scripts/fetch-catalogs.mjs';
@@ -133,6 +134,34 @@ function sitemapPlugin(includePokemon: boolean, isStoreBuild: boolean): Plugin {
   };
 }
 
+const MOBILE_PRUNE_WEB_ONLY_PATHS = [
+  'og-image.png',
+  'og-image-square.png',
+  'twitter-image.png',
+  'icon-512.png',
+  'beta-preview-light.webp',
+  'beta-preview-dark.webp',
+  'sitemap.xml',
+  'robots.txt',
+  '_headers',
+  'privacy',
+  'support',
+];
+
+function pruneWebOnlyAssetsPlugin(isStoreBuild: boolean, outDir: string): Plugin {
+  return {
+    name: 'color-me-something-prune-mobile-web-assets',
+    apply: 'build',
+    closeBundle() {
+      if (!isStoreBuild) return;
+      const resolvedOutDir = path.resolve(outDir);
+      for (const rel of MOBILE_PRUNE_WEB_ONLY_PATHS) {
+        rmSync(path.join(resolvedOutDir, rel), { recursive: true, force: true });
+      }
+    },
+  };
+}
+
 function staticSubpagesPlugin(): Plugin {
   const rewrite = (req: { url?: string }, _res: unknown, next: () => void) => {
     if (req.url) {
@@ -172,6 +201,7 @@ export default defineConfig(({ mode }) => {
       externalCatalogsPlugin(includePokemon),
       stripAnalyticsPlugin(isStoreBuild),
       sitemapPlugin(includePokemon, isStoreBuild),
+      pruneWebOnlyAssetsPlugin(isStoreBuild, outDir),
     ],
     define: {
       __APP_VERSION__: JSON.stringify(resolveAppVersion()),

@@ -29,9 +29,53 @@ export function isWithinCanvasBounds(
 
 const boundaryCellLabelsCache = new WeakMap<Uint8Array, Int32Array>();
 
+const IS_LITTLE_ENDIAN = new Uint8Array(new Uint32Array([0x01020304]).buffer)[0] === 0x04;
+
+function packRgba32(r: number, g: number, b: number, a: number): number {
+  return IS_LITTLE_ENDIAN
+    ? ((a << 24) | (b << 16) | (g << 8) | r) >>> 0
+    : ((r << 24) | (g << 16) | (b << 8) | a) >>> 0;
+}
+
+// Reusable per-thread scratch buffers so flood fills avoid allocating and zeroing ~1.9MB per fill.
+let scratchVisited: Uint16Array | null = null;
+let scratchVisitGen = 0;
+let scratchStack = new Int32Array(4096);
+let scratchMaskA: Uint8Array | null = null;
+let scratchMaskB: Uint8Array | null = null;
+
+function acquireVisitedBuffer(total: number): { visited: Uint16Array; gen: number } {
+  if (!scratchVisited || scratchVisited.length < total) {
+    scratchVisited = new Uint16Array(total);
+    scratchVisitGen = 1;
+    return { visited: scratchVisited, gen: 1 };
+  }
+  scratchVisitGen += 1;
+  if (scratchVisitGen >= 0xffff) {
+    scratchVisited.fill(0);
+    scratchVisitGen = 1;
+  }
+  return { visited: scratchVisited, gen: scratchVisitGen };
+}
+
+function growScratchStack(current: Int32Array<ArrayBuffer>): Int32Array<ArrayBuffer> {
+  const next = new Int32Array(current.length * 2);
+  next.set(current);
+  scratchStack = next;
+  return next;
+}
+
+function acquireDilationMasks(size: number): { maskA: Uint8Array; maskB: Uint8Array } {
+  if (!scratchMaskA || scratchMaskA.length < size) {
+    scratchMaskA = new Uint8Array(size);
+    scratchMaskB = new Uint8Array(size);
+  }
+  return { maskA: scratchMaskA, maskB: scratchMaskB! };
+}
+
 export interface FloodFillResult {
   /** RGBA pixel buffer for the filled region (bounding box cropped) */
-  data: Uint8ClampedArray;
+  data: Uint8ClampedArray<ArrayBuffer>;
   minX: number;
   minY: number;
   boxWidth: number;
@@ -71,47 +115,50 @@ export function computeFloodFillRegion(
   }
 
   const total = width * height;
-  const visited = new Uint8Array(total);
+  const { visited, gen } = acquireVisitedBuffer(total);
 
-  // Stack stores packed pixel indices (y * width + x)
-  const stack: number[] = [sy * width + sx];
+  // Typed stack stores packed pixel indices (y * width + x)
+  let stack = scratchStack;
+  let stackTop = 0;
+  stack[stackTop++] = sy * width + sx;
   let minX = sx;
   let maxX = sx;
   let minY = sy;
   let maxY = sy;
   let pixelCount = 0;
+  const maxYLimit = height - 1;
 
-  while (stack.length > 0) {
-    const idx = stack.pop()!;
+  while (stackTop > 0) {
+    const idx = stack[--stackTop];
+    if (visited[idx] === gen) continue;
     const y = (idx / width) | 0;
-    let x = idx - y * width;
     const rowOffset = y * width;
+    let x = idx - rowOffset;
 
     // Move left to span start
-    while (x > 0 && boundaryMask[rowOffset + x - 1] === 0 && visited[rowOffset + x - 1] === 0) {
+    while (x > 0 && boundaryMask[rowOffset + x - 1] === 0 && visited[rowOffset + x - 1] !== gen) {
       x--;
     }
 
     let spanAbove = false;
     let spanBelow = false;
+    if (x < minX) minX = x;
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
 
     // Scan right across the contiguous fillable span
-    while (x < width && boundaryMask[rowOffset + x] === 0 && visited[rowOffset + x] === 0) {
+    while (x < width && boundaryMask[rowOffset + x] === 0 && visited[rowOffset + x] !== gen) {
       const cur = rowOffset + x;
-      visited[cur] = 1;
+      visited[cur] = gen;
       pixelCount++;
-
-      if (x < minX) minX = x;
-      if (x > maxX) maxX = x;
-      if (y < minY) minY = y;
-      if (y > maxY) maxY = y;
 
       // Check pixel above
       if (y > 0) {
         const up = cur - width;
-        const fillableUp = boundaryMask[up] === 0 && visited[up] === 0;
+        const fillableUp = boundaryMask[up] === 0 && visited[up] !== gen;
         if (!spanAbove && fillableUp) {
-          stack.push(up);
+          if (stackTop >= stack.length) stack = growScratchStack(stack);
+          stack[stackTop++] = up;
           spanAbove = true;
         } else if (spanAbove && !fillableUp) {
           spanAbove = false;
@@ -119,11 +166,12 @@ export function computeFloodFillRegion(
       }
 
       // Check pixel below
-      if (y < height - 1) {
+      if (y < maxYLimit) {
         const down = cur + width;
-        const fillableDown = boundaryMask[down] === 0 && visited[down] === 0;
+        const fillableDown = boundaryMask[down] === 0 && visited[down] !== gen;
         if (!spanBelow && fillableDown) {
-          stack.push(down);
+          if (stackTop >= stack.length) stack = growScratchStack(stack);
+          stack[stackTop++] = down;
           spanBelow = true;
         } else if (spanBelow && !fillableDown) {
           spanBelow = false;
@@ -132,6 +180,7 @@ export function computeFloodFillRegion(
 
       x++;
     }
+    if (x - 1 > maxX) maxX = x - 1;
   }
 
   if (pixelCount === 0) {
@@ -139,42 +188,38 @@ export function computeFloodFillRegion(
   }
 
   // Expand bounding box by 1px for anti-halo under-bleed into the black outline
-  const expMinX = Math.max(0, minX - 1);
-  const expMinY = Math.max(0, minY - 1);
-  const expMaxX = Math.min(width - 1, maxX + 1);
-  const expMaxY = Math.min(height - 1, maxY + 1);
+  const expMinX = minX > 0 ? minX - 1 : 0;
+  const expMinY = minY > 0 ? minY - 1 : 0;
+  const expMaxX = maxX < width - 1 ? maxX + 1 : width - 1;
+  const expMaxY = maxY < height - 1 ? maxY + 1 : height - 1;
   const boxWidth = expMaxX - expMinX + 1;
   const boxHeight = expMaxY - expMinY + 1;
 
   const { r, g, b } = hexToRgb(colorHex);
+  const packed = packRgba32(r, g, b, 255);
   const data = new Uint8ClampedArray(boxWidth * boxHeight * 4);
+  const data32 = new Uint32Array(data.buffer);
+  const maxXLimit = width - 1;
 
   for (let y = expMinY; y <= expMaxY; y++) {
     const rowOffset = y * width;
-    const outRowOffset = (y - expMinY) * boxWidth;
+    const outRowOffset = (y - expMinY) * boxWidth - expMinX;
+    const hasUp = y > 0;
+    const hasDown = y < maxYLimit;
 
     for (let x = expMinX; x <= expMaxX; x++) {
       const idx = rowOffset + x;
-      let shouldColor = visited[idx] === 1;
-
-      // 1px dilation into adjacent boundary pixels so anti-aliased line edges have zero white fringe
-      if (!shouldColor && boundaryMask[idx] === 1) {
-        if (
-          (x > 0 && visited[idx - 1] === 1) ||
-          (x < width - 1 && visited[idx + 1] === 1) ||
-          (y > 0 && visited[idx - width] === 1) ||
-          (y < height - 1 && visited[idx + width] === 1)
-        ) {
-          shouldColor = true;
-        }
-      }
-
-      if (shouldColor) {
-        const outIdx = (outRowOffset + (x - expMinX)) * 4;
-        data[outIdx] = r;
-        data[outIdx + 1] = g;
-        data[outIdx + 2] = b;
-        data[outIdx + 3] = 255;
+      if (visited[idx] === gen) {
+        data32[outRowOffset + x] = packed;
+      } else if (
+        boundaryMask[idx] === 1 &&
+        ((x > 0 && visited[idx - 1] === gen) ||
+          (x < maxXLimit && visited[idx + 1] === gen) ||
+          (hasUp && visited[idx - width] === gen) ||
+          (hasDown && visited[idx + width] === gen))
+      ) {
+        // 1px dilation into adjacent boundary pixels so anti-aliased line edges have zero white fringe
+        data32[outRowOffset + x] = packed;
       }
     }
   }
@@ -227,7 +272,7 @@ export function computeDynamicFloodFill(
     return null;
   }
 
-  const seedOffset = (sy * width + sx) * 4;
+  const seedOffset = (sy * width + sx) << 2;
   const sr = rgba[seedOffset];
   const sg = rgba[seedOffset + 1];
   const sb = rgba[seedOffset + 2];
@@ -236,78 +281,243 @@ export function computeDynamicFloodFill(
   const isEmptyInterior = sa < 85;
   const { r: targetR, g: targetG, b: targetB } = hexToRgb(colorHex);
 
-  const matchesPixel = (idx: number): boolean => {
-    if (boundaryMask && boundaryMask[idx] !== 0) {
-      return false;
-    }
-    const off = idx * 4;
-    if (isEmptyInterior) {
-      return rgba[off + 3] < 85;
-    }
-    return (
-      Math.abs(rgba[off] - sr) <= tolerance &&
-      Math.abs(rgba[off + 1] - sg) <= tolerance &&
-      Math.abs(rgba[off + 2] - sb) <= tolerance &&
-      Math.abs(rgba[off + 3] - sa) <= tolerance
-    );
-  };
-
   const total = width * height;
-  const visited = new Uint8Array(total);
-  const stack: number[] = [sy * width + sx];
+  const { visited, gen } = acquireVisitedBuffer(total);
+  let stack = scratchStack;
+  let stackTop = 0;
+  stack[stackTop++] = sy * width + sx;
 
   let minX = sx;
   let maxX = sx;
   let minY = sy;
   let maxY = sy;
   let pixelCount = 0;
+  const maxYLimit = height - 1;
 
-  while (stack.length > 0) {
-    const idx = stack.pop()!;
-    const y = (idx / width) | 0;
-    let x = idx - y * width;
-    const rowOffset = y * width;
+  if (isEmptyInterior) {
+    if (boundaryMask) {
+      while (stackTop > 0) {
+        const idx = stack[--stackTop];
+        if (visited[idx] === gen) continue;
+        const y = (idx / width) | 0;
+        const rowOffset = y * width;
+        let x = idx - rowOffset;
 
-    while (x > 0 && visited[rowOffset + x - 1] === 0 && matchesPixel(rowOffset + x - 1)) {
-      x--;
+        while (x > 0) {
+          const left = rowOffset + x - 1;
+          if (visited[left] === gen || boundaryMask[left] !== 0 || rgba[(left << 2) + 3] >= 85) {
+            break;
+          }
+          x--;
+        }
+
+        let spanAbove = false;
+        let spanBelow = false;
+        if (x < minX) minX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+
+        while (x < width) {
+          const cur = rowOffset + x;
+          if (visited[cur] === gen || boundaryMask[cur] !== 0 || rgba[(cur << 2) + 3] >= 85) {
+            break;
+          }
+          visited[cur] = gen;
+          pixelCount++;
+
+          if (y > 0) {
+            const up = cur - width;
+            const okUp = visited[up] !== gen && boundaryMask[up] === 0 && rgba[(up << 2) + 3] < 85;
+            if (!spanAbove && okUp) {
+              if (stackTop >= stack.length) stack = growScratchStack(stack);
+              stack[stackTop++] = up;
+              spanAbove = true;
+            } else if (spanAbove && !okUp) {
+              spanAbove = false;
+            }
+          }
+
+          if (y < maxYLimit) {
+            const down = cur + width;
+            const okDown =
+              visited[down] !== gen && boundaryMask[down] === 0 && rgba[(down << 2) + 3] < 85;
+            if (!spanBelow && okDown) {
+              if (stackTop >= stack.length) stack = growScratchStack(stack);
+              stack[stackTop++] = down;
+              spanBelow = true;
+            } else if (spanBelow && !okDown) {
+              spanBelow = false;
+            }
+          }
+
+          x++;
+        }
+        if (x - 1 > maxX) maxX = x - 1;
+      }
+    } else {
+      while (stackTop > 0) {
+        const idx = stack[--stackTop];
+        if (visited[idx] === gen) continue;
+        const y = (idx / width) | 0;
+        const rowOffset = y * width;
+        let x = idx - rowOffset;
+
+        while (x > 0) {
+          const left = rowOffset + x - 1;
+          if (visited[left] === gen || rgba[(left << 2) + 3] >= 85) break;
+          x--;
+        }
+
+        let spanAbove = false;
+        let spanBelow = false;
+        if (x < minX) minX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+
+        while (x < width) {
+          const cur = rowOffset + x;
+          if (visited[cur] === gen || rgba[(cur << 2) + 3] >= 85) break;
+          visited[cur] = gen;
+          pixelCount++;
+
+          if (y > 0) {
+            const up = cur - width;
+            const okUp = visited[up] !== gen && rgba[(up << 2) + 3] < 85;
+            if (!spanAbove && okUp) {
+              if (stackTop >= stack.length) stack = growScratchStack(stack);
+              stack[stackTop++] = up;
+              spanAbove = true;
+            } else if (spanAbove && !okUp) {
+              spanAbove = false;
+            }
+          }
+
+          if (y < maxYLimit) {
+            const down = cur + width;
+            const okDown = visited[down] !== gen && rgba[(down << 2) + 3] < 85;
+            if (!spanBelow && okDown) {
+              if (stackTop >= stack.length) stack = growScratchStack(stack);
+              stack[stackTop++] = down;
+              spanBelow = true;
+            } else if (spanBelow && !okDown) {
+              spanBelow = false;
+            }
+          }
+
+          x++;
+        }
+        if (x - 1 > maxX) maxX = x - 1;
+      }
     }
+  } else {
+    const minR = sr - tolerance;
+    const maxR = sr + tolerance;
+    const minG = sg - tolerance;
+    const maxG = sg + tolerance;
+    const minB = sb - tolerance;
+    const maxB = sb + tolerance;
+    const minA = sa - tolerance;
+    const maxA = sa + tolerance;
 
-    let spanAbove = false;
-    let spanBelow = false;
+    while (stackTop > 0) {
+      const idx = stack[--stackTop];
+      if (visited[idx] === gen) continue;
+      const y = (idx / width) | 0;
+      const rowOffset = y * width;
+      let x = idx - rowOffset;
 
-    while (x < width && visited[rowOffset + x] === 0 && matchesPixel(rowOffset + x)) {
-      const cur = rowOffset + x;
-      visited[cur] = 1;
-      pixelCount++;
+      while (x > 0) {
+        const left = rowOffset + x - 1;
+        if (visited[left] === gen || (boundaryMask && boundaryMask[left] !== 0)) break;
+        const off = left << 2;
+        const r = rgba[off];
+        if (r < minR || r > maxR) break;
+        const g = rgba[off + 1];
+        if (g < minG || g > maxG) break;
+        const b = rgba[off + 2];
+        if (b < minB || b > maxB) break;
+        const a = rgba[off + 3];
+        if (a < minA || a > maxA) break;
+        x--;
+      }
 
+      let spanAbove = false;
+      let spanBelow = false;
       if (x < minX) minX = x;
-      if (x > maxX) maxX = x;
       if (y < minY) minY = y;
       if (y > maxY) maxY = y;
 
-      if (y > 0) {
-        const up = cur - width;
-        const okUp = visited[up] === 0 && matchesPixel(up);
-        if (!spanAbove && okUp) {
-          stack.push(up);
-          spanAbove = true;
-        } else if (spanAbove && !okUp) {
-          spanAbove = false;
-        }
-      }
+      while (x < width) {
+        const cur = rowOffset + x;
+        if (visited[cur] === gen || (boundaryMask && boundaryMask[cur] !== 0)) break;
+        const off = cur << 2;
+        const r = rgba[off];
+        if (r < minR || r > maxR) break;
+        const g = rgba[off + 1];
+        if (g < minG || g > maxG) break;
+        const b = rgba[off + 2];
+        if (b < minB || b > maxB) break;
+        const a = rgba[off + 3];
+        if (a < minA || a > maxA) break;
 
-      if (y < height - 1) {
-        const down = cur + width;
-        const okDown = visited[down] === 0 && matchesPixel(down);
-        if (!spanBelow && okDown) {
-          stack.push(down);
-          spanBelow = true;
-        } else if (spanBelow && !okDown) {
-          spanBelow = false;
-        }
-      }
+        visited[cur] = gen;
+        pixelCount++;
 
-      x++;
+        if (y > 0) {
+          const up = cur - width;
+          let okUp = false;
+          if (visited[up] !== gen && (!boundaryMask || boundaryMask[up] === 0)) {
+            const uo = up << 2;
+            const ur = rgba[uo];
+            if (ur >= minR && ur <= maxR) {
+              const ug = rgba[uo + 1];
+              if (ug >= minG && ug <= maxG) {
+                const ub = rgba[uo + 2];
+                if (ub >= minB && ub <= maxB) {
+                  const ua = rgba[uo + 3];
+                  okUp = ua >= minA && ua <= maxA;
+                }
+              }
+            }
+          }
+          if (!spanAbove && okUp) {
+            if (stackTop >= stack.length) stack = growScratchStack(stack);
+            stack[stackTop++] = up;
+            spanAbove = true;
+          } else if (spanAbove && !okUp) {
+            spanAbove = false;
+          }
+        }
+
+        if (y < maxYLimit) {
+          const down = cur + width;
+          let okDown = false;
+          if (visited[down] !== gen && (!boundaryMask || boundaryMask[down] === 0)) {
+            const doff = down << 2;
+            const dr = rgba[doff];
+            if (dr >= minR && dr <= maxR) {
+              const dg = rgba[doff + 1];
+              if (dg >= minG && dg <= maxG) {
+                const db = rgba[doff + 2];
+                if (db >= minB && db <= maxB) {
+                  const da = rgba[doff + 3];
+                  okDown = da >= minA && da <= maxA;
+                }
+              }
+            }
+          }
+          if (!spanBelow && okDown) {
+            if (stackTop >= stack.length) stack = growScratchStack(stack);
+            stack[stackTop++] = down;
+            spanBelow = true;
+          } else if (spanBelow && !okDown) {
+            spanBelow = false;
+          }
+        }
+
+        x++;
+      }
+      if (x - 1 > maxX) maxX = x - 1;
     }
   }
 
@@ -327,73 +537,110 @@ export function computeDynamicFloodFill(
   const expMaxY = Math.min(height - 1, maxY + expandPx);
   const boxWidth = expMaxX - expMinX + 1;
   const boxHeight = expMaxY - expMinY + 1;
+  const boxPixels = boxWidth * boxHeight;
 
-  // Build local mask inside bounding box and optionally dilate under drawn stroke edges
-  let mask = new Uint8Array(boxWidth * boxHeight);
-  for (let y = expMinY; y <= expMaxY; y++) {
-    const rowOff = y * width;
-    const outRow = (y - expMinY) * boxWidth;
-    for (let x = expMinX; x <= expMaxX; x++) {
-      if (visited[rowOff + x] === 1) {
-        mask[outRow + (x - expMinX)] = 1;
-      }
-    }
-  }
+  const packed = packRgba32(targetR, targetG, targetB, 255);
+  const data = new Uint8ClampedArray(boxPixels * 4);
+  const data32 = new Uint32Array(data.buffer);
+  const maxXLimit = width - 1;
 
-  for (let pass = 0; pass < strokeExpandPx; pass++) {
-    const nextMask = new Uint8Array(mask);
-    for (let y = 0; y < boxHeight; y++) {
-      const row = y * boxWidth;
-      const globalRow = (expMinY + y) * width;
-      for (let x = 0; x < boxWidth; x++) {
-        const i = row + x;
-        if (mask[i] === 1) continue;
-        const globalIdx = globalRow + expMinX + x;
-        // Keep stroke dilation strictly inside painted stroke pixels (never jumping printed outlines)
-        if (boundaryMask && boundaryMask[globalIdx] !== 0) continue;
-        const globalOff = globalIdx * 4;
-        if (rgba[globalOff + 3] < 85) continue;
-        if (
-          (x > 0 && mask[i - 1] === 1) ||
-          (x < boxWidth - 1 && mask[i + 1] === 1) ||
-          (y > 0 && mask[i - boxWidth] === 1) ||
-          (y < boxHeight - 1 && mask[i + boxWidth] === 1)
+  if (strokeExpandPx === 0) {
+    // Fast direct output without intermediate dilation mask when recoloring painted regions
+    for (let y = expMinY; y <= expMaxY; y++) {
+      const rowOff = y * width;
+      const outRow = (y - expMinY) * boxWidth - expMinX;
+      const hasUp = y > 0;
+      const hasDown = y < maxYLimit;
+      for (let x = expMinX; x <= expMaxX; x++) {
+        const idx = rowOff + x;
+        if (visited[idx] === gen) {
+          data32[outRow + x] = packed;
+        } else if (
+          boundaryMask &&
+          boundaryMask[idx] === 1 &&
+          ((x > 0 && visited[idx - 1] === gen) ||
+            (x < maxXLimit && visited[idx + 1] === gen) ||
+            (hasUp && visited[idx - width] === gen) ||
+            (hasDown && visited[idx + width] === gen))
         ) {
-          nextMask[i] = 1;
+          data32[outRow + x] = packed;
         }
       }
     }
-    mask = nextMask;
-  }
-
-  // 1px dilation into adjacent printed line-art boundary pixels (strictly from original interior)
-  if (boundaryMask) {
+  } else {
+    // Build local mask inside bounding box using reusable scratch buffers and dilate under drawn stroke edges
+    const { maskA, maskB } = acquireDilationMasks(boxPixels);
+    let mask = maskA;
+    let nextMask = maskB;
     for (let y = expMinY; y <= expMaxY; y++) {
       const rowOff = y * width;
       const outRow = (y - expMinY) * boxWidth;
       for (let x = expMinX; x <= expMaxX; x++) {
-        const idx = rowOff + x;
-        if (boundaryMask[idx] !== 1) continue;
-        if (
-          (x > 0 && visited[idx - 1] === 1) ||
-          (x < width - 1 && visited[idx + 1] === 1) ||
-          (y > 0 && visited[idx - width] === 1) ||
-          (y < height - 1 && visited[idx + width] === 1)
-        ) {
-          mask[outRow + (x - expMinX)] = 1;
+        mask[outRow + (x - expMinX)] = visited[rowOff + x] === gen ? 1 : 0;
+      }
+    }
+
+    const boxMaxX = boxWidth - 1;
+    const boxMaxY = boxHeight - 1;
+    for (let pass = 0; pass < strokeExpandPx; pass++) {
+      for (let y = 0; y < boxHeight; y++) {
+        const row = y * boxWidth;
+        const globalRow = (expMinY + y) * width;
+        const hasUp = y > 0;
+        const hasDown = y < boxMaxY;
+        for (let x = 0; x < boxWidth; x++) {
+          const i = row + x;
+          if (mask[i] === 1) {
+            nextMask[i] = 1;
+            continue;
+          }
+          const globalIdx = globalRow + expMinX + x;
+          // Keep stroke dilation strictly inside painted stroke pixels (never jumping printed outlines)
+          if (
+            (!boundaryMask || boundaryMask[globalIdx] === 0) &&
+            rgba[(globalIdx << 2) + 3] >= 85 &&
+            ((x > 0 && mask[i - 1] === 1) ||
+              (x < boxMaxX && mask[i + 1] === 1) ||
+              (hasUp && mask[i - boxWidth] === 1) ||
+              (hasDown && mask[i + boxWidth] === 1))
+          ) {
+            nextMask[i] = 1;
+          } else {
+            nextMask[i] = 0;
+          }
+        }
+      }
+      const tmp = mask;
+      mask = nextMask;
+      nextMask = tmp;
+    }
+
+    // 1px dilation into adjacent printed line-art boundary pixels (strictly from original interior)
+    if (boundaryMask) {
+      for (let y = expMinY; y <= expMaxY; y++) {
+        const rowOff = y * width;
+        const outRow = (y - expMinY) * boxWidth;
+        const hasUp = y > 0;
+        const hasDown = y < maxYLimit;
+        for (let x = expMinX; x <= expMaxX; x++) {
+          const idx = rowOff + x;
+          if (boundaryMask[idx] !== 1) continue;
+          if (
+            (x > 0 && visited[idx - 1] === gen) ||
+            (x < maxXLimit && visited[idx + 1] === gen) ||
+            (hasUp && visited[idx - width] === gen) ||
+            (hasDown && visited[idx + width] === gen)
+          ) {
+            mask[outRow + (x - expMinX)] = 1;
+          }
         }
       }
     }
-  }
 
-  const data = new Uint8ClampedArray(boxWidth * boxHeight * 4);
-  for (let i = 0; i < mask.length; i++) {
-    if (mask[i] === 1) {
-      const o = i * 4;
-      data[o] = targetR;
-      data[o + 1] = targetG;
-      data[o + 2] = targetB;
-      data[o + 3] = 255;
+    for (let i = 0; i < boxPixels; i++) {
+      if (mask[i] === 1) {
+        data32[i] = packed;
+      }
     }
   }
 
@@ -425,8 +672,10 @@ export function getBoundaryCellLabels(
   }
 
   const labels = new Int32Array(total);
-  const stack: number[] = [];
+  let stack = scratchStack;
+  let stackTop = 0;
   let nextLabel = 1;
+  const maxYLimit = height - 1;
 
   for (let start = 0; start < total; start++) {
     if (boundaryMask[start] !== 0 || labels[start] !== 0) {
@@ -434,15 +683,16 @@ export function getBoundaryCellLabels(
     }
 
     const label = nextLabel++;
-    stack.push(start);
+    if (stackTop >= stack.length) stack = growScratchStack(stack);
+    stack[stackTop++] = start;
 
-    while (stack.length > 0) {
-      const idx = stack.pop()!;
+    while (stackTop > 0) {
+      const idx = stack[--stackTop];
       if (labels[idx] !== 0) continue;
 
       const y = (idx / width) | 0;
-      let x = idx - y * width;
       const rowOffset = y * width;
+      let x = idx - rowOffset;
 
       while (x > 0 && boundaryMask[rowOffset + x - 1] === 0 && labels[rowOffset + x - 1] === 0) {
         x--;
@@ -459,18 +709,20 @@ export function getBoundaryCellLabels(
           const up = cur - width;
           const openUp = boundaryMask[up] === 0 && labels[up] === 0;
           if (!spanAbove && openUp) {
-            stack.push(up);
+            if (stackTop >= stack.length) stack = growScratchStack(stack);
+            stack[stackTop++] = up;
             spanAbove = true;
           } else if (spanAbove && !openUp) {
             spanAbove = false;
           }
         }
 
-        if (y < height - 1) {
+        if (y < maxYLimit) {
           const down = cur + width;
           const openDown = boundaryMask[down] === 0 && labels[down] === 0;
           if (!spanBelow && openDown) {
-            stack.push(down);
+            if (stackTop >= stack.length) stack = growScratchStack(stack);
+            stack[stackTop++] = down;
             spanBelow = true;
           } else if (spanBelow && !openDown) {
             spanBelow = false;

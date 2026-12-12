@@ -204,7 +204,19 @@
     "restoreHereTitle": "Créer une nouvelle copie du dessin à partir de l'étape {step}",
     "exitReplay": "Quitter la lecture",
     "scrubAria": "Parcourir l'historique du dessin",
-    "stepValueText": "Étape {step} sur {total} : {label}"
+    "stepValueText": "Étape {step} sur {total} : {label}",
+    "export": "Exporter",
+    "exportAria": "Exporter la lecture",
+    "exportVideoTitle": "Vidéo ({format})",
+    "exportVideoDesc": "Vidéo timelapse 1080p",
+    "exportVideoUnavailable": "Non pris en charge par ce navigateur",
+    "exportGifTitle": "GIF animé",
+    "exportGifDesc": "Boucle compacte 480px",
+    "exportingVideo": "Exportation de la vidéo...",
+    "exportingGif": "Exportation du GIF...",
+    "exportSavedVideo": "Vidéo de lecture enregistrée",
+    "exportSavedGif": "GIF de lecture enregistré",
+    "exportFailed": "Impossible d'exporter la lecture"
   },
   "info": {
     "templatePreviewAria": "Aperçu et détails du modèle",

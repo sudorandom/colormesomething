@@ -7,6 +7,7 @@ const PAINT_SNAPSHOT_STORE = 'paintSnapshots';
 const LINE_ART_CACHE_STORE = 'lineArtCache';
 
 const RENDER_CACHE_SCHEMA_VERSION = 'v1';
+const PAINT_SNAPSHOT_SCHEMA_VERSION = 'v3';
 const MAX_PAINT_SNAPSHOTS = 40;
 const MAX_LINE_ART_ENTRIES = 30;
 const MAX_IN_MEMORY_PAINT_SNAPSHOTS = 6;
@@ -40,6 +41,11 @@ export interface DecodedPaintSnapshot {
   overPngBlob?: Blob;
 }
 
+export interface DecodedBasePaintSnapshot extends DecodedPaintSnapshot {
+  cursor: number;
+  fingerprint: string;
+}
+
 export interface CachedLineArtRecord {
   cacheKey: string;
   sourceFingerprint: string;
@@ -63,7 +69,7 @@ export interface DecodedCachedLineArt {
 let dbPromise: Promise<IDBDatabase | null> | null = null;
 const memoryPaintSnapshots = new Map<
   string,
-  { fingerprint: string; pngBlob: Blob; overPngBlob?: Blob }
+  { fingerprint: string; cursor: number; pngBlob: Blob; overPngBlob?: Blob }
 >();
 const paintSnapshotWriteGen = new Map<string, number>();
 const paintSnapshotQueue = new Map<string, Promise<void>>();
@@ -82,7 +88,7 @@ function enqueuePaintSnapshotMutation(artworkId: string, task: () => Promise<voi
 
 function setMemoryPaintSnapshot(
   artworkId: string,
-  entry: { fingerprint: string; pngBlob: Blob; overPngBlob?: Blob },
+  entry: { fingerprint: string; cursor: number; pngBlob: Blob; overPngBlob?: Blob },
 ): void {
   memoryPaintSnapshots.delete(artworkId);
   memoryPaintSnapshots.set(artworkId, entry);
@@ -286,7 +292,7 @@ export function computePaintSnapshotFingerprint(params: {
   const firstOpId = clamped > 0 ? (params.operations[0]?.id ?? '') : '';
   const midOpId = clamped > 2 ? (params.operations[clamped >>> 1]?.id ?? '') : '';
   const lastOpId = clamped > 0 ? (params.operations[clamped - 1]?.id ?? '') : '';
-  return `${RENDER_CACHE_SCHEMA_VERSION}|${params.sheetKey}|${params.width}x${params.height}|${clamped}|${firstOpId}|${midOpId}|${lastOpId}`;
+  return `${PAINT_SNAPSHOT_SCHEMA_VERSION}|${params.sheetKey}|${params.width}x${params.height}|${clamped}|${firstOpId}|${midOpId}|${lastOpId}`;
 }
 
 export function computeLineArtSourceFingerprint(source: {
@@ -381,6 +387,7 @@ export async function readPaintSnapshot(
           const overPngBlob = storedPngToBlob(rec.overPngBytes, rec.overPngBlob) ?? undefined;
           setMemoryPaintSnapshot(artworkId, {
             fingerprint: expectedFingerprint,
+            cursor: rec.cursor,
             pngBlob,
             ...(overPngBlob ? { overPngBlob } : {}),
           });
@@ -391,6 +398,84 @@ export async function readPaintSnapshot(
         };
         req.onerror = () => reject(req.error ?? new Error('Paint snapshot read failed'));
         tx.onabort = () => reject(tx.error ?? new Error('Paint snapshot read aborted'));
+      }),
+    null,
+  );
+}
+
+/**
+ * Reads a cached base paint snapshot for an artwork if its stored step `S` satisfies
+ * `0 < S < params.cursor` and its fingerprint matches `operations[0..S-1]`.
+ * Rejecting `S >= params.cursor` ensures opening an artwork replays the tail operations
+ * (typically the final 50) while keeping the base snapshot loaded for fast Undo.
+ */
+export async function readBasePaintSnapshot(params: {
+  artworkId: string;
+  sheetKey: string;
+  width: number;
+  height: number;
+  operations: readonly DrawingOperation[];
+  cursor: number;
+}): Promise<DecodedBasePaintSnapshot | null> {
+  const targetCursor = Math.max(0, Math.min(params.cursor, params.operations.length));
+  if (!params.artworkId || targetCursor <= 1) return null;
+
+  const matchesBase = (step: number, fingerprint: string): boolean => {
+    if (!Number.isInteger(step) || step <= 0 || step >= targetCursor) return false;
+    const expected = computePaintSnapshotFingerprint({
+      sheetKey: params.sheetKey,
+      width: params.width,
+      height: params.height,
+      operations: params.operations,
+      cursor: step,
+    });
+    return fingerprint === expected;
+  };
+
+  const memHit = memoryPaintSnapshots.get(params.artworkId);
+  if (memHit && matchesBase(memHit.cursor, memHit.fingerprint)) {
+    memoryPaintSnapshots.delete(params.artworkId);
+    memoryPaintSnapshots.set(params.artworkId, memHit);
+    return {
+      cursor: memHit.cursor,
+      fingerprint: memHit.fingerprint,
+      pngBlob: memHit.pngBlob,
+      ...(memHit.overPngBlob ? { overPngBlob: memHit.overPngBlob } : {}),
+    };
+  }
+
+  return withRenderCacheDb<DecodedBasePaintSnapshot | null>(
+    (db) =>
+      new Promise<DecodedBasePaintSnapshot | null>((resolve, reject) => {
+        const tx = db.transaction(PAINT_SNAPSHOT_STORE, 'readonly');
+        const req = tx.objectStore(PAINT_SNAPSHOT_STORE).get(params.artworkId);
+        req.onsuccess = () => {
+          const rec = req.result as StoredPaintSnapshotRecord | undefined;
+          if (!rec || !matchesBase(rec.cursor, rec.fingerprint)) {
+            resolve(null);
+            return;
+          }
+          const pngBlob = storedPngToBlob(rec.pngBytes, rec.pngBlob);
+          if (!pngBlob) {
+            resolve(null);
+            return;
+          }
+          const overPngBlob = storedPngToBlob(rec.overPngBytes, rec.overPngBlob) ?? undefined;
+          setMemoryPaintSnapshot(params.artworkId, {
+            fingerprint: rec.fingerprint,
+            cursor: rec.cursor,
+            pngBlob,
+            ...(overPngBlob ? { overPngBlob } : {}),
+          });
+          resolve({
+            cursor: rec.cursor,
+            fingerprint: rec.fingerprint,
+            pngBlob,
+            ...(overPngBlob ? { overPngBlob } : {}),
+          });
+        };
+        req.onerror = () => reject(req.error ?? new Error('Base paint snapshot read failed'));
+        tx.onabort = () => reject(tx.error ?? new Error('Base paint snapshot read aborted'));
       }),
     null,
   );
@@ -416,6 +501,7 @@ export async function writePaintSnapshot(record: PaintSnapshotRecord): Promise<v
   // Populate in-memory LRU once validated so switching pages and returning is instant
   setMemoryPaintSnapshot(record.artworkId, {
     fingerprint: record.fingerprint,
+    cursor: record.cursor,
     pngBlob: record.pngBlob,
     ...(expectsOver && record.overPngBlob ? { overPngBlob: record.overPngBlob } : {}),
   });

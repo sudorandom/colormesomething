@@ -12,7 +12,8 @@ import {
 } from './artworkOpPrimitives';
 import {
   classifySnapshotTier,
-  unpackWorkerStrokePoints,
+  shouldCaptureBaseSnapshot,
+  WORKER_POINT_STRIDE,
   type RenderWorkerRequest,
   type RenderWorkerResponse,
   type SnapshotCapturePolicy,
@@ -21,9 +22,9 @@ import {
   type WorkerOp,
 } from './artworkRenderWorkerProtocol';
 import { MIN_SOURCE_OVER_FILL_OPACITY } from './floodFill';
-import { renderStrokeToScratch } from './strokeRenderer';
+import { renderPackedStrokeToScratch } from './strokeRenderer';
 
-const SLICE_BUDGET_MS = 22;
+const SLICE_BUDGET_MS = 16;
 const PROGRESS_INTERVAL_MS = 55;
 const PREVIEW_INTERVAL_MS = 900;
 
@@ -44,10 +45,57 @@ let previewCtx: OffscreenCanvasRenderingContext2D | null = null;
 let cachedMaskKey = '';
 let cachedBoundaryMask: Uint8Array | null = null;
 
+type QueuedJobRequest =
+  | Extract<RenderWorkerRequest, { type: 'render' }>
+  | Extract<RenderWorkerRequest, { type: 'filmstrip' }>;
+
 let activeJobId = 0;
 let sliceTimer: ReturnType<typeof setTimeout> | null = null;
+let sliceScheduled = false;
+let pendingSliceCallback: (() => void) | null = null;
+let queuedStartRequest: QueuedJobRequest | null = null;
 let activeCleanup: (() => void) | null = null;
 let previewInFlight = false;
+
+// Zero-clamp macrotask yield using MessageChannel (avoids HTML5 4ms setTimeout nesting clamp
+// while still yielding to process incoming cancel / preview-ack messages promptly).
+const sliceChannel = typeof MessageChannel !== 'undefined' ? new MessageChannel() : null;
+if (sliceChannel) {
+  sliceChannel.port1.onmessage = () => {
+    sliceScheduled = false;
+    const cb = pendingSliceCallback;
+    pendingSliceCallback = null;
+    cb?.();
+  };
+}
+
+function scheduleNextSlice(cb: () => void): void {
+  pendingSliceCallback = cb;
+  if (sliceChannel) {
+    if (!sliceScheduled) {
+      sliceScheduled = true;
+      sliceChannel.port2.postMessage(null);
+    }
+  } else {
+    if (sliceTimer !== null) {
+      clearTimeout(sliceTimer);
+    }
+    sliceTimer = setTimeout(() => {
+      sliceTimer = null;
+      const next = pendingSliceCallback;
+      pendingSliceCallback = null;
+      next?.();
+    }, 0);
+  }
+}
+
+function discardQueuedStartRequest(): void {
+  if (!queuedStartRequest) return;
+  if (queuedStartRequest.type === 'render') {
+    queuedStartRequest.initialBitmap?.close();
+  }
+  queuedStartRequest = null;
+}
 
 function ensureCanvases(width: number, height: number): {
   paintCanvas: OffscreenCanvas;
@@ -81,6 +129,7 @@ function ensureCanvases(width: number, height: number): {
 
 function cancelActiveJob(): void {
   previewInFlight = false;
+  pendingSliceCallback = null;
   if (sliceTimer !== null) {
     clearTimeout(sliceTimer);
     sliceTimer = null;
@@ -129,41 +178,51 @@ function applyWorkerOperation(
 
   if (op.kind === 'stroke') {
     if (op.pointCount === 0) return true;
-    const points = unpackWorkerStrokePoints(pointsBuffer, op.pointOffset, op.pointCount);
-    sCtx.clearRect(0, 0, width, height);
-    renderStrokeToScratch(
+    let bounds = renderPackedStrokeToScratch(
       sCtx,
       {
         tool: op.tool,
         color: op.color,
         size: op.size,
         seed: op.seed,
-        points,
       },
+      pointsBuffer,
+      op.pointOffset,
+      op.pointCount,
       width,
       height,
     );
-    if (op.clipToRegion && boundaryMask && points.length > 0) {
-      const start = points[0];
+    if (!bounds) return true;
+    if (op.clipToRegion && boundaryMask) {
+      const startBase = op.pointOffset * WORKER_POINT_STRIDE;
+      const startX = pointsBuffer[startBase];
+      const startY = pointsBuffer[startBase + 1];
       const region = computeRegionClipMask(
         boundaryMask,
         width,
         height,
-        start.x * width,
-        start.y * height,
+        startX * width,
+        startY * height,
       );
       if (region) {
         const maskCanvas = createRegionMaskCanvas(region);
         if (maskCanvas) {
           try {
             maskCanvasToRegion(sCtx, maskCanvas, region, width, height);
+            const ix0 = Math.max(bounds.x, region.minX);
+            const iy0 = Math.max(bounds.y, region.minY);
+            const ix1 = Math.min(bounds.x + bounds.w, region.minX + region.boxWidth);
+            const iy1 = Math.min(bounds.y + bounds.h, region.minY + region.boxHeight);
+            bounds = ix1 > ix0 && iy1 > iy0 ? { x: ix0, y: iy0, w: ix1 - ix0, h: iy1 - iy0 } : null;
           } finally {
             releaseMaskCanvas(maskCanvas);
           }
         }
       }
     }
-    compositeScratchStroke(pCtx, sCanvas, sCtx, op.tool, op.opacity, width, height, op.color);
+    if (bounds) {
+      compositeScratchStroke(pCtx, sCanvas, sCtx, op.tool, op.opacity, width, height, op.color, bounds);
+    }
     return true;
   }
 
@@ -220,12 +279,14 @@ function startRenderJob(msg: Extract<RenderWorkerRequest, { type: 'render' }>): 
   const nearCheckpointInterval = Math.max(0, msg.nearCheckpointInterval ?? 0);
   const maxNearCheckpoints = Math.max(0, msg.maxNearCheckpoints ?? 0);
   const tailSnapshotCount = Math.max(0, msg.tailSnapshotCount ?? 0);
+  const pinnedBaseStep = Math.max(0, msg.pinnedBaseStep ?? 0);
   const snapshotPolicy: SnapshotCapturePolicy = {
     checkpointInterval,
     maxCheckpoints,
     nearCheckpointInterval,
     maxNearCheckpoints,
     tailSnapshotCount,
+    pinnedBaseStep,
   };
   const allowPreviews = msg.allowPreviews ?? true;
   let hasNonPureMaskPaint = msg.initialHasNonPureMaskPaint ?? startIdx > 0;
@@ -233,6 +294,8 @@ function startRenderJob(msg: Extract<RenderWorkerRequest, { type: 'render' }>): 
   const deepCheckpoints = new Map<number, ImageBitmap>();
   const nearCheckpoints = new Map<number, ImageBitmap>();
   const tailSnapshots = new Map<number, ImageBitmap>();
+  let baseSnapshotBitmap: ImageBitmap | null = null;
+  let baseSnapshotStep = 0;
   activeCleanup = () => {
     for (const bmp of deepCheckpoints.values()) {
       bmp.close();
@@ -246,6 +309,11 @@ function startRenderJob(msg: Extract<RenderWorkerRequest, { type: 'render' }>): 
       bmp.close();
     }
     tailSnapshots.clear();
+    if (baseSnapshotBitmap) {
+      baseSnapshotBitmap.close();
+      baseSnapshotBitmap = null;
+    }
+    baseSnapshotStep = 0;
   };
 
   const storeBoundedBitmap = (
@@ -304,13 +372,26 @@ function startRenderJob(msg: Extract<RenderWorkerRequest, { type: 'render' }>): 
         opIdx++;
 
         const step = startIdx + opIdx;
-        const tier = classifySnapshotTier(step, target, snapshotPolicy);
-        if (tier === 'deep' && !deepCheckpoints.has(step)) {
-          storeBoundedBitmap(deepCheckpoints, maxCheckpoints, step, captureSnapshotBitmap());
-        } else if (tier === 'near' && !nearCheckpoints.has(step)) {
-          storeBoundedBitmap(nearCheckpoints, maxNearCheckpoints, step, captureSnapshotBitmap());
-        } else if (tier === 'recent' && !tailSnapshots.has(step)) {
-          storeBoundedBitmap(tailSnapshots, tailSnapshotCount, step, captureSnapshotBitmap());
+        if (
+          maxCheckpoints > 0 ||
+          maxNearCheckpoints > 0 ||
+          tailSnapshotCount > 0 ||
+          pinnedBaseStep > 0
+        ) {
+          const tier = classifySnapshotTier(step, target, snapshotPolicy);
+          const isBase = shouldCaptureBaseSnapshot(step, target, pinnedBaseStep);
+          if (tier === 'deep' && maxCheckpoints > 0 && !deepCheckpoints.has(step)) {
+            storeBoundedBitmap(deepCheckpoints, maxCheckpoints, step, captureSnapshotBitmap());
+          } else if (tier === 'near' && maxNearCheckpoints > 0 && !nearCheckpoints.has(step)) {
+            storeBoundedBitmap(nearCheckpoints, maxNearCheckpoints, step, captureSnapshotBitmap());
+          } else if (tier === 'recent' && tailSnapshotCount > 0 && !tailSnapshots.has(step)) {
+            storeBoundedBitmap(tailSnapshots, tailSnapshotCount, step, captureSnapshotBitmap());
+          }
+          if (isBase && (tier !== 'deep' || maxCheckpoints === 0)) {
+            baseSnapshotBitmap?.close();
+            baseSnapshotBitmap = captureSnapshotBitmap();
+            baseSnapshotStep = step;
+          }
         }
 
         if (performance.now() - sliceStart >= SLICE_BUDGET_MS) {
@@ -347,7 +428,7 @@ function startRenderJob(msg: Extract<RenderWorkerRequest, { type: 'render' }>): 
             });
           }
         }
-        sliceTimer = setTimeout(runSlice, 0);
+        scheduleNextSlice(runSlice);
         return;
       }
 
@@ -355,7 +436,12 @@ function startRenderJob(msg: Extract<RenderWorkerRequest, { type: 'render' }>): 
       const checkpointList: WorkerCheckpointSnapshot[] = [];
       const transferables: Transferable[] = [finalBitmap];
       for (const [step, bmp] of deepCheckpoints.entries()) {
-        checkpointList.push({ step, bitmap: bmp, tier: 'deep' });
+        checkpointList.push({
+          step,
+          bitmap: bmp,
+          tier: 'deep',
+          ...(step === pinnedBaseStep ? { isBaseSnapshot: true } : {}),
+        });
         transferables.push(bmp);
       }
       deepCheckpoints.clear();
@@ -369,6 +455,16 @@ function startRenderJob(msg: Extract<RenderWorkerRequest, { type: 'render' }>): 
         transferables.push(bmp);
       }
       tailSnapshots.clear();
+      if (baseSnapshotBitmap && baseSnapshotStep > 0) {
+        checkpointList.push({
+          step: baseSnapshotStep,
+          bitmap: baseSnapshotBitmap,
+          isBaseSnapshot: true,
+        });
+        transferables.push(baseSnapshotBitmap);
+        baseSnapshotBitmap = null;
+        baseSnapshotStep = 0;
+      }
       activeCleanup = null;
 
       workerScope.postMessage(
@@ -417,7 +513,14 @@ function startFilmstripJob(msg: Extract<RenderWorkerRequest, { type: 'filmstrip'
     return;
   }
 
-  const { paintCanvas: pCanvas, paintCtx: pCtx, scratchCanvas: sCanvas, scratchCtx: sCtx } = canvases;
+  const {
+    paintCanvas: pCanvas,
+    paintCtx: pCtx,
+    scratchCanvas: sCanvas,
+    scratchCtx: sCtx,
+    previewCanvas: prCanvas,
+    previewCtx: prCtx,
+  } = canvases;
   const thumbCanvas = new OffscreenCanvas(msg.thumbWidth, msg.thumbHeight);
   const thumbCtx = thumbCanvas.getContext('2d', { willReadFrequently: true });
   if (!thumbCtx) {
@@ -433,11 +536,16 @@ function startFilmstripJob(msg: Extract<RenderWorkerRequest, { type: 'filmstrip'
   sCtx.clearRect(0, 0, msg.width, msg.height);
 
   const frames: WorkerFilmstripSnapshot[] = [];
+  const keyframes: WorkerFilmstripSnapshot[] = [];
   activeCleanup = () => {
     for (const f of frames) {
       f.bitmap.close();
     }
     frames.length = 0;
+    for (const kf of keyframes) {
+      kf.bitmap.close();
+    }
+    keyframes.length = 0;
   };
 
   const captureThumb = (): ImageBitmap => {
@@ -446,11 +554,22 @@ function startFilmstripJob(msg: Extract<RenderWorkerRequest, { type: 'filmstrip'
     return thumbCanvas.transferToImageBitmap();
   };
 
+  const captureFullKeyframe = (): ImageBitmap => {
+    prCtx.clearRect(0, 0, msg.width, msg.height);
+    prCtx.drawImage(pCanvas, 0, 0);
+    return prCanvas.transferToImageBitmap();
+  };
+
   const sampleSteps = msg.sampleSteps;
+  const keyframeSteps = msg.keyframeSteps ?? [];
   let sampleIdx = 0;
+  let keyframeIdx = 0;
   if (sampleSteps[sampleIdx] === 0) {
     frames.push({ step: 0, bitmap: captureThumb() });
     sampleIdx++;
+  }
+  while (keyframeIdx < keyframeSteps.length && keyframeSteps[keyframeIdx] <= 0) {
+    keyframeIdx++;
   }
 
   const ops = msg.ops;
@@ -465,7 +584,10 @@ function startFilmstripJob(msg: Extract<RenderWorkerRequest, { type: 'filmstrip'
 
     const sliceStart = performance.now();
     try {
-      while (opIdx < totalOps && sampleIdx < sampleSteps.length) {
+      while (
+        opIdx < totalOps &&
+        (sampleIdx < sampleSteps.length || keyframeIdx < keyframeSteps.length)
+      ) {
         hasNonPureMaskPaint = applyWorkerOperation(
           ops[opIdx],
           msg.pointsBuffer,
@@ -479,9 +601,13 @@ function startFilmstripJob(msg: Extract<RenderWorkerRequest, { type: 'filmstrip'
         );
         opIdx++;
 
-        if (opIdx === sampleSteps[sampleIdx]) {
+        if (sampleIdx < sampleSteps.length && opIdx === sampleSteps[sampleIdx]) {
           frames.push({ step: opIdx, bitmap: captureThumb() });
           sampleIdx++;
+        }
+        if (keyframeIdx < keyframeSteps.length && opIdx === keyframeSteps[keyframeIdx]) {
+          keyframes.push({ step: opIdx, bitmap: captureFullKeyframe() });
+          keyframeIdx++;
         }
 
         if (performance.now() - sliceStart >= SLICE_BUDGET_MS) {
@@ -492,8 +618,32 @@ function startFilmstripJob(msg: Extract<RenderWorkerRequest, { type: 'filmstrip'
       if (jobId !== activeJobId) return;
 
       const now = performance.now();
-      if (opIdx < totalOps && sampleIdx < sampleSteps.length) {
-        if (now - lastProgressAt >= PROGRESS_INTERVAL_MS) {
+      if (
+        opIdx < totalOps &&
+        (sampleIdx < sampleSteps.length || keyframeIdx < keyframeSteps.length)
+      ) {
+        if (frames.length > 0 || keyframes.length > 0) {
+          lastProgressAt = now;
+          const chunkFrames = frames.slice();
+          frames.length = 0;
+          const chunkKeyframes = keyframes.slice();
+          keyframes.length = 0;
+          const transferables: Transferable[] = [
+            ...chunkFrames.map((f) => f.bitmap),
+            ...chunkKeyframes.map((kf) => kf.bitmap),
+          ];
+          workerScope.postMessage(
+            {
+              type: 'filmstrip-chunk',
+              jobId,
+              completed: opIdx,
+              total: msg.total,
+              ...(chunkFrames.length > 0 ? { frames: chunkFrames } : {}),
+              ...(chunkKeyframes.length > 0 ? { keyframes: chunkKeyframes } : {}),
+            },
+            transferables,
+          );
+        } else if (now - lastProgressAt >= PROGRESS_INTERVAL_MS) {
           lastProgressAt = now;
           workerScope.postMessage({
             type: 'progress',
@@ -502,19 +652,25 @@ function startFilmstripJob(msg: Extract<RenderWorkerRequest, { type: 'filmstrip'
             total: msg.total,
           });
         }
-        sliceTimer = setTimeout(runSlice, 0);
+        scheduleNextSlice(runSlice);
         return;
       }
 
       const outFrames = frames.slice();
       frames.length = 0;
+      const outKeyframes = keyframes.slice();
+      keyframes.length = 0;
       activeCleanup = null;
-      const transferables: Transferable[] = outFrames.map((f) => f.bitmap);
+      const transferables: Transferable[] = [
+        ...outFrames.map((f) => f.bitmap),
+        ...outKeyframes.map((kf) => kf.bitmap),
+      ];
       workerScope.postMessage(
         {
           type: 'filmstrip-done',
           jobId,
           frames: outFrames,
+          ...(outKeyframes.length > 0 ? { keyframes: outKeyframes } : {}),
         },
         transferables,
       );
@@ -531,6 +687,37 @@ function startFilmstripJob(msg: Extract<RenderWorkerRequest, { type: 'filmstrip'
   runSlice();
 }
 
+function flushQueuedStartRequest(): void {
+  const req = queuedStartRequest;
+  queuedStartRequest = null;
+  if (!req || req.jobId !== activeJobId) {
+    if (req && req.type === 'render') {
+      req.initialBitmap?.close();
+    }
+    return;
+  }
+  if (req.type === 'render') {
+    startRenderJob(req);
+  } else {
+    startFilmstripJob(req);
+  }
+}
+
+function enqueueJobRequest(msg: QueuedJobRequest): void {
+  // Always retain the latest boundary mask even if this request gets superseded before running
+  if (msg.boundaryMask && msg.maskKey) {
+    cachedMaskKey = msg.maskKey;
+    cachedBoundaryMask = msg.boundaryMask;
+  }
+  discardQueuedStartRequest();
+  cancelActiveJob();
+  activeJobId = msg.jobId;
+  queuedStartRequest = msg;
+  // Defer execution by one macrotask turn so any already-queued cancel/render messages
+  // in the worker's FIFO mailbox drain first and superseded scrub jobs cost 0ms.
+  scheduleNextSlice(flushQueuedStartRequest);
+}
+
 workerScope.onmessage = (event: MessageEvent<RenderWorkerRequest>) => {
   const msg = event.data;
   if (msg.type === 'preview-ack') {
@@ -540,17 +727,16 @@ workerScope.onmessage = (event: MessageEvent<RenderWorkerRequest>) => {
     return;
   }
   if (msg.type === 'cancel') {
+    if (queuedStartRequest?.jobId === msg.jobId) {
+      discardQueuedStartRequest();
+    }
     if (msg.jobId === activeJobId) {
       activeJobId++;
       cancelActiveJob();
     }
     return;
   }
-  if (msg.type === 'render') {
-    startRenderJob(msg);
-    return;
-  }
-  if (msg.type === 'filmstrip') {
-    startFilmstripJob(msg);
+  if (msg.type === 'render' || msg.type === 'filmstrip') {
+    enqueueJobRequest(msg);
   }
 };

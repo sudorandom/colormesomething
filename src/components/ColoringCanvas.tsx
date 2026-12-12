@@ -6,10 +6,13 @@ import {
 } from '../gen/coloring/v1/artwork_pb';
 import {
   ArtworkEngine,
+  computeFilmstripSampleSteps,
+  computePersistedSnapshotTargetStep,
   renderReplayFilmstripAsync,
   type AsyncRenderHandle,
   type ReplayFilmstripFrame,
 } from '../lib/artworkEngine';
+import { shouldUseAsyncRender } from '../lib/artworkRenderWorkerProtocol';
 import {
   computeRegionClipMask,
   createRegionMaskCanvas,
@@ -28,7 +31,15 @@ import {
   CanvasToolCursor,
   CanvasZoomPill,
 } from './CanvasOverlays';
-import { ReplayTimeline } from './ReplayTimeline';
+import { ReplayTimeline, type ReplayExportProgressState } from './ReplayTimeline';
+import { downloadBlob, slugifyExportFilename } from '../lib/artworkExport';
+import { translate } from '../lib/i18n';
+import { shareFileIfSupported, type PopoverAnchor } from '../lib/nativeBridge';
+import {
+  detectSupportedReplayVideoSpec,
+  exportReplayMedia,
+  type ReplayExportFormat,
+} from '../lib/replayVideoExport';
 import { clamp } from '../lib/color';
 import {
   advancePinchRotation,
@@ -51,14 +62,17 @@ import {
   type PreparedLineArt,
 } from '../lib/lineArt';
 import {
-  canvasToPngBlob,
   computeLineArtSourceFingerprint,
-  computePaintSnapshotFingerprint,
-  decodePngBlobToDrawable,
   deletePaintSnapshot,
-  readPaintSnapshot,
-  writePaintSnapshot,
 } from '../lib/renderCache';
+import {
+  analyzeOperationDiff,
+  computeCanvasRenderSignature,
+  hydrateAndRenderWithBaseSnapshot,
+  persistEngineBaseSnapshot,
+  resolveBaseSnapshotPlan,
+  shouldHydrateBaseSnapshot,
+} from '../lib/paintSnapshotFlow';
 import { reportAppError } from '../lib/errorReporter';
 import { exportArtworkToSvg } from '../lib/svgExport';
 import {
@@ -139,6 +153,7 @@ interface ColoringCanvasProps {
   onOpenPages?: () => void;
   onDismissPopovers?: () => void;
   onCanvasDisplayMetrics?: (metrics: { width: number; scale: number }) => void;
+  onToast?: (message: string) => void;
 }
 
 interface ActiveStrokeState {
@@ -220,6 +235,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       onOpenPages,
       onDismissPopovers,
       onCanvasDisplayMetrics,
+      onToast,
     },
     ref,
   ) => {
@@ -298,25 +314,30 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       }
     }, []);
 
-    const cancelPendingRender = useCallback((hard = false) => {
-      paintHydrationTokenRef.current += 1;
-      hydratingSnapshotRef.current = false;
-      if (renderShowTimerRef.current !== null) {
-        window.clearTimeout(renderShowTimerRef.current);
-        renderShowTimerRef.current = null;
-      }
-      if (renderJobRef.current) {
-        const job = renderJobRef.current;
-        renderJobRef.current = null;
-        job.cancel(hard);
-      }
-      renderActiveRef.current = false;
-      setRenderProgress((prev) =>
-        prev.active || prev.visible || prev.cancelled
-          ? { ...prev, active: false, visible: false, cancelled: false }
-          : prev,
-      );
-    }, []);
+    const cancelPendingRender = useCallback(
+      (hard = false, options?: { preserveHydrationToken?: boolean }) => {
+        if (!options?.preserveHydrationToken) {
+          paintHydrationTokenRef.current += 1;
+          hydratingSnapshotRef.current = false;
+        }
+        if (renderShowTimerRef.current !== null) {
+          window.clearTimeout(renderShowTimerRef.current);
+          renderShowTimerRef.current = null;
+        }
+        if (renderJobRef.current) {
+          const job = renderJobRef.current;
+          renderJobRef.current = null;
+          job.cancel(hard);
+        }
+        renderActiveRef.current = false;
+        setRenderProgress((prev) =>
+          prev.active || prev.visible || prev.cancelled
+            ? { ...prev, active: false, visible: false, cancelled: false }
+            : prev,
+        );
+      },
+      [],
+    );
 
     // Keep cache keys unified across canvas, gallery, and export, and stable even after background
     // base-SVG backfill populates `artwork.customSheetSvg` for built-in catalog sheets.
@@ -431,6 +452,23 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
     const replayStepRef = useRef(0);
     const replayTotalRef = useRef(0);
     const replayActiveRef = useRef(false);
+    const replayPlayingRef = useRef(false);
+    const replayPlayTokenRef = useRef(0);
+    const replayStepJobRef = useRef<AsyncRenderHandle<boolean> | null>(null);
+    const replayFilmstripJobRef = useRef<AsyncRenderHandle<ReplayFilmstripFrame[] | null> | null>(
+      null,
+    );
+    const replaySeekRafRef = useRef<number | null>(null);
+    const pendingReplaySeekStepRef = useRef<number | null>(null);
+    const replaySeekInFlightRef = useRef<{ step: number; startedAt: number } | null>(null);
+    const replayExportAbortRef = useRef<AbortController | null>(null);
+    const [replayFilmstripProgress, setReplayFilmstripProgress] = useState<{
+      completed: number;
+      total: number;
+    } | null>(null);
+    const [replayExportProgress, setReplayExportProgress] =
+      useState<ReplayExportProgressState | null>(null);
+    const replayVideoSpecRef = useRef(detectSupportedReplayVideoSpec());
     replayActiveRef.current = replayProgress.active;
 
     // Active pointer, rAF stroke batching, & multi-touch gesture refs
@@ -576,6 +614,12 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       return () => {
         flushPendingPaintSnapshot();
         clearPaintSnapshotTimer();
+        if (replayFilmstripJobRef.current) {
+          const fsJob = replayFilmstripJobRef.current;
+          replayFilmstripJobRef.current = null;
+          fsJob.cancel(true);
+        }
+        setReplayFilmstripProgress(null);
         cancelPendingRender();
         lastArtworkIdRef.current = '';
         activeRenderSignatureRef.current = '';
@@ -686,13 +730,22 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         engine: ArtworkEngine,
         operations: typeof artwork.operations,
         cursor: number,
-        options?: { forceFull?: boolean; label?: string },
+        options?: {
+          forceFull?: boolean;
+          captureCheckpoints?: boolean;
+          label?: string;
+          showDelayMs?: number;
+          preserveHydrationToken?: boolean;
+        },
       ): Promise<boolean> => {
-        cancelPendingRender();
+        cancelPendingRender(false, {
+          preserveHydrationToken: options?.preserveHydrationToken,
+        });
         const total = Math.max(0, Math.min(cursor, operations.length));
         const label = options?.label ?? 'Rendering artwork...';
         const handle = engine.renderUpToAsync(operations, cursor, {
           forceFull: options?.forceFull,
+          captureCheckpoints: options?.captureCheckpoints,
           maskKey: sheetCacheKey,
           onProgress: (completed, jobTotal) => {
             if (renderJobRef.current !== handle) return;
@@ -715,7 +768,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           active: true,
           visible: false,
           cancelled: false,
-          completed: 0,
+          completed: handle.startIdx ?? 0,
           total,
           label,
         });
@@ -724,7 +777,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           if (renderJobRef.current === handle) {
             setRenderProgress((prev) => (prev.active ? { ...prev, visible: true } : prev));
           }
-        }, 140);
+        }, options?.showDelayMs ?? 260);
 
         return handle.promise.finally(() => {
           if (renderJobRef.current === handle) {
@@ -790,17 +843,16 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         delayMs = 950,
       ) => {
         clearPaintSnapshotTimer();
-        if (cursor <= 0 || !artworkId) return;
-        const { width, height } = engine.lineArt;
-        const fingerprint = computePaintSnapshotFingerprint({
+        const initialPlan = resolveBaseSnapshotPlan({
+          engine,
+          artworkId,
           sheetKey,
-          width,
-          height,
           operations,
           cursor,
         });
-        const savedSnapshotKey = `${artworkId}|${fingerprint}`;
-        if (lastSavedPaintFingerprintRef.current === savedSnapshotKey) return;
+        if (!initialPlan || lastSavedPaintFingerprintRef.current === initialPlan.savedSnapshotKey) {
+          return;
+        }
 
         const runSave = () => {
           paintSnapshotTimerRef.current = null;
@@ -811,33 +863,16 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
             paintSnapshotTimerRef.current = window.setTimeout(runSave, 500);
             return;
           }
-          if (engine.renderedCount !== cursor) return;
-          if (lastSavedPaintFingerprintRef.current === savedSnapshotKey) return;
-
-          // Mark optimistically so duplicate flushes do not re-encode the same frame,
-          // and require overPaint PNG encoding to succeed whenever overPaint is present.
-          const expectsOverPaint = engine.hasOverPaint;
-          lastSavedPaintFingerprintRef.current = savedSnapshotKey;
-          void Promise.all([
-            canvasToPngBlob(engine.paintCanvas),
-            expectsOverPaint ? canvasToPngBlob(engine.overPaintCanvas) : Promise.resolve(null),
-          ]).then(([pngBlob, overPngBlob]) => {
-            if (!pngBlob || (expectsOverPaint && !overPngBlob)) {
-              if (lastSavedPaintFingerprintRef.current === savedSnapshotKey) {
-                lastSavedPaintFingerprintRef.current = '';
-              }
-              return;
-            }
-            return writePaintSnapshot({
-              artworkId,
-              fingerprint,
-              width,
-              height,
-              cursor,
-              pngBlob,
-              ...(overPngBlob ? { overPngBlob } : {}),
-              updatedAtMs: Date.now(),
-            });
+          void persistEngineBaseSnapshot({
+            engine,
+            artworkId,
+            sheetKey,
+            operations,
+            cursor,
+            getLastSavedKey: () => lastSavedPaintFingerprintRef.current,
+            setLastSavedKey: (key) => {
+              lastSavedPaintFingerprintRef.current = key;
+            },
           });
         };
 
@@ -859,7 +894,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         forceFull: false,
         label: 'Rendering artwork...',
       }).then((completed) => {
-        if (completed && clampedCursor > 0) {
+        if (completed && clampedCursor > 1) {
           schedulePaintSnapshotSave(
             engine,
             artwork.id,
@@ -886,29 +921,24 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       const switchedArtwork = lastArtworkIdRef.current !== artwork.id;
       const artworkChanged = switchedArtwork;
       const clampedCursor = Math.max(0, Math.min(artwork.cursor, artwork.operations.length));
-      let firstDiffIdx = -1;
-      if (!switchedArtwork) {
-        const prevOps = lastOpsRef.current;
-        const commonLen = Math.min(clampedCursor, prevOps.length);
-        for (let i = 0; i < commonLen; i++) {
-          if (artwork.operations[i]?.id !== prevOps[i]?.id) {
-            firstDiffIdx = i;
-            break;
-          }
-        }
-      }
-      const renderedPrefixDiverged =
-        firstDiffIdx !== -1 && firstDiffIdx < Math.min(lastCursorRef.current, engine.renderedCount);
-      const opsTruncatedOrReplaced =
-        artworkChanged ||
-        firstDiffIdx !== -1 ||
-        artwork.operations.length < lastOpsRef.current.length;
-
-      const firstOpId = clampedCursor > 0 ? (artwork.operations[0]?.id ?? '') : '';
-      const lastOpId = clampedCursor > 0 ? (artwork.operations[clampedCursor - 1]?.id ?? '') : '';
+      const { firstDiffIdx, renderedPrefixDiverged, opsTruncatedOrReplaced } = analyzeOperationDiff(
+        {
+          switchedArtwork,
+          prevOps: lastOpsRef.current,
+          nextOps: artwork.operations,
+          clampedCursor,
+          prevCursor: lastCursorRef.current,
+          renderedCount: engine.renderedCount,
+        },
+      );
       // Key renderSignature on the synchronous engineIdRef (not lagging React state `engineVersion`)
       // so the queued `setEngineVersion` re-render never mismatches and aborts in-flight snapshot hydration.
-      const renderSignature = `${engineIdRef.current}:${artwork.id}:${clampedCursor}:${firstOpId}:${lastOpId}`;
+      const renderSignature = computeCanvasRenderSignature({
+        engineId: engineIdRef.current,
+        artworkId: artwork.id,
+        operations: artwork.operations,
+        clampedCursor,
+      });
 
       // Skip redundant render restarts when only non-canvas metadata (e.g. toolState) changed,
       // including while a fast IndexedDB snapshot hydration is already in flight.
@@ -949,99 +979,52 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       activeRenderSignatureRef.current = renderSignature;
 
       // Fast path on artwork open (or whenever an engine starts empty at renderedCount === 0):
-      // hydrate paintCanvas directly from in-memory / IndexedDB lossless snapshot so saved drawings
-      // with thousands of strokes/fills open in ~10ms instead of replaying op 0..N.
-      const needsSnapshotHydration =
-        clampedCursor > 0 &&
-        (switchedArtwork ||
-          (engine.renderedCount === 0 && !hydratingSnapshotRef.current && !renderJobRef.current));
-      if (needsSnapshotHydration) {
+      // hydrate paintCanvas from the cached base snapshot (stored ~50 ops behind cursor) and
+      // replay only the final tail operations so both opening AND immediate Undo stay fast.
+      if (
+        shouldHydrateBaseSnapshot({
+          clampedCursor,
+          operations: artwork.operations,
+          switchedArtwork,
+          renderedCount: engine.renderedCount,
+          hydratingSnapshot: hydratingSnapshotRef.current,
+          hasActiveRenderJob: Boolean(renderJobRef.current),
+        })
+      ) {
         cancelPendingRender();
         engine.clear();
         const token = ++paintHydrationTokenRef.current;
-        const snapshotFingerprint = computePaintSnapshotFingerprint({
-          sheetKey: snapshotSheetKey,
-          width: lineArt.width,
-          height: lineArt.height,
-          operations: artwork.operations,
-          cursor: clampedCursor,
-        });
         renderActiveRef.current = true;
         hydratingSnapshotRef.current = true;
 
-        void (async () => {
-          let hydrated = false;
-          try {
-            const cached = await readPaintSnapshot(artwork.id, snapshotFingerprint);
-            if (
-              token !== paintHydrationTokenRef.current ||
-              engineRef.current !== engine ||
-              activeRenderSignatureRef.current !== renderSignature
-            ) {
-              return;
-            }
-            if (cached) {
-              const [decoded, decodedOver] = await Promise.all([
-                decodePngBlobToDrawable(cached.pngBlob),
-                cached.overPngBlob
-                  ? decodePngBlobToDrawable(cached.overPngBlob)
-                  : Promise.resolve(null),
-              ]);
-              if (decoded && (!cached.overPngBlob || decodedOver)) {
-                try {
-                  if (
-                    token !== paintHydrationTokenRef.current ||
-                    engineRef.current !== engine ||
-                    activeRenderSignatureRef.current !== renderSignature
-                  ) {
-                    return;
-                  }
-                  engine.hydrateFromPaintSnapshot(
-                    decoded.source,
-                    clampedCursor,
-                    artwork.operations,
-                    decodedOver?.source ?? null,
-                  );
-                  lastSavedPaintFingerprintRef.current = `${artwork.id}|${snapshotFingerprint}`;
-                  hydrated = true;
-                } finally {
-                  decoded.close();
-                  decodedOver?.close();
-                }
-              } else {
-                decoded?.close();
-                decodedOver?.close();
-              }
-            }
-          } catch {
-            // Fall through to deterministic operation replay on any decode/IDB error
-          } finally {
+        void hydrateAndRenderWithBaseSnapshot({
+          engine,
+          artworkId: artwork.id,
+          sheetKey: snapshotSheetKey,
+          operations: artwork.operations,
+          clampedCursor,
+          isStale: () =>
+            token !== paintHydrationTokenRef.current ||
+            engineRef.current !== engine ||
+            activeRenderSignatureRef.current !== renderSignature,
+          onHydrationEnd: () => {
             if (token === paintHydrationTokenRef.current) {
               hydratingSnapshotRef.current = false;
               if (!renderJobRef.current) {
                 renderActiveRef.current = false;
               }
             }
-          }
-
-          if (
-            hydrated ||
-            token !== paintHydrationTokenRef.current ||
-            engineRef.current !== engine ||
-            activeRenderSignatureRef.current !== renderSignature
-          ) {
-            return;
-          }
-
-          const completed = await runCanvasRender(engine, artwork.operations, clampedCursor, {
-            forceFull: true,
-            label: 'Rendering artwork...',
-          });
-          if (
-            completed &&
-            engineRef.current === engine &&
-            activeRenderSignatureRef.current === renderSignature
-          ) {
+          },
+          onHydratedSavedKey: (savedKey) => {
+            lastSavedPaintFingerprintRef.current = savedKey;
+          },
+          runRender: (forceFull) =>
+            runCanvasRender(engine, artwork.operations, clampedCursor, {
+              forceFull,
+              label: 'Rendering artwork...',
+              preserveHydrationToken: true,
+            }),
+          onCompleted: () => {
             schedulePaintSnapshotSave(
               engine,
               artwork.id,
@@ -1050,16 +1033,24 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
               clampedCursor,
               0,
             );
-          }
-        })();
+          },
+        });
         return;
+      }
+
+      if (hydratingSnapshotRef.current) {
+        paintHydrationTokenRef.current += 1;
+        hydratingSnapshotRef.current = false;
+        if (!renderJobRef.current) {
+          renderActiveRef.current = false;
+        }
       }
 
       void runCanvasRender(engine, artwork.operations, clampedCursor, {
         forceFull: artworkChanged,
         label: switchedArtwork ? 'Rendering artwork...' : 'Updating canvas...',
       }).then((completed) => {
-        if (completed && clampedCursor > 0 && engineRef.current === engine) {
+        if (completed && clampedCursor > 1 && engineRef.current === engine) {
           schedulePaintSnapshotSave(
             engine,
             artwork.id,
@@ -1230,26 +1221,83 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       }
     }, []);
 
-    const clearReplayTimer = useCallback(() => {
+    const clearReplaySeekQueue = useCallback(() => {
+      if (replaySeekRafRef.current !== null) {
+        window.cancelAnimationFrame(replaySeekRafRef.current);
+        replaySeekRafRef.current = null;
+      }
+      pendingReplaySeekStepRef.current = null;
+      replaySeekInFlightRef.current = null;
+    }, []);
+
+    const clearReplayTimer = useCallback((hardCancelWorker = false) => {
+      replayPlayTokenRef.current += 1;
       if (replayTimerRef.current !== null) {
         window.clearTimeout(replayTimerRef.current);
         replayTimerRef.current = null;
       }
+      if (replayStepJobRef.current) {
+        const job = replayStepJobRef.current;
+        replayStepJobRef.current = null;
+        job.cancel(hardCancelWorker);
+      }
+    }, []);
+
+    const cancelReplayFilmstrip = useCallback((hard = false) => {
+      if (replayFilmstripJobRef.current) {
+        const job = replayFilmstripJobRef.current;
+        replayFilmstripJobRef.current = null;
+        job.cancel(hard);
+      }
+      setReplayFilmstripProgress(null);
+    }, []);
+
+    const cancelReplayExport = useCallback(() => {
+      if (replayExportAbortRef.current) {
+        replayExportAbortRef.current.abort();
+        replayExportAbortRef.current = null;
+      }
+      setReplayExportProgress(null);
     }, []);
 
     // Stop replay cleanly and restore canvas to the current saved cursor
     const stopReplay = useCallback(() => {
-      clearReplayTimer();
-      cancelPendingRender();
+      cancelReplayExport();
+      cancelReplayFilmstrip(false);
+      clearReplaySeekQueue();
+      replayPlayingRef.current = false;
+      replayActiveRef.current = false;
+      clearReplayTimer(true);
+      cancelPendingRender(true);
       setReplayProgress((prev) => ({ ...prev, active: false, playing: false }));
       setReplayFrames([]);
       onReplayStateChange(false);
 
       const engine = engineRef.current;
       if (engine) {
-        void runCanvasRender(engine, artwork.operations, artwork.cursor, {
+        const clampedCursor = Math.max(0, Math.min(artwork.cursor, artwork.operations.length));
+        if (engine.hasReplayKeyframe(clampedCursor)) {
+          // 0-op instant blit from the final replay keyframe, then release temporary replay VRAM
+          engine.renderUpTo(artwork.operations, clampedCursor, false);
+          engine.clearReplayKeyframes();
+          return;
+        }
+        const baseTarget = computePersistedSnapshotTargetStep(clampedCursor, artwork.operations);
+        if (baseTarget > engine.renderedCount) {
+          // Far behind cursor: let the canvas effect hydrate from the cached base snapshot
+          // (e.g. step 900 or step 8) instead of replaying hundreds of steps from early replay state.
+          engine.clear();
+          lastArtworkIdRef.current = '';
+          activeRenderSignatureRef.current = '';
+          return;
+        }
+        void runCanvasRender(engine, artwork.operations, clampedCursor, {
           forceFull: false,
           label: 'Restoring canvas...',
+        }).finally(() => {
+          if (engineRef.current === engine && !replayActiveRef.current) {
+            engine.clearReplayKeyframes();
+          }
         });
       }
     }, [
@@ -1265,59 +1313,204 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       clearReplayTimer();
       const engine = engineRef.current;
       const total = replayTotalRef.current;
-      if (!engine || !replayActiveRef.current) return;
+      if (!engine || !replayActiveRef.current || !replayPlayingRef.current) return;
 
       const idx = replayStepRef.current;
       if (idx >= total) {
+        replayPlayingRef.current = false;
         setReplayProgress((prev) => ({ ...prev, playing: false, step: total }));
         return;
       }
 
       const op = artwork.operations[idx];
       if (!op) {
+        replayPlayingRef.current = false;
         setReplayProgress((prev) => ({ ...prev, playing: false }));
         return;
       }
-      engine.applyOperation(op, true);
-      const nextStep = idx + 1;
-      replayStepRef.current = nextStep;
-      setReplayProgress((prev) => ({
-        ...prev,
-        active: true,
-        playing: nextStep < total,
-        step: nextStep,
-        total,
-        speed: replaySpeedRef.current,
-      }));
 
-      if (nextStep < total) {
-        const baseDelay = op.action.case === 'fill' ? 280 : 180;
-        const delay = Math.max(35, Math.round(baseDelay / replaySpeedRef.current));
-        replayTimerRef.current = window.setTimeout(scheduleReplayStep, delay);
+      const nextStep = idx + 1;
+      const baseDelay = op.action.case === 'fill' ? 280 : 180;
+      const targetDelay = Math.max(35, Math.round(baseDelay / replaySpeedRef.current));
+      const token = replayPlayTokenRef.current;
+      const stepStart = performance.now();
+
+      const finishStep = () => {
+        if (token !== replayPlayTokenRef.current || !replayActiveRef.current) return;
+        replayStepRef.current = nextStep;
+        const stillPlaying = nextStep < total && replayPlayingRef.current;
+        if (!stillPlaying) {
+          replayPlayingRef.current = false;
+        }
+        setReplayProgress((prev) => ({
+          ...prev,
+          active: true,
+          playing: stillPlaying,
+          step: nextStep,
+          total,
+          speed: replaySpeedRef.current,
+        }));
+
+        if (stillPlaying) {
+          const elapsed = performance.now() - stepStart;
+          const nextDelay = Math.max(16, Math.round(targetDelay - elapsed));
+          replayTimerRef.current = window.setTimeout(scheduleReplayStep, nextDelay);
+        }
+      };
+
+      // If the filmstrip pass already captured a full-res keyframe for this exact step (e.g. every
+      // step of mega-300k-pts), blit it in <1ms instead of re-rendering the stroke.
+      if (engine.hasReplayKeyframe(nextStep)) {
+        engine.renderUpTo(artwork.operations, nextStep, false);
+        finishStep();
+        return;
       }
-    }, [artwork.operations, clearReplayTimer]);
+
+      // Heavy single steps (e.g. 25,000-pt mega-strokes) or out-of-sync seek states render
+      // off-main-thread in the worker so Pause / Scrub / Done stay immediately responsive.
+      if (engine.renderedCount !== idx || shouldUseAsyncRender(artwork.operations, idx, nextStep)) {
+        const handle = engine.renderUpToAsync(artwork.operations, nextStep, {
+          forceFull: false,
+          maskKey: sheetCacheKey,
+        });
+        if (!handle.isAsync) {
+          finishStep();
+          return;
+        }
+        replayStepJobRef.current = handle;
+        void handle.promise.then((completed) => {
+          if (replayStepJobRef.current === handle) {
+            replayStepJobRef.current = null;
+          }
+          if (!completed || token !== replayPlayTokenRef.current) return;
+          finishStep();
+        });
+        return;
+      }
+
+      engine.applyReplayStep(op);
+      finishStep();
+    }, [artwork.operations, clearReplayTimer, sheetCacheKey]);
+
+    const dispatchReplaySeek = useCallback(
+      (targetStep: number, forceImmediate: boolean) => {
+        const engine = engineRef.current;
+        const total = replayTotalRef.current;
+        if (!engine || !replayActiveRef.current) return;
+        const clamped = Math.max(0, Math.min(targetStep, total));
+
+        const inFlight = replaySeekInFlightRef.current;
+        if (inFlight && renderJobRef.current) {
+          if (inFlight.step === clamped) {
+            return;
+          }
+          const elapsedMs = performance.now() - inFlight.startedAt;
+          const isInstantHit = engine.hasExactSnapshotAt(clamped);
+          // Let a young (<90ms) async scrub finish and paint a live frame unless this is
+          // an instant snapshot hit, scrubbing ended, or the in-flight seek is taking long.
+          if (!forceImmediate && !isInstantHit && elapsedMs < 90) {
+            pendingReplaySeekStepRef.current = clamped;
+            return;
+          }
+        }
+
+        if (engine.renderedCount === clamped && !renderJobRef.current) {
+          return;
+        }
+
+        const jobInfo = { step: clamped, startedAt: performance.now() };
+        replaySeekInFlightRef.current = jobInfo;
+        pendingReplaySeekStepRef.current = null;
+
+        const renderPromise = runCanvasRender(engine, artwork.operations, clamped, {
+          forceFull: false,
+          captureCheckpoints: false,
+          showDelayMs: 450,
+          label: 'Seeking replay...',
+        });
+
+        if (!renderJobRef.current) {
+          if (replaySeekInFlightRef.current === jobInfo) {
+            replaySeekInFlightRef.current = null;
+          }
+          return;
+        }
+
+        void renderPromise.finally(() => {
+          if (replaySeekInFlightRef.current !== jobInfo) return;
+          replaySeekInFlightRef.current = null;
+          const queued = pendingReplaySeekStepRef.current;
+          if (queued !== null && replayActiveRef.current && !replayPlayingRef.current) {
+            pendingReplaySeekStepRef.current = null;
+            if (queued !== clamped) {
+              dispatchReplaySeek(queued, false);
+            }
+          }
+        });
+      },
+      [artwork.operations, runCanvasRender],
+    );
 
     const seekReplay = useCallback(
-      (targetStep: number) => {
-        clearReplayTimer();
+      (targetStep: number, options?: { immediate?: boolean }) => {
         const engine = engineRef.current;
         const total = replayTotalRef.current;
         if (!engine) return;
         const clamped = Math.max(0, Math.min(targetStep, total));
+        const immediate = options?.immediate ?? false;
+
+        // Avoid redundant work while pointer-dragging within one notch
+        if (
+          !immediate &&
+          !replayPlayingRef.current &&
+          clamped === replayStepRef.current &&
+          (pendingReplaySeekStepRef.current === clamped ||
+            replaySeekInFlightRef.current?.step === clamped ||
+            (engine.renderedCount === clamped && !renderJobRef.current))
+        ) {
+          return;
+        }
+
+        if (replayPlayingRef.current) {
+          replayPlayingRef.current = false;
+          clearReplayTimer(false);
+        }
+
         replayStepRef.current = clamped;
-        void runCanvasRender(engine, artwork.operations, clamped, {
-          forceFull: false,
-          label: 'Seeking replay...',
-        });
-        setReplayProgress((prev) => ({
-          ...prev,
-          active: true,
-          playing: false,
-          step: clamped,
-          total,
-        }));
+        setReplayProgress((prev) =>
+          prev.active && !prev.playing && prev.step === clamped && prev.total === total
+            ? prev
+            : {
+                ...prev,
+                active: true,
+                playing: false,
+                step: clamped,
+                total,
+              },
+        );
+
+        pendingReplaySeekStepRef.current = clamped;
+
+        if (immediate) {
+          if (replaySeekRafRef.current !== null) {
+            window.cancelAnimationFrame(replaySeekRafRef.current);
+            replaySeekRafRef.current = null;
+          }
+          dispatchReplaySeek(clamped, true);
+          return;
+        }
+
+        if (replaySeekRafRef.current === null) {
+          replaySeekRafRef.current = window.requestAnimationFrame(() => {
+            replaySeekRafRef.current = null;
+            const latest = pendingReplaySeekStepRef.current;
+            if (latest !== null && replayActiveRef.current && !replayPlayingRef.current) {
+              dispatchReplaySeek(latest, false);
+            }
+          });
+        }
       },
-      [artwork.operations, clearReplayTimer, runCanvasRender],
+      [clearReplayTimer, dispatchReplaySeek],
     );
 
     const toggleReplayPlayback = useCallback(() => {
@@ -1325,14 +1518,19 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       const total = replayTotalRef.current;
       if (!engine || total === 0) return;
 
-      if (replayTimerRef.current !== null) {
-        clearReplayTimer();
+      clearReplaySeekQueue();
+
+      if (replayPlayingRef.current) {
+        replayPlayingRef.current = false;
+        clearReplayTimer(true);
         setReplayProgress((prev) => ({ ...prev, playing: false }));
         return;
       }
 
+      cancelPendingRender();
+      replayPlayingRef.current = true;
       if (replayStepRef.current >= total) {
-        engine.clear();
+        engine.clearPaintForReplay();
         replayStepRef.current = 0;
         setReplayProgress((prev) => ({ ...prev, playing: true, step: 0 }));
         replayTimerRef.current = window.setTimeout(scheduleReplayStep, 180);
@@ -1340,7 +1538,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         setReplayProgress((prev) => ({ ...prev, playing: true }));
         replayTimerRef.current = window.setTimeout(scheduleReplayStep, 80);
       }
-    }, [clearReplayTimer, scheduleReplayStep]);
+    }, [cancelPendingRender, clearReplaySeekQueue, clearReplayTimer, scheduleReplayStep]);
 
     const cycleReplaySpeed = useCallback(() => {
       const next: 1 | 2 | 4 =
@@ -1351,8 +1549,13 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
 
     const handleRestoreReplayStep = useCallback(
       (targetStep: number) => {
-        clearReplayTimer();
-        cancelPendingRender();
+        cancelReplayExport();
+        cancelReplayFilmstrip(false);
+        clearReplaySeekQueue();
+        replayPlayingRef.current = false;
+        replayActiveRef.current = false;
+        clearReplayTimer(true);
+        cancelPendingRender(true);
         setReplayProgress((prev) => ({ ...prev, active: false, playing: false }));
         setReplayFrames([]);
         onReplayStateChange(false);
@@ -1366,6 +1569,10 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           void runCanvasRender(engine, artwork.operations, clampedTarget, {
             forceFull: false,
             label: 'Restoring step...',
+          }).finally(() => {
+            if (engineRef.current === engine && !replayActiveRef.current) {
+              engine.clearReplayKeyframes();
+            }
           });
         }
         onRestoreCursor?.(targetStep);
@@ -1381,90 +1588,179 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       ],
     );
 
-    // Start step-by-step replay with visual filmstrip timeline (rendered off-main-thread when heavy)
+    const handleExportReplay = useCallback(
+      (format: ReplayExportFormat, anchor?: PopoverAnchor) => {
+        const engine = engineRef.current;
+        const total = replayTotalRef.current;
+        if (!engine || !lineArt || total <= 0) return;
+
+        cancelReplayExport();
+        clearReplaySeekQueue();
+        replayPlayingRef.current = false;
+        clearReplayTimer(true);
+        setReplayProgress((prev) => ({ ...prev, playing: false }));
+
+        const controller = new AbortController();
+        replayExportAbortRef.current = controller;
+        setReplayExportProgress({
+          active: true,
+          format,
+          completed: 0,
+          total: 1,
+        });
+
+        const shareTitle = artwork.sheetTitle || 'Color Me Something';
+        const baseName = slugifyExportFilename(artwork.sheetTitle || artwork.sheetId, 'drawing');
+
+        void exportReplayMedia({
+          lineArt,
+          operations: artwork.operations,
+          total,
+          format,
+          traceMode: isTraceMode,
+          guideOpacity: effectiveGuideOpacity,
+          guideStrokeDelta,
+          sourceEngine: engine,
+          signal: controller.signal,
+          onProgress: (completed, totalFrames) => {
+            if (replayExportAbortRef.current !== controller) return;
+            setReplayExportProgress({
+              active: true,
+              format,
+              completed,
+              total: totalFrames,
+            });
+          },
+        })
+          .then(async (result) => {
+            if (replayExportAbortRef.current === controller) {
+              replayExportAbortRef.current = null;
+              setReplayExportProgress(null);
+            }
+            if (!result || controller.signal.aborted) return;
+            const filename = `${baseName}-replay.${result.extension}`;
+            const shareResult = await shareFileIfSupported(result.blob, filename, shareTitle, anchor);
+            if (shareResult === 'shared' || shareResult === 'cancelled') return;
+            downloadBlob(result.blob, filename);
+            onToast?.(
+              translate(
+                result.extension === 'gif' ? 'replay.exportSavedGif' : 'replay.exportSavedVideo',
+              ),
+            );
+          })
+          .catch((err) => {
+            if (replayExportAbortRef.current === controller) {
+              replayExportAbortRef.current = null;
+              setReplayExportProgress(null);
+            }
+            if (controller.signal.aborted) return;
+            reportAppError('Replay export', err);
+            onToast?.(translate('replay.exportFailed'));
+          });
+      },
+      [
+        artwork.sheetId,
+        artwork.sheetTitle,
+        artwork.operations,
+        lineArt,
+        isTraceMode,
+        effectiveGuideOpacity,
+        guideStrokeDelta,
+        cancelReplayExport,
+        clearReplayTimer,
+        onToast,
+      ],
+    );
+
+    // Start step-by-step replay immediately while streaming filmstrip thumbnails & keyframes in background
     const startReplay = useCallback(() => {
       const engine = engineRef.current;
       const total = Math.min(artwork.cursor, artwork.operations.length);
       if (!engine || !lineArt || total === 0) return;
 
-      clearReplayTimer();
+      cancelReplayExport();
+      cancelReplayFilmstrip(false);
+      clearReplaySeekQueue();
+      replayPlayingRef.current = false;
+      clearReplayTimer(true);
       cancelPendingRender();
 
-      const beginPlayback = (frames: ReplayFilmstripFrame[]) => {
-        if (engineRef.current !== engine) return;
-        setReplayFrames(frames);
-        engine.clear();
-        replayStepRef.current = 0;
-        replayTotalRef.current = total;
-        replayActiveRef.current = true;
-        onReplayStateChange(true);
-        setReplayProgress({
-          active: true,
-          playing: true,
-          step: 0,
-          total,
-          speed: replaySpeedRef.current,
+      // Open the replay UI right away with placeholder filmstrip slots so the user can
+      // play, pause, or scrub immediately while thumbnails and keyframes stream in.
+      const sampleSteps = computeFilmstripSampleSteps(total, 16);
+      setReplayFrames(sampleSteps.map((step) => ({ step, dataUrl: '' })));
+      engine.clearPaintForReplay();
+      replayStepRef.current = 0;
+      replayTotalRef.current = total;
+      replayActiveRef.current = true;
+      replayPlayingRef.current = true;
+      onReplayStateChange(true);
+      setReplayProgress({
+        active: true,
+        playing: true,
+        step: 0,
+        total,
+        speed: replaySpeedRef.current,
+      });
+      replayTimerRef.current = window.setTimeout(scheduleReplayStep, 220);
+
+      let activeHandle: AsyncRenderHandle<ReplayFilmstripFrame[] | null> | null = null;
+      const applyStreamedFrame = (frame: ReplayFilmstripFrame) => {
+        if (activeHandle && replayFilmstripJobRef.current !== activeHandle) return;
+        setReplayFrames((prev) => {
+          let changed = false;
+          const next = prev.map((existing) => {
+            if (existing.step === frame.step && existing.dataUrl !== frame.dataUrl) {
+              changed = true;
+              return frame;
+            }
+            return existing;
+          });
+          return changed ? next : prev;
         });
-        replayTimerRef.current = window.setTimeout(scheduleReplayStep, 220);
       };
 
       const handle = renderReplayFilmstripAsync(lineArt, artwork.operations, total, {
-        maxFrames: 10,
+        maxFrames: 16,
+        maxKeyframes: 12,
         thumbDim: 96,
         traceMode: isTraceMode,
         maskKey: sheetCacheKey,
+        targetEngine: engine,
+        onFrame: applyStreamedFrame,
         onProgress: (completed, jobTotal) => {
-          if (renderJobRef.current !== handle) return;
-          setRenderProgress((prev) => ({
-            ...prev,
-            completed,
-            total: jobTotal,
-          }));
+          if (replayFilmstripJobRef.current !== handle) return;
+          setReplayFilmstripProgress({ completed, total: jobTotal });
         },
       });
+      activeHandle = handle;
 
       if (!handle.isAsync) {
+        setReplayFilmstripProgress(null);
         void handle.promise.then((frames) => {
-          if (frames) beginPlayback(frames);
+          if (frames && replayActiveRef.current && engineRef.current === engine) {
+            setReplayFrames(frames);
+          }
         });
         return;
       }
 
-      renderJobRef.current = handle;
-      renderJobKindRef.current = 'filmstrip';
-      renderActiveRef.current = true;
-      setRenderProgress({
-        active: true,
-        visible: false,
-        cancelled: false,
-        completed: 0,
-        total,
-        label: 'Preparing replay...',
-      });
-      renderShowTimerRef.current = window.setTimeout(() => {
-        renderShowTimerRef.current = null;
-        if (renderJobRef.current === handle) {
-          setRenderProgress((prev) => (prev.active ? { ...prev, visible: true } : prev));
-        }
-      }, 140);
+      replayFilmstripJobRef.current = handle;
+      setReplayFilmstripProgress({ completed: 0, total });
 
       void handle.promise
         .then((frames) => {
-          if (renderJobRef.current !== handle) return;
-          if (renderShowTimerRef.current !== null) {
-            window.clearTimeout(renderShowTimerRef.current);
-            renderShowTimerRef.current = null;
-          }
-          renderJobRef.current = null;
-          renderActiveRef.current = false;
-          setRenderProgress((prev) => ({ ...prev, active: false, visible: false }));
-          if (frames) {
-            beginPlayback(frames);
+          if (replayFilmstripJobRef.current !== handle) return;
+          replayFilmstripJobRef.current = null;
+          setReplayFilmstripProgress(null);
+          if (frames && replayActiveRef.current && engineRef.current === engine) {
+            setReplayFrames(frames);
           }
         })
         .catch(() => {
-          if (renderJobRef.current === handle) {
-            cancelPendingRender();
+          if (replayFilmstripJobRef.current === handle) {
+            replayFilmstripJobRef.current = null;
+            setReplayFilmstripProgress(null);
           }
         });
     }, [
@@ -1472,8 +1768,10 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       artwork.cursor,
       lineArt,
       isTraceMode,
-      isPaintOverLines,
       sheetCacheKey,
+      cancelReplayExport,
+      cancelReplayFilmstrip,
+      clearReplaySeekQueue,
       clearReplayTimer,
       cancelPendingRender,
       onReplayStateChange,
@@ -1482,15 +1780,21 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
 
     useEffect(() => {
       return () => {
-        if (replayTimerRef.current !== null) {
-          window.clearTimeout(replayTimerRef.current);
+        if (replayExportAbortRef.current) {
+          replayExportAbortRef.current.abort();
+          replayExportAbortRef.current = null;
         }
+        cancelReplayFilmstrip(true);
+        replayPlayingRef.current = false;
+        replayActiveRef.current = false;
+        clearReplaySeekQueue();
+        clearReplayTimer(true);
         if (strokeRafRef.current !== null) {
           cancelAnimationFrame(strokeRafRef.current);
         }
         releaseMaskCanvas(activeStrokeRef.current?.clipMaskCanvas);
       };
-    }, []);
+    }, [cancelReplayFilmstrip, clearReplaySeekQueue, clearReplayTimer]);
 
     // Expose imperative handle for export & replay
     useImperativeHandle(
@@ -1599,7 +1903,12 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           const engine = engineRef.current;
           if (!engine || !lineArt || loading) return;
           if (replayActiveRef.current) {
-            clearReplayTimer();
+            cancelReplayExport();
+            cancelReplayFilmstrip(true);
+            clearReplaySeekQueue();
+            replayPlayingRef.current = false;
+            replayActiveRef.current = false;
+            clearReplayTimer(true);
             setReplayProgress((prev) => ({ ...prev, active: false, playing: false }));
             setReplayFrames([]);
             onReplayStateChange(false);
@@ -1626,6 +1935,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
             await deletePromise;
             if (
               completed &&
+              clampedCursor > 1 &&
               engineRef.current === engine &&
               activeRenderSignatureRef.current === renderSignature
             ) {
@@ -1907,12 +2217,14 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           }
           if (e.key === 'ArrowLeft') {
             e.preventDefault();
-            seekReplay(Math.max(0, replayStepRef.current - 1));
+            seekReplay(Math.max(0, replayStepRef.current - 1), { immediate: true });
             return;
           }
           if (e.key === 'ArrowRight') {
             e.preventDefault();
-            seekReplay(Math.min(replayTotalRef.current, replayStepRef.current + 1));
+            seekReplay(Math.min(replayTotalRef.current, replayStepRef.current + 1), {
+              immediate: true,
+            });
             return;
           }
           return;
@@ -2293,7 +2605,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         }
       };
 
-      const onWindowDeactivate = () => {
+      const onWindowDeactivate = (pauseReplay = false) => {
         flushPendingPaintSnapshot();
         gestureStartView = null;
         shiftPressedRef.current = false;
@@ -2311,15 +2623,24 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         if (activeStrokeRef.current) {
           cancelActiveStroke();
         }
-        if (replayTimerRef.current !== null) {
-          clearReplayTimer();
+        if (pauseReplay && replayPlayingRef.current) {
+          replayPlayingRef.current = false;
+          clearReplayTimer(true);
           setReplayProgress((prev) => (prev.playing ? { ...prev, playing: false } : prev));
         }
       };
 
+      const onWindowBlur = () => {
+        onWindowDeactivate(false);
+      };
+
+      const onWindowPageHide = () => {
+        onWindowDeactivate(true);
+      };
+
       const onVisibilityChange = () => {
         if (document.hidden) {
-          onWindowDeactivate();
+          onWindowDeactivate(true);
         } else {
           // Force fresh stage bounds after wake in case the device rotated while asleep
           stageRectRef.current = null;
@@ -2329,7 +2650,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       const onNativeLifecycle = (e: Event) => {
         const detail = (e as CustomEvent<{ state?: string }>).detail;
         if (detail?.state === 'background') {
-          onWindowDeactivate();
+          onWindowDeactivate(true);
         } else if (detail?.state === 'active') {
           stageRectRef.current = null;
         }
@@ -2384,8 +2705,8 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       stage.addEventListener('wheel', onNativeWheel, { passive: false });
       window.addEventListener('touchend', onWindowTouchEndOrCancel, { passive: true });
       window.addEventListener('touchcancel', onWindowTouchEndOrCancel, { passive: true });
-      window.addEventListener('blur', onWindowDeactivate);
-      window.addEventListener('pagehide', onWindowDeactivate);
+      window.addEventListener('blur', onWindowBlur);
+      window.addEventListener('pagehide', onWindowPageHide);
       window.addEventListener(APP_LIFECYCLE_EVENT_NAME, onNativeLifecycle);
       document.addEventListener('visibilitychange', onVisibilityChange);
 
@@ -2398,8 +2719,8 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         stage.removeEventListener('wheel', onNativeWheel);
         window.removeEventListener('touchend', onWindowTouchEndOrCancel);
         window.removeEventListener('touchcancel', onWindowTouchEndOrCancel);
-        window.removeEventListener('blur', onWindowDeactivate);
-        window.removeEventListener('pagehide', onWindowDeactivate);
+        window.removeEventListener('blur', onWindowBlur);
+        window.removeEventListener('pagehide', onWindowPageHide);
         window.removeEventListener(APP_LIFECYCLE_EVENT_NAME, onNativeLifecycle);
         document.removeEventListener('visibilitychange', onVisibilityChange);
       };
@@ -3741,10 +4062,15 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
             speed={replayProgress.speed}
             frames={replayFrames}
             operations={artwork.operations}
+            filmstripProgress={replayFilmstripProgress}
+            videoFormatLabel={replayVideoSpecRef.current?.label ?? null}
+            exportProgress={replayExportProgress}
             onSeek={seekReplay}
             onTogglePlay={toggleReplayPlayback}
             onCycleSpeed={cycleReplaySpeed}
             onRestoreStep={handleRestoreReplayStep}
+            onExport={handleExportReplay}
+            onCancelExport={cancelReplayExport}
             onClose={stopReplay}
           />
         )}

@@ -265,7 +265,7 @@ export function extractMarchingSquaresLoops(
   return loops;
 }
 
-function polygonAreaAbs(pts: readonly Point2D[]): number {
+export function polygonAreaAbs(pts: readonly Point2D[]): number {
   let sum = 0;
   const n = pts.length;
   for (let i = 0; i < n; i++) {
@@ -355,7 +355,7 @@ function simplifyOpenPolyline(pts: readonly Point2D[], epsilon: number): Point2D
   return out;
 }
 
-function simplifyClosedLoop(pts: readonly Point2D[], epsilon: number): Point2D[] {
+export function simplifyClosedLoop(pts: readonly Point2D[], epsilon: number): Point2D[] {
   const n = pts.length;
   if (n <= 4) return pts.slice();
 
@@ -389,7 +389,13 @@ function roundTenth(v: number): number {
   return Object.is(r, -0) ? 0 : r;
 }
 
-function fmtCoord(v: number): string {
+function roundInt(v: number): number {
+  const r = Math.round(v);
+  return Object.is(r, -0) ? 0 : r;
+}
+
+function fmtCoord(v: number, integerMode = false): string {
+  if (integerMode) return String(roundInt(v));
   const r = roundTenth(v);
   if (r === 0) return '0';
   if (Number.isInteger(r)) return String(r);
@@ -399,20 +405,28 @@ function fmtCoord(v: number): string {
   return s;
 }
 
-function joinCoord(next: string): string {
-  return next.charCodeAt(0) === 45 ? next : ` ${next}`;
+function joinCoord(next: string, prevHadDecimal = false): string {
+  const first = next.charCodeAt(0);
+  if (first === 45) return next; // '-'
+  if (first === 46 && prevHadDecimal) return next; // '.' right after a decimal number
+  return ` ${next}`;
 }
 
 const MAX_BEZIER_FILLET_PX = 2.5;
+const INT_QUANTIZE_MIN_DIM = 300;
+const FLAT_QUADRATIC_BULGE_INT_PX = 0.45;
+const FLAT_QUADRATIC_BULGE_DEC_PX = 0.08;
 
 /**
- * Emits a compact C1-smooth closed SVG subpath (`M ... q/l ... Z`) from a closed loop using
+ * Emits a compact C1-smooth closed SVG subpath (`M ... q/l/h/v ... Z`) from a closed loop using
  * implicit relative commands and an exact quantized running cursor (zero cumulative drift).
  * Short edges (`<= 2 * MAX_BEZIER_FILLET_PX`) join seamlessly at their midpoints as pure C1
  * quadratic Beziers; longer straight edges keep crisp corners (`<= 2.5px` fillet) connected by
- * straight `l` segments so rectangular frames and geometric edges never bow into huge arches.
+ * straight `l`/`h`/`v` segments so rectangular frames and geometric edges never bow into huge arches.
+ * For full-size canvases (`max(maxW, maxH) >= 300`), coordinates quantize to integers and flat
+ * fillets (`bulge < 0.45px`) collapse into straight lines for ~50%+ smaller raw and gzipped SVGs.
  */
-function loopToSmoothSvgPath(
+export function loopToSmoothSvgPath(
   pts: readonly Point2D[],
   maxW: number,
   maxH: number,
@@ -421,6 +435,11 @@ function loopToSmoothSvgPath(
 ): string {
   const n = pts.length;
   if (n < 3) return '';
+  const integerMode = Math.max(maxW, maxH) >= INT_QUANTIZE_MIN_DIM;
+  const roundCoord = integerMode ? roundInt : roundTenth;
+  const flatBulgeThreshold = integerMode
+    ? FLAT_QUADRATIC_BULGE_INT_PX
+    : FLAT_QUADRATIC_BULGE_DEC_PX;
   const clampX = (x: number) => offsetX + (x < 0 ? 0 : x > maxW ? maxW : x);
   const clampY = (y: number) => offsetY + (y < 0 ? 0 : y > maxH ? maxH : y);
 
@@ -443,41 +462,61 @@ function loopToSmoothSvgPath(
     const nx = clampX(next.x);
     const ny = clampY(next.y);
 
-    vertexX[i] = roundTenth(x);
-    vertexY[i] = roundTenth(y);
+    vertexX[i] = roundCoord(x);
+    vertexY[i] = roundCoord(y);
 
     const lenIn = Math.hypot(px - x, py - y);
     const fIn = lenIn > 1e-6 ? Math.min(0.5, MAX_BEZIER_FILLET_PX / lenIn) : 0.5;
-    cornerInX[i] = roundTenth(x + (px - x) * fIn);
-    cornerInY[i] = roundTenth(y + (py - y) * fIn);
+    cornerInX[i] = roundCoord(x + (px - x) * fIn);
+    cornerInY[i] = roundCoord(y + (py - y) * fIn);
 
     const lenOut = Math.hypot(nx - x, ny - y);
     const fOut = lenOut > 1e-6 ? Math.min(0.5, MAX_BEZIER_FILLET_PX / lenOut) : 0.5;
-    cornerOutX[i] = roundTenth(x + (nx - x) * fOut);
-    cornerOutY[i] = roundTenth(y + (ny - y) * fOut);
+    cornerOutX[i] = roundCoord(x + (nx - x) * fOut);
+    cornerOutY[i] = roundCoord(y + (ny - y) * fOut);
   }
 
   let cx = cornerInX[0];
   let cy = cornerInY[0];
-  const parts: string[] = [`M${fmtCoord(cx)}${joinCoord(fmtCoord(cy))}`];
-  let activeCmd: '' | 'q' | 'l' = '';
+  const sMx = fmtCoord(cx, integerMode);
+  const sMy = fmtCoord(cy, integerMode);
+  const parts: string[] = [`M${sMx}${joinCoord(sMy, sMx.includes('.'))}`];
+  let activeCmd: '' | 'q' | 'l' | 'h' | 'v' = '';
+  let lastHadDecimal = sMy.includes('.');
+  let emittedAny = false;
+
+  const emitLine = (ldx: number, ldy: number) => {
+    if (ldx === 0 && ldy === 0) return;
+    emittedAny = true;
+    if (ldy === 0) {
+      const sDx = fmtCoord(ldx, integerMode);
+      parts.push(activeCmd === 'h' ? joinCoord(sDx, lastHadDecimal) : `h${sDx}`);
+      activeCmd = 'h';
+      lastHadDecimal = sDx.includes('.');
+      cx = roundCoord(cx + ldx);
+    } else if (ldx === 0) {
+      const sDy = fmtCoord(ldy, integerMode);
+      parts.push(activeCmd === 'v' ? joinCoord(sDy, lastHadDecimal) : `v${sDy}`);
+      activeCmd = 'v';
+      lastHadDecimal = sDy.includes('.');
+      cy = roundCoord(cy + ldy);
+    } else {
+      const sDx = fmtCoord(ldx, integerMode);
+      const sDy = fmtCoord(ldy, integerMode);
+      const head = activeCmd === 'l' ? joinCoord(sDx, lastHadDecimal) : `l${sDx}`;
+      parts.push(`${head}${joinCoord(sDy, sDx.includes('.'))}`);
+      activeCmd = 'l';
+      lastHadDecimal = sDy.includes('.');
+      cx = roundCoord(cx + ldx);
+      cy = roundCoord(cy + ldy);
+    }
+  };
 
   for (let i = 0; i < n; i++) {
     const inX = cornerInX[i];
     const inY = cornerInY[i];
     if (inX !== cx || inY !== cy) {
-      const ldx = roundTenth(inX - cx);
-      const ldy = roundTenth(inY - cy);
-      const sLdx = fmtCoord(ldx);
-      const sLdy = fmtCoord(ldy);
-      parts.push(
-        activeCmd === 'l'
-          ? `${joinCoord(sLdx)}${joinCoord(sLdy)}`
-          : `l${sLdx}${joinCoord(sLdy)}`,
-      );
-      activeCmd = 'l';
-      cx = roundTenth(cx + ldx);
-      cy = roundTenth(cy + ldy);
+      emitLine(roundCoord(inX - cx), roundCoord(inY - cy));
     }
 
     const qx = vertexX[i];
@@ -485,26 +524,34 @@ function loopToSmoothSvgPath(
     const outX = cornerOutX[i];
     const outY = cornerOutY[i];
 
-    const dx1 = roundTenth(qx - cx);
-    const dy1 = roundTenth(qy - cy);
-    const dx = roundTenth(outX - cx);
-    const dy = roundTenth(outY - cy);
+    const dx1 = roundCoord(qx - cx);
+    const dy1 = roundCoord(qy - cy);
+    const dx = roundCoord(outX - cx);
+    const dy = roundCoord(outY - cy);
 
     if (dx !== 0 || dy !== 0) {
-      const sDx1 = fmtCoord(dx1);
-      const sDy1 = fmtCoord(dy1);
-      const sDx = fmtCoord(dx);
-      const sDy = fmtCoord(dy);
-      parts.push(
-        activeCmd === 'q'
-          ? `${joinCoord(sDx1)}${joinCoord(sDy1)}${joinCoord(sDx)}${joinCoord(sDy)}`
-          : `q${sDx1}${joinCoord(sDy1)}${joinCoord(sDx)}${joinCoord(sDy)}`,
-      );
-      activeCmd = 'q';
-      cx = roundTenth(cx + dx);
-      cy = roundTenth(cy + dy);
+      const chord = Math.hypot(dx, dy);
+      const bulge = chord > 1e-6 ? (0.5 * Math.abs(dx1 * dy - dy1 * dx)) / chord : 0;
+      if (bulge < flatBulgeThreshold) {
+        emitLine(dx, dy);
+      } else {
+        emittedAny = true;
+        const sDx1 = fmtCoord(dx1, integerMode);
+        const sDy1 = fmtCoord(dy1, integerMode);
+        const sDx = fmtCoord(dx, integerMode);
+        const sDy = fmtCoord(dy, integerMode);
+        const head = activeCmd === 'q' ? joinCoord(sDx1, lastHadDecimal) : `q${sDx1}`;
+        parts.push(
+          `${head}${joinCoord(sDy1, sDx1.includes('.'))}${joinCoord(sDx, sDy1.includes('.'))}${joinCoord(sDy, sDx.includes('.'))}`,
+        );
+        activeCmd = 'q';
+        lastHadDecimal = sDy.includes('.');
+        cx = roundCoord(cx + dx);
+        cy = roundCoord(cy + dy);
+      }
     }
   }
+  if (!emittedAny) return '';
   parts.push('Z');
   return parts.join('');
 }

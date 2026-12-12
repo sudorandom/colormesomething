@@ -1,11 +1,1 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="800" height="800" viewBox="0 0 800 800">
-  <rect x="0" y="0" width="800" height="800" fill="#FFFFFF"/>
-  <g fill="#FFFFFF" stroke="#18181B" stroke-linecap="round" stroke-linejoin="round">
-    <polygon points="559.1,652.8 584.9,650.4 670.3,463.1 716.2,313.2 651.2,413.2" stroke-width="8.5"/>
-    <polygon points="205.6,425.5 84.2,326.3 106.8,480.5 220.9,666.2 297.2,664.2" stroke-width="8.5"/>
-    <polygon points="433.4,258.7 651.2,413.2 716.2,313.2 578.6,134.4 408.1,84.4" stroke-width="8.5"/>
-    <polygon points="433.4,258.7 408.1,84.4 206.2,137.6 84.2,326.3 205.6,425.5" stroke-width="8.5"/>
-    <polygon points="433.4,258.7 205.6,425.5 297.2,664.2 559.1,652.8 651.2,413.2" stroke-width="8.5"/>
-  </g>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="800" viewBox="0 0 800 800"><rect x="0" y="0" width="800" height="800" fill="#FFFFFF"/><g fill="#FFFFFF" stroke="#18181B" stroke-linecap="round" stroke-linejoin="round"><polygon points="559.1,652.8 584.9,650.4 670.3,463.1 716.2,313.2 651.2,413.2" stroke-width="8.5"/><polygon points="205.6,425.5 84.2,326.3 106.8,480.5 220.9,666.2 297.2,664.2" stroke-width="8.5"/><polygon points="433.4,258.7 651.2,413.2 716.2,313.2 578.6,134.4 408.1,84.4" stroke-width="8.5"/><polygon points="433.4,258.7 408.1,84.4 206.2,137.6 84.2,326.3 205.6,425.5" stroke-width="8.5"/><polygon points="433.4,258.7 205.6,425.5 297.2,664.2 559.1,652.8 651.2,413.2" stroke-width="8.5"/></g></svg>

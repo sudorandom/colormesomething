@@ -39,6 +39,7 @@ export interface WorkerCheckpointSnapshot {
   step: number;
   bitmap: ImageBitmap;
   tier?: SnapshotTier;
+  isBaseSnapshot?: boolean;
 }
 
 export interface SnapshotCapturePolicy {
@@ -47,6 +48,7 @@ export interface SnapshotCapturePolicy {
   nearCheckpointInterval?: number;
   maxNearCheckpoints?: number;
   tailSnapshotCount?: number;
+  pinnedBaseStep?: number;
 }
 
 export interface WorkerFilmstripSnapshot {
@@ -67,6 +69,7 @@ export type RenderWorkerRequest =
       nearCheckpointInterval?: number;
       maxNearCheckpoints?: number;
       tailSnapshotCount?: number;
+      pinnedBaseStep?: number;
       allowPreviews?: boolean;
       initialHasNonPureMaskPaint?: boolean;
       ops: WorkerOp[];
@@ -84,6 +87,7 @@ export type RenderWorkerRequest =
       thumbHeight: number;
       total: number;
       sampleSteps: number[];
+      keyframeSteps?: number[];
       ops: WorkerOp[];
       pointsBuffer: Float32Array;
       maskKey?: string;
@@ -113,9 +117,18 @@ export type RenderWorkerResponse =
       checkpoints: WorkerCheckpointSnapshot[];
     }
   | {
+      type: 'filmstrip-chunk';
+      jobId: number;
+      completed: number;
+      total: number;
+      frames?: WorkerFilmstripSnapshot[];
+      keyframes?: WorkerFilmstripSnapshot[];
+    }
+  | {
       type: 'filmstrip-done';
       jobId: number;
       frames: WorkerFilmstripSnapshot[];
+      keyframes?: WorkerFilmstripSnapshot[];
     }
   | {
       type: 'error';
@@ -171,6 +184,14 @@ export function shouldCaptureTailSnapshot(
   tailSnapshotCount: number,
 ): boolean {
   return tailSnapshotCount > 0 && step > 0 && step < target && target - step <= tailSnapshotCount;
+}
+
+export function shouldCaptureBaseSnapshot(
+  step: number,
+  target: number,
+  pinnedBaseStep = 0,
+): boolean {
+  return pinnedBaseStep > 0 && step === pinnedBaseStep && step < target;
 }
 
 export function classifySnapshotTier(

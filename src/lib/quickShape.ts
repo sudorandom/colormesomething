@@ -1,4 +1,3 @@
-import { translate } from './i18n';
 import type { StrokePointLike } from './strokeRenderer';
 
 export type QuickShapeKind =
@@ -1256,22 +1255,48 @@ export function buildQuickShapeStrokePoints(
   return pts;
 }
 
-export function getQuickShapeLabel(kind: QuickShapeKind, constrained = false): string {
-  if (kind === 'line') return translate(constrained ? 'quickShape.lineConstrained' : 'quickShape.line');
-  if (kind === 'arc') return translate(constrained ? 'quickShape.arcConstrained' : 'quickShape.arc');
-  if (kind === 'circle') return translate('quickShape.circle');
-  if (kind === 'ellipse') return translate(constrained ? 'quickShape.circle' : 'quickShape.oval');
-  if (kind === 'square') return translate('quickShape.square');
-  if (kind === 'rectangle') return translate(constrained ? 'quickShape.square' : 'quickShape.rectangle');
-  return translate(constrained ? 'quickShape.triangleConstrained' : 'quickShape.triangle');
+export type QuickShapeLabelKey =
+  | 'quickShape.lineConstrained'
+  | 'quickShape.line'
+  | 'quickShape.arcConstrained'
+  | 'quickShape.arc'
+  | 'quickShape.circle'
+  | 'quickShape.oval'
+  | 'quickShape.square'
+  | 'quickShape.rectangle'
+  | 'quickShape.triangleConstrained'
+  | 'quickShape.triangle';
+
+export type QuickShapeHintKey =
+  | 'quickShape.hintDrag'
+  | 'quickShape.hintCircle'
+  | 'quickShape.hintSquare'
+  | 'quickShape.hintEquilateral'
+  | 'quickShape.hintAngle'
+  | 'quickShape.hintCircularArc';
+
+export function getQuickShapeLabelKey(
+  kind: QuickShapeKind,
+  constrained = false,
+): QuickShapeLabelKey {
+  if (kind === 'line') return constrained ? 'quickShape.lineConstrained' : 'quickShape.line';
+  if (kind === 'arc') return constrained ? 'quickShape.arcConstrained' : 'quickShape.arc';
+  if (kind === 'circle') return 'quickShape.circle';
+  if (kind === 'ellipse') return constrained ? 'quickShape.circle' : 'quickShape.oval';
+  if (kind === 'square') return 'quickShape.square';
+  if (kind === 'rectangle') return constrained ? 'quickShape.square' : 'quickShape.rectangle';
+  return constrained ? 'quickShape.triangleConstrained' : 'quickShape.triangle';
 }
 
-export function getQuickShapeHint(kind: QuickShapeKind, constrained = false): string {
-  if (constrained) return translate('quickShape.hintDrag');
-  if (kind === 'ellipse') return translate('quickShape.hintCircle');
-  if (kind === 'rectangle') return translate('quickShape.hintSquare');
-  if (kind === 'triangle') return translate('quickShape.hintEquilateral');
-  if (kind === 'line') return translate('quickShape.hintAngle');
-  if (kind === 'arc') return translate('quickShape.hintCircularArc');
-  return translate('quickShape.hintDrag');
+export function getQuickShapeHintKey(
+  kind: QuickShapeKind,
+  constrained = false,
+): QuickShapeHintKey {
+  if (constrained) return 'quickShape.hintDrag';
+  if (kind === 'ellipse') return 'quickShape.hintCircle';
+  if (kind === 'rectangle') return 'quickShape.hintSquare';
+  if (kind === 'triangle') return 'quickShape.hintEquilateral';
+  if (kind === 'line') return 'quickShape.hintAngle';
+  if (kind === 'arc') return 'quickShape.hintCircularArc';
+  return 'quickShape.hintDrag';
 }

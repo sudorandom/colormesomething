@@ -204,7 +204,19 @@
     "restoreHereTitle": "Create a new drawing copy from step {step}",
     "exitReplay": "Exit replay",
     "scrubAria": "Scrub drawing history",
-    "stepValueText": "Step {step} of {total}: {label}"
+    "stepValueText": "Step {step} of {total}: {label}",
+    "export": "Export",
+    "exportAria": "Export replay",
+    "exportVideoTitle": "Video ({format})",
+    "exportVideoDesc": "1080p timelapse video",
+    "exportVideoUnavailable": "Not supported in this browser",
+    "exportGifTitle": "Animated GIF",
+    "exportGifDesc": "Compact 480px loop",
+    "exportingVideo": "Exporting video...",
+    "exportingGif": "Exporting GIF...",
+    "exportSavedVideo": "Saved replay video",
+    "exportSavedGif": "Saved replay GIF",
+    "exportFailed": "Could not export replay"
   },
   "info": {
     "templatePreviewAria": "Template preview and details",

@@ -110,6 +110,7 @@ import {
   type TrimRect,
 } from './GalleryCards';
 import { CategoryIcon, CollageIcon } from './GalleryIcons';
+import { GallerySelectMenu, type GallerySelectOption } from './GallerySelectMenu';
 import { SheetInfoPopover } from './SheetInfoPopover';
 import {
   countArtworkOps,
@@ -474,6 +475,66 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
   const setSearchQuery = useCallback(
     (nextQuery: string) => onChangeViewState({ searchQuery: nextQuery, scrollTop: 0 }),
     [onChangeViewState],
+  );
+
+  const sheetSortOptions = useMemo<readonly GallerySelectOption<SheetSortMode>[]>(
+    () => [
+      {
+        value: 'recent',
+        label: t('gallery.sortRecentlyAdded'),
+        icon: <Sparkles size={14} />,
+      },
+      {
+        value: 'mixed',
+        label: t('gallery.sortMixed'),
+        icon: <Shuffle size={14} />,
+        title: t('gallery.sortMixedTitle'),
+      },
+      {
+        value: 'used',
+        label: t('gallery.sortRecentlyUsed'),
+        icon: <Clock size={14} />,
+      },
+    ],
+    [t],
+  );
+
+  const savedSortOptions = useMemo<readonly GallerySelectOption<SavedArtworkSort>[]>(
+    () => [
+      {
+        value: 'opened',
+        label: t('gallery.sortLastOpened'),
+        icon: <Clock size={14} />,
+      },
+      {
+        value: 'modified',
+        label: t('gallery.sortLastModified'),
+        icon: <Pencil size={14} />,
+      },
+      {
+        value: 'mixed',
+        label: t('gallery.sortMixed'),
+        icon: <Shuffle size={14} />,
+        title: t('gallery.sortMixedTitle'),
+      },
+    ],
+    [t],
+  );
+
+  const savedLayoutOptions = useMemo<readonly GallerySelectOption<SavedBookLayout>[]>(
+    () => [
+      {
+        value: 'grid',
+        label: t('gallery.layoutGrid'),
+        icon: <LayoutGrid size={14} />,
+      },
+      {
+        value: 'collage',
+        label: t('gallery.layoutCollage'),
+        icon: <CollageIcon size={14} />,
+      },
+    ],
+    [t],
   );
 
   const [uploading, setUploading] = useState(false);
@@ -1794,48 +1855,17 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                       : categoryLabelMap.get(category) ?? t('categories.all')}
                   </strong>
                 </button>
-                <span>{tPlural('gallery.imageCount', filteredSheets.length)}</span>
+                <span className="gallery-count-pill">
+                  {tPlural('gallery.imageCount', filteredSheets.length)}
+                </span>
               </div>
               <div className="custom-pack-toolbar-actions">
-                <div
-                  className="saved-layout-toggle saved-sort-toggle sheets-sort-toggle"
-                  role="radiogroup"
-                  aria-label={t('gallery.sortPagesAria')}
-                >
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={sheetSort === 'recent'}
-                    className={`saved-layout-btn ${sheetSort === 'recent' ? 'active' : ''}`}
-                    title={t('gallery.sortRecentlyAdded')}
-                    onClick={() => setSheetSort('recent')}
-                  >
-                    <Sparkles size={14} />
-                    <span>{t('gallery.sortRecentlyAdded')}</span>
-                  </button>
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={sheetSort === 'mixed'}
-                    className={`saved-layout-btn ${sheetSort === 'mixed' ? 'active' : ''}`}
-                    title={t('gallery.sortMixedTitle')}
-                    onClick={() => setSheetSort('mixed')}
-                  >
-                    <Shuffle size={14} />
-                    <span>{t('gallery.sortMixed')}</span>
-                  </button>
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={sheetSort === 'used'}
-                    className={`saved-layout-btn ${sheetSort === 'used' ? 'active' : ''}`}
-                    title={t('gallery.sortRecentlyUsed')}
-                    onClick={() => setSheetSort('used')}
-                  >
-                    <Clock size={14} />
-                    <span>{t('gallery.sortRecentlyUsed')}</span>
-                  </button>
-                </div>
+                <GallerySelectMenu
+                  value={sheetSort}
+                  options={sheetSortOptions}
+                  ariaLabel={t('gallery.sortPagesAria')}
+                  onChange={setSheetSort}
+                />
                 {activeCustomCategory && (
                   <>
                     {activeCustomCategory.sourceUrl ? (
@@ -2192,7 +2222,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
             <div className="gallery-inner gallery-saved-bar">
               <div className="gallery-saved-meta">
                 {typeof resolvedSavedCount === 'number' && (
-                  <span className="gallery-saved-count">
+                  <span className="gallery-count-pill gallery-saved-count">
                     {tPlural('gallery.drawingCount', resolvedSavedCount)}
                   </span>
                 )}
@@ -2209,75 +2239,18 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                 )}
               </div>
               <div className="gallery-saved-actions">
-                <div
-                  className="saved-layout-toggle saved-sort-toggle"
-                  role="radiogroup"
-                  aria-label={t('gallery.sortAria')}
-                >
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={savedSort === 'opened'}
-                    className={`saved-layout-btn ${savedSort === 'opened' ? 'active' : ''}`}
-                    title={t('gallery.sortLastOpened')}
-                    onClick={() => setSavedSort('opened')}
-                  >
-                    <Clock size={14} />
-                    <span>{t('gallery.sortLastOpened')}</span>
-                  </button>
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={savedSort === 'modified'}
-                    className={`saved-layout-btn ${savedSort === 'modified' ? 'active' : ''}`}
-                    title={t('gallery.sortLastModified')}
-                    onClick={() => setSavedSort('modified')}
-                  >
-                    <Pencil size={14} />
-                    <span>{t('gallery.sortLastModified')}</span>
-                  </button>
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={savedSort === 'mixed'}
-                    className={`saved-layout-btn ${savedSort === 'mixed' ? 'active' : ''}`}
-                    title={t('gallery.sortMixedTitle')}
-                    onClick={() => setSavedSort('mixed')}
-                  >
-                    <Shuffle size={14} />
-                    <span>{t('gallery.sortMixed')}</span>
-                  </button>
-                </div>
-                <div
-                  className="saved-layout-toggle"
-                  role="radiogroup"
-                  aria-label={t('gallery.layoutAria')}
-                >
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={savedLayout === 'grid'}
-                    className={`saved-layout-btn ${savedLayout === 'grid' ? 'active' : ''}`}
-                    title={t('gallery.layoutGrid')}
-                    aria-label={t('gallery.layoutGrid')}
-                    onClick={() => setSavedLayout('grid')}
-                  >
-                    <LayoutGrid size={14} />
-                    <span>{t('gallery.layoutGrid')}</span>
-                  </button>
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={savedLayout === 'collage'}
-                    className={`saved-layout-btn ${savedLayout === 'collage' ? 'active' : ''}`}
-                    title={t('gallery.layoutCollage')}
-                    aria-label={t('gallery.layoutCollage')}
-                    onClick={() => setSavedLayout('collage')}
-                  >
-                    <CollageIcon size={14} />
-                    <span>{t('gallery.layoutCollage')}</span>
-                  </button>
-                </div>
+                <GallerySelectMenu
+                  value={savedSort}
+                  options={savedSortOptions}
+                  ariaLabel={t('gallery.sortAria')}
+                  onChange={setSavedSort}
+                />
+                <GallerySelectMenu
+                  value={savedLayout}
+                  options={savedLayoutOptions}
+                  ariaLabel={t('gallery.layoutAria')}
+                  onChange={setSavedLayout}
+                />
                 <button
                   type="button"
                   className="icon-btn"

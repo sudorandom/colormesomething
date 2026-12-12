@@ -25,6 +25,7 @@ export interface WorkerRenderParams {
   nearCheckpointInterval?: number;
   maxNearCheckpoints?: number;
   tailSnapshotCount?: number;
+  pinnedBaseStep?: number;
   allowPreviews?: boolean;
   initialHasNonPureMaskPaint?: boolean;
   skipMask?: Uint8Array | null;
@@ -39,6 +40,13 @@ export interface WorkerRenderResult {
   checkpoints: WorkerCheckpointSnapshot[];
 }
 
+export interface WorkerFilmstripChunk {
+  completed: number;
+  total: number;
+  frames: WorkerFilmstripSnapshot[];
+  keyframes: WorkerFilmstripSnapshot[];
+}
+
 export interface WorkerFilmstripParams {
   width: number;
   height: number;
@@ -47,9 +55,16 @@ export interface WorkerFilmstripParams {
   operations: readonly DrawingOperation[];
   total: number;
   sampleSteps: number[];
+  keyframeSteps?: number[];
   maskKey?: string;
   boundaryMask?: Uint8Array;
   onProgress?: (update: { completed: number; total: number }) => void;
+  onChunk?: (chunk: WorkerFilmstripChunk) => void;
+}
+
+export interface WorkerFilmstripResult {
+  frames: WorkerFilmstripSnapshot[];
+  keyframes: WorkerFilmstripSnapshot[];
 }
 
 export interface ActiveWorkerJob<T> {
@@ -71,6 +86,7 @@ interface PendingJob {
   resolve: (value: unknown) => void;
   reject: (reason: unknown) => void;
   onProgress?: (update: RenderProgressUpdate) => void;
+  onFilmstripChunk?: (chunk: WorkerFilmstripChunk) => void;
 }
 
 export class ArtworkRenderWorkerClient {
@@ -116,8 +132,18 @@ export class ArtworkRenderWorkerClient {
       } else if (msg.type === 'done') {
         msg.bitmap.close();
         for (const cp of msg.checkpoints) cp.bitmap.close();
+      } else if (msg.type === 'filmstrip-chunk') {
+        if (msg.frames) {
+          for (const f of msg.frames) f.bitmap.close();
+        }
+        if (msg.keyframes) {
+          for (const kf of msg.keyframes) kf.bitmap.close();
+        }
       } else if (msg.type === 'filmstrip-done') {
         for (const f of msg.frames) f.bitmap.close();
+        if (msg.keyframes) {
+          for (const kf of msg.keyframes) kf.bitmap.close();
+        }
       }
       return;
     }
@@ -145,6 +171,24 @@ export class ArtworkRenderWorkerClient {
       return;
     }
 
+    if (msg.type === 'filmstrip-chunk' && pending.kind === 'filmstrip') {
+      const frames = msg.frames ?? [];
+      const keyframes = msg.keyframes ?? [];
+      if (pending.onFilmstripChunk) {
+        pending.onFilmstripChunk({
+          completed: msg.completed,
+          total: msg.total,
+          frames,
+          keyframes,
+        });
+      } else {
+        for (const f of frames) f.bitmap.close();
+        for (const kf of keyframes) kf.bitmap.close();
+      }
+      pending.onProgress?.({ completed: msg.completed, total: msg.total });
+      return;
+    }
+
     this.pending = null;
 
     if (msg.type === 'error') {
@@ -161,7 +205,10 @@ export class ArtworkRenderWorkerClient {
     }
 
     if (msg.type === 'filmstrip-done' && pending.kind === 'filmstrip') {
-      pending.resolve(msg.frames);
+      pending.resolve({
+        frames: msg.frames,
+        keyframes: msg.keyframes ?? [],
+      } satisfies WorkerFilmstripResult);
     }
   }
 
@@ -240,6 +287,7 @@ export class ArtworkRenderWorkerClient {
             nearCheckpointInterval: params.nearCheckpointInterval,
             maxNearCheckpoints: params.maxNearCheckpoints,
             tailSnapshotCount: params.tailSnapshotCount,
+            pinnedBaseStep: params.pinnedBaseStep,
             allowPreviews: params.allowPreviews,
             initialHasNonPureMaskPaint: params.initialHasNonPureMaskPaint,
             ops: packed.ops,
@@ -275,14 +323,14 @@ export class ArtworkRenderWorkerClient {
     };
   }
 
-  startFilmstrip(params: WorkerFilmstripParams): ActiveWorkerJob<WorkerFilmstripSnapshot[]> | null {
+  startFilmstrip(params: WorkerFilmstripParams): ActiveWorkerJob<WorkerFilmstripResult> | null {
     const worker = this.ensureWorker();
     if (!worker) return null;
 
     this.cancelCurrent();
     const jobId = this.nextJobId++;
 
-    const promise = new Promise<WorkerFilmstripSnapshot[] | null>((resolve, reject) => {
+    const promise = new Promise<WorkerFilmstripResult | null>((resolve, reject) => {
       this.pending = {
         jobId,
         kind: 'filmstrip',
@@ -291,6 +339,7 @@ export class ArtworkRenderWorkerClient {
         onProgress: params.onProgress
           ? (u) => params.onProgress?.({ completed: u.completed, total: u.total })
           : undefined,
+        onFilmstripChunk: params.onChunk,
       };
 
       try {
@@ -316,6 +365,9 @@ export class ArtworkRenderWorkerClient {
           thumbHeight: params.thumbHeight,
           total: params.total,
           sampleSteps: params.sampleSteps,
+          ...(params.keyframeSteps && params.keyframeSteps.length > 0
+            ? { keyframeSteps: params.keyframeSteps }
+            : {}),
           ops: packed.ops,
           pointsBuffer: packed.pointsBuffer,
           maskKey: params.maskKey,
@@ -346,3 +398,4 @@ export class ArtworkRenderWorkerClient {
 }
 
 export const artworkRenderWorker = new ArtworkRenderWorkerClient();
+export const replayFilmstripWorker = new ArtworkRenderWorkerClient();

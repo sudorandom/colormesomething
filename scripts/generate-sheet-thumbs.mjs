@@ -9,8 +9,8 @@ const ROOT = path.resolve(__dirname, '..');
 const SHEETS_DIR = path.join(ROOT, 'public', 'sheets');
 const THUMBS_DIR = path.join(ROOT, 'public', 'sheet-thumbs');
 const TMP_PROFILE_DIR = path.join(ROOT, '.cache', 'thumb-gen-chrome');
-const MAX_DIM = 280;
-const WEBP_QUALITY = 0.8;
+const MAX_DIM = 220;
+const WEBP_QUALITY = 0.62;
 
 function findChromeBinary() {
   const candidates = [

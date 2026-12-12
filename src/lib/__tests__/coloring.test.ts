@@ -15,10 +15,12 @@ import {
   ArtworkEngine,
   CHECKPOINT_INTERVAL,
   computeFilmstripSampleSteps,
+  computePersistedSnapshotTargetStep,
   MAX_CHECKPOINTS,
   MAX_NEAR_CHECKPOINTS,
   MAX_RECENT_SNAPSHOTS,
   NEAR_CHECKPOINT_INTERVAL,
+  PERSISTED_SNAPSHOT_OFFSET,
   renderArtworkPreviewCanvasAsync,
 } from '../artworkEngine';
 import {
@@ -29,6 +31,7 @@ import {
 import {
   classifySnapshotTier,
   packWorkerOperations,
+  shouldCaptureBaseSnapshot,
   shouldCaptureCoarseCheckpoint,
   shouldCaptureNearCheckpoint,
   shouldCaptureTailSnapshot,
@@ -71,6 +74,7 @@ import {
   computePaintSnapshotFingerprint,
   deletePaintSnapshot,
   packBinaryMask,
+  readBasePaintSnapshot,
   readPaintSnapshot,
   RENDER_CACHE_DB_NAME,
   resetRenderCacheDb,
@@ -5110,8 +5114,42 @@ describe('Compact stroke compression, delta packing, and legacy PNG compatibilit
     expect(webHtml.indexOf('gallery-blank-btn')).toBeLessThan(
       webHtml.indexOf('gallery-import-btn'),
     );
+    expect(webHtml).toContain('gallery-count-pill');
+    expect(webHtml).toContain('gallery-menu-trigger');
+    expect(webHtml).toContain('aria-label="Sort drawings: Last Opened"');
+    expect(webHtml).toContain('aria-label="My Book layout: Grid"');
+    expect(webHtml).not.toContain('saved-layout-toggle');
     expect(webHtml).not.toContain('storage-folder-pill');
     expect(webHtml).not.toContain('storage-banner');
+
+    // Compact dropdown pills reflect active sort/layout in both My Book and Pages tabs
+    const collageMixedHtml = renderToStaticMarkup(
+      React.createElement(GalleryModal, {
+        ...baseProps,
+        viewState: {
+          ...baseProps.viewState,
+          savedSort: 'mixed',
+          savedLayout: 'collage',
+        },
+      }),
+    );
+    expect(collageMixedHtml).toContain('aria-label="Sort drawings: Mixed"');
+    expect(collageMixedHtml).toContain('aria-label="My Book layout: Collage"');
+
+    const sheetsSortHtml = renderToStaticMarkup(
+      React.createElement(GalleryModal, {
+        ...baseProps,
+        viewState: {
+          ...baseProps.viewState,
+          tab: 'sheets',
+          sheetSort: 'used',
+        },
+      }),
+    );
+    expect(sheetsSortHtml).toContain('gallery-count-pill');
+    expect(sheetsSortHtml).toContain('gallery-menu-trigger');
+    expect(sheetsSortHtml).toContain('aria-label="Sort coloring pages: Recently Used"');
+    expect(sheetsSortHtml).not.toContain('saved-layout-toggle');
 
     // 2. Native default folder: shows pill with label, no refresh button or banners
     const defaultNativeHtml = renderToStaticMarkup(
@@ -6772,6 +6810,198 @@ describe('Multi-tier undo/redo checkpoint engine (pixel-exact & bounded VRAM)', 
 
       engine.dispose();
       refEngine.dispose();
+    } finally {
+      (globalThis as unknown as { document: unknown }).document = origDocument;
+      (globalThis as unknown as { ImageData: unknown }).ImageData = origImageData;
+    }
+  });
+
+  it('persists a cursor-100 base snapshot and replays only the final 100 ops on load so immediate undo never replays from scratch', () => {
+    expect(PERSISTED_SNAPSHOT_OFFSET).toBe(100);
+    expect(computePersistedSnapshotTargetStep(0)).toBe(0);
+    expect(computePersistedSnapshotTargetStep(100)).toBe(0);
+    expect(computePersistedSnapshotTargetStep(101)).toBe(1);
+    expect(computePersistedSnapshotTargetStep(173)).toBe(73);
+    expect(computePersistedSnapshotTargetStep(250)).toBe(150);
+    expect(shouldCaptureBaseSnapshot(73, 173, 73)).toBe(true);
+    expect(shouldCaptureBaseSnapshot(173, 173, 173)).toBe(false);
+
+    const w = 16;
+    const h = 16;
+    const harness = createPixelCanvasHarness(w, h);
+    const origDocument = globalThis.document;
+    const origImageData = globalThis.ImageData;
+    (globalThis as unknown as { document: unknown }).document = {
+      createElement: () => harness.createCanvas(w, h).canvas,
+    };
+    if (typeof globalThis.ImageData === 'undefined') {
+      (globalThis as unknown as { ImageData: unknown }).ImageData = class {
+        data: Uint8ClampedArray;
+        width: number;
+        height: number;
+        constructor(data: Uint8ClampedArray, width: number, height: number) {
+          this.data = data;
+          this.width = width;
+          this.height = height;
+        }
+      };
+    }
+
+    try {
+      const boundaryMask = makeFourCellBoundaryMask(w, h);
+      const lineArt = {
+        width: w,
+        height: h,
+        lineOverlayCanvas: harness.createCanvas(w, h).canvas,
+        traceGuideCanvas: harness.createCanvas(w, h).canvas,
+        boundaryMask,
+      };
+
+      const ops173 = buildMixedOperations(173, 77);
+      const refEngine = new ArtworkEngine(
+        lineArt,
+        harness.createCanvas(w, h).canvas,
+        harness.createCanvas(w, h).canvas,
+      );
+
+      // 1. Fresh render of 173 ops captures exact cursor-100 (step 73) as persisted base snapshot
+      const engine1 = new ArtworkEngine(
+        lineArt,
+        harness.createCanvas(w, h).canvas,
+        harness.createCanvas(w, h).canvas,
+      );
+      engine1.renderUpTo(ops173, 173, true);
+      const candidate173 = engine1.getPersistedSnapshotCandidate(173);
+      expect(candidate173?.step).toBe(73);
+      expect(engine1.getBaseSnapshotStep()).toBe(73);
+      refEngine.renderUpTo(ops173, 73, true, false);
+      assertBuffersEqual(
+        harness.getBuffer(candidate173!.paint),
+        harness.getBuffer(refEngine.paintCanvas),
+        'persisted base snapshot at step 73 (173 - 100)',
+      );
+
+      // Copy step-73 pixels to simulate decoding a cached PNG from IndexedDB on reload
+      const cachedBase = harness.createCanvas(w, h);
+      cachedBase.rgba.set(harness.getBuffer(candidate173!.paint)!);
+
+      // 2. Reload on a brand-new ArtworkEngine: hydrate step 73, then replay only the final 100 ops
+      const engine2 = new ArtworkEngine(
+        lineArt,
+        harness.createCanvas(w, h).canvas,
+        harness.createCanvas(w, h).canvas,
+      );
+      engine2.hydrateFromPaintSnapshot(cachedBase.canvas, 73, ops173);
+      expect(engine2.renderedCount).toBe(73);
+      expect(engine2.getBaseSnapshotStep()).toBe(73);
+
+      engine2.renderUpTo(ops173, 173, false);
+      expect(engine2.renderedCount).toBe(173);
+      expect(engine2.lastRenderStats.startIdx).toBe(73);
+      expect(engine2.lastRenderStats.replayedOps).toBeLessThanOrEqual(100);
+      refEngine.renderUpTo(ops173, 173, true, false);
+      assertBuffersEqual(
+        harness.getBuffer(engine2.paintCanvas),
+        harness.getBuffer(refEngine.paintCanvas),
+        'reloaded artwork at step 173 after base snapshot hydration + 100-op tail replay',
+      );
+
+      // 3. Pressing Undo 100 consecutive times right after load NEVER replays from step 0
+      const verifySteps = new Set([172, 171, 170, 165, 150, 149, 120, 100, 74, 73]);
+      for (let target = 172; target >= 73; target--) {
+        engine2.renderUpTo(ops173, target, false);
+        expect(engine2.renderedCount).toBe(target);
+        expect(engine2.lastRenderStats.startIdx).toBeGreaterThanOrEqual(73);
+        expect(engine2.lastRenderStats.replayedOps).toBeLessThanOrEqual(49);
+        if (target === 172 || target === 171 || target === 170) {
+          expect(engine2.lastRenderStats.replayedOps).toBe(0);
+          expect(engine2.lastRenderStats.restoredFrom).toBe('recent');
+        } else if (target === 165) {
+          expect(engine2.lastRenderStats.replayedOps).toBe(0);
+          expect(engine2.lastRenderStats.restoredFrom).toBe('near');
+        } else if (target === 73) {
+          expect(engine2.lastRenderStats.replayedOps).toBe(0);
+        }
+        if (verifySteps.has(target)) {
+          refEngine.renderUpTo(ops173, target, true, false);
+          assertBuffersEqual(
+            harness.getBuffer(engine2.paintCanvas),
+            harness.getBuffer(refEngine.paintCanvas),
+            `post-reload undo to step ${target}`,
+          );
+        }
+      }
+
+      // 4. Interactive drawing candidate selection: <= 100 returns null, 125 falls back to 50, 200 uses 100
+      const interactiveEngine = new ArtworkEngine(
+        lineArt,
+        harness.createCanvas(w, h).canvas,
+        harness.createCanvas(w, h).canvas,
+      );
+      const ops200 = buildMixedOperations(200, 88);
+      for (let i = 0; i < 100; i++) {
+        interactiveEngine.applyOperation(ops200[i], true);
+      }
+      expect(interactiveEngine.getPersistedSnapshotCandidate(100)).toBeNull();
+      for (let i = 100; i < 125; i++) {
+        interactiveEngine.applyOperation(ops200[i], true);
+      }
+      expect(interactiveEngine.getPersistedSnapshotCandidate(125)?.step).toBe(50);
+      for (let i = 125; i < 200; i++) {
+        interactiveEngine.applyOperation(ops200[i], true);
+      }
+      expect(interactiveEngine.getPersistedSnapshotCandidate(200)?.step).toBe(100);
+
+      // 5. Worker handoff for non-multiple-of-50 base snapshot stores and closes bitmap cleanly
+      const closedTags: number[] = [];
+      const mockBmpCanvases: HTMLCanvasElement[] = [];
+      const makeBmp = (tag: number, step: number): ImageBitmap => {
+        refEngine.renderUpTo(ops173, step, true, false);
+        const snap = harness.createCanvas(w, h);
+        snap.rgba.set(harness.getBuffer(refEngine.paintCanvas)!);
+        mockBmpCanvases.push(snap.canvas);
+        const bmp = snap.canvas as unknown as ImageBitmap & { close: () => void };
+        bmp.close = () => {
+          closedTags.push(tag);
+        };
+        return bmp;
+      };
+      engine1.clear();
+      engine1.applyRenderedBitmap(
+        makeBmp(173, 173),
+        173,
+        [
+          { step: 73, bitmap: makeBmp(73, 73), isBaseSnapshot: true },
+          { step: 150, bitmap: makeBmp(150, 150), tier: 'deep' },
+        ],
+        ops173,
+      );
+      expect(closedTags.sort((a, b) => a - b)).toEqual([73, 150, 173]);
+      expect(engine1.getPersistedSnapshotCandidate(173)?.step).toBe(73);
+
+      // 6. All snapshot canvases (including baseSnapshot) are released on dispose()
+      engine1.dispose();
+      engine2.dispose();
+      interactiveEngine.dispose();
+      refEngine.dispose();
+      const retained = new Set<HTMLCanvasElement>([
+        lineArt.lineOverlayCanvas,
+        lineArt.traceGuideCanvas,
+        cachedBase.canvas,
+        ...mockBmpCanvases,
+        engine1.paintCanvas,
+        engine1.scratchCanvas,
+        engine2.paintCanvas,
+        engine2.scratchCanvas,
+        interactiveEngine.paintCanvas,
+        interactiveEngine.scratchCanvas,
+        refEngine.paintCanvas,
+        refEngine.scratchCanvas,
+      ]);
+      const unreleased = harness.allocated.filter(
+        (c) => !c.released && c.canvas.width === w && c.canvas.height === h && !retained.has(c.canvas),
+      );
+      expect(unreleased.length).toBe(0);
     } finally {
       (globalThis as unknown as { document: unknown }).document = origDocument;
       (globalThis as unknown as { ImageData: unknown }).ImageData = origImageData;
@@ -9694,5 +9924,174 @@ describe('QuickShape recognition and live adjustment', () => {
     expect(confirmHtml).toContain('role="alertdialog"');
     expect(confirmHtml).toContain('Remove Custom Page?');
     expect(confirmHtml).toContain('Don&#x27;t ask again for removing pages');
+  });
+
+  it('readBasePaintSnapshot validates prefix fingerprints, accepts tail growth, and rejects final-step or mutated snapshots', async () => {
+    const prevIdb = (globalThis as unknown as { indexedDB?: unknown }).indexedDB;
+    const storeMap = new Map<string, unknown>();
+
+    const makeFakeDb = () => ({
+      objectStoreNames: { contains: () => true },
+      createObjectStore: () => ({ createIndex: () => {} }),
+      close: () => {},
+      transaction: () => {
+        const tx: {
+          oncomplete: (() => void) | null;
+          onerror: (() => void) | null;
+          onabort: (() => void) | null;
+          objectStore: () => unknown;
+        } = {
+          oncomplete: null,
+          onerror: null,
+          onabort: null,
+          objectStore: () => ({
+            get: (key: string) => {
+              const req: { result: unknown; onsuccess: (() => void) | null } = {
+                result: undefined,
+                onsuccess: null,
+              };
+              queueMicrotask(() => {
+                req.result = storeMap.get(key);
+                req.onsuccess?.();
+              });
+              return req;
+            },
+            put: (val: { artworkId: string }) => {
+              storeMap.set(val.artworkId, val);
+              queueMicrotask(() => tx.oncomplete?.());
+            },
+            delete: (key: string) => {
+              storeMap.delete(key);
+              queueMicrotask(() => tx.oncomplete?.());
+            },
+            count: () => {
+              const req: { result: number; onsuccess: (() => void) | null } = {
+                result: storeMap.size,
+                onsuccess: null,
+              };
+              queueMicrotask(() => {
+                req.onsuccess?.();
+                tx.oncomplete?.();
+              });
+              return req;
+            },
+          }),
+        };
+        return tx;
+      },
+    });
+
+    (globalThis as unknown as { indexedDB: unknown }).indexedDB = {
+      open: () => {
+        const req: { result: unknown; onsuccess: (() => void) | null } = {
+          result: makeFakeDb(),
+          onsuccess: null,
+        };
+        queueMicrotask(() => req.onsuccess?.());
+        return req;
+      },
+    };
+
+    try {
+      resetRenderCacheDb();
+      clearRenderCacheMemoryForTests();
+
+      const ops123: DrawingOperation[] = Array.from({ length: 123 }, (_, idx) =>
+        createFillOp({
+          x: 0.25,
+          y: 0.5,
+          color: idx % 2 === 0 ? '#E11D48' : '#2563EB',
+          opacity: 1,
+        }),
+      );
+      const fp73 = computePaintSnapshotFingerprint({
+        sheetKey: 'sheet:fox',
+        width: 1000,
+        height: 1000,
+        operations: ops123,
+        cursor: 73,
+      });
+      const pngBlob = new Blob([new Uint8Array([137, 80, 78, 71])], { type: 'image/png' });
+
+      await writePaintSnapshot({
+        artworkId: 'art-base-1',
+        fingerprint: fp73,
+        width: 1000,
+        height: 1000,
+        cursor: 73,
+        pngBlob,
+        updatedAtMs: Date.now(),
+      });
+
+      // 1. Memory hit at cursor 123 (snapshot is at 73 < 123)
+      const memHit = await readBasePaintSnapshot({
+        artworkId: 'art-base-1',
+        sheetKey: 'sheet:fox',
+        width: 1000,
+        height: 1000,
+        operations: ops123,
+        cursor: 123,
+      });
+      expect(memHit?.cursor).toBe(73);
+      expect(memHit?.fingerprint).toBe(fp73);
+
+      // 2. Cold-start IDB hit still works even after 7 new operations are appended (cursor 130)
+      clearRenderCacheMemoryForTests();
+      const ops130 = [
+        ...ops123,
+        ...Array.from({ length: 7 }, () =>
+          createFillOp({ x: 0.75, y: 0.5, color: '#10B981', opacity: 1 }),
+        ),
+      ];
+      const idbHit = await readBasePaintSnapshot({
+        artworkId: 'art-base-1',
+        sheetKey: 'sheet:fox',
+        width: 1000,
+        height: 1000,
+        operations: ops130,
+        cursor: 130,
+      });
+      expect(idbHit?.cursor).toBe(73);
+
+      // 3. Rejects when cursor <= snapshot step (e.g. legacy snapshot stored at cursor or undo past 73)
+      expect(
+        await readBasePaintSnapshot({
+          artworkId: 'art-base-1',
+          sheetKey: 'sheet:fox',
+          width: 1000,
+          height: 1000,
+          operations: ops123,
+          cursor: 73,
+        }),
+      ).toBeNull();
+      expect(
+        await readBasePaintSnapshot({
+          artworkId: 'art-base-1',
+          sheetKey: 'sheet:fox',
+          width: 1000,
+          height: 1000,
+          operations: ops123,
+          cursor: 60,
+        }),
+      ).toBeNull();
+
+      // 4. Rejects when an operation inside the 0..72 prefix was replaced
+      const mutatedOps = ops123.slice();
+      mutatedOps[72] = createFillOp({ x: 0.25, y: 0.5, color: '#000000', opacity: 1 });
+      expect(
+        await readBasePaintSnapshot({
+          artworkId: 'art-base-1',
+          sheetKey: 'sheet:fox',
+          width: 1000,
+          height: 1000,
+          operations: mutatedOps,
+          cursor: 123,
+        }),
+      ).toBeNull();
+    } finally {
+      clearRenderCacheMemoryForTests();
+      resetRenderCacheDb();
+      (globalThis as unknown as { indexedDB: unknown }).indexedDB = prevIdb;
+    }
   });
 });

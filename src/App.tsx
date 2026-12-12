@@ -4310,7 +4310,7 @@ export function App() {
 
           <button
             type="button"
-            className={`notes-circle-btn hide-on-phone ${exportMenuAnchor ? 'active' : ''}`}
+            className={`notes-circle-btn ${exportMenuAnchor ? 'active' : ''}`}
             aria-label={t('nav.saveImage')}
             title={t('nav.saveImageHint')}
             {...bindCanvasExportHold(undefined)}
@@ -4388,6 +4388,7 @@ export function App() {
           onOpenPages={() => openGallery('sheets')}
           onDismissPopovers={closeAllPopovers}
           onCanvasDisplayMetrics={setCanvasDisplayMetrics}
+          onToast={showToast}
         />
       ) : (
         <div className="canvas-stage" aria-busy="true" />

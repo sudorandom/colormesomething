@@ -14,9 +14,11 @@ import {
 import {
   artworkRenderWorker,
   ArtworkRenderWorkerClient,
+  replayFilmstripWorker,
 } from './artworkRenderWorkerClient';
 import {
   classifySnapshotTier,
+  shouldCaptureBaseSnapshot,
   shouldUseAsyncRender,
   type SnapshotCapturePolicy,
   type WorkerCheckpointSnapshot,
@@ -30,12 +32,60 @@ import { getAdjustedTraceGuideCanvas, type PreparedLineArt } from './lineArt';
 import { renderStrokeToScratch } from './strokeRenderer';
 
 export const CHECKPOINT_INTERVAL = 50;
+export const PERSISTED_SNAPSHOT_OFFSET = 100;
 export const MAX_CHECKPOINTS = 4;
 export const NEAR_CHECKPOINT_INTERVAL = 15;
 export const MAX_NEAR_CHECKPOINTS = 2;
 export const MAX_RECENT_SNAPSHOTS = 6;
+export const MAX_REPLAY_KEYFRAMES = 12;
 const RENDER_TAIL_SNAPSHOT_COUNT = 3;
 const FALLBACK_SLICE_BUDGET_MS = 16;
+
+/**
+ * Lightweight render-cost estimate for a single operation in "simple-op equivalents":
+ * - Fills and normal strokes cost 1 unit (preserving the exact `cursor - 100` rule).
+ * - Colossal multi-thousand-point strokes and textured Crayon/Pencil strokes scale with
+ *   point count so mega-stroke files (e.g. 12 x 25k-point stress files) still get a persisted
+ *   base snapshot while replaying a meaningful multi-stroke tail (e.g. 4 strokes / 100k pts).
+ */
+export function estimateOperationRenderCost(op: DrawingOperation): number {
+  if (op.action.case === 'stroke') {
+    const stroke = op.action.value;
+    const pts = stroke.points.length;
+    const ptsPerUnit =
+      stroke.tool === StrokeTool.CRAYON || stroke.tool === StrokeTool.PENCIL ? 800 : 1800;
+    return 1 + Math.floor(pts / ptsPerUnit);
+  }
+  return 1;
+}
+
+/**
+ * Target step for the persisted base paint snapshot.
+ * Walks backward from `cursor` accumulating `estimateOperationRenderCost` (each op costs >= 1)
+ * until `PERSISTED_SNAPSHOT_OFFSET` units are reached, returning `0` when the whole artwork
+ * fits inside that budget. Always leaves at least 1 op in the tail (`<= cursor - 1`) so Undo
+ * right after opening stays instant.
+ */
+export function computePersistedSnapshotTargetStep(
+  cursor: number,
+  operations?: readonly DrawingOperation[],
+): number {
+  if (cursor <= 1) return 0;
+  if (!operations || operations.length === 0) {
+    return cursor > PERSISTED_SNAPSHOT_OFFSET ? cursor - PERSISTED_SNAPSHOT_OFFSET : 0;
+  }
+  const clamped = Math.min(cursor, operations.length);
+  if (clamped <= 1) return 0;
+  let tailCost = 0;
+  for (let i = clamped - 1; i >= 0; i--) {
+    const opCost = estimateOperationRenderCost(operations[i]);
+    if (tailCost + opCost > PERSISTED_SNAPSHOT_OFFSET) {
+      return Math.min(i + 1, clamped - 1);
+    }
+    tailCost += opCost;
+  }
+  return 0;
+}
 
 export type RenderRestoreSource = 'none' | 'paint' | 'recent' | 'near' | 'deep';
 
@@ -58,6 +108,8 @@ export interface AsyncRenderHandle<T> {
   cancel: (hard?: boolean) => void;
   /** True when the operation is running asynchronously (worker or time-sliced fallback). */
   isAsync: boolean;
+  /** Operation index from which replay begins (e.g. hydrated base snapshot or checkpoint step). */
+  startIdx?: number;
 }
 
 function releaseCanvas(canvas: HTMLCanvasElement): void {
@@ -320,6 +372,8 @@ export class ArtworkEngine {
   private readonly checkpoints: CanvasSnapshotCache;
   private readonly nearCheckpoints: CanvasSnapshotCache;
   private readonly recentSnapshots: CanvasSnapshotCache;
+  private readonly replayKeyframes: CanvasSnapshotCache;
+  private baseSnapshot: (SnapshotEntry & { step: number }) | null = null;
   private hasNonPureMaskPaint = false;
   private hasPartialPreview = false;
   hasOverPaint = false;
@@ -348,6 +402,11 @@ export class ArtworkEngine {
       lineArt.width,
       lineArt.height,
       MAX_RECENT_SNAPSHOTS,
+    );
+    this.replayKeyframes = new CanvasSnapshotCache(
+      lineArt.width,
+      lineArt.height,
+      MAX_REPLAY_KEYFRAMES,
     );
 
     this.ownsPaintCanvas = !targetPaintCanvas;
@@ -417,6 +476,81 @@ export class ArtworkEngine {
     this.renderedCount = 0;
   }
 
+  /**
+   * Resets visible paint canvases back to step 0 for Replay playback while retaining
+   * precomputed `replayKeyframes` (for fast scrubbing) and `baseSnapshot` (so Undo right
+   * after exiting Replay never replays from step 0).
+   */
+  clearPaintForReplay(): void {
+    this.paintCtx.clearRect(0, 0, this.lineArt.width, this.lineArt.height);
+    if (this._overPaintCtx) {
+      this._overPaintCtx.clearRect(0, 0, this.lineArt.width, this.lineArt.height);
+    }
+    this.scratchCtx.clearRect(0, 0, this.lineArt.width, this.lineArt.height);
+    this.checkpoints.releaseAll();
+    this.nearCheckpoints.releaseAll();
+    this.recentSnapshots.releaseAll();
+    this.hasNonPureMaskPaint = false;
+    this.hasPartialPreview = false;
+    this.hasOverPaint = false;
+    this.renderedCount = 0;
+  }
+
+  getReplayKeyframeSteps(): number[] {
+    return this.replayKeyframes.steps();
+  }
+
+  hasReplayKeyframe(step: number): boolean {
+    return this.replayKeyframes.has(step);
+  }
+
+  hasExactSnapshotAt(step: number): boolean {
+    if (step <= 0) return true;
+    if (!this.hasPartialPreview && step === this.renderedCount) return true;
+    return (
+      this.replayKeyframes.has(step) ||
+      this.baseSnapshot?.step === step ||
+      this.checkpoints.has(step) ||
+      this.nearCheckpoints.has(step) ||
+      this.recentSnapshots.has(step)
+    );
+  }
+
+  /**
+   * Returns the highest precomputed replay keyframe canvas pair at or below `step`, or `null`.
+   * Used by replay video/GIF export so pre-rendered steps (e.g. mega-strokes) never re-render.
+   */
+  findBestReplayKeyframe(
+    step: number,
+  ): { step: number; paint: HTMLCanvasElement; over: HTMLCanvasElement | null } | null {
+    return this.replayKeyframes.findBest(step, 0);
+  }
+
+  saveReplayKeyframe(
+    step: number,
+    paintSource: CanvasImageSource,
+    overSource?: CanvasImageSource | null,
+  ): void {
+    this.replayKeyframes.save(step, paintSource, step, overSource);
+  }
+
+  loadReplayKeyframes(keyframes: readonly { step: number; bitmap: ImageBitmap }[]): void {
+    this.replayKeyframes.releaseAll();
+    for (const kf of keyframes) {
+      try {
+        if (kf.step > 0) {
+          this.replayKeyframes.save(kf.step, kf.bitmap, kf.step, null);
+        }
+      } finally {
+        kf.bitmap.close();
+      }
+    }
+  }
+
+  clearReplayKeyframes(): void {
+    this.replayKeyframes.releaseAll();
+  }
+
   dispose(): void {
     this.releaseCheckpoints();
     if (this.eraserBaseCanvas) {
@@ -451,16 +585,124 @@ export class ArtworkEngine {
     };
   }
 
+  getBaseSnapshotStep(): number {
+    return this.baseSnapshot?.step ?? 0;
+  }
+
+  /**
+   * Returns the best in-memory snapshot canvas pair to persist for fast reload + instant Undo.
+   * Prefers the highest snapshot at or below `cursor - PERSISTED_SNAPSHOT_OFFSET` (typically exact
+   * `cursor - 50` after render, or the latest multiple-of-50 deep checkpoint <= `cursor - 50`
+   * during interactive drawing). For 51..99 interactive ops where no snapshot <= `cursor - 50`
+   * is retained, falls back to a deep checkpoint <= 50 (step 50) so both reload and undo remain
+   * under 50 replayed operations across the entire range.
+   */
+  getPersistedSnapshotCandidate(
+    cursor: number,
+    operations?: readonly DrawingOperation[],
+  ): { step: number; paint: HTMLCanvasElement; over: HTMLCanvasElement | null } | null {
+    const idealStep = computePersistedSnapshotTargetStep(cursor, operations);
+    if (idealStep <= 0) return null;
+
+    let best: { step: number; paint: HTMLCanvasElement; over: HTMLCanvasElement | null } | null =
+      null;
+    const consider = (
+      cand: { step: number; paint: HTMLCanvasElement; over: HTMLCanvasElement | null } | null,
+    ) => {
+      if (cand && cand.step > 0 && cand.step <= idealStep && (!best || cand.step > best.step)) {
+        best = cand;
+      }
+    };
+
+    if (this.baseSnapshot) {
+      consider(this.baseSnapshot);
+    }
+    consider(this.checkpoints.findBest(idealStep, 0));
+    consider(this.nearCheckpoints.findBest(idealStep, 0));
+    consider(this.recentSnapshots.findBest(idealStep, 0));
+
+    if (best) return best;
+
+    const maxSmallFallback = Math.min(CHECKPOINT_INTERVAL, cursor - 1);
+    const fallbackDeep = this.checkpoints.findBest(maxSmallFallback, 0);
+    if (fallbackDeep) {
+      return fallbackDeep;
+    }
+
+    return null;
+  }
+
+  private saveBaseSnapshot(
+    step: number,
+    paintSource: CanvasImageSource,
+    overSource?: CanvasImageSource | null,
+  ): void {
+    if (typeof document === 'undefined' || step <= 0) return;
+    const { width, height } = this.lineArt;
+    let entry = this.baseSnapshot;
+    if (entry && (entry.paint.width !== width || entry.paint.height !== height)) {
+      releaseSnapshotEntry(entry);
+      entry = null;
+      this.baseSnapshot = null;
+    }
+    if (!entry) {
+      const paint = document.createElement('canvas');
+      paint.width = width;
+      paint.height = height;
+      entry = { step, paint, over: null };
+      this.baseSnapshot = entry;
+    } else {
+      entry.step = step;
+    }
+
+    const pCtx = entry.paint.getContext('2d');
+    if (!pCtx) {
+      releaseSnapshotEntry(entry);
+      this.baseSnapshot = null;
+      return;
+    }
+    blitCopy(pCtx, paintSource);
+
+    if (overSource) {
+      if (!entry.over || entry.over.width !== width || entry.over.height !== height) {
+        if (entry.over) releaseCanvas(entry.over);
+        entry.over = document.createElement('canvas');
+        entry.over.width = width;
+        entry.over.height = height;
+      }
+      const oCtx = entry.over.getContext('2d');
+      if (oCtx) {
+        blitCopy(oCtx, overSource);
+      }
+    } else if (entry.over) {
+      releaseCanvas(entry.over);
+      entry.over = null;
+    }
+  }
+
+  private releaseBaseSnapshot(): void {
+    if (this.baseSnapshot) {
+      releaseSnapshotEntry(this.baseSnapshot);
+      this.baseSnapshot = null;
+    }
+  }
+
   private releaseCheckpoints(): void {
     this.checkpoints.releaseAll();
     this.nearCheckpoints.releaseAll();
     this.recentSnapshots.releaseAll();
+    this.replayKeyframes.releaseAll();
+    this.releaseBaseSnapshot();
   }
 
   invalidateCheckpointsFrom(index: number): void {
     this.checkpoints.invalidateFrom(index);
     this.nearCheckpoints.invalidateFrom(index);
     this.recentSnapshots.invalidateFrom(index);
+    this.replayKeyframes.invalidateFrom(index);
+    if (this.baseSnapshot && this.baseSnapshot.step >= index) {
+      this.releaseBaseSnapshot();
+    }
   }
 
   /**
@@ -519,7 +761,12 @@ export class ArtworkEngine {
     };
   }
 
-  private saveStepSnapshots(step: number, target: number, tailSnapshotCount = 0): void {
+  private saveStepSnapshots(
+    step: number,
+    target: number,
+    tailSnapshotCount = 0,
+    pinnedBaseStep = 0,
+  ): void {
     const tier = classifySnapshotTier(step, target, this.buildSnapshotPolicy(tailSnapshotCount));
     const overSource = this.hasOverPaint ? this.overPaintCanvas : null;
     if (tier === 'deep') {
@@ -536,6 +783,15 @@ export class ArtworkEngine {
     } else if (tier === 'recent') {
       if (!this.checkpoints.has(step) && !this.nearCheckpoints.has(step)) {
         this.recentSnapshots.save(step, this.paintCanvas, target, overSource);
+      }
+    }
+    if (shouldCaptureBaseSnapshot(step, target, pinnedBaseStep)) {
+      if (this.checkpoints.has(step)) {
+        if (this.baseSnapshot && this.baseSnapshot.step < step) {
+          this.releaseBaseSnapshot();
+        }
+      } else {
+        this.saveBaseSnapshot(step, this.paintCanvas, overSource);
       }
     }
   }
@@ -735,9 +991,36 @@ export class ArtworkEngine {
   }
 
   /**
+   * Advances a single replay playback step on `paintCanvas` without allocating/copying rolling
+   * per-step recent snapshots (saving only coarse `CHECKPOINT_INTERVAL` checkpoints for fast
+   * backward scrubbing) and reusing an already-clean `scratchCanvas`.
+   */
+  applyReplayStep(op: DrawingOperation): boolean {
+    const prevStep = this.renderedCount;
+    const nextStep = prevStep + 1;
+    if (prevStep > 0 && prevStep % CHECKPOINT_INTERVAL === 0 && !this.checkpoints.has(prevStep)) {
+      this.checkpoints.save(
+        prevStep,
+        this.paintCanvas,
+        nextStep,
+        this.hasOverPaint ? this.overPaintCanvas : null,
+      );
+    }
+    const applied = this.applyOperation(op, false, true);
+    this.renderedCount = nextStep;
+    this.lastRenderStats = {
+      startIdx: prevStep,
+      target: nextStep,
+      replayedOps: applied ? 1 : 0,
+      restoredFrom: 'paint',
+    };
+    return applied;
+  }
+
+  /**
    * Applies a single FillOperation or StrokeOperation directly onto `paintCanvas`.
    */
-  applyOperation(op: DrawingOperation, advanceCount = false): boolean {
+  applyOperation(op: DrawingOperation, advanceCount = false, scratchClean = false): boolean {
     const { width, height, boundaryMask } = this.lineArt;
 
     if (op.action.case === 'fill') {
@@ -791,69 +1074,93 @@ export class ArtworkEngine {
         this.prepareInteractiveCommit(this.paintCanvas);
       }
 
-      this.scratchCtx.clearRect(0, 0, width, height);
-      renderStrokeToScratch(this.scratchCtx, stroke, width, height);
-      if (stroke.clipToRegion && !stroke.paintOverLines && boundaryMask && stroke.points.length > 0) {
-        const start = stroke.points[0];
-        const region = computeRegionClipMask(
-          boundaryMask,
-          width,
-          height,
-          start.x * width,
-          start.y * height,
-        );
-        if (region) {
-          const maskCanvas = createRegionMaskCanvas(region);
-          if (maskCanvas) {
-            try {
-              maskCanvasToRegion(this.scratchCtx, maskCanvas, region, width, height);
-            } finally {
-              releaseMaskCanvas(maskCanvas);
+      if (!scratchClean) {
+        this.scratchCtx.clearRect(0, 0, width, height);
+      }
+      let bounds = renderStrokeToScratch(this.scratchCtx, stroke, width, height);
+      if (bounds) {
+        if (stroke.clipToRegion && !stroke.paintOverLines && boundaryMask && stroke.points.length > 0) {
+          const start = stroke.points[0];
+          const region = computeRegionClipMask(
+            boundaryMask,
+            width,
+            height,
+            start.x * width,
+            start.y * height,
+          );
+          if (region) {
+            const maskCanvas = createRegionMaskCanvas(region);
+            if (maskCanvas) {
+              try {
+                maskCanvasToRegion(this.scratchCtx, maskCanvas, region, width, height);
+                const ix0 = Math.max(bounds.x, region.minX);
+                const iy0 = Math.max(bounds.y, region.minY);
+                const ix1 = Math.min(bounds.x + bounds.w, region.minX + region.boxWidth);
+                const iy1 = Math.min(bounds.y + bounds.h, region.minY + region.boxHeight);
+                bounds = ix1 > ix0 && iy1 > iy0 ? { x: ix0, y: iy0, w: ix1 - ix0, h: iy1 - iy0 } : null;
+              } finally {
+                releaseMaskCanvas(maskCanvas);
+              }
             }
           }
         }
-      }
-      if (stroke.tool === StrokeTool.ERASER) {
-        if (this.hasOverPaint) {
-          this.overPaintCtx.save();
-          this.overPaintCtx.globalCompositeOperation = 'destination-out';
-          this.overPaintCtx.globalAlpha = clampOpOpacity(stroke.opacity);
-          this.overPaintCtx.drawImage(this.scratchCanvas, 0, 0);
-          this.overPaintCtx.restore();
+        if (bounds) {
+          if (stroke.tool === StrokeTool.ERASER) {
+            if (this.hasOverPaint) {
+              this.overPaintCtx.save();
+              this.overPaintCtx.globalCompositeOperation = 'destination-out';
+              this.overPaintCtx.globalAlpha = clampOpOpacity(stroke.opacity);
+              this.overPaintCtx.drawImage(
+                this.scratchCanvas,
+                bounds.x,
+                bounds.y,
+                bounds.w,
+                bounds.h,
+                bounds.x,
+                bounds.y,
+                bounds.w,
+                bounds.h,
+              );
+              this.overPaintCtx.restore();
+            }
+            compositeScratchStroke(
+              this.paintCtx,
+              this.scratchCanvas,
+              this.scratchCtx,
+              stroke.tool,
+              stroke.opacity,
+              width,
+              height,
+              stroke.color,
+              bounds,
+            );
+          } else if (stroke.paintOverLines) {
+            compositeScratchStroke(
+              this.overPaintCtx,
+              this.scratchCanvas,
+              this.scratchCtx,
+              stroke.tool,
+              stroke.opacity,
+              width,
+              height,
+              stroke.color,
+              bounds,
+            );
+            this.hasOverPaint = true;
+          } else {
+            compositeScratchStroke(
+              this.paintCtx,
+              this.scratchCanvas,
+              this.scratchCtx,
+              stroke.tool,
+              stroke.opacity,
+              width,
+              height,
+              stroke.color,
+              bounds,
+            );
+          }
         }
-        compositeScratchStroke(
-          this.paintCtx,
-          this.scratchCanvas,
-          this.scratchCtx,
-          stroke.tool,
-          stroke.opacity,
-          width,
-          height,
-          stroke.color,
-        );
-      } else if (stroke.paintOverLines) {
-        compositeScratchStroke(
-          this.overPaintCtx,
-          this.scratchCanvas,
-          this.scratchCtx,
-          stroke.tool,
-          stroke.opacity,
-          width,
-          height,
-          stroke.color,
-        );
-        this.hasOverPaint = true;
-      } else {
-        compositeScratchStroke(
-          this.paintCtx,
-          this.scratchCanvas,
-          this.scratchCtx,
-          stroke.tool,
-          stroke.opacity,
-          width,
-          height,
-          stroke.color,
-        );
       }
 
       this.hasNonPureMaskPaint = true;
@@ -905,6 +1212,12 @@ export class ArtworkEngine {
       for (const cp of checkpoints) {
         try {
           if (cp.step > 0 && cp.step < target) {
+            if (cp.isBaseSnapshot && !cp.tier) {
+              if (!this.checkpoints.has(cp.step)) {
+                this.saveBaseSnapshot(cp.step, cp.bitmap, null);
+              }
+              continue;
+            }
             const tier =
               cp.tier ??
               (cp.step % CHECKPOINT_INTERVAL === 0
@@ -917,6 +1230,9 @@ export class ArtworkEngine {
                 this.nearCheckpoints.delete(cp.step);
                 this.recentSnapshots.delete(cp.step);
                 this.checkpoints.save(cp.step, cp.bitmap, target);
+              }
+              if (cp.isBaseSnapshot && this.baseSnapshot && this.baseSnapshot.step < cp.step) {
+                this.releaseBaseSnapshot();
               }
             } else if (tier === 'near') {
               if (!this.checkpoints.has(cp.step) && !this.nearCheckpoints.has(cp.step)) {
@@ -972,6 +1288,13 @@ export class ArtworkEngine {
     this.renderedCount = target;
     this.hasPartialPreview = false;
     this.hasNonPureMaskPaint = hasNonPureMaskOps(operations, target);
+    if (target > 0) {
+      this.saveBaseSnapshot(
+        target,
+        this.paintCanvas,
+        this.hasOverPaint ? this.overPaintCanvas : null,
+      );
+    }
     this.lastRenderStats = {
       startIdx: target,
       target,
@@ -984,6 +1307,7 @@ export class ArtworkEngine {
     operationsLength: number,
     cursor: number,
     forceFull: boolean,
+    preserveCurrentOnBackward = true,
   ): {
     target: number;
     startIdx: number;
@@ -1009,7 +1333,12 @@ export class ArtworkEngine {
       this.hasNonPureMaskPaint = false;
       this.hasOverPaint = false;
       this.renderedCount = 0;
-    } else if (!this.hasPartialPreview && this.renderedCount > 0 && target < this.renderedCount) {
+    } else if (
+      preserveCurrentOnBackward &&
+      !this.hasPartialPreview &&
+      this.renderedCount > 0 &&
+      target < this.renderedCount
+    ) {
       // Preserve current state in recentSnapshots before stepping backward so immediate Redo is O(1)
       // without ever evicting older deep/near checkpoints.
       if (
@@ -1057,6 +1386,23 @@ export class ArtworkEngine {
       bestOverCanvas = bestRecent.over;
       restoredFrom = 'recent';
     }
+    if (
+      this.baseSnapshot &&
+      this.baseSnapshot.step <= target &&
+      this.baseSnapshot.step > startIdx
+    ) {
+      startIdx = this.baseSnapshot.step;
+      bestCanvas = this.baseSnapshot.paint;
+      bestOverCanvas = this.baseSnapshot.over;
+      restoredFrom = 'deep';
+    }
+    const bestReplay = this.replayKeyframes.findBest(target, startIdx);
+    if (bestReplay) {
+      startIdx = bestReplay.step;
+      bestCanvas = bestReplay.paint;
+      bestOverCanvas = bestReplay.over;
+      restoredFrom = 'deep';
+    }
 
     return {
       target,
@@ -1072,6 +1418,7 @@ export class ArtworkEngine {
     startIdx: number,
     target: number,
     tailSnapshotCount = 0,
+    pinnedBaseStep = 0,
   ): Set<number> {
     const steps = new Set<number>();
     const policy = this.buildSnapshotPolicy(tailSnapshotCount);
@@ -1082,6 +1429,12 @@ export class ArtworkEngine {
       } else if (tier === 'near' && !this.checkpoints.has(step) && !this.nearCheckpoints.has(step)) {
         steps.add(step);
       } else if (tier === 'recent' && !this.checkpoints.has(step) && !this.nearCheckpoints.has(step)) {
+        steps.add(step);
+      } else if (
+        shouldCaptureBaseSnapshot(step, target, pinnedBaseStep) &&
+        !this.checkpoints.has(step) &&
+        this.baseSnapshot?.step !== step
+      ) {
         steps.add(step);
       }
     }
@@ -1100,6 +1453,7 @@ export class ArtworkEngine {
     skipMask: Uint8Array | null,
     captureCheckpoints = true,
     tailSnapshotCount = 0,
+    pinnedBaseStep = 0,
   ): void {
     if (plan.initialCanvas !== this.paintCanvas) {
       this.paintCtx.clearRect(0, 0, this.lineArt.width, this.lineArt.height);
@@ -1121,16 +1475,17 @@ export class ArtworkEngine {
     this.hasPartialPreview = false;
     this.hasNonPureMaskPaint = hasNonPureMaskOps(operations, plan.startIdx);
 
+    this.scratchCtx.clearRect(0, 0, this.lineArt.width, this.lineArt.height);
     let replayedOps = 0;
     for (let i = plan.startIdx; i < plan.target; i++) {
       if (!skipMask || skipMask[i] !== 1) {
-        this.applyOperation(operations[i]);
+        this.applyOperation(operations[i], false, true);
         replayedOps++;
       }
       const step = i + 1;
       this.renderedCount = step;
       if (captureCheckpoints) {
-        this.saveStepSnapshots(step, plan.target, tailSnapshotCount);
+        this.saveStepSnapshots(step, plan.target, tailSnapshotCount, pinnedBaseStep);
       }
     }
     this.lastRenderStats = {
@@ -1158,8 +1513,16 @@ export class ArtworkEngine {
 
     const plannedTailSnapshots =
       captureCheckpoints && plan.target - plan.startIdx >= 4 ? RENDER_TAIL_SNAPSHOT_COUNT : 0;
+    const pinnedBaseStep = captureCheckpoints
+      ? computePersistedSnapshotTargetStep(plan.target, operations)
+      : 0;
     const checkpointSteps = captureCheckpoints
-      ? this.computePlannedCheckpointSteps(plan.startIdx, plan.target, plannedTailSnapshots)
+      ? this.computePlannedCheckpointSteps(
+          plan.startIdx,
+          plan.target,
+          plannedTailSnapshots,
+          pinnedBaseStep,
+        )
       : undefined;
     const skipMask = computeRedundantFillSkipMask(
       operations,
@@ -1170,7 +1533,14 @@ export class ArtworkEngine {
       this.lineArt.height,
       checkpointSteps,
     );
-    this.renderUpToFromPlan(operations, plan, skipMask, captureCheckpoints, plannedTailSnapshots);
+    this.renderUpToFromPlan(
+      operations,
+      plan,
+      skipMask,
+      captureCheckpoints,
+      plannedTailSnapshots,
+      pinnedBaseStep,
+    );
   }
 
   /**
@@ -1187,23 +1557,36 @@ export class ArtworkEngine {
     cursor: number,
     options?: {
       forceFull?: boolean;
+      captureCheckpoints?: boolean;
       maskKey?: string;
       onProgress?: (completed: number, total: number) => void;
     },
   ): AsyncRenderHandle<boolean> {
     const forceFull = options?.forceFull ?? false;
-    const plan = this.planRenderStart(operations.length, cursor, forceFull);
+    const captureCheckpoints = options?.captureCheckpoints ?? true;
+    const plan = this.planRenderStart(operations.length, cursor, forceFull, captureCheckpoints);
     if (plan.isNoOp) {
-      return { promise: Promise.resolve(true), cancel: () => {}, isAsync: false };
+      return {
+        promise: Promise.resolve(true),
+        cancel: () => {},
+        isAsync: false,
+        startIdx: plan.startIdx,
+      };
     }
 
     const plannedTailSnapshots =
-      plan.target - plan.startIdx >= 4 ? RENDER_TAIL_SNAPSHOT_COUNT : 0;
-    const checkpointSteps = this.computePlannedCheckpointSteps(
-      plan.startIdx,
-      plan.target,
-      plannedTailSnapshots,
-    );
+      captureCheckpoints && plan.target - plan.startIdx >= 4 ? RENDER_TAIL_SNAPSHOT_COUNT : 0;
+    const pinnedBaseStep = captureCheckpoints
+      ? computePersistedSnapshotTargetStep(plan.target, operations)
+      : 0;
+    const checkpointSteps = captureCheckpoints
+      ? this.computePlannedCheckpointSteps(
+          plan.startIdx,
+          plan.target,
+          plannedTailSnapshots,
+          pinnedBaseStep,
+        )
+      : undefined;
     const skipMask = computeRedundantFillSkipMask(
       operations,
       plan.startIdx,
@@ -1219,8 +1602,20 @@ export class ArtworkEngine {
       plan.startIdx === plan.target ||
       !shouldUseAsyncRender(operations, plan.startIdx, plan.target, skipMask)
     ) {
-      this.renderUpToFromPlan(operations, plan, skipMask, true, plannedTailSnapshots);
-      return { promise: Promise.resolve(true), cancel: () => {}, isAsync: false };
+      this.renderUpToFromPlan(
+        operations,
+        plan,
+        skipMask,
+        captureCheckpoints,
+        plannedTailSnapshots,
+        pinnedBaseStep,
+      );
+      return {
+        promise: Promise.resolve(true),
+        cancel: () => {},
+        isAsync: false,
+        startIdx: plan.startIdx,
+      };
     }
 
     let cancelled = false;
@@ -1260,6 +1655,7 @@ export class ArtworkEngine {
         this.hasPartialPreview = true;
         this.hasNonPureMaskPaint = hasNonPureMaskOps(operations, startIdx);
 
+        this.scratchCtx.clearRect(0, 0, this.lineArt.width, this.lineArt.height);
         let i = startIdx;
         let replayedOps = 0;
         let timer: ReturnType<typeof setTimeout> | null = null;
@@ -1282,12 +1678,14 @@ export class ArtworkEngine {
             const sliceStart = performance.now();
             while (i < target) {
               if (!skipMask || skipMask[i] !== 1) {
-                this.applyOperation(operations[i]);
+                this.applyOperation(operations[i], false, true);
                 replayedOps++;
               }
               i++;
               this.renderedCount = i;
-              this.saveStepSnapshots(i, target, plannedTailSnapshots);
+              if (captureCheckpoints) {
+                this.saveStepSnapshots(i, target, plannedTailSnapshots, pinnedBaseStep);
+              }
               if (performance.now() - sliceStart >= FALLBACK_SLICE_BUDGET_MS) {
                 break;
               }
@@ -1343,11 +1741,12 @@ export class ArtworkEngine {
           startIdx: plan.startIdx,
           target: plan.target,
           checkpointInterval: CHECKPOINT_INTERVAL,
-          maxCheckpoints: MAX_CHECKPOINTS,
+          maxCheckpoints: captureCheckpoints ? MAX_CHECKPOINTS : 0,
           nearCheckpointInterval: NEAR_CHECKPOINT_INTERVAL,
-          maxNearCheckpoints: MAX_NEAR_CHECKPOINTS,
+          maxNearCheckpoints: captureCheckpoints ? MAX_NEAR_CHECKPOINTS : 0,
           tailSnapshotCount: plannedTailSnapshots,
-          allowPreviews: true,
+          pinnedBaseStep,
+          allowPreviews: captureCheckpoints,
           initialHasNonPureMaskPaint: hasNonPureMaskOps(operations, plan.startIdx),
           skipMask,
           initialCanvas: plan.initialCanvas,
@@ -1377,6 +1776,7 @@ export class ArtworkEngine {
         promise,
         cancel: (hard?: boolean) => activeCancel(hard),
         isAsync: true,
+        startIdx: plan.startIdx,
       };
     }
 
@@ -1436,6 +1836,7 @@ export class ArtworkEngine {
       promise,
       cancel: (hard?: boolean) => activeCancel(hard),
       isAsync: true,
+      startIdx: plan.startIdx,
     };
   }
 
@@ -1785,21 +2186,62 @@ export function computeFilmstripSampleSteps(total: number, maxFrames = 10): numb
 }
 
 /**
+ * Computes evenly spaced full-resolution replay keyframe steps in `1..total` (always including
+ * `total` when `total > 0`) so scrubbing anywhere along the Replay timeline or exiting Replay
+ * starts from a nearby precomputed snapshot.
+ */
+export function computeReplayKeyframeSteps(
+  total: number,
+  maxKeyframes = MAX_REPLAY_KEYFRAMES,
+): number[] {
+  const clampedTotal = Math.max(0, Math.floor(total));
+  if (clampedTotal <= 0 || maxKeyframes <= 0) return [];
+  if (clampedTotal <= maxKeyframes) {
+    const all: number[] = [];
+    for (let s = 1; s <= clampedTotal; s++) all.push(s);
+    return all;
+  }
+  const steps: number[] = [];
+  for (let i = 1; i <= maxKeyframes; i++) {
+    const step = Math.max(1, Math.min(clampedTotal, Math.round((i / maxKeyframes) * clampedTotal)));
+    if (steps.length === 0 || steps[steps.length - 1] !== step) {
+      steps.push(step);
+    }
+  }
+  if (steps[steps.length - 1] !== clampedTotal) {
+    steps.push(clampedTotal);
+  }
+  return steps;
+}
+
+/**
  * Generates a visual filmstrip of mini snapshots across `operations[0..total-1]`
  * in a single O(N) forward pass, reusing one temporary ArtworkEngine.
+ * When `options.targetEngine` is supplied, also populates full-resolution replay keyframes
+ * along `1..total` in the same pass for fast scrubbing.
  */
 export function renderReplayFilmstrip(
   lineArt: PreparedLineArt,
   operations: readonly DrawingOperation[],
   total: number,
-  options?: { maxFrames?: number; thumbDim?: number; traceMode?: boolean },
+  options?: {
+    maxFrames?: number;
+    maxKeyframes?: number;
+    thumbDim?: number;
+    traceMode?: boolean;
+    targetEngine?: ArtworkEngine;
+  },
 ): ReplayFilmstripFrame[] {
   const clampedTotal = Math.max(0, Math.min(total, operations.length));
   const sampleSteps = computeFilmstripSampleSteps(clampedTotal, options?.maxFrames ?? 10);
+  const keyframeSteps = options?.targetEngine
+    ? computeReplayKeyframeSteps(clampedTotal, options.maxKeyframes ?? MAX_REPLAY_KEYFRAMES)
+    : [];
   const thumbDim = options?.thumbDim ?? 96;
   const traceMode = options?.traceMode ?? false;
 
   const engine = new ArtworkEngine(lineArt);
+  options?.targetEngine?.clearReplayKeyframes();
   const { tw, th } = computeThumbDimensions(lineArt.width, lineArt.height, thumbDim);
 
   const thumb = document.createElement('canvas');
@@ -1824,19 +2266,32 @@ export function renderReplayFilmstrip(
 
   const frames: ReplayFilmstripFrame[] = [];
   let sampleIdx = 0;
+  let keyframeIdx = 0;
 
   if (sampleSteps[sampleIdx] === 0) {
     frames.push({ step: 0, dataUrl: captureFrame(0) });
     sampleIdx += 1;
   }
 
-  for (let i = 0; i < clampedTotal && sampleIdx < sampleSteps.length; i++) {
-    engine.applyOperation(operations[i], false);
+  for (
+    let i = 0;
+    i < clampedTotal && (sampleIdx < sampleSteps.length || keyframeIdx < keyframeSteps.length);
+    i++
+  ) {
+    engine.applyOperation(operations[i], false, true);
     const currentStep = i + 1;
     engine.renderedCount = currentStep;
-    if (currentStep === sampleSteps[sampleIdx]) {
+    if (sampleIdx < sampleSteps.length && currentStep === sampleSteps[sampleIdx]) {
       frames.push({ step: currentStep, dataUrl: captureFrame(currentStep) });
       sampleIdx += 1;
+    }
+    if (keyframeIdx < keyframeSteps.length && currentStep === keyframeSteps[keyframeIdx]) {
+      options?.targetEngine?.saveReplayKeyframe(
+        currentStep,
+        engine.paintCanvas,
+        engine.hasOverPaint ? engine.overPaintCanvas : null,
+      );
+      keyframeIdx += 1;
     }
   }
 
@@ -1848,6 +2303,8 @@ export function renderReplayFilmstrip(
 /**
  * Generates a visual replay filmstrip off the main thread in the render worker (falling back
  * to time-sliced async rendering when Workers or OffscreenCanvas are unavailable).
+ * When `options.targetEngine` is provided, also captures full-resolution replay keyframes
+ * during the same pass so scrubbing across the timeline stays fast.
  * Resolves to `null` if cancelled.
  */
 export function renderReplayFilmstripAsync(
@@ -1856,25 +2313,39 @@ export function renderReplayFilmstripAsync(
   total: number,
   options?: {
     maxFrames?: number;
+    maxKeyframes?: number;
     thumbDim?: number;
     traceMode?: boolean;
     maskKey?: string;
+    targetEngine?: ArtworkEngine;
+    onFrame?: (frame: ReplayFilmstripFrame) => void;
     onProgress?: (completed: number, total: number) => void;
   },
 ): AsyncRenderHandle<ReplayFilmstripFrame[] | null> {
   const clampedTotal = Math.max(0, Math.min(total, operations.length));
   if (!shouldUseAsyncRender(operations, 0, clampedTotal)) {
+    const frames = renderReplayFilmstrip(lineArt, operations, clampedTotal, options);
+    for (const frame of frames) {
+      options?.onFrame?.(frame);
+    }
     return {
-      promise: Promise.resolve(renderReplayFilmstrip(lineArt, operations, clampedTotal, options)),
+      promise: Promise.resolve(frames),
       cancel: () => {},
       isAsync: false,
     };
   }
 
   const sampleSteps = computeFilmstripSampleSteps(clampedTotal, options?.maxFrames ?? 10);
+  const targetEngine = options?.targetEngine;
+  const keyframeSteps = targetEngine
+    ? computeReplayKeyframeSteps(clampedTotal, options?.maxKeyframes ?? MAX_REPLAY_KEYFRAMES)
+    : [];
   const thumbDim = options?.thumbDim ?? 96;
   const traceMode = options?.traceMode ?? false;
   const { tw, th } = computeThumbDimensions(lineArt.width, lineArt.height, thumbDim);
+
+  // Clear stale replay keyframes up front so incremental keyframes populate cleanly as they arrive
+  targetEngine?.clearReplayKeyframes();
 
   let cancelled = false;
   let activeCancel: (hard?: boolean) => void = () => {
@@ -1906,12 +2377,15 @@ export function renderReplayFilmstripAsync(
       const ctx = thumb.getContext('2d');
       const frames: ReplayFilmstripFrame[] = [];
       let sampleIdx = 0;
+      let keyframeIdx = 0;
 
       if (sampleSteps[sampleIdx] === 0) {
-        frames.push({
+        const frame0: ReplayFilmstripFrame = {
           step: 0,
           dataUrl: compositePaintThumb(engine.paintCanvas, 0, thumb, ctx, null),
-        });
+        };
+        frames.push(frame0);
+        options?.onFrame?.(frame0);
         sampleIdx++;
       }
 
@@ -1941,12 +2415,15 @@ export function renderReplayFilmstripAsync(
           return;
         }
         const sliceStart = performance.now();
-        while (i < clampedTotal && sampleIdx < sampleSteps.length) {
-          engine.applyOperation(operations[i], false);
+        while (
+          i < clampedTotal &&
+          (sampleIdx < sampleSteps.length || keyframeIdx < keyframeSteps.length)
+        ) {
+          engine.applyOperation(operations[i], false, true);
           i++;
           engine.renderedCount = i;
-          if (i === sampleSteps[sampleIdx]) {
-            frames.push({
+          if (sampleIdx < sampleSteps.length && i === sampleSteps[sampleIdx]) {
+            const frame: ReplayFilmstripFrame = {
               step: i,
               dataUrl: compositePaintThumb(
                 engine.paintCanvas,
@@ -1955,15 +2432,30 @@ export function renderReplayFilmstripAsync(
                 ctx,
                 engine.hasOverPaint ? engine.overPaintCanvas : null,
               ),
-            });
+            };
+            frames.push(frame);
+            options?.onFrame?.(frame);
             sampleIdx++;
+          }
+          if (keyframeIdx < keyframeSteps.length && i === keyframeSteps[keyframeIdx]) {
+            if (targetEngine && !cancelled) {
+              targetEngine.saveReplayKeyframe(
+                i,
+                engine.paintCanvas,
+                engine.hasOverPaint ? engine.overPaintCanvas : null,
+              );
+            }
+            keyframeIdx++;
           }
           if (performance.now() - sliceStart >= FALLBACK_SLICE_BUDGET_MS) {
             break;
           }
         }
         options?.onProgress?.(i, clampedTotal);
-        if (i < clampedTotal && sampleIdx < sampleSteps.length) {
+        if (
+          i < clampedTotal &&
+          (sampleIdx < sampleSteps.length || keyframeIdx < keyframeSteps.length)
+        ) {
           timer = setTimeout(step, 0);
         } else {
           cleanup();
@@ -1975,9 +2467,69 @@ export function renderReplayFilmstripAsync(
       timer = setTimeout(step, 0);
     });
 
+  let workerThumbCanvas: HTMLCanvasElement | null = null;
+  let workerThumbCtx: CanvasRenderingContext2D | null = null;
+  const collectedFrames: ReplayFilmstripFrame[] = [];
+
+  const ensureWorkerThumb = (): {
+    canvas: HTMLCanvasElement;
+    ctx: CanvasRenderingContext2D | null;
+  } => {
+    if (!workerThumbCanvas) {
+      workerThumbCanvas = document.createElement('canvas');
+      workerThumbCanvas.width = tw;
+      workerThumbCanvas.height = th;
+      workerThumbCtx = workerThumbCanvas.getContext('2d');
+    }
+    return { canvas: workerThumbCanvas, ctx: workerThumbCtx };
+  };
+
+  const releaseWorkerThumb = () => {
+    if (workerThumbCanvas) {
+      releaseCanvas(workerThumbCanvas);
+      workerThumbCanvas = null;
+      workerThumbCtx = null;
+    }
+  };
+
+  const ingestWorkerSnapshots = (
+    chunkFrames: readonly { step: number; bitmap: ImageBitmap }[],
+    chunkKeyframes: readonly { step: number; bitmap: ImageBitmap }[],
+  ) => {
+    if (cancelled) {
+      for (const f of chunkFrames) f.bitmap.close();
+      for (const kf of chunkKeyframes) kf.bitmap.close();
+      return;
+    }
+    for (const kf of chunkKeyframes) {
+      try {
+        if (targetEngine && kf.step > 0) {
+          targetEngine.saveReplayKeyframe(kf.step, kf.bitmap, null);
+        }
+      } finally {
+        kf.bitmap.close();
+      }
+    }
+    if (chunkFrames.length > 0) {
+      const { canvas, ctx } = ensureWorkerThumb();
+      for (const f of chunkFrames) {
+        try {
+          const frame: ReplayFilmstripFrame = {
+            step: f.step,
+            dataUrl: compositePaintThumb(f.bitmap, f.step, canvas, ctx),
+          };
+          collectedFrames.push(frame);
+          options?.onFrame?.(frame);
+        } finally {
+          f.bitmap.close();
+        }
+      }
+    }
+  };
+
   const workerJob = hasPaintOverLineOps(operations, clampedTotal)
     ? null
-    : artworkRenderWorker.startFilmstrip({
+    : replayFilmstripWorker.startFilmstrip({
         width: lineArt.width,
         height: lineArt.height,
         thumbWidth: tw,
@@ -1985,8 +2537,12 @@ export function renderReplayFilmstripAsync(
         operations,
         total: clampedTotal,
         sampleSteps,
+        keyframeSteps,
         maskKey: options?.maskKey,
         boundaryMask: lineArt.boundaryMask,
+        onChunk: (chunk) => {
+          ingestWorkerSnapshots(chunk.frames, chunk.keyframes);
+        },
         onProgress: (u) => {
           if (!cancelled) options?.onProgress?.(u.completed, u.total);
         },
@@ -2003,35 +2559,26 @@ export function renderReplayFilmstripAsync(
   activeCancel = (hard?: boolean) => {
     cancelled = true;
     workerJob.cancel(hard);
+    releaseWorkerThumb();
   };
 
   const promise = workerJob.promise
-    .then((rawFrames) => {
-      if (cancelled || !rawFrames) {
-        if (rawFrames) {
-          for (const f of rawFrames) f.bitmap.close();
+    .then((result) => {
+      if (cancelled || !result) {
+        if (result) {
+          for (const f of result.frames) f.bitmap.close();
+          for (const kf of result.keyframes) kf.bitmap.close();
         }
+        releaseWorkerThumb();
         return null;
       }
-      const thumb = document.createElement('canvas');
-      thumb.width = tw;
-      thumb.height = th;
-      const ctx = thumb.getContext('2d');
-      const frames: ReplayFilmstripFrame[] = [];
-      for (const f of rawFrames) {
-        try {
-          frames.push({
-            step: f.step,
-            dataUrl: compositePaintThumb(f.bitmap, f.step, thumb, ctx),
-          });
-        } finally {
-          f.bitmap.close();
-        }
-      }
-      releaseCanvas(thumb);
-      return frames;
+      ingestWorkerSnapshots(result.frames, result.keyframes);
+      releaseWorkerThumb();
+      options?.onProgress?.(clampedTotal, clampedTotal);
+      return collectedFrames;
     })
     .catch(() => {
+      releaseWorkerThumb();
       if (cancelled) return null;
       return runFallback();
     });

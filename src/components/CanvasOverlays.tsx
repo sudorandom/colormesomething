@@ -7,8 +7,12 @@ import {
   INK_NIB_ANGLE,
   INK_NIB_ASPECT,
 } from '../lib/strokeRenderer';
-import { getQuickShapeHint, getQuickShapeLabel, type QuickShapeKind } from '../lib/quickShape';
-import { formatLocalizedNumber, useI18n } from '../lib/i18n';
+import {
+  getQuickShapeHintKey,
+  getQuickShapeLabelKey,
+  type QuickShapeKind,
+} from '../lib/quickShape';
+import { useI18n } from '../lib/i18n';
 
 export interface CanvasRenderProgressState {
   visible: boolean;
@@ -117,10 +121,15 @@ export function CanvasRenderProgressPill({
   onCancel: () => void;
   onOpenPages?: () => void;
 }) {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
+  const pct =
+    progress.total > 0
+      ? Math.min(100, Math.round((progress.completed / progress.total) * 100))
+      : null;
+
   return (
     <div
-      className="stage-render-progress"
+      className={`stage-render-progress ${progress.cancelled ? 'is-cancelled' : ''}`}
       role={progress.cancelled ? 'status' : 'progressbar'}
       aria-label={progress.label}
       aria-valuemin={progress.cancelled ? undefined : 0}
@@ -130,29 +139,24 @@ export function CanvasRenderProgressPill({
       }
       onPointerDown={(e) => e.stopPropagation()}
     >
-      <div className="stage-render-progress-header">
-        <span className="stage-render-progress-label">{progress.label}</span>
-        <span className="stage-render-progress-meta">
-          {progress.total > 0
-            ? `${formatLocalizedNumber(Math.min(progress.completed, progress.total), locale)} / ${formatLocalizedNumber(progress.total, locale)} (${Math.min(
-                100,
-                Math.round((progress.completed / progress.total) * 100),
-              )}%)`
-            : t('common.working')}
-        </span>
-      </div>
+      <span className="stage-render-progress-label">{progress.label}</span>
       {!progress.cancelled && (
-        <div className="stage-render-progress-track">
-          <div
-            className={`stage-render-progress-bar ${progress.completed === 0 ? 'indeterminate' : ''}`}
-            style={{
-              width:
-                progress.total > 0 && progress.completed > 0
-                  ? `${Math.max(4, Math.min(100, (progress.completed / progress.total) * 100))}%`
-                  : undefined,
-            }}
-          />
-        </div>
+        <>
+          <div className="stage-render-progress-track">
+            <div
+              className={`stage-render-progress-bar ${progress.completed === 0 ? 'indeterminate' : ''}`}
+              style={{
+                width:
+                  progress.total > 0 && progress.completed > 0
+                    ? `${Math.max(4, Math.min(100, (progress.completed / progress.total) * 100))}%`
+                    : undefined,
+              }}
+            />
+          </div>
+          <span className="stage-render-progress-meta">
+            {pct !== null ? `${pct}%` : t('common.working')}
+          </span>
+        </>
       )}
       <div className="stage-render-progress-actions">
         {progress.cancelled ? (
@@ -205,11 +209,11 @@ export function CanvasQuickShapeBadge({
   kind: QuickShapeKind;
   constrained?: boolean;
 }) {
-  useI18n();
+  const { t } = useI18n();
   return (
     <div className="quick-shape-badge" role="status" aria-live="polite">
-      <span>{getQuickShapeLabel(kind, constrained)}</span>
-      <span className="quick-shape-badge-hint">{getQuickShapeHint(kind, constrained)}</span>
+      <span>{t(getQuickShapeLabelKey(kind, constrained))}</span>
+      <span className="quick-shape-badge-hint">{t(getQuickShapeHintKey(kind, constrained))}</span>
     </div>
   );
 }

@@ -1,10 +1,1 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="800" height="800" viewBox="0 0 800 800">
-  <rect x="0" y="0" width="800" height="800" fill="#FFFFFF"/>
-  <g fill="#FFFFFF" stroke="#18181B" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M 400.0 142.0 A 502.3 502.3 0 0 1 651.1 577.0 A 502.3 502.3 0 0 1 148.9 577.0 A 502.3 502.3 0 0 1 400.0 142.0 Z" stroke-width="11"/>
-    <polygon points="400.0,142.0 651.1,577.0 148.9,577.0" stroke-width="6.5"/>
-    <path d="M 400.0 553.8 A 211.0 211.0 0 0 1 294.5 371.1 A 211.0 211.0 0 0 1 505.5 371.1 A 211.0 211.0 0 0 1 400.0 553.8 Z" stroke-width="6"/>
-    <circle cx="400" cy="432" r="36" stroke-width="5.5"/>
-  </g>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="800" viewBox="0 0 800 800"><rect x="0" y="0" width="800" height="800" fill="#FFFFFF"/><g fill="#FFFFFF" stroke="#18181B" stroke-linecap="round" stroke-linejoin="round"><path d="M 400.0 142.0 A 502.3 502.3 0 0 1 651.1 577.0 A 502.3 502.3 0 0 1 148.9 577.0 A 502.3 502.3 0 0 1 400.0 142.0 Z" stroke-width="11"/><polygon points="400.0,142.0 651.1,577.0 148.9,577.0" stroke-width="6.5"/><path d="M 400.0 553.8 A 211.0 211.0 0 0 1 294.5 371.1 A 211.0 211.0 0 0 1 505.5 371.1 A 211.0 211.0 0 0 1 400.0 553.8 Z" stroke-width="6"/><circle cx="400" cy="432" r="36" stroke-width="5.5"/></g></svg>

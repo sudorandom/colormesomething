@@ -33,7 +33,12 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
-import { vectorizeBwRgbaToSvg } from '../src/lib/vectorizeLineArt';
+import {
+  loopToSmoothSvgPath,
+  polygonAreaAbs,
+  simplifyClosedLoop,
+  vectorizeBwRgbaToSvg,
+} from '../src/lib/vectorizeLineArt';
 
 const REPO_ROOT = path.resolve(__dirname, '..');
 const SHEETS_DIR = path.join(REPO_ROOT, 'public', 'sheets');
@@ -56,8 +61,8 @@ const VALID_CATEGORIES = new Set([
 const VALID_DIFFICULTIES = new Set(['easy', 'medium', 'detailed']);
 
 const DEFAULT_MAX_DIM = 1200;
-const DEFAULT_EPSILON = 0.72;
-const DEFAULT_MIN_AREA_PX = 2.5;
+const DEFAULT_EPSILON = 0.95;
+const DEFAULT_MIN_AREA_PX = 4.0;
 
 interface ImportSheetSpec {
   source: string;
@@ -203,13 +208,107 @@ function decodeRasterToRgba(
 }
 
 /**
+ * Optimizes vectorized `fill-rule="evenodd"` SVGs emitted by older versions of `vectorizeLineArt`
+ * (`M ... l/q ... Z` with 0.1px decimals): recovers the exact simplified contour vertices from
+ * each quadratic fillet's control point, drops sub-2px dust specks (`< minAreaPx`), applies
+ * gentle closed-loop RDP simplification, and re-emits via `loopToSmoothSvgPath` using integer
+ * coordinates, `h`/`v` shorthands, and flat-fillet collapse. Idempotent on already-optimized paths.
+ */
+export function optimizeVectorizedSvg(
+  orig: string,
+  options?: { simplifyEpsilon?: number; minAreaPx?: number },
+): string {
+  if (!orig.includes('fill-rule="evenodd"')) return orig;
+  const vbMatch = orig.match(/viewBox="([^"]+)"/);
+  if (!vbMatch) return orig;
+  const vb = vbMatch[1]
+    .trim()
+    .split(/[\s,]+/)
+    .map(Number);
+  if (vb.length !== 4 || !vb.every(Number.isFinite) || vb[0] !== 0 || vb[1] !== 0) {
+    return orig;
+  }
+  const maxW = vb[2];
+  const maxH = vb[3];
+  if (Math.max(maxW, maxH) < 300) return orig;
+
+  const pathMatches = [...orig.matchAll(/<path\b[^>]*\bd="([^"]+)"[^>]*\/?>/g)];
+  if (pathMatches.length !== 1) return orig;
+  const d = pathMatches[0][1];
+  // Only re-emit legacy l/q vectorized paths (idempotent: already-optimized paths use h/v or ints)
+  if (!d.includes('q') || /[HhVvCcSsTtAa]/.test(d) || !/\.\d/.test(d)) {
+    return orig;
+  }
+
+  const tokens = d.match(/[MmLlQqZz]|-?(?:\d+\.?\d*|\.\d+)/g);
+  if (!tokens || tokens.length === 0) return orig;
+
+  const polys: Array<Array<{ x: number; y: number }>> = [];
+  let cur: Array<{ x: number; y: number }> = [];
+  let x = 0;
+  let y = 0;
+  let cmd = '';
+  let i = 0;
+  while (i < tokens.length) {
+    const tok = tokens[i];
+    if (/^[A-Za-z]$/.test(tok)) {
+      cmd = tok;
+      i++;
+      if (cmd === 'Z' || cmd === 'z') {
+        if (cur.length >= 3) polys.push(cur);
+        cur = [];
+        continue;
+      }
+    }
+    if (cmd === 'M') {
+      if (i + 2 > tokens.length) return orig;
+      x = Number(tokens[i++]);
+      y = Number(tokens[i++]);
+      cmd = 'L';
+    } else if (cmd === 'l') {
+      if (i + 2 > tokens.length) return orig;
+      x += Number(tokens[i++]);
+      y += Number(tokens[i++]);
+    } else if (cmd === 'q') {
+      if (i + 4 > tokens.length) return orig;
+      const dx1 = Number(tokens[i++]);
+      const dy1 = Number(tokens[i++]);
+      const dx = Number(tokens[i++]);
+      const dy = Number(tokens[i++]);
+      cur.push({ x: x + dx1, y: y + dy1 });
+      x += dx;
+      y += dy;
+    } else {
+      return orig;
+    }
+  }
+  if (polys.length === 0) return orig;
+
+  const simplifyEpsilon = options?.simplifyEpsilon ?? 1.0;
+  const minAreaPx = options?.minAreaPx ?? DEFAULT_MIN_AREA_PX;
+  const subpaths: string[] = [];
+  for (const poly of polys) {
+    if (polygonAreaAbs(poly) < minAreaPx) continue;
+    const simplified = simplifyClosedLoop(poly, simplifyEpsilon);
+    if (simplified.length < 3) continue;
+    const emitted = loopToSmoothSvgPath(simplified, maxW, maxH);
+    if (emitted) subpaths.push(emitted);
+  }
+  if (subpaths.length === 0) return orig;
+
+  const newD = subpaths.join('');
+  const updated = orig.replace(`d="${d}"`, `d="${newD}"`);
+  return updated.length < orig.length ? updated : orig;
+}
+
+/**
  * Losslessly optimizes an existing SVG (e.g. Inkscape / Illustrator exports) without re-vectorizing:
  *   - Strips XML declarations, comments, `<metadata>`, `<sodipodi:namedview>`, empty `<defs/>`,
  *     and editor-only `inkscape:*` / `sodipodi:*` attributes.
- *   - Rounds path `d="..."` coordinates to scale-appropriate precision (1-3 decimals) with an exact
+ *   - Rounds path `d="..."` coordinates to scale-appropriate precision (0-3 decimals) with an exact
  *     dual-cursor tracker so relative commands (`c`, `s`, `q`, `t`, `l`, `h`, `v`) accumulate
  *     ZERO rounding drift across long paths.
- *   - Collapses redundant repeated path command letters and whitespace.
+ *   - Collapses redundant repeated path command letters, axis-aligned `l` -> `h`/`v`, and whitespace.
  */
 export function optimizeSvgLossless(orig: string): string {
   const vbMatch = orig.match(/viewBox="([^"]+)"/);
@@ -225,7 +324,15 @@ export function optimizeSvgLossless(orig: string): string {
     }
   }
   const hasScaleOrMatrix = /\b(?:scale|matrix)\s*\(/.test(orig);
-  const decimals = hasScaleOrMatrix ? 2 : minDim >= 300 ? 1 : minDim >= 50 ? 2 : 3;
+  const decimals = hasScaleOrMatrix
+    ? 2
+    : minDim >= 600
+      ? 0
+      : minDim >= 300
+        ? 1
+        : minDim >= 50
+          ? 2
+          : 3;
   const factor = Math.pow(10, decimals);
   const roundTo = (v: number): number => {
     const r = Math.round(v * factor) / factor;
@@ -295,12 +402,15 @@ export function optimizeSvgLossless(orig: string): string {
     let sqx = 0;
     let sqy = 0;
 
+    let lastNumHadDecimal = false;
     const pushNum = (val: number, forceNoLeadingSpace: boolean) => {
       const s = fmtNum(val);
-      if (!forceNoLeadingSpace && s.charCodeAt(0) !== 45) {
+      const c0 = s.charCodeAt(0);
+      if (!forceNoLeadingSpace && c0 !== 45 && !(c0 === 46 && lastNumHadDecimal)) {
         res += ' ';
       }
       res += s;
+      lastNumHadDecimal = s.includes('.');
     };
 
     while (idx < tokens.length) {
@@ -375,13 +485,31 @@ export function optimizeSvgLossless(orig: string): string {
         }
       }
 
-      const needCmdLetter = cmd !== emittedCmd || cmd === 'M' || cmd === 'm';
-      if (needCmdLetter) {
-        res += cmd;
-        emittedCmd = cmd;
+      let emitCmd = cmd;
+      let emitArgs = outArgs;
+      if (cmd === 'l' && outArgs.length === 2) {
+        if (outArgs[0] === 0 && outArgs[1] === 0) {
+          continue;
+        }
+        if (outArgs[1] === 0) {
+          emitCmd = 'h';
+          emitArgs = [outArgs[0]];
+        } else if (outArgs[0] === 0) {
+          emitCmd = 'v';
+          emitArgs = [outArgs[1]];
+        }
+      } else if ((cmd === 'h' || cmd === 'v') && outArgs[0] === 0) {
+        continue;
       }
-      for (let k = 0; k < outArgs.length; k++) {
-        pushNum(outArgs[k], needCmdLetter && k === 0);
+
+      const needCmdLetter = emitCmd !== emittedCmd || emitCmd === 'M' || emitCmd === 'm';
+      if (needCmdLetter) {
+        res += emitCmd;
+        emittedCmd = emitCmd;
+        lastNumHadDecimal = false;
+      }
+      for (let k = 0; k < emitArgs.length; k++) {
+        pushNum(emitArgs[k], needCmdLetter && k === 0);
       }
 
       // Per SVG spec, subsequent coordinate pairs after M/m are implicit L/l
@@ -412,7 +540,8 @@ function runOptimizeMode(fileArgs: string[], minSavingsBytes: number): void {
     const absPath = path.resolve(filePath);
     const orig = fs.readFileSync(absPath, 'utf8');
     const origBuf = Buffer.from(orig, 'utf8');
-    const next = optimizeSvgLossless(orig);
+    const vecOpt = optimizeVectorizedSvg(orig);
+    const next = vecOpt !== orig ? vecOpt : optimizeSvgLossless(orig);
     const nextBuf = Buffer.from(next, 'utf8');
     const origGz = zlib.gzipSync(origBuf).length;
     beforeRaw += origBuf.length;

@@ -204,7 +204,19 @@
     "restoreHereTitle": "Crear una nueva copia del dibujo desde el paso {step}",
     "exitReplay": "Salir de reproducción",
     "scrubAria": "Recorrer historial del dibujo",
-    "stepValueText": "Paso {step} de {total}: {label}"
+    "stepValueText": "Paso {step} de {total}: {label}",
+    "export": "Exportar",
+    "exportAria": "Exportar reproducción",
+    "exportVideoTitle": "Video ({format})",
+    "exportVideoDesc": "Video timelapse 1080p",
+    "exportVideoUnavailable": "No compatible con este navegador",
+    "exportGifTitle": "GIF animado",
+    "exportGifDesc": "Bucle compacto de 480px",
+    "exportingVideo": "Exportando video...",
+    "exportingGif": "Exportando GIF...",
+    "exportSavedVideo": "Video de reproducción guardado",
+    "exportSavedGif": "GIF de reproducción guardado",
+    "exportFailed": "No se pudo exportar la reproducción"
   },
   "info": {
     "templatePreviewAria": "Vista previa y detalles de la plantilla",

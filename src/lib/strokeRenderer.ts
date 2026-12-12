@@ -1,9 +1,25 @@
 import { StrokeTool, type StrokeOperation } from '../gen/coloring/v1/artwork_pb';
+import type { DirtyRect } from './artworkOpPrimitives';
 import { hexToRgb, normalizeHex } from './color';
 import { isStraightLineStroke } from './quickShape';
 
 const MAX_PENCIL_SEGMENT_STEPS = 2048;
 const PENCIL_FLUSH_INTERVAL = 64;
+const TWO_PI = Math.PI * 2;
+const WORKER_POINT_STRIDE = 6;
+const IS_LITTLE_ENDIAN = new Uint8Array(new Uint32Array([0x01020304]).buffer)[0] === 0x04;
+
+// Reusable scratch buffer for per-point radii in renderStrokeToScratch / renderPackedStrokeToScratch
+let scratchRadii = new Float32Array(256);
+
+function acquireRadiiBuffer(len: number): Float32Array {
+  if (scratchRadii.length < len) {
+    let nextLen = scratchRadii.length;
+    while (nextLen < len) nextLen *= 2;
+    scratchRadii = new Float32Array(nextLen);
+  }
+  return scratchRadii;
+}
 
 function sanitizeStrokeSize(size: number): number {
   return Number.isFinite(size) ? Math.max(0.001, Math.min(0.5, size)) : 0.02;
@@ -13,11 +29,15 @@ function clampNormalizedCoord(v: number): number {
   return v < -2 ? -2 : v > 3 ? 3 : v;
 }
 
+// Reusable scalar outputs for zero-allocation Liang-Barsky segment clipping
+let clipOutT0 = 0;
+let clipOutT1 = 1;
+
 /**
- * Liang-Barsky line segment clipping against [minX, maxX] x [minY, maxY].
- * Returns `[t0, t1]` in `[0, 1]` for the visible interval, or `null` if completely outside.
+ * Zero-allocation Liang-Barsky line segment clipping against [minX, maxX] x [minY, maxY].
+ * Writes the visible interval into `clipOutT0`/`clipOutT1` and returns `true`, or `false` if outside.
  */
-function clipSegmentToRect(
+function clipSegmentToRectInline(
   x0: number,
   y0: number,
   dx: number,
@@ -26,32 +46,47 @@ function clipSegmentToRect(
   minY: number,
   maxX: number,
   maxY: number,
-): [number, number] | null {
+): boolean {
   let t0 = 0;
   let t1 = 1;
-  const checks: readonly [number, number][] = [
-    [-dx, x0 - minX],
-    [dx, maxX - x0],
-    [-dy, y0 - minY],
-    [dy, maxY - y0],
-  ];
-  for (let i = 0; i < 4; i++) {
-    const p = checks[i][0];
-    const q = checks[i][1];
-    if (p === 0) {
-      if (q < 0) return null;
+
+  // Left: -dx * t <= x0 - minX
+  if (dx === 0) {
+    if (x0 < minX || x0 > maxX) return false;
+  } else {
+    const rLeft = (minX - x0) / dx;
+    const rRight = (maxX - x0) / dx;
+    if (dx > 0) {
+      if (rLeft > t1 || rRight < t0) return false;
+      if (rLeft > t0) t0 = rLeft;
+      if (rRight < t1) t1 = rRight;
     } else {
-      const r = q / p;
-      if (p < 0) {
-        if (r > t1) return null;
-        if (r > t0) t0 = r;
-      } else {
-        if (r < t0) return null;
-        if (r < t1) t1 = r;
-      }
+      if (rRight > t1 || rLeft < t0) return false;
+      if (rRight > t0) t0 = rRight;
+      if (rLeft < t1) t1 = rLeft;
     }
   }
-  return [t0, t1];
+
+  // Top / Bottom
+  if (dy === 0) {
+    if (y0 < minY || y0 > maxY) return false;
+  } else {
+    const rTop = (minY - y0) / dy;
+    const rBottom = (maxY - y0) / dy;
+    if (dy > 0) {
+      if (rTop > t1 || rBottom < t0) return false;
+      if (rTop > t0) t0 = rTop;
+      if (rBottom < t1) t1 = rBottom;
+    } else {
+      if (rBottom > t1 || rTop < t0) return false;
+      if (rBottom > t0) t0 = rBottom;
+      if (rTop < t1) t1 = rTop;
+    }
+  }
+
+  clipOutT0 = t0;
+  clipOutT1 = t1;
+  return true;
 }
 
 export type Render2DContext = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
@@ -107,7 +142,27 @@ export function advanceInkSpeed(
   if (!Number.isFinite(dtMs) || dtMs <= 0) {
     return prevSpeed;
   }
-  const distNorm = Math.hypot(curr.x - prev.x, curr.y - prev.y);
+  const dx = curr.x - prev.x;
+  const dy = curr.y - prev.y;
+  const distNorm = Math.sqrt(dx * dx + dy * dy);
+  const instSpeed = Math.min(8, distNorm / (Math.max(1, dtMs) / 1000));
+  return prevSpeed * (1 - INK_SPEED_SMOOTHING) + instSpeed * INK_SPEED_SMOOTHING;
+}
+
+function advanceInkSpeedCoords(
+  prevSpeed: number,
+  px: number,
+  py: number,
+  cx: number,
+  cy: number,
+  dtMs: number,
+): number {
+  if (!Number.isFinite(dtMs) || dtMs <= 0) {
+    return prevSpeed;
+  }
+  const dx = cx - px;
+  const dy = cy - py;
+  const distNorm = Math.sqrt(dx * dx + dy * dy);
   const instSpeed = Math.min(8, distNorm / (Math.max(1, dtMs) / 1000));
   return prevSpeed * (1 - INK_SPEED_SMOOTHING) + instSpeed * INK_SPEED_SMOOTHING;
 }
@@ -245,31 +300,48 @@ function collectPencilDabGrains(
   p: number,
   t: number,
   rng: () => number,
-  azimuthRad?: number,
+  shadeCos: number,
+  shadeSin: number,
 ) {
   // Pure paper-tooth graphite texture: cohesive inner core + textured dry-paper rim.
   // Avoids any flat translucent stroke tube (no round-cap vertex beads, no butt-cap bend notches).
   const grains = Math.max(9, Math.min(28, Math.floor(radius * (2.9 + t * 0.9))));
-  const aspectY = 1 - t * 0.45;
+  const radiusY = radius * (1 - t * 0.45);
   const maxReach = 0.94;
-  const hasAzimuth = typeof azimuthRad === 'number' && Number.isFinite(azimuthRad);
-  const shadeCos = hasAzimuth ? Math.cos(azimuthRad) : PENCIL_SHADE_COS;
-  const shadeSin = hasAzimuth ? Math.sin(azimuthRad) : PENCIL_SHADE_SIN;
+  const pFactor = 0.7 + p * 0.48;
+  const tFactor = 1 - t * 0.16;
+  const sizeScale = Math.min(1.4, 0.78 + radius * 0.05);
+  const invEdgeRange = 0.32 / (maxReach - 0.55);
+
   for (let i = 0; i < grains; i++) {
-    const angle = rng() * Math.PI * 2;
+    const angle = rng() * TWO_PI;
     const distNorm = Math.pow(rng(), 0.62) * maxReach;
     const lx = Math.cos(angle) * distNorm * radius;
-    const ly = Math.sin(angle) * distNorm * radius * aspectY;
+    const ly = Math.sin(angle) * distNorm * radiusY;
     const gx = x + lx * shadeCos - ly * shadeSin;
     const gy = y + lx * shadeSin + ly * shadeCos;
 
-    const tooth = samplePaperTooth(gx, gy);
+    // Inline samplePaperTooth(gx, gy) for zero call overhead in hot grain loop
+    const tgx = Math.floor(gx * 0.65);
+    const tgy = Math.floor(gy * 0.65);
+    let h = Math.imul(tgx, 374761393) + Math.imul(tgy, 668265263);
+    h = Math.imul(h ^ (h >>> 13), 1274126177);
+    const fine = ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+
+    const wx = Math.floor(gx * 0.22);
+    const wy = Math.floor(gy * 0.22);
+    let w = Math.imul(wx, 2246822519) + Math.imul(wy, 3266489917);
+    w = Math.imul(w ^ (w >>> 15), 668265263);
+    const weave = ((w ^ (w >>> 13)) >>> 0) / 4294967296;
+
+    const tooth = fine * 0.72 + weave * 0.28;
     const inCore = distNorm < 0.55;
-    const edgeFade = inCore ? 1 : 1 - ((distNorm - 0.55) / (maxReach - 0.55)) * 0.32;
-    const deposit = tooth * (0.7 + p * 0.48) * edgeFade * (1 - t * 0.16);
+    const edgeFade = inCore ? 1 : 1 - (distNorm - 0.55) * invEdgeRange;
+    const deposit = tooth * pFactor * edgeFade * tFactor;
     if (deposit < (inCore ? 0.14 : 0.24)) continue;
 
-    const grainSize = Math.max(0.92, Math.min(2.2, (0.92 + rng() * 0.72) * Math.min(1.4, 0.78 + radius * 0.05)));
+    const rawSize = (0.92 + rng() * 0.72) * sizeScale;
+    const grainSize = rawSize < 0.92 ? 0.92 : rawSize > 2.2 ? 2.2 : rawSize;
     const bucketIdx = deposit > 0.64 ? 3 : deposit > 0.42 ? 2 : deposit > 0.26 ? 1 : 0;
     const half = grainSize * 0.5;
     pencilGrainBuckets[bucketIdx].push(gx - half, gy - half, grainSize);
@@ -297,9 +369,12 @@ function drawPencilDab(
   }
   const p = Number.isFinite(pressure) ? Math.max(0.08, Math.min(1, pressure)) : 0.65;
   const t = Number.isFinite(tilt) ? Math.max(0, Math.min(1, tilt)) : 0;
+  const hasAzimuth = typeof azimuthRad === 'number' && Number.isFinite(azimuthRad);
+  const shadeCos = hasAzimuth ? Math.cos(azimuthRad) : PENCIL_SHADE_COS;
+  const shadeSin = hasAzimuth ? Math.sin(azimuthRad) : PENCIL_SHADE_SIN;
 
-  collectPencilDabGrains(x, y, radius, p, t, rng, azimuthRad);
-  collectPencilDabGrains(x, y, radius * 0.78, p, t, rng, azimuthRad);
+  collectPencilDabGrains(x, y, radius, p, t, rng, shadeCos, shadeSin);
+  collectPencilDabGrains(x, y, radius * 0.78, p, t, rng, shadeCos, shadeSin);
   flushPencilGrainBuckets(ctx, styles);
 }
 
@@ -341,31 +416,47 @@ function drawPencilSegment(
   let sp1 = p1;
   let st1 = t1;
 
-  // Clip off-canvas spans against the canvas bounds so corrupt/exploding coordinates never stall
+  // Clip off-canvas spans against the canvas bounds with zero-alloc fast trivial accept
   const cw = ctx.canvas?.width;
   const ch = ctx.canvas?.height;
-  if (Number.isFinite(cw) && Number.isFinite(ch) && cw > 0 && ch > 0) {
-    const margin = Math.max(r0, r1) + 4;
-    const clipped = clipSegmentToRect(x0, y0, x1 - x0, y1 - y0, -margin, -margin, cw + margin, ch + margin);
-    if (!clipped) return;
-    const [c0, c1] = clipped;
-    if (c0 > 0 || c1 < 1) {
-      sx0 = x0 + (x1 - x0) * c0;
-      sy0 = y0 + (y1 - y0) * c0;
-      sr0 = r0 + (r1 - r0) * c0;
-      sp0 = p0 + (p1 - p0) * c0;
-      st0 = t0 + (t1 - t0) * c0;
-      sx1 = x0 + (x1 - x0) * c1;
-      sy1 = y0 + (y1 - y0) * c1;
-      sr1 = r0 + (r1 - r0) * c1;
-      sp1 = p0 + (p1 - p0) * c1;
-      st1 = t0 + (t1 - t0) * c1;
+  if (cw > 0 && ch > 0) {
+    const margin = (r0 > r1 ? r0 : r1) + 4;
+    const minBound = -margin;
+    const maxBoundX = cw + margin;
+    const maxBoundY = ch + margin;
+    if (
+      x0 < minBound ||
+      x0 > maxBoundX ||
+      y0 < minBound ||
+      y0 > maxBoundY ||
+      x1 < minBound ||
+      x1 > maxBoundX ||
+      y1 < minBound ||
+      y1 > maxBoundY
+    ) {
+      if (!clipSegmentToRectInline(x0, y0, x1 - x0, y1 - y0, minBound, minBound, maxBoundX, maxBoundY)) {
+        return;
+      }
+      const c0 = clipOutT0;
+      const c1 = clipOutT1;
+      if (c0 > 0 || c1 < 1) {
+        sx0 = x0 + (x1 - x0) * c0;
+        sy0 = y0 + (y1 - y0) * c0;
+        sr0 = r0 + (r1 - r0) * c0;
+        sp0 = p0 + (p1 - p0) * c0;
+        st0 = t0 + (t1 - t0) * c0;
+        sx1 = x0 + (x1 - x0) * c1;
+        sy1 = y0 + (y1 - y0) * c1;
+        sr1 = r0 + (r1 - r0) * c1;
+        sp1 = p0 + (p1 - p0) * c1;
+        st1 = t0 + (t1 - t0) * c1;
+      }
     }
   }
 
   const dx = sx1 - sx0;
   const dy = sy1 - sy0;
-  const dist = Math.hypot(dx, dy);
+  const dist = Math.sqrt(dx * dx + dy * dy);
   if (!Number.isFinite(dist)) return;
   const avgR = (sr0 + sr1) * 0.5;
   const step = Math.max(1.0, avgR * 0.28);
@@ -376,21 +467,30 @@ function drawPencilSegment(
     return;
   }
 
+  const hasAzimuth = typeof azimuthRad === 'number' && Number.isFinite(azimuthRad);
+  const shadeCos = hasAzimuth ? Math.cos(azimuthRad) : PENCIL_SHADE_COS;
+  const shadeSin = hasAzimuth ? Math.sin(azimuthRad) : PENCIL_SHADE_SIN;
+  const dr = sr1 - sr0;
+  const dp = sp1 - sp0;
+  const dt = st1 - st0;
+  const invSteps = 1 / steps;
+
   // Pure midpoint-jittered graphite grains along the segment: seamless bends + zero vertex beads
   for (let i = 0; i < steps; i++) {
-    const f = (i + 0.2 + rng() * 0.6) / steps;
-    const pRaw = sp0 + (sp1 - sp0) * f;
-    const tRaw = st0 + (st1 - st0) * f;
-    const p = Number.isFinite(pRaw) ? Math.max(0.08, Math.min(1, pRaw)) : 0.65;
-    const t = Number.isFinite(tRaw) ? Math.max(0, Math.min(1, tRaw)) : 0;
+    const f = (i + 0.2 + rng() * 0.6) * invSteps;
+    const pRaw = sp0 + dp * f;
+    const tRaw = st0 + dt * f;
+    const p = Number.isFinite(pRaw) ? (pRaw < 0.08 ? 0.08 : pRaw > 1 ? 1 : pRaw) : 0.65;
+    const t = Number.isFinite(tRaw) ? (tRaw < 0 ? 0 : tRaw > 1 ? 1 : tRaw) : 0;
     collectPencilDabGrains(
       sx0 + dx * f,
       sy0 + dy * f,
-      sr0 + (sr1 - sr0) * f,
+      sr0 + dr * f,
       p,
       t,
       rng,
-      azimuthRad,
+      shadeCos,
+      shadeSin,
     );
     if ((i + 1) % PENCIL_FLUSH_INTERVAL === 0) {
       flushPencilGrainBuckets(ctx, styles);
@@ -462,10 +562,9 @@ function getCrayonPaperHeightfield(): Float32Array {
  */
 export function sampleCrayonPaperTooth(x: number, y: number): number {
   const field = getCrayonPaperHeightfield();
-  const size = CRAYON_TILE_SIZE;
-  const ix = ((Math.floor(x) % size) + size) % size;
-  const iy = ((Math.floor(y) % size) + size) % size;
-  return field[iy * size + ix];
+  const ix = Math.floor(x) & 255;
+  const iy = Math.floor(y) & 255;
+  return field[(iy << 8) | ix];
 }
 
 type CrayonTier = 0 | 1 | 2 | 3;
@@ -486,7 +585,8 @@ const crayonTileCache = new Map<
   string,
   [TileCanvas, TileCanvas, TileCanvas, TileCanvas]
 >();
-const MAX_CRAYON_CACHE_COLORS = 24;
+const MAX_CRAYON_CACHE_COLORS = 48;
+let cachedCrayonTierAlphas: [Uint8Array, Uint8Array, Uint8Array, Uint8Array] | null = null;
 
 // [edge0, edge1, floorAlpha, maxAlpha] per crayon density tier:
 // 0: dry feathered outer edge (still deposits light wax so repeated passes fill in)
@@ -508,6 +608,22 @@ export function computeCrayonTileAlpha(tier: CrayonTier, height: number): number
   return floorAlpha + smoothstep(edge0, edge1, height) * (maxAlpha - floorAlpha);
 }
 
+function getCrayonTierAlphas(): [Uint8Array, Uint8Array, Uint8Array, Uint8Array] {
+  if (cachedCrayonTierAlphas) return cachedCrayonTierAlphas;
+  const field = getCrayonPaperHeightfield();
+  const tables: Uint8Array[] = [];
+  for (let tierIdx = 0; tierIdx < CRAYON_TIER_SPECS.length; tierIdx++) {
+    const tier = tierIdx as CrayonTier;
+    const table = new Uint8Array(field.length);
+    for (let i = 0; i < field.length; i++) {
+      table[i] = Math.round(computeCrayonTileAlpha(tier, field[i]) * 255);
+    }
+    tables.push(table);
+  }
+  cachedCrayonTierAlphas = tables as [Uint8Array, Uint8Array, Uint8Array, Uint8Array];
+  return cachedCrayonTierAlphas;
+}
+
 function getCrayonPatternTiles(
   r: number,
   g: number,
@@ -515,14 +631,21 @@ function getCrayonPatternTiles(
 ): [TileCanvas, TileCanvas, TileCanvas, TileCanvas] | null {
   const key = `${r},${g},${b}`;
   const existing = crayonTileCache.get(key);
-  if (existing) return existing;
+  if (existing) {
+    crayonTileCache.delete(key);
+    crayonTileCache.set(key, existing);
+    return existing;
+  }
 
   const size = CRAYON_TILE_SIZE;
-  const field = getCrayonPaperHeightfield();
+  const alphaTables = getCrayonTierAlphas();
+  const rgbBase = IS_LITTLE_ENDIAN
+    ? ((b << 16) | (g << 8) | r) >>> 0
+    : ((r << 24) | (g << 16) | (b << 8)) >>> 0;
 
   const tiles: TileCanvas[] = [];
   for (let tierIdx = 0; tierIdx < CRAYON_TIER_SPECS.length; tierIdx++) {
-    const tier = tierIdx as CrayonTier;
+    const alphas = alphaTables[tierIdx];
     const canvas = createTileCanvas(size);
     if (!canvas) return null;
     const tctx = canvas.getContext(
@@ -531,14 +654,15 @@ function getCrayonPatternTiles(
     ) as Render2DContext | null;
     if (!tctx) return null;
     const img = tctx.createImageData(size, size);
-    const data = img.data;
-    for (let i = 0; i < field.length; i++) {
-      const a = Math.round(computeCrayonTileAlpha(tier, field[i]) * 255);
-      const off = i * 4;
-      data[off] = r;
-      data[off + 1] = g;
-      data[off + 2] = b;
-      data[off + 3] = a;
+    const data32 = new Uint32Array(img.data.buffer);
+    if (IS_LITTLE_ENDIAN) {
+      for (let i = 0; i < alphas.length; i++) {
+        data32[i] = (rgbBase | (alphas[i] << 24)) >>> 0;
+      }
+    } else {
+      for (let i = 0; i < alphas.length; i++) {
+        data32[i] = (rgbBase | alphas[i]) >>> 0;
+      }
     }
     tctx.putImageData(img, 0, 0);
     tiles.push(canvas);
@@ -790,6 +914,7 @@ function drawInkSegment(
   r1: number,
   color: string,
   angle: number = INK_NIB_ANGLE,
+  skipStyleSetup = false,
 ) {
   if (
     !Number.isFinite(x0) ||
@@ -803,36 +928,69 @@ function drawInkSegment(
   }
   const dx = x1 - x0;
   const dy = y1 - y0;
-  const dist = Math.hypot(dx, dy);
+  const dist = Math.sqrt(dx * dx + dy * dy);
 
   if (dist < 0.35) {
     drawInkDab(ctx, x0, y0, Math.max(r0, r1), color, angle);
     return;
   }
 
-  const a0 = Math.max(0.9, r0);
-  const b0 = Math.max(0.55, a0 * INK_NIB_ASPECT);
-  const a1 = Math.max(0.9, r1);
-  const b1 = Math.max(0.55, a1 * INK_NIB_ASPECT);
+  const a0 = r0 > 0.9 ? r0 : 0.9;
+  const b0Raw = a0 * INK_NIB_ASPECT;
+  const b0 = b0Raw > 0.55 ? b0Raw : 0.55;
+  const a1 = r1 > 0.9 ? r1 : 0.9;
+  const b1Raw = a1 * INK_NIB_ASPECT;
+  const b1 = b1Raw > 0.55 ? b1Raw : 0.55;
 
-  const o0 = computeInkNibOffset(dx, dy, a0, b0, angle);
-  const o1 = computeInkNibOffset(dx, dy, a1, b1, angle);
+  // Inline computeInkNibOffset for both endpoints with zero object allocations
+  const cos = angle === INK_NIB_ANGLE ? INK_NIB_COS : Math.cos(angle);
+  const sin = angle === INK_NIB_ANGLE ? INK_NIB_SIN : Math.sin(angle);
+  const nx = -dy / dist;
+  const ny = dx / dist;
+  const lnx = nx * cos + ny * sin;
+  const lny = -nx * sin + ny * cos;
 
-  ctx.fillStyle = color;
+  const a0Lnx = a0 * lnx;
+  const b0Lny = b0 * lny;
+  const denom0 = Math.sqrt(a0Lnx * a0Lnx + b0Lny * b0Lny);
+  let o0x = 0;
+  let o0y = 0;
+  if (denom0 >= 1e-6) {
+    const ltx0 = (a0 * a0Lnx) / denom0;
+    const lty0 = (b0 * b0Lny) / denom0;
+    o0x = ltx0 * cos - lty0 * sin;
+    o0y = ltx0 * sin + lty0 * cos;
+  }
+
+  const a1Lnx = a1 * lnx;
+  const b1Lny = b1 * lny;
+  const denom1 = Math.sqrt(a1Lnx * a1Lnx + b1Lny * b1Lny);
+  let o1x = 0;
+  let o1y = 0;
+  if (denom1 >= 1e-6) {
+    const ltx1 = (a1 * a1Lnx) / denom1;
+    const lty1 = (b1 * b1Lny) / denom1;
+    o1x = ltx1 * cos - lty1 * sin;
+    o1y = ltx1 * sin + lty1 * cos;
+  }
+
+  if (!skipStyleSetup) {
+    ctx.fillStyle = color;
+  }
   ctx.beginPath();
-  ctx.moveTo(x0 + o0.x, y0 + o0.y);
-  ctx.lineTo(x1 + o1.x, y1 + o1.y);
-  ctx.lineTo(x1 - o1.x, y1 - o1.y);
-  ctx.lineTo(x0 - o0.x, y0 - o0.y);
+  ctx.moveTo(x0 + o0x, y0 + o0y);
+  ctx.lineTo(x1 + o1x, y1 + o1y);
+  ctx.lineTo(x1 - o1x, y1 - o1y);
+  ctx.lineTo(x0 - o0x, y0 - o0y);
   ctx.closePath();
   ctx.fill();
 
   ctx.beginPath();
-  ctx.ellipse(x0, y0, a0, b0, angle, 0, Math.PI * 2);
+  ctx.ellipse(x0, y0, a0, b0, angle, 0, TWO_PI);
   ctx.fill();
 
   ctx.beginPath();
-  ctx.ellipse(x1, y1, a1, b1, angle, 0, Math.PI * 2);
+  ctx.ellipse(x1, y1, a1, b1, angle, 0, TWO_PI);
   ctx.fill();
 }
 
@@ -850,6 +1008,7 @@ function drawSmoothSegment(
   y1: number,
   r1: number,
   color: string,
+  skipStyleSetup = false,
 ) {
   if (
     !Number.isFinite(x0) ||
@@ -863,19 +1022,23 @@ function drawSmoothSegment(
   }
   const dx = x1 - x0;
   const dy = y1 - y0;
-  const dist = Math.hypot(dx, dy);
+  const dist = Math.sqrt(dx * dx + dy * dy);
 
   if (dist < 0.5) {
-    ctx.fillStyle = color;
+    if (!skipStyleSetup) {
+      ctx.fillStyle = color;
+    }
     ctx.beginPath();
-    ctx.arc(x0, y0, Math.max(r0, r1), 0, Math.PI * 2);
+    ctx.arc(x0, y0, r0 > r1 ? r0 : r1, 0, TWO_PI);
     ctx.fill();
     return;
   }
 
-  ctx.strokeStyle = color;
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
+  if (!skipStyleSetup) {
+    ctx.strokeStyle = color;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+  }
 
   const dr = Math.abs(r1 - r0);
   if (dr <= 1.2 || dist <= 4) {
@@ -924,6 +1087,7 @@ function drawCrayonSegment(
   t1: number,
   styles: CrayonBrushStyles,
   rng: () => number,
+  skipCapSetup = false,
 ) {
   if (
     !Number.isFinite(x0) ||
@@ -937,13 +1101,13 @@ function drawCrayonSegment(
   }
   const dx = x1 - x0;
   const dy = y1 - y0;
-  const dist = Math.hypot(dx, dy);
+  const dist = Math.sqrt(dx * dx + dy * dy);
   const avgR = (r0 + r1) * 0.5;
   const avgP = Number.isFinite(p0 + p1) ? Math.max(0.08, Math.min(1, (p0 + p1) * 0.5)) : 0.65;
   const avgT = Number.isFinite(t0 + t1) ? Math.max(0, Math.min(1, (t0 + t1) * 0.5)) : 0;
 
   if (dist < 0.4) {
-    drawCrayonDab(ctx, x0, y0, Math.max(r0, r1), avgP, avgT, styles, rng);
+    drawCrayonDab(ctx, x0, y0, r0 > r1 ? r0 : r1, avgP, avgT, styles, rng);
     return;
   }
 
@@ -951,11 +1115,14 @@ function drawCrayonSegment(
   const nx = -dy / dist;
   const ny = dx / dist;
 
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
+  if (!skipCapSetup) {
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+  }
 
   // 1. Soft velvety inner wax wash so the interior feels creamy without hard tube borders
   const baseTier: CrayonTier = avgP > 0.78 && avgT < 0.35 ? 2 : avgP > 0.38 && avgT < 0.55 ? 1 : 0;
+  let lastTier: CrayonTier = baseTier;
   ctx.strokeStyle = styles.patterns[baseTier];
   ctx.lineWidth = Math.max(2, avgR * (1.16 - avgT * 0.16));
   ctx.beginPath();
@@ -966,16 +1133,22 @@ function drawCrayonSegment(
   // 2. Continuous directional wax-tip ribs creating parallel waxy grain streaks and feathered edges
   const tiltDrop = avgT > 0.45 ? 1 : 0;
   const pressureBoost = avgP > 0.78 && avgT < 0.3 ? 1 : avgP < 0.35 ? -1 : 0;
+  const skipScale = 1 - avgP * 0.7;
+  const jitterScale = avgR * 0.06;
   for (let i = 0; i < CRAYON_WAX_RIBS.length; i++) {
     const rib = CRAYON_WAX_RIBS[i];
-    if (rib.skipBias > 0 && avgP < 0.8 && rng() < rib.skipBias * (1 - avgP * 0.7)) {
+    if (rib.skipBias > 0 && avgP < 0.8 && rng() < rib.skipBias * skipScale) {
       continue;
     }
-    const jitter = (rng() - 0.5) * avgR * 0.06;
+    const jitter = (rng() - 0.5) * jitterScale;
     const off0 = rib.offset * r0 + jitter;
     const off1 = rib.offset * r1 + jitter;
-    const tier = Math.max(0, Math.min(3, rib.tier + pressureBoost - tiltDrop)) as CrayonTier;
-    ctx.strokeStyle = styles.patterns[tier];
+    const rawTier = rib.tier + pressureBoost - tiltDrop;
+    const tier = (rawTier < 0 ? 0 : rawTier > 3 ? 3 : rawTier) as CrayonTier;
+    if (tier !== lastTier) {
+      ctx.strokeStyle = styles.patterns[tier];
+      lastTier = tier;
+    }
     ctx.lineWidth = Math.max(1.2, avgR * rib.width);
     ctx.beginPath();
     ctx.moveTo(x0 + nx * off0, y0 + ny * off0);
@@ -985,6 +1158,8 @@ function drawCrayonSegment(
 
   // 3. Subtle tooth-gated waxy edge texture hugging the stroke rim (<= 1.0r, zero stray splatter)
   const crumbSteps = Math.max(1, Math.min(6, Math.ceil(dist / Math.max(7, avgR * 0.85))));
+  const heightField = getCrayonPaperHeightfield();
+  let lastSolidIdx = -1;
   for (let i = 0; i < crumbSteps; i++) {
     const f = (i + rng()) / crumbSteps;
     const side = rng() < 0.5 ? -1 : 1;
@@ -992,18 +1167,41 @@ function drawCrayonSegment(
     const reach = (0.76 + rng() * 0.24) * r * side;
     const gx = x0 + dx * f + nx * reach;
     const gy = y0 + dy * f + ny * reach;
-    const tooth = sampleCrayonPaperTooth(gx, gy);
+    const tooth = heightField[((Math.floor(gy) & 255) << 8) | (Math.floor(gx) & 255)];
     if (tooth < 0.54) continue;
     const s = Math.max(1.1, Math.min(2.6, r * (0.075 + rng() * 0.06)));
-    ctx.fillStyle = tooth > 0.76 ? styles.solids[3] : styles.solids[2];
+    const solidIdx = tooth > 0.76 ? 3 : 2;
+    if (solidIdx !== lastSolidIdx) {
+      ctx.fillStyle = styles.solids[solidIdx];
+      lastSolidIdx = solidIdx;
+    }
     ctx.fillRect(gx - s * 0.5, gy - s * 0.5, s, s);
   }
 }
 
+function finalizeStrokeDirtyRect(
+  minX: number,
+  minY: number,
+  maxX: number,
+  maxY: number,
+  maxRadius: number,
+  width: number,
+  height: number,
+): DirtyRect | null {
+  const pad = Math.ceil(maxRadius * 1.35) + 6;
+  const x0 = Math.max(0, Math.floor(minX - pad));
+  const y0 = Math.max(0, Math.floor(minY - pad));
+  const x1 = Math.min(width, Math.ceil(maxX + pad));
+  const y1 = Math.min(height, Math.ceil(maxY + pad));
+  const w = x1 - x0;
+  const h = y1 - y0;
+  return w > 0 && h > 0 ? { x: x0, y: y0, w, h } : null;
+}
+
 /**
  * Renders a complete StrokeOperation onto an isolated transparent scratch canvas at full internal alpha.
- * The caller then composites that scratch canvas onto the paint canvas ONCE at `op.opacity`
- * (or with `destination-out` for Eraser) so translucent strokes never self-compound.
+ * Returns the tight integer-aligned bounding box written on `scratchCtx` (or `null` if off-canvas/empty)
+ * so callers can composite and clear only the dirty region instead of the full canvas.
  */
 export function renderStrokeToScratch(
   scratchCtx: Render2DContext,
@@ -1012,9 +1210,9 @@ export function renderStrokeToScratch(
   },
   width: number,
   height: number,
-): void {
+): DirtyRect | null {
   const rawPoints = op.points;
-  if (rawPoints.length === 0) return;
+  if (rawPoints.length === 0) return null;
 
   // Fast scan so normal strokes incur zero allocation, while NaN/Infinity points are stripped safely
   let hasNonFinite = false;
@@ -1027,7 +1225,8 @@ export function renderStrokeToScratch(
   const points = hasNonFinite
     ? rawPoints.filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y))
     : rawPoints;
-  if (points.length === 0) return;
+  const len = points.length;
+  if (len === 0) return null;
 
   const baseDiameterPx = Math.max(2, sanitizeStrokeSize(op.size) * width);
   const tool = op.tool;
@@ -1039,22 +1238,36 @@ export function renderStrokeToScratch(
   const rng =
     tool === StrokeTool.CRAYON || tool === StrokeTool.PENCIL ? createSeededRng(op.seed || 1) : null;
 
-  const ptX = (p: StrokePointLike) => clampNormalizedCoord(p.x) * width;
-  const ptY = (p: StrokePointLike) => clampNormalizedCoord(p.y) * height;
-
-  // Precompute per-point radii sequentially so velocity-sensitive Ink Pen matches live drawing exactly
-  const radii = new Float32Array(points.length);
+  // Precompute per-point radii sequentially and gather stroke bounds in one pass
+  const radii = acquireRadiiBuffer(len);
   let inkSpeed = INK_DEFAULT_SPEED;
-  for (let i = 0; i < points.length; i++) {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  let maxR = 0;
+  for (let i = 0; i < len; i++) {
+    const pt = points[i];
     if (tool === StrokeTool.PEN && i > 0) {
-      inkSpeed = advanceInkSpeed(inkSpeed, points[i - 1], points[i]);
+      inkSpeed = advanceInkSpeed(inkSpeed, points[i - 1], pt);
     }
-    radii[i] = getEffectiveRadius(baseDiameterPx, points[i].pressure, points[i].tilt, tool, inkSpeed);
+    const r = getEffectiveRadius(baseDiameterPx, pt.pressure, pt.tilt, tool, inkSpeed);
+    radii[i] = r;
+    if (r > maxR) maxR = r;
+    const px = clampNormalizedCoord(pt.x) * width;
+    const py = clampNormalizedCoord(pt.y) * height;
+    if (px < minX) minX = px;
+    if (px > maxX) maxX = px;
+    if (py < minY) minY = py;
+    if (py > maxY) maxY = py;
   }
 
-  if (points.length === 1) {
-    const x = ptX(points[0]);
-    const y = ptY(points[0]);
+  const dirtyRect = finalizeStrokeDirtyRect(minX, minY, maxX, maxY, maxR, width, height);
+  if (!dirtyRect) return null;
+
+  if (len === 1) {
+    const x = clampNormalizedCoord(points[0].x) * width;
+    const y = clampNormalizedCoord(points[0].y) * height;
     const r = radii[0];
     if (tool === StrokeTool.CRAYON && crayonStyles && rng) {
       drawCrayonDab(scratchCtx, x, y, r, points[0].pressure, points[0].tilt, crayonStyles, rng);
@@ -1065,34 +1278,55 @@ export function renderStrokeToScratch(
     } else {
       scratchCtx.fillStyle = drawColor;
       scratchCtx.beginPath();
-      scratchCtx.arc(x, y, r, 0, Math.PI * 2);
+      scratchCtx.arc(x, y, r, 0, TWO_PI);
       scratchCtx.fill();
     }
-    return;
+    return dirtyRect;
   }
 
-  let prevX = ptX(points[0]);
-  let prevY = ptY(points[0]);
+  // Hoist invariant canvas styles once per stroke instead of repeating per segment
+  if (tool === StrokeTool.PEN) {
+    scratchCtx.fillStyle = drawColor;
+  } else if (tool === StrokeTool.CRAYON) {
+    scratchCtx.lineCap = 'round';
+    scratchCtx.lineJoin = 'round';
+  } else if (tool !== StrokeTool.PENCIL) {
+    scratchCtx.fillStyle = drawColor;
+    scratchCtx.strokeStyle = drawColor;
+    scratchCtx.lineCap = 'round';
+    scratchCtx.lineJoin = 'round';
+  }
+
+  let prevX = clampNormalizedCoord(points[0].x) * width;
+  let prevY = clampNormalizedCoord(points[0].y) * height;
   let prevR = radii[0];
   let prevP = points[0].pressure;
   let prevT = points[0].tilt;
 
-  for (let i = 1; i < points.length; i++) {
-    const currX = ptX(points[i]);
-    const currY = ptY(points[i]);
+  let currX = clampNormalizedCoord(points[1].x) * width;
+  let currY = clampNormalizedCoord(points[1].y) * height;
+
+  for (let i = 1; i < len; i++) {
+    const currPt = points[i];
     const currR = radii[i];
-    const currP = points[i].pressure;
-    const currT = points[i].tilt;
+    const currP = currPt.pressure;
+    const currT = currPt.tilt;
+    const nibAngle =
+      tool === StrokeTool.PEN ? resolveNibAngle(INK_NIB_ANGLE, currPt.twist) : INK_NIB_ANGLE;
 
     const next = points[i + 1];
     if (next) {
-      const midX = (currX + ptX(next)) * 0.5;
-      const midY = (currY + ptY(next)) * 0.5;
+      const nextX = clampNormalizedCoord(next.x) * width;
+      const nextY = clampNormalizedCoord(next.y) * height;
+      const midX = (currX + nextX) * 0.5;
+      const midY = (currY + nextY) * 0.5;
       const midR = (currR + radii[i + 1]) * 0.5;
       const midP = (currP + next.pressure) * 0.5;
       const midT = (currT + next.tilt) * 0.5;
 
-      const chord = Math.hypot(midX - prevX, midY - prevY);
+      const cdx = midX - prevX;
+      const cdy = midY - prevY;
+      const chord = Math.sqrt(cdx * cdx + cdy * cdy);
       const maxSubSteps = tool === StrokeTool.PEN ? 8 : 5;
       const stepDivisor =
         tool === StrokeTool.PEN ? Math.max(5, currR * 0.6) : Math.max(8, currR * 0.85);
@@ -1114,23 +1348,13 @@ export function renderStrokeToScratch(
         const nt = inv * prevT + t * midT;
 
         if (tool === StrokeTool.CRAYON && crayonStyles && rng) {
-          drawCrayonSegment(scratchCtx, sx, sy, sr, sp, st, nx, ny, nr, np, nt, crayonStyles, rng);
+          drawCrayonSegment(scratchCtx, sx, sy, sr, sp, st, nx, ny, nr, np, nt, crayonStyles, rng, true);
         } else if (tool === StrokeTool.PENCIL && pencilStyles && rng) {
           drawPencilSegment(scratchCtx, sx, sy, sr, sp, st, nx, ny, nr, np, nt, pencilStyles, rng);
         } else if (tool === StrokeTool.PEN) {
-          drawInkSegment(
-            scratchCtx,
-            sx,
-            sy,
-            sr,
-            nx,
-            ny,
-            nr,
-            drawColor,
-            resolveNibAngle(INK_NIB_ANGLE, points[i].twist),
-          );
+          drawInkSegment(scratchCtx, sx, sy, sr, nx, ny, nr, drawColor, nibAngle, true);
         } else {
-          drawSmoothSegment(scratchCtx, sx, sy, sr, nx, ny, nr, drawColor);
+          drawSmoothSegment(scratchCtx, sx, sy, sr, nx, ny, nr, drawColor, true);
         }
 
         sx = nx;
@@ -1145,6 +1369,8 @@ export function renderStrokeToScratch(
       prevR = midR;
       prevP = midP;
       prevT = midT;
+      currX = nextX;
+      currY = nextY;
     } else {
       if (tool === StrokeTool.CRAYON && crayonStyles && rng) {
         drawCrayonSegment(
@@ -1161,6 +1387,7 @@ export function renderStrokeToScratch(
           currT,
           crayonStyles,
           rng,
+          true,
         );
       } else if (tool === StrokeTool.PENCIL && pencilStyles && rng) {
         drawPencilSegment(
@@ -1179,19 +1406,9 @@ export function renderStrokeToScratch(
           rng,
         );
       } else if (tool === StrokeTool.PEN) {
-        drawInkSegment(
-          scratchCtx,
-          prevX,
-          prevY,
-          prevR,
-          currX,
-          currY,
-          currR,
-          drawColor,
-          resolveNibAngle(INK_NIB_ANGLE, points[i].twist),
-        );
+        drawInkSegment(scratchCtx, prevX, prevY, prevR, currX, currY, currR, drawColor, nibAngle, true);
       } else {
-        drawSmoothSegment(scratchCtx, prevX, prevY, prevR, currX, currY, currR, drawColor);
+        drawSmoothSegment(scratchCtx, prevX, prevY, prevR, currX, currY, currR, drawColor, true);
       }
       prevX = currX;
       prevY = currY;
@@ -1200,6 +1417,252 @@ export function renderStrokeToScratch(
       prevT = currT;
     }
   }
+
+  return dirtyRect;
+}
+
+/**
+ * Zero-allocation variant of `renderStrokeToScratch` for the render worker's packed `Float32Array`
+ * stroke point buffer (stride 6: `[x, y, pressure, tilt, dtMs, twist]`). Produces bit-identical
+ * output to `unpackWorkerStrokePoints` + `renderStrokeToScratch` without allocating per-point objects.
+ */
+export function renderPackedStrokeToScratch(
+  scratchCtx: Render2DContext,
+  op: { tool: StrokeTool; color: string; size: number; seed: number },
+  pointsBuffer: Float32Array,
+  pointOffset: number,
+  pointCount: number,
+  width: number,
+  height: number,
+): DirtyRect | null {
+  if (pointCount <= 0) return null;
+
+  // Fast scan for NaN/Infinity; fall back to filtered object array only on corrupt inputs
+  for (let i = 0; i < pointCount; i++) {
+    const base = (pointOffset + i) * WORKER_POINT_STRIDE;
+    if (!Number.isFinite(pointsBuffer[base]) || !Number.isFinite(pointsBuffer[base + 1])) {
+      const filtered: StrokePointLike[] = [];
+      for (let j = 0; j < pointCount; j++) {
+        const b = (pointOffset + j) * WORKER_POINT_STRIDE;
+        const x = pointsBuffer[b];
+        const y = pointsBuffer[b + 1];
+        if (Number.isFinite(x) && Number.isFinite(y)) {
+          filtered.push({
+            x,
+            y,
+            pressure: pointsBuffer[b + 2],
+            tilt: pointsBuffer[b + 3],
+            dtMs: pointsBuffer[b + 4],
+            twist: pointsBuffer[b + 5],
+          });
+        }
+      }
+      return renderStrokeToScratch(scratchCtx, { ...op, points: filtered }, width, height);
+    }
+  }
+
+  const baseDiameterPx = Math.max(2, sanitizeStrokeSize(op.size) * width);
+  const tool = op.tool;
+  const drawColor = tool === StrokeTool.ERASER ? '#000000' : normalizeHex(op.color);
+  const rgb = tool === StrokeTool.CRAYON || tool === StrokeTool.PENCIL ? hexToRgb(drawColor) : null;
+  const crayonStyles =
+    tool === StrokeTool.CRAYON && rgb ? makeCrayonStyles(scratchCtx, rgb.r, rgb.g, rgb.b) : null;
+  const pencilStyles = tool === StrokeTool.PENCIL && rgb ? makePencilStyles(rgb.r, rgb.g, rgb.b) : null;
+  const rng =
+    tool === StrokeTool.CRAYON || tool === StrokeTool.PENCIL ? createSeededRng(op.seed || 1) : null;
+
+  const radii = acquireRadiiBuffer(pointCount);
+  let inkSpeed = INK_DEFAULT_SPEED;
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  let maxR = 0;
+
+  let prevRawX = 0;
+  let prevRawY = 0;
+  for (let i = 0; i < pointCount; i++) {
+    const base = (pointOffset + i) * WORKER_POINT_STRIDE;
+    const rawX = pointsBuffer[base];
+    const rawY = pointsBuffer[base + 1];
+    const pressure = pointsBuffer[base + 2];
+    const tilt = pointsBuffer[base + 3];
+    if (tool === StrokeTool.PEN && i > 0) {
+      inkSpeed = advanceInkSpeedCoords(inkSpeed, prevRawX, prevRawY, rawX, rawY, pointsBuffer[base + 4]);
+    }
+    prevRawX = rawX;
+    prevRawY = rawY;
+    const r = getEffectiveRadius(baseDiameterPx, pressure, tilt, tool, inkSpeed);
+    radii[i] = r;
+    if (r > maxR) maxR = r;
+    const px = clampNormalizedCoord(rawX) * width;
+    const py = clampNormalizedCoord(rawY) * height;
+    if (px < minX) minX = px;
+    if (px > maxX) maxX = px;
+    if (py < minY) minY = py;
+    if (py > maxY) maxY = py;
+  }
+
+  const dirtyRect = finalizeStrokeDirtyRect(minX, minY, maxX, maxY, maxR, width, height);
+  if (!dirtyRect) return null;
+  const base0 = pointOffset * WORKER_POINT_STRIDE;
+
+  if (pointCount === 1) {
+    const x = clampNormalizedCoord(pointsBuffer[base0]) * width;
+    const y = clampNormalizedCoord(pointsBuffer[base0 + 1]) * height;
+    const r = radii[0];
+    if (tool === StrokeTool.CRAYON && crayonStyles && rng) {
+      drawCrayonDab(scratchCtx, x, y, r, pointsBuffer[base0 + 2], pointsBuffer[base0 + 3], crayonStyles, rng);
+    } else if (tool === StrokeTool.PENCIL && pencilStyles && rng) {
+      drawPencilDab(scratchCtx, x, y, r, pointsBuffer[base0 + 2], pointsBuffer[base0 + 3], pencilStyles, rng);
+    } else if (tool === StrokeTool.PEN) {
+      drawInkDab(scratchCtx, x, y, r, drawColor, resolveNibAngle(INK_NIB_ANGLE, pointsBuffer[base0 + 5]));
+    } else {
+      scratchCtx.fillStyle = drawColor;
+      scratchCtx.beginPath();
+      scratchCtx.arc(x, y, r, 0, TWO_PI);
+      scratchCtx.fill();
+    }
+    return dirtyRect;
+  }
+
+  if (tool === StrokeTool.PEN) {
+    scratchCtx.fillStyle = drawColor;
+  } else if (tool === StrokeTool.CRAYON) {
+    scratchCtx.lineCap = 'round';
+    scratchCtx.lineJoin = 'round';
+  } else if (tool !== StrokeTool.PENCIL) {
+    scratchCtx.fillStyle = drawColor;
+    scratchCtx.strokeStyle = drawColor;
+    scratchCtx.lineCap = 'round';
+    scratchCtx.lineJoin = 'round';
+  }
+
+  let prevX = clampNormalizedCoord(pointsBuffer[base0]) * width;
+  let prevY = clampNormalizedCoord(pointsBuffer[base0 + 1]) * height;
+  let prevR = radii[0];
+  let prevP = pointsBuffer[base0 + 2];
+  let prevT = pointsBuffer[base0 + 3];
+
+  const base1 = (pointOffset + 1) * WORKER_POINT_STRIDE;
+  let currX = clampNormalizedCoord(pointsBuffer[base1]) * width;
+  let currY = clampNormalizedCoord(pointsBuffer[base1 + 1]) * height;
+
+  for (let i = 1; i < pointCount; i++) {
+    const currBase = (pointOffset + i) * WORKER_POINT_STRIDE;
+    const currR = radii[i];
+    const currP = pointsBuffer[currBase + 2];
+    const currT = pointsBuffer[currBase + 3];
+    const nibAngle =
+      tool === StrokeTool.PEN
+        ? resolveNibAngle(INK_NIB_ANGLE, pointsBuffer[currBase + 5])
+        : INK_NIB_ANGLE;
+
+    if (i + 1 < pointCount) {
+      const nextBase = currBase + WORKER_POINT_STRIDE;
+      const nextX = clampNormalizedCoord(pointsBuffer[nextBase]) * width;
+      const nextY = clampNormalizedCoord(pointsBuffer[nextBase + 1]) * height;
+      const midX = (currX + nextX) * 0.5;
+      const midY = (currY + nextY) * 0.5;
+      const midR = (currR + radii[i + 1]) * 0.5;
+      const midP = (currP + pointsBuffer[nextBase + 2]) * 0.5;
+      const midT = (currT + pointsBuffer[nextBase + 3]) * 0.5;
+
+      const cdx = midX - prevX;
+      const cdy = midY - prevY;
+      const chord = Math.sqrt(cdx * cdx + cdy * cdy);
+      const maxSubSteps = tool === StrokeTool.PEN ? 8 : 5;
+      const stepDivisor =
+        tool === StrokeTool.PEN ? Math.max(5, currR * 0.6) : Math.max(8, currR * 0.85);
+      const subSteps = Math.max(1, Math.min(maxSubSteps, Math.ceil(chord / stepDivisor)));
+
+      let sx = prevX;
+      let sy = prevY;
+      let sr = prevR;
+      let sp = prevP;
+      let st = prevT;
+
+      for (let s = 1; s <= subSteps; s++) {
+        const t = s / subSteps;
+        const inv = 1 - t;
+        const nx = inv * inv * prevX + 2 * inv * t * currX + t * t * midX;
+        const ny = inv * inv * prevY + 2 * inv * t * currY + t * t * midY;
+        const nr = inv * prevR + t * midR;
+        const np = inv * prevP + t * midP;
+        const nt = inv * prevT + t * midT;
+
+        if (tool === StrokeTool.CRAYON && crayonStyles && rng) {
+          drawCrayonSegment(scratchCtx, sx, sy, sr, sp, st, nx, ny, nr, np, nt, crayonStyles, rng, true);
+        } else if (tool === StrokeTool.PENCIL && pencilStyles && rng) {
+          drawPencilSegment(scratchCtx, sx, sy, sr, sp, st, nx, ny, nr, np, nt, pencilStyles, rng);
+        } else if (tool === StrokeTool.PEN) {
+          drawInkSegment(scratchCtx, sx, sy, sr, nx, ny, nr, drawColor, nibAngle, true);
+        } else {
+          drawSmoothSegment(scratchCtx, sx, sy, sr, nx, ny, nr, drawColor, true);
+        }
+
+        sx = nx;
+        sy = ny;
+        sr = nr;
+        sp = np;
+        st = nt;
+      }
+
+      prevX = midX;
+      prevY = midY;
+      prevR = midR;
+      prevP = midP;
+      prevT = midT;
+      currX = nextX;
+      currY = nextY;
+    } else {
+      if (tool === StrokeTool.CRAYON && crayonStyles && rng) {
+        drawCrayonSegment(
+          scratchCtx,
+          prevX,
+          prevY,
+          prevR,
+          prevP,
+          prevT,
+          currX,
+          currY,
+          currR,
+          currP,
+          currT,
+          crayonStyles,
+          rng,
+          true,
+        );
+      } else if (tool === StrokeTool.PENCIL && pencilStyles && rng) {
+        drawPencilSegment(
+          scratchCtx,
+          prevX,
+          prevY,
+          prevR,
+          prevP,
+          prevT,
+          currX,
+          currY,
+          currR,
+          currP,
+          currT,
+          pencilStyles,
+          rng,
+        );
+      } else if (tool === StrokeTool.PEN) {
+        drawInkSegment(scratchCtx, prevX, prevY, prevR, currX, currY, currR, drawColor, nibAngle, true);
+      } else {
+        drawSmoothSegment(scratchCtx, prevX, prevY, prevR, currX, currY, currR, drawColor, true);
+      }
+      prevX = currX;
+      prevY = currY;
+      prevR = currR;
+      prevP = currP;
+      prevT = currT;
+    }
+  }
+
+  return dirtyRect;
 }
 
 /**

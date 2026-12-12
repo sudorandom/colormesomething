@@ -13,6 +13,13 @@ export { clampOpOpacity, isWithinCanvasBounds };
 export type RenderCanvas2D = HTMLCanvasElement | OffscreenCanvas;
 export type RenderContext2D = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
+export interface DirtyRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
 /** Translucent Marker strokes below this opacity composite with `multiply` so overlapping layers blend optically and preserve ink lines. */
 export const MARKER_MULTIPLY_MAX_OPACITY = 0.95;
 
@@ -121,11 +128,7 @@ export function createRegionMaskCanvas(region: FloodFillResult): RenderCanvas2D 
     return null;
   }
 
-  const imgData = new ImageData(
-    new Uint8ClampedArray(region.data),
-    region.boxWidth,
-    region.boxHeight,
-  );
+  const imgData = new ImageData(region.data, region.boxWidth, region.boxHeight);
   ctx.putImageData(imgData, 0, 0);
   return canvas;
 }
@@ -200,6 +203,13 @@ export function computeArtworkFillRegion(
   if (!dynamicBoundary && !hasNonPureMaskPaint && maskForColorMode) {
     return computeFloodFillRegion(maskForColorMode, width, height, px, py, color);
   }
+  if (maskForColorMode) {
+    const sx = Math.floor(px);
+    const sy = Math.floor(py);
+    if (sx < 0 || sx >= width || sy < 0 || sy >= height || maskForColorMode[sy * width + sx] !== 0) {
+      return null;
+    }
+  }
   return computeDynamicFloodFill(
     paintCtx.getImageData(0, 0, width, height).data,
     width,
@@ -219,15 +229,10 @@ export function compositeFloodFillRegion(
   scratchCtx: RenderContext2D,
   region: FloodFillResult,
   opacity: number,
-  width: number,
-  height: number,
+  _width: number,
+  _height: number,
 ): void {
-  scratchCtx.clearRect(0, 0, width, height);
-  const imgData = new ImageData(
-    new Uint8ClampedArray(region.data),
-    region.boxWidth,
-    region.boxHeight,
-  );
+  const imgData = new ImageData(region.data, region.boxWidth, region.boxHeight);
   scratchCtx.putImageData(imgData, region.minX, region.minY);
 
   paintCtx.save();
@@ -245,7 +250,7 @@ export function compositeFloodFillRegion(
     region.boxHeight,
   );
   paintCtx.restore();
-  scratchCtx.clearRect(0, 0, width, height);
+  scratchCtx.clearRect(region.minX, region.minY, region.boxWidth, region.boxHeight);
 }
 
 /** Composites an already-rendered stroke on `scratchCanvas` onto `paintCtx` and clears `scratchCtx`. */
@@ -258,7 +263,31 @@ export function compositeScratchStroke(
   width: number,
   height: number,
   color?: string,
+  bounds?: DirtyRect | null,
 ): void {
+  if (bounds) {
+    if (bounds.w <= 0 || bounds.h <= 0) {
+      return;
+    }
+    paintCtx.save();
+    paintCtx.globalCompositeOperation = getStrokeCompositeOperation(tool, opacity, color);
+    paintCtx.globalAlpha = clampOpOpacity(opacity);
+    paintCtx.drawImage(
+      scratchCanvas,
+      bounds.x,
+      bounds.y,
+      bounds.w,
+      bounds.h,
+      bounds.x,
+      bounds.y,
+      bounds.w,
+      bounds.h,
+    );
+    paintCtx.restore();
+    scratchCtx.clearRect(bounds.x, bounds.y, bounds.w, bounds.h);
+    return;
+  }
+
   paintCtx.save();
   paintCtx.globalCompositeOperation = getStrokeCompositeOperation(tool, opacity, color);
   paintCtx.globalAlpha = clampOpOpacity(opacity);
