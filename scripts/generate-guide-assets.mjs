@@ -932,7 +932,7 @@ try {
   // --- 3. Static Screenshots: My Book (/saved) and Pages (/pages) ---
   console.log('8) Capturing pages-book.webp & pages-browse.webp...');
   await sleep(1200);
-  await clickSelector('button[aria-label="Open My Book"]');
+  await clickSelector('[aria-label="Open My Book"]');
   await sleep(1400);
   const bookPng = path.join(TMP_DIR, 'pages-book.png');
   await cdp.screenshotPng(bookPng);

@@ -319,13 +319,9 @@ export const SheetCardItem: React.FC<SheetCardItemProps> = React.memo(
     onInfoToggle,
   }) => {
     const { t } = useI18n();
-    return (
-    <div className="sheet-card-wrap">
-      <button
-        type="button"
-        className="sheet-card"
-        onClick={() => onSelectSheet(sheet)}
-      >
+    const isPublicCatalogSheet = !canEditSheet && !sheet.inlineSvg;
+    const cardBody = (
+      <>
         <div className="sheet-card-thumb">
           <SheetThumbImg
             src={sheet.svgUrl}
@@ -337,7 +333,31 @@ export const SheetCardItem: React.FC<SheetCardItemProps> = React.memo(
         <div className="sheet-card-info">
           <span className="sheet-card-name">{sheet.title}</span>
         </div>
-      </button>
+      </>
+    );
+    return (
+    <div className="sheet-card-wrap">
+      {isPublicCatalogSheet ? (
+        <a
+          href={`/sheet/${encodeURIComponent(sheet.id)}`}
+          className="sheet-card"
+          onClick={(e) => {
+            if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+            e.preventDefault();
+            onSelectSheet(sheet);
+          }}
+        >
+          {cardBody}
+        </a>
+      ) : (
+        <button
+          type="button"
+          className="sheet-card"
+          onClick={() => onSelectSheet(sheet)}
+        >
+          {cardBody}
+        </button>
+      )}
       <div className="sheet-card-corner-actions">
         {canEditSheet && (
           <button

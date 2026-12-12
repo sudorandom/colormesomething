@@ -15,8 +15,8 @@ const STATIC_ROUTES = [
   { path: '/beta', changefreq: 'weekly', priority: '0.8' },
   { path: '/sheet/blank-page', changefreq: 'monthly', priority: '0.7' },
   { path: '/about', changefreq: 'monthly', priority: '0.7' },
-  { path: '/support', changefreq: 'monthly', priority: '0.6' },
-  { path: '/privacy', changefreq: 'monthly', priority: '0.5' },
+  { path: '/support/', changefreq: 'monthly', priority: '0.6' },
+  { path: '/privacy/', changefreq: 'monthly', priority: '0.5' },
   { path: '/credits', changefreq: 'monthly', priority: '0.4' },
 ];
 

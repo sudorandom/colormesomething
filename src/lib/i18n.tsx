@@ -236,7 +236,10 @@ export function setActiveLocaleSync(locale: ActiveLocale): void {
   if (typeof document !== 'undefined') {
     document.documentElement.lang = getIntlLocale(locale);
     document.documentElement.dir = 'ltr';
-    document.title = translate('common.pageTitle', undefined, locale);
+    const pathname = typeof window !== 'undefined' ? window.location.pathname : '/';
+    if (!pathname || pathname === '/') {
+      document.title = translate('common.pageTitle', undefined, locale);
+    }
   }
   notifyLocaleListeners();
 }

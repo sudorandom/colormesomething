@@ -126,7 +126,56 @@ export function parseAppRoute(pathname: string, search = ''): AppRoute {
   return { view: 'home' };
 }
 
+const CANONICAL_ORIGIN = 'https://colormesomething.com';
+const UK_ALTERNATE_ORIGIN = 'https://colourmesomething.com';
+
+export function resolveCanonicalPath(route: AppRoute): string {
+  if (route.view === 'sheet') {
+    // Strip ?mode=trace query variants so they canonicalize to the sheet URL.
+    return `/sheet/${encodeURIComponent(route.sheetId)}`;
+  }
+  return formatAppRouteUrl(route);
+}
+
+export function isNoIndexRoute(route: AppRoute): boolean {
+  if (route.view === 'drawing' || route.view === 'settings' || route.view === 'dev') {
+    return true;
+  }
+  if (route.view === 'pages' && route.tab === 'saved') {
+    return true;
+  }
+  return false;
+}
+
+export function syncDocumentCanonical(route: AppRoute): void {
+  if (typeof document === 'undefined' || !document.head) return;
+  const canonicalPath = resolveCanonicalPath(route);
+  const canonicalUrl = `${CANONICAL_ORIGIN}${canonicalPath}`;
+  const ukAlternateUrl = `${UK_ALTERNATE_ORIGIN}${canonicalPath}`;
+  const robotsValue = isNoIndexRoute(route)
+    ? 'noindex, nofollow'
+    : 'index, follow, max-image-preview:large, max-snippet:-1';
+
+  const setLinkHref = (selector: string, href: string) => {
+    const el = document.head.querySelector<HTMLLinkElement>(selector);
+    if (el) el.setAttribute('href', href);
+  };
+  const setMetaContent = (selector: string, content: string) => {
+    const el = document.head.querySelector<HTMLMetaElement>(selector);
+    if (el) el.setAttribute('content', content);
+  };
+
+  setLinkHref('link[rel="canonical"]', canonicalUrl);
+  setLinkHref('link[rel="alternate"][hreflang="en"]', canonicalUrl);
+  setLinkHref('link[rel="alternate"][hreflang="en-GB"]', ukAlternateUrl);
+  setLinkHref('link[rel="alternate"][hreflang="x-default"]', canonicalUrl);
+  setMetaContent('meta[property="og:url"]', canonicalUrl);
+  setMetaContent('meta[name="twitter:url"]', canonicalUrl);
+  setMetaContent('meta[name="robots"]', robotsValue);
+}
+
 export function pushAppRoute(route: AppRoute, mode: 'push' | 'replace' = 'push'): void {
+  syncDocumentCanonical(route);
   if (typeof window === 'undefined' || !window.history) return;
   try {
     const url = formatAppRouteUrl(route);

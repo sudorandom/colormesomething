@@ -18,9 +18,8 @@ import {
   type DrawingOperation,
   type SavedArtwork,
 } from './gen/coloring/v1/artwork_pb';
-import { AboutView } from './components/AboutView';
-import { BetaInstallView } from './components/BetaInstallView';
-import { SettingsView } from './components/SettingsView';
+import type { GalleryTab, GalleryViewState } from './components/GalleryModal';
+import type { ImportStudioResult } from './components/ImportStudioModal';
 import { clearAllWebAppData, isWebBrowserRuntime } from './lib/webDataReset';
 import { clearRenderCache } from './lib/renderCache';
 import { clearLineArtMemoryCache } from './lib/lineArt';
@@ -31,11 +30,8 @@ import { ColoringCanvas, type ColoringCanvasHandle } from './components/Coloring
 import { ColorPickerPopover } from './components/ColorPickerPopover';
 import { AppOverflowMenu } from './components/AppOverflowMenu';
 import { CanvasInfoPanel } from './components/CanvasInfoPanel';
-import { GuideView } from './components/GuideView';
 import { EyedropperFlight, type EyedropperFlightEvent } from './components/EyedropperFlight';
-import { GalleryModal, type GalleryTab, type GalleryViewState } from './components/GalleryModal';
 import { ConfirmDialog } from './components/ConfirmDialog';
-import { ImportStudioModal, type ImportStudioResult } from './components/ImportStudioModal';
 import { PencilKitDock, type DockToolId } from './components/PencilKitDock';
 import { BrushPickerPopover } from './components/BrushPickerPopover';
 import { CanvasEdgeSliders } from './components/CanvasEdgeSliders';
@@ -94,8 +90,32 @@ import {
   exportSavedArtworkDownload,
   exportSheetDownload,
 } from './lib/artworkExport';
-import { parseAppRoute, pushAppRoute, type AppRoute, type DevLabSection } from './lib/appRoutes';
+import {
+  parseAppRoute,
+  pushAppRoute,
+  syncDocumentCanonical,
+  type AppRoute,
+  type DevLabSection,
+} from './lib/appRoutes';
 
+const GalleryModal = lazy(() =>
+  import('./components/GalleryModal').then((m) => ({ default: m.GalleryModal })),
+);
+const GuideView = lazy(() =>
+  import('./components/GuideView').then((m) => ({ default: m.GuideView })),
+);
+const AboutView = lazy(() =>
+  import('./components/AboutView').then((m) => ({ default: m.AboutView })),
+);
+const SettingsView = lazy(() =>
+  import('./components/SettingsView').then((m) => ({ default: m.SettingsView })),
+);
+const BetaInstallView = lazy(() =>
+  import('./components/BetaInstallView').then((m) => ({ default: m.BetaInstallView })),
+);
+const ImportStudioModal = lazy(() =>
+  import('./components/ImportStudioModal').then((m) => ({ default: m.ImportStudioModal })),
+);
 const DevLabView = import.meta.env.DEV ? lazy(() => import('./components/DevLabView')) : null;
 import {
   penInteraction,
@@ -1228,6 +1248,7 @@ export function App() {
 
     const hydrateStartup = async () => {
       const initialRoute = parseAppRoute(window.location.pathname, window.location.search);
+      syncDocumentCanonical(initialRoute);
       const initialLastOpened = readLastOpened();
 
       const restoreRouteIfNotOverlay = (route: AppRoute) => {
@@ -2518,6 +2539,7 @@ export function App() {
       void flushPendingSave({ includePng: true });
 
       const route = parseAppRoute(window.location.pathname, window.location.search);
+      syncDocumentCanonical(route);
       if (import.meta.env.DEV && route.view === 'dev') {
         galleryPushedFromCanvasRef.current = false;
         guidePushedFromCanvasRef.current = false;
@@ -4865,28 +4887,36 @@ export function App() {
             role="navigation"
             aria-label={`${t('nav.pages')} & ${t('nav.myBook')}`}
           >
-            <button
-              type="button"
+            <a
+              href="/pages"
               className="gallery-tab notes-pages-btn"
-              onClick={() => openGallery('sheets')}
+              onClick={(e) => {
+                if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+                e.preventDefault();
+                openGallery('sheets');
+              }}
               aria-label={t('nav.openPages')}
               aria-haspopup="dialog"
               aria-expanded={galleryOpen && galleryView.tab === 'sheets'}
             >
               <BookOpen size={15} />
               <span>{t('nav.pages')}</span>
-            </button>
-            <button
-              type="button"
+            </a>
+            <a
+              href="/saved"
               className="gallery-tab"
-              onClick={() => openGallery('saved')}
+              onClick={(e) => {
+                if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+                e.preventDefault();
+                openGallery('saved');
+              }}
               aria-label={t('nav.openMyBook')}
               aria-haspopup="dialog"
               aria-expanded={galleryOpen && galleryView.tab === 'saved'}
             >
               <FolderHeart size={15} />
               <span>{t('nav.myBook')}</span>
-            </button>
+            </a>
           </div>
 
           <button
@@ -4963,18 +4993,22 @@ export function App() {
           </div>
 
           {isWeb && (
-            <button
-              type="button"
+            <a
+              href="/beta"
               className="notes-beta-pill hide-on-phone"
               onPointerDown={(e) => e.stopPropagation()}
-              onClick={openBeta}
+              onClick={(e) => {
+                if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+                e.preventDefault();
+                openBeta();
+              }}
               aria-label={t('nav.getAppBeta')}
               title={t('nav.getAppBeta')}
             >
               <Smartphone size={14} strokeWidth={2.1} aria-hidden="true" />
               <span>{t('nav.getApp')}</span>
               <span className="notes-beta-tag">{t('common.beta')}</span>
-            </button>
+            </a>
           )}
 
           <button
@@ -5272,94 +5306,104 @@ export function App() {
 
       {/* Pages / My Book / Credits Sheet */}
       {galleryOpen && (
-        <GalleryModal
-          viewState={galleryView}
-          onChangeViewState={updateGalleryView}
-          savedArtworks={savedArtworks}
-          savedArtworksLoaded={savedArtworksLoaded}
-          savedCountHint={savedCountHint}
-          customCategories={customCategories}
-          customCategoriesLoaded={customCategoriesLoaded}
-          activeArtworkId={artwork.id}
-          onSelectSheet={handleSelectSheet}
-          onDownloadSheet={handleDownloadSheet}
-          onStartBlankPage={handleNewBlankPage}
-          onSelectSaved={handleSelectSaved}
-          onDownloadSaved={handleDownloadSaved}
-          onRenameSaved={handleRenameArtwork}
-          onDeleteSaved={handleDeleteSaved}
-          onUploadCustomSheet={handleUploadCustomSheet}
-          onSaveCustomCategory={handleSaveCustomCategory}
-          onDeleteCustomCategory={handleDeleteCustomCategory}
-          onExportArchive={handleExportArchive}
-          onImportArchive={handleImportArchive}
-          onCacheThumbnail={handleCacheThumbnail}
-          storageLocation={storageLocation}
-          pendingFolderMigration={pendingFolderMigration}
-          storageBusy={storageBusy}
-          externalImportProgress={templateImportProgress}
-          onCancelExternalImport={() => templateImportAbortRef.current?.abort()}
-          externalImportError={templateImportError}
-          onDismissExternalImportError={() => setTemplateImportError(null)}
-          onPickStorageFolder={handlePickStorageFolder}
-          onResetStorageFolder={handleResetStorageFolder}
-          onCopyPreviousFolder={handleCopyPreviousFolder}
-          onDismissFolderMigration={handleDismissFolderMigration}
-          onRefreshStorage={handleRefreshStorage}
-          onOpenBeta={isWeb ? openBeta : undefined}
-          onClose={closeGallery}
-        />
+        <Suspense fallback={null}>
+          <GalleryModal
+            viewState={galleryView}
+            onChangeViewState={updateGalleryView}
+            savedArtworks={savedArtworks}
+            savedArtworksLoaded={savedArtworksLoaded}
+            savedCountHint={savedCountHint}
+            customCategories={customCategories}
+            customCategoriesLoaded={customCategoriesLoaded}
+            activeArtworkId={artwork.id}
+            onSelectSheet={handleSelectSheet}
+            onDownloadSheet={handleDownloadSheet}
+            onStartBlankPage={handleNewBlankPage}
+            onSelectSaved={handleSelectSaved}
+            onDownloadSaved={handleDownloadSaved}
+            onRenameSaved={handleRenameArtwork}
+            onDeleteSaved={handleDeleteSaved}
+            onUploadCustomSheet={handleUploadCustomSheet}
+            onSaveCustomCategory={handleSaveCustomCategory}
+            onDeleteCustomCategory={handleDeleteCustomCategory}
+            onExportArchive={handleExportArchive}
+            onImportArchive={handleImportArchive}
+            onCacheThumbnail={handleCacheThumbnail}
+            storageLocation={storageLocation}
+            pendingFolderMigration={pendingFolderMigration}
+            storageBusy={storageBusy}
+            externalImportProgress={templateImportProgress}
+            onCancelExternalImport={() => templateImportAbortRef.current?.abort()}
+            externalImportError={templateImportError}
+            onDismissExternalImportError={() => setTemplateImportError(null)}
+            onPickStorageFolder={handlePickStorageFolder}
+            onResetStorageFolder={handleResetStorageFolder}
+            onCopyPreviousFolder={handleCopyPreviousFolder}
+            onDismissFolderMigration={handleDismissFolderMigration}
+            onRefreshStorage={handleRefreshStorage}
+            onOpenBeta={isWeb ? openBeta : undefined}
+            onClose={closeGallery}
+          />
+        </Suspense>
       )}
 
       {/* Standalone Visual Guide View (/guide and /help) */}
       {guideOpen && (
-        <GuideView
-          onOpenAbout={openAbout}
-          onOpenBeta={isWeb ? openBeta : undefined}
-          onClose={closeGuide}
-        />
+        <Suspense fallback={null}>
+          <GuideView
+            onOpenAbout={openAbout}
+            onOpenBeta={isWeb ? openBeta : undefined}
+            onClose={closeGuide}
+          />
+        </Suspense>
       )}
 
       {/* Standalone About & Sheet Credits View (/about and /credits) */}
       {aboutOpen && (
-        <AboutView
-          initialSection={aboutInitialSection}
-          onOpenSettings={openSettings}
-          onOpenGuide={openGuide}
-          onOpenBeta={isWeb ? openBeta : undefined}
-          onClose={closeAbout}
-        />
+        <Suspense fallback={null}>
+          <AboutView
+            initialSection={aboutInitialSection}
+            onOpenSettings={openSettings}
+            onOpenGuide={openGuide}
+            onOpenBeta={isWeb ? openBeta : undefined}
+            onClose={closeAbout}
+          />
+        </Suspense>
       )}
 
       {/* Standalone Settings View (/settings) */}
       {settingsOpen && (
-        <SettingsView
-          savedCount={savedArtworksLoaded ? savedArtworks.length : (savedCountHint ?? 0)}
-          customTemplateCount={customCategories.reduce((sum, cat) => sum + cat.sheets.length, 0)}
-          customCategoryCount={customCategories.length}
-          themePreference={themePreference}
-          soundEnabled={soundEnabled}
-          pencilOnly={pencilOnly}
-          edgeSliderSide={edgeSliderSide}
-          storageLocation={storageLocation}
-          onChangeTheme={handleChangeTheme}
-          onToggleSound={toggleSoundEnabled}
-          onTogglePencilOnly={togglePencilOnly}
-          onChangeEdgeSliderSide={handleChangeEdgeSliderSide}
-          onExportArchive={handleExportArchive}
-          onAfterClearCache={() => canvasRef.current?.notifyRenderCacheCleared()}
-          onEraseEverything={handleEraseEverything}
-          onClose={closeSettings}
-        />
+        <Suspense fallback={null}>
+          <SettingsView
+            savedCount={savedArtworksLoaded ? savedArtworks.length : (savedCountHint ?? 0)}
+            customTemplateCount={customCategories.reduce((sum, cat) => sum + cat.sheets.length, 0)}
+            customCategoryCount={customCategories.length}
+            themePreference={themePreference}
+            soundEnabled={soundEnabled}
+            pencilOnly={pencilOnly}
+            edgeSliderSide={edgeSliderSide}
+            storageLocation={storageLocation}
+            onChangeTheme={handleChangeTheme}
+            onToggleSound={toggleSoundEnabled}
+            onTogglePencilOnly={togglePencilOnly}
+            onChangeEdgeSliderSide={handleChangeEdgeSliderSide}
+            onExportArchive={handleExportArchive}
+            onAfterClearCache={() => canvasRef.current?.notifyRenderCacheCleared()}
+            onEraseEverything={handleEraseEverything}
+            onClose={closeSettings}
+          />
+        </Suspense>
       )}
 
       {/* Standalone Beta App Landing View (/beta and /install) */}
       {betaOpen && (
-        <BetaInstallView
-          onOpenGuide={openGuide}
-          onOpenAbout={openAbout}
-          onClose={closeBeta}
-        />
+        <Suspense fallback={null}>
+          <BetaInstallView
+            onOpenGuide={openGuide}
+            onOpenAbout={openAbout}
+            onClose={closeBeta}
+          />
+        </Suspense>
       )}
 
       {/* Local-Development-Only Secret Dev Lab (/dev, /dev/vectorization, /dev/smudge) */}
@@ -5420,15 +5464,17 @@ export function App() {
       />
 
       {importStudioSession && importStudioSession.files.length > 0 && (
-        <ImportStudioModal
-          files={importStudioSession.files}
-          mode={importStudioSession.mode}
-          customCategories={customCategories}
-          initialCategoryId={importStudioSession.targetCategoryId}
-          pencilOnly={pencilOnly}
-          onCancel={() => setImportStudioSession(null)}
-          onConfirm={(result) => void handleConfirmImportStudio(result)}
-        />
+        <Suspense fallback={null}>
+          <ImportStudioModal
+            files={importStudioSession.files}
+            mode={importStudioSession.mode}
+            customCategories={customCategories}
+            initialCategoryId={importStudioSession.targetCategoryId}
+            pencilOnly={pencilOnly}
+            onCancel={() => setImportStudioSession(null)}
+            onConfirm={(result) => void handleConfirmImportStudio(result)}
+          />
+        </Suspense>
       )}
 
       {pendingConfirm && (

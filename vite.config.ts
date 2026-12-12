@@ -315,16 +315,23 @@ export default defineConfig(({ mode }) => {
       rollupOptions: {
         output: {
           manualChunks(id) {
+            if (id.includes('vite/preload-helper')) {
+              return 'vendor';
+            }
             if (id.includes('virtual:external-catalogs') || id.includes('/src/data/sheets.json')) {
               return 'catalog-data';
             }
             if (
               (id.includes('node_modules/pdfjs-dist') || id.includes('/pdfjs-dist/')) &&
-              id.includes('pdf.worker')
+              id.includes('pdf.worker') &&
+              !id.includes('?url')
             ) {
               return 'decoder-pdf-worker';
             }
-            if (id.includes('node_modules/pdfjs-dist') || id.includes('/pdfjs-dist/')) {
+            if (
+              (id.includes('node_modules/pdfjs-dist') || id.includes('/pdfjs-dist/')) &&
+              !id.includes('?url')
+            ) {
               return 'decoder-pdf';
             }
             if (id.includes('node_modules/ag-psd') || id.includes('/ag-psd/')) {
