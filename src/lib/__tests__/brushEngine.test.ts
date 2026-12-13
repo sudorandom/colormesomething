@@ -20,6 +20,7 @@ import {
   sampleQuickShadeColor,
 } from '../../components/QuickColorArc';
 import { TOOL_SELECT_SOUND_PROFILES } from '../soundEffects';
+import { computePersistedSnapshotTargetStep, estimateOperationRenderCost } from '../artworkEngine';
 import { hexToRgb } from '../color';
 import { BRUSH_UI_META, getPickableBrushMetas } from '../../components/brushes/uiRegistry';
 import { packWorkerOperations, unpackWorkerStrokePoints, WORKER_POINT_STRIDE } from '../artworkRenderWorkerProtocol';
@@ -880,5 +881,91 @@ describe('Extensible enum-versioned brush engine, direct blending, and studio co
     const neonExitAlpha = neonSurf.buf[(82 * 160 + 80) * 4 + 3];
     expect(neonCoreAlpha).toBeGreaterThanOrEqual(240);
     expect(neonExitAlpha).toBeGreaterThan(25);
+  });
+
+  it('batches Glitter/Splatter fills, bounds shimmer getImageData readbacks, and caches heavy glitter artworks', () => {
+    const densePts = Array.from({ length: 400 }, (_, i) => ({
+      x: 0.1 + (i / 399) * 0.8,
+      y: 0.25 + Math.sin(i * 0.08) * 0.2,
+      pressure: 0.75,
+      tilt: 0,
+      dtMs: 8,
+      twist: 0,
+      azimuth: 0,
+    }));
+
+    // 1. Batched Glitter & Splatter: 400-point large strokes emit < 300 fill() calls (vs ~10,000 unbatched)
+    const glitterMock = createMock2DContext(1600, 1600);
+    renderCustomBrushStroke(
+      glitterMock.ctx,
+      null,
+      {
+        tool: StrokeTool.GLITTER,
+        color: '#8B5CF6',
+        opacity: 0.95,
+        size: 0.12,
+        seed: 515,
+        points: densePts,
+      },
+      1600,
+      1600,
+    );
+    const glitterFills = glitterMock.ops.filter((op) => op.startsWith('fill:')).length;
+    expect(glitterFills).toBeGreaterThan(0);
+    expect(glitterFills).toBeLessThan(300);
+
+    const splatterMock = createMock2DContext(1600, 1600);
+    renderCustomBrushStroke(
+      splatterMock.ctx,
+      null,
+      {
+        tool: StrokeTool.SPLATTER,
+        color: '#3B82F6',
+        opacity: 0.9,
+        size: 0.12,
+        seed: 516,
+        points: densePts,
+      },
+      1600,
+      1600,
+    );
+    const splatterFills = splatterMock.ops.filter((op) => op.startsWith('fill:')).length;
+    expect(splatterFills).toBeGreaterThan(0);
+    expect(splatterFills).toBeLessThan(80);
+
+    // 2. extractGlitterSparkles performs at most ONE getImageData GPU readback per canvas
+    const heavyGlitterOps = Array.from({ length: 16 }, (_, idx) =>
+      createStrokeOp({
+        tool: StrokeTool.GLITTER,
+        color: '#8B5CF6',
+        opacity: 0.95,
+        size: 0.12,
+        seed: 100 + idx,
+        points: densePts,
+      }),
+    );
+    let paintReadbacks = 0;
+    const countingCtx = {
+      getImageData: (_x: number, _y: number, w: number, h: number) => {
+        paintReadbacks++;
+        const data = new Uint8ClampedArray(w * h * 4);
+        for (let p = 0; p < data.length; p += 4) {
+          data[p] = 140;
+          data[p + 1] = 110;
+          data[p + 2] = 245;
+          data[p + 3] = 220;
+        }
+        return { data, width: w, height: h };
+      },
+    } as unknown as CanvasRenderingContext2D;
+    const sparkles = extractGlitterSparkles(heavyGlitterOps, heavyGlitterOps.length, 1600, 1600, {
+      paintCtx: countingCtx,
+    });
+    expect(sparkles.length).toBeGreaterThan(0);
+    expect(paintReadbacks).toBe(1);
+
+    // 3. Heavy Glitter/Splatter artworks trigger persisted base snapshots even with < 20 strokes
+    expect(estimateOperationRenderCost(heavyGlitterOps[0])).toBeGreaterThan(10);
+    expect(computePersistedSnapshotTargetStep(heavyGlitterOps.length, heavyGlitterOps)).toBeGreaterThan(0);
   });
 });

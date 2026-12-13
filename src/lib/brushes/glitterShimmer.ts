@@ -48,7 +48,33 @@ interface LaterFillInfo {
 }
 
 const MAX_SHIMMER_SPARKLES = 220;
+const MAX_PREFILTER_SPARKLES = 660;
 const TWO_PI = Math.PI * 2;
+
+interface PixelRegionBuffer {
+  ox: number;
+  oy: number;
+  w: number;
+  h: number;
+  data: Uint8ClampedArray;
+}
+
+function readRegionBuffer(
+  ctx: CanvasRenderingContext2D | null,
+  ox: number,
+  oy: number,
+  w: number,
+  h: number,
+): PixelRegionBuffer | null {
+  if (!ctx || w <= 0 || h <= 0) return null;
+  try {
+    const img = ctx.getImageData(ox, oy, w, h);
+    if (!img?.data || img.data.length < w * h * 4) return null;
+    return { ox, oy, w, h, data: img.data };
+  } catch {
+    return null;
+  }
+}
 
 function getStrokeCoverRadiusPx(tool: StrokeTool, size: number, width: number): number {
   const baseDiam = Math.max(2, (Number.isFinite(size) ? size : 0.032) * width);
@@ -110,6 +136,7 @@ function findClosestPointOnStroke(
   stroke: CoverStrokeGeometry,
   px: number,
   py: number,
+  maxRadiusPx: number,
 ): { distSq: number; cx: number; cy: number } {
   const { xs, ys } = stroke;
   const n = xs.length;
@@ -126,6 +153,16 @@ function findClosestPointOnStroke(
     const ay = ys[i];
     const bx = xs[i + 1];
     const by = ys[i + 1];
+    // Fast per-segment AABB rejection avoids projection math on distant segments
+    const minSx = ax < bx ? ax : bx;
+    if (px < minSx - maxRadiusPx) continue;
+    const maxSx = ax > bx ? ax : bx;
+    if (px > maxSx + maxRadiusPx) continue;
+    const minSy = ay < by ? ay : by;
+    if (py < minSy - maxRadiusPx) continue;
+    const maxSy = ay > by ? ay : by;
+    if (py > maxSy + maxRadiusPx) continue;
+
     const dx = bx - ax;
     const dy = by - ay;
     const lenSq = dx * dx + dy * dy;
@@ -169,7 +206,7 @@ function isOccludedByLaterStrokes(
     ) {
       continue;
     }
-    const hit = findClosestPointOnStroke(stroke, sp.x, sp.y);
+    const hit = findClosestPointOnStroke(stroke, sp.x, sp.y, stroke.radiusPx);
     const rSq = stroke.radiusPx * stroke.radiusPx;
     if (hit.distSq > rSq) continue;
     if (
@@ -194,30 +231,19 @@ function isOccludedByLaterStrokes(
 
 function isCoveredByLaterFillOrColorMismatch(
   sp: InternalSparkleCandidate,
-  targetCtx: CanvasRenderingContext2D,
+  buf: PixelRegionBuffer,
   laterFills: readonly LaterFillInfo[],
   width: number,
   height: number,
 ): boolean {
   const ix = Math.max(0, Math.min(width - 1, Math.floor(sp.x)));
   const iy = Math.max(0, Math.min(height - 1, Math.floor(sp.y)));
+  const lx = ix - buf.ox;
+  const ly = iy - buf.oy;
+  if (lx < 0 || lx >= buf.w || ly < 0 || ly >= buf.h) return false;
 
-  // Sample a small 5x5 patch so we can check alpha, flat-fill coverage, and pixel color
-  const sx = Math.max(0, Math.min(width - 1, ix - 2));
-  const sy = Math.max(0, Math.min(height - 1, iy - 2));
-  const sw = Math.min(5, width - sx);
-  const sh = Math.min(5, height - sy);
-
-  let data: Uint8ClampedArray;
-  try {
-    data = targetCtx.getImageData(sx, sy, sw, sh).data;
-  } catch {
-    return false;
-  }
-
-  const cx = ix - sx;
-  const cy = iy - sy;
-  const cIdx = (cy * sw + cx) * 4;
+  const data = buf.data;
+  const cIdx = (ly * buf.w + lx) * 4;
   const alpha = data[cIdx + 3];
   if (alpha < 20) return true;
 
@@ -227,10 +253,16 @@ function isCoveredByLaterFillOrColorMismatch(
     const cg = data[cIdx + 1];
     const cb = data[cIdx + 2];
 
+    const sx = Math.max(0, lx - 2);
+    const sy = Math.max(0, ly - 2);
+    const ex = Math.min(buf.w - 1, lx + 2);
+    const ey = Math.min(buf.h - 1, ly + 2);
+
     let maxPatchDiff = 0;
-    for (let y = 0; y < sh; y++) {
-      for (let x = 0; x < sw; x++) {
-        const idx = (y * sw + x) * 4;
+    for (let y = sy; y <= ey; y++) {
+      const rowBase = y * buf.w;
+      for (let x = sx; x <= ex; x++) {
+        const idx = (rowBase + x) * 4;
         const diff =
           Math.abs(data[idx] - cr) +
           Math.abs(data[idx + 1] - cg) +
@@ -431,11 +463,24 @@ export function extractGlitterSparkles(
     }
   }
 
+  // Bound pre-occlusion candidate count so glitter-heavy pages never perform millions of
+  // redundant point-to-segment distance checks on the main thread
+  let prefilter = raw;
+  if (raw.length > MAX_PREFILTER_SPARKLES) {
+    prefilter = [];
+    const stride = raw.length / MAX_PREFILTER_SPARKLES;
+    for (let i = 0; i < MAX_PREFILTER_SPARKLES; i++) {
+      prefilter.push(raw[Math.floor(i * stride)]);
+    }
+  }
+
   // First filter out sparkles occluded/smudged by any subsequent stroke
   const unoccluded =
     coverStrokes.length > 0
-      ? raw.filter((sp) => !isOccludedByLaterStrokes(sp, coverStrokes, boundaryMask, width, height))
-      : raw;
+      ? prefilter.filter(
+          (sp) => !isOccludedByLaterStrokes(sp, coverStrokes, boundaryMask, width, height),
+        )
+      : prefilter;
 
   if (unoccluded.length === 0) return [];
 
@@ -449,10 +494,42 @@ export function extractGlitterSparkles(
     }
   }
 
-  // Pixel verification: hide sparkles erased to transparent, covered by over-lines paint, or flooded by a later Fill
+  // Pixel verification: read at most ONE bounding-box ImageData per canvas (instead of up to
+  // 440 separate GPU pipeline readbacks) to hide erased/over-painted/filled sparkles
   const paintCtx = options?.paintCtx ?? null;
   const overPaintCtx = options?.overPaintCtx ?? null;
   if (!paintCtx && !overPaintCtx) return candidates;
+
+  let minX = width;
+  let minY = height;
+  let maxX = -1;
+  let maxY = -1;
+  let needsPaint = false;
+  let needsOver = false;
+  for (let i = 0; i < candidates.length; i++) {
+    const sp = candidates[i];
+    const ix = Math.max(0, Math.min(width - 1, Math.floor(sp.x)));
+    const iy = Math.max(0, Math.min(height - 1, Math.floor(sp.y)));
+    if (ix < minX) minX = ix;
+    if (ix > maxX) maxX = ix;
+    if (iy < minY) minY = iy;
+    if (iy > maxY) maxY = iy;
+    if (sp.paintOverLines) {
+      needsOver = true;
+    } else {
+      needsPaint = true;
+      if (overPaintCtx) needsOver = true;
+    }
+  }
+
+  const rx = Math.max(0, minX - 2);
+  const ry = Math.max(0, minY - 2);
+  const rw = Math.min(width, maxX + 3) - rx;
+  const rh = Math.min(height, maxY + 3) - ry;
+
+  const paintBuf = needsPaint ? readRegionBuffer(paintCtx, rx, ry, rw, rh) : null;
+  const overBuf = needsOver ? readRegionBuffer(overPaintCtx, rx, ry, rw, rh) : null;
+  if (!paintBuf && !overBuf) return candidates;
 
   const visible: GlitterSparkleAnchor[] = [];
   for (const sp of candidates) {
@@ -460,18 +537,22 @@ export function extractGlitterSparkles(
     const iy = Math.max(0, Math.min(height - 1, Math.floor(sp.y)));
 
     // Under-line glitter covered by opaque paint on the over-lines layer should not shimmer through
-    if (!sp.paintOverLines && overPaintCtx) {
-      try {
-        if (overPaintCtx.getImageData(ix, iy, 1, 1).data[3] >= 90) {
-          continue;
-        }
-      } catch {
-        // Ignore security/readback failures
+    if (!sp.paintOverLines && overBuf) {
+      const lx = ix - overBuf.ox;
+      const ly = iy - overBuf.oy;
+      if (
+        lx >= 0 &&
+        lx < overBuf.w &&
+        ly >= 0 &&
+        ly < overBuf.h &&
+        overBuf.data[(ly * overBuf.w + lx) * 4 + 3] >= 90
+      ) {
+        continue;
       }
     }
 
-    const targetCtx = sp.paintOverLines ? overPaintCtx : paintCtx;
-    if (targetCtx && isCoveredByLaterFillOrColorMismatch(sp, targetCtx, laterFills, width, height)) {
+    const targetBuf = sp.paintOverLines ? overBuf : paintBuf;
+    if (targetBuf && isCoveredByLaterFillOrColorMismatch(sp, targetBuf, laterFills, width, height)) {
       continue;
     }
 

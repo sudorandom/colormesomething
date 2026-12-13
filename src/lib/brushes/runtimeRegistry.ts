@@ -6,7 +6,12 @@ import type { Render2DContext, StrokePointLike } from '../strokePrimitives';
 import { renderAirbrushSegment } from './renderers/airbrush';
 import { renderBrushPenSegment } from './renderers/brushPen';
 import { renderCharcoalSegment } from './renderers/charcoal';
-import { renderGlitterSegment } from './renderers/glitter';
+import {
+  disposeGlitterState,
+  finalizeGlitterStroke,
+  flushLiveGlitterFrame,
+  renderGlitterSegment,
+} from './renderers/glitter';
 import { renderMonolineSegment } from './renderers/monoline';
 import {
   finalizeNeonStroke,
@@ -21,7 +26,12 @@ import {
   disposeBaseStrokeState,
 } from './renderers/shared';
 import { renderSmudgeSegment } from './renderers/smudge';
-import { renderSplatterSegment } from './renderers/splatter';
+import {
+  disposeSplatterState,
+  finalizeSplatterStroke,
+  flushLiveSplatterFrame,
+  renderSplatterSegment,
+} from './renderers/splatter';
 import {
   finalizeWatercolorStroke,
   flushLiveWatercolorFrame,
@@ -370,7 +380,9 @@ export const BRUSH_RUNTIME_SPECS: Record<ConcreteStrokeTool, BrushRuntimeSpec> =
       Math.max(6, Math.max(2, sanitizeSize(size) * canvasWidth) * (0.62 + pressure * 0.4)),
     createStrokeState: (seed, _color, rgb) => createBaseStrokeState(seed, rgb),
     renderSegment: renderGlitterSegment,
-    disposeStrokeState: disposeBaseStrokeState,
+    flushLiveFrame: flushLiveGlitterFrame,
+    finalizeStroke: finalizeGlitterStroke,
+    disposeStrokeState: disposeGlitterState,
   },
   [StrokeTool.NEON]: {
     tool: StrokeTool.NEON,
@@ -446,7 +458,9 @@ export const BRUSH_RUNTIME_SPECS: Record<ConcreteStrokeTool, BrushRuntimeSpec> =
       Math.max(8, Math.max(2, sanitizeSize(size) * canvasWidth) * (0.95 + pressure * 0.75)),
     createStrokeState: (seed, _color, rgb) => createBaseStrokeState(seed, rgb),
     renderSegment: renderSplatterSegment,
-    disposeStrokeState: disposeBaseStrokeState,
+    flushLiveFrame: flushLiveSplatterFrame,
+    finalizeStroke: finalizeSplatterStroke,
+    disposeStrokeState: disposeSplatterState,
   },
 };
 

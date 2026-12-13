@@ -178,7 +178,8 @@ export function sampleSnapshotColor(
 }
 
 /**
- * Draws a tapered smooth capsule segment between `(x0, y0, r0)` and `(x1, y1, r1)` in `fillStyle`.
+ * Draws a tapered smooth capsule segment between `(x0, y0, r0)` and `(x1, y1, r1)` in `fillStyle`
+ * using the exact 2-arc analytical convex hull (1-2 arcs instead of up to 480 overlapping stamps).
  */
 export function drawTaperedCapsule(
   ctx: Render2DContext,
@@ -189,25 +190,27 @@ export function drawTaperedCapsule(
   y1: number,
   r1: number,
 ): void {
+  const rad0 = Math.max(0.45, r0);
+  const rad1 = Math.max(0.45, r1);
   const dx = x1 - x0;
   const dy = y1 - y0;
   const dist = Math.hypot(dx, dy);
-  if (dist < 0.05) {
+  if (dist <= Math.abs(rad0 - rad1) + 0.05) {
     ctx.beginPath();
-    ctx.arc(x1, y1, Math.max(0.5, r1), 0, TWO_PI);
+    if (rad0 >= rad1) {
+      ctx.arc(x0, y0, rad0, 0, TWO_PI);
+    } else {
+      ctx.arc(x1, y1, rad1, 0, TWO_PI);
+    }
     ctx.fill();
     return;
   }
-  const step = Math.max(1.0, Math.min(r0, r1) * 0.36);
-  const steps = Math.max(1, Math.min(480, Math.ceil(dist / step)));
+
+  const baseAngle = Math.atan2(dy, dx);
+  const alpha = Math.acos(clamp((rad0 - rad1) / dist, -1, 1));
   ctx.beginPath();
-  for (let i = 0; i <= steps; i++) {
-    const t = i / steps;
-    const x = x0 + dx * t;
-    const y = y0 + dy * t;
-    const r = Math.max(0.45, r0 + (r1 - r0) * t);
-    ctx.moveTo(x + r, y);
-    ctx.arc(x, y, r, 0, TWO_PI);
-  }
+  ctx.arc(x0, y0, rad0, baseAngle + alpha, baseAngle - alpha, false);
+  ctx.arc(x1, y1, rad1, baseAngle - alpha, baseAngle + alpha, false);
+  ctx.closePath();
   ctx.fill();
 }

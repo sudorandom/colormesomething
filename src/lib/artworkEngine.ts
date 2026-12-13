@@ -50,16 +50,35 @@ const FALLBACK_SLICE_BUDGET_MS = 16;
 /**
  * Lightweight render-cost estimate for a single operation in "simple-op equivalents":
  * - Fills and normal strokes cost 1 unit (preserving the exact `cursor - 100` rule).
- * - Colossal multi-thousand-point strokes and textured Crayon/Pencil strokes scale with
- *   point count so mega-stroke files (e.g. 12 x 25k-point stress files) still get a persisted
- *   base snapshot while replaying a meaningful multi-stroke tail (e.g. 4 strokes / 100k pts).
+ * - Colossal multi-thousand-point strokes and heavy procedural/particle/blending brushes
+ *   (Glitter, Splatter, Smudge, Oil Pastel, Watercolor, Charcoal, Airbrush, Crayon, Pencil)
+ *   scale with point count (and size for heavy particle/blend tools) so even 10-30 giant
+ *   Glitter/Splatter strokes get a persisted IndexedDB base snapshot while keeping the
+ *   final strokes in the tail for instant Undo.
  */
 export function estimateOperationRenderCost(op: DrawingOperation): number {
   if (op.action.case === 'stroke') {
     const stroke = op.action.value;
     const pts = stroke.points.length;
-    const ptsPerUnit =
-      stroke.tool === StrokeTool.CRAYON || stroke.tool === StrokeTool.PENCIL ? 800 : 1800;
+    const tool = stroke.tool;
+    if (
+      tool === StrokeTool.GLITTER ||
+      tool === StrokeTool.SPLATTER ||
+      tool === StrokeTool.SMUDGE
+    ) {
+      const sizeScale = Math.max(1, (Number.isFinite(stroke.size) ? stroke.size : 0.04) / 0.04);
+      return 1 + Math.floor((pts * sizeScale) / 80);
+    }
+    if (
+      tool === StrokeTool.OIL_PASTEL ||
+      tool === StrokeTool.WATERCOLOR ||
+      tool === StrokeTool.CHARCOAL ||
+      tool === StrokeTool.AIRBRUSH
+    ) {
+      const sizeScale = Math.max(1, (Number.isFinite(stroke.size) ? stroke.size : 0.04) / 0.05);
+      return 1 + Math.floor((pts * sizeScale) / 240);
+    }
+    const ptsPerUnit = tool === StrokeTool.CRAYON || tool === StrokeTool.PENCIL ? 800 : 1800;
     return 1 + Math.floor(pts / ptsPerUnit);
   }
   return 1;
