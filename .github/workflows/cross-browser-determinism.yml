@@ -39,6 +39,8 @@ jobs:
   verify:
     name: Chrome vs Firefox Determinism
     runs-on: ubuntu-latest
+    env:
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - uses: actions/checkout@v4
 
@@ -58,7 +60,7 @@ jobs:
         run: pnpm test
 
       - name: Install headless Chromium and Firefox
-        run: npx --yes playwright install chromium firefox
+        run: npx --yes playwright install --with-deps chromium firefox
 
       - name: Verify cross-browser determinism (Chromium vs Firefox)
         run: pnpm run test:xbrowser
