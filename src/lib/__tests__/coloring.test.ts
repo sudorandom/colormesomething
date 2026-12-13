@@ -27,6 +27,7 @@ import {
   computeRegionClipMask,
   getStrokeCompositeOperation,
   MARKER_MULTIPLY_MAX_OPACITY,
+  resolveReplayBoundaryEdgeSeed,
 } from '../artworkOpPrimitives';
 import {
   classifySnapshotTier,
@@ -132,7 +133,7 @@ import {
   prepareSvgForImageLoad,
   resolveLineArtCacheSpec,
 } from '../lineArt';
-import { SVG_LINE_ART_VERSION } from '../svgLineArt';
+import { parseSvgAspectRatio, SVG_LINE_ART_VERSION } from '../svgLineArt';
 import {
   formatAppError,
   reportAppError,
@@ -3618,6 +3619,78 @@ describe('Compact stroke compression, delta packing, and legacy PNG compatibilit
     expect((preparedExisting.match(/preserveAspectRatio=/g) || []).length).toBe(1);
     expect(preparedExisting).toContain('width="1200" height="796" preserveAspectRatio="none"');
     expect(preparedExisting).not.toContain('xMidYMid');
+
+    // Preserves stroke-width on root <svg> and synthesizes missing viewBox from root width/height
+    const withStrokeWidth =
+      '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300" stroke-width="4"><rect width="400" height="300"/></svg>';
+    const preparedStroke = prepareSvgForImageLoad(withStrokeWidth, 1152, 864);
+    expect(preparedStroke).toContain('stroke-width="4"');
+    expect(preparedStroke).toContain('viewBox="0 0 400 300"');
+    expect(preparedStroke).toContain('width="1152" height="864" preserveAspectRatio="none"');
+    expect(preparedStroke).not.toContain('stroke- ');
+
+    // parseSvgAspectRatio only inspects the root <svg> tag, ignores percentages, and normalizes CSS units
+    const nestedSymbol =
+      '<!-- viewBox="0 0 999 1" --><svg width="210mm" height="297mm"><symbol viewBox="0 0 50 50"/><rect width="10" height="20"/></svg>';
+    const mmAspect = parseSvgAspectRatio(nestedSymbol);
+    expect(mmAspect.w / mmAspect.h).toBeCloseTo(210 / 297, 4);
+    expect(parseSvgAspectRatio('<svg width="100%" height="100%"><rect width="800" height="400"/></svg>')).toEqual({
+      w: 1,
+      h: 1,
+    });
+  });
+
+  it('snaps replayed fill seeds across 1px AA edges without ever crossing a 1px thin outline', () => {
+    const w = 7;
+    const h = 7;
+    // Solid left wall (x <= 2 is boundary, x >= 3 is open): (2, 3) is an unambiguous 1px edge
+    const edgeMask = new Uint8Array(w * h);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x <= 2; x++) edgeMask[y * w + x] = 1;
+    }
+    expect(resolveReplayBoundaryEdgeSeed(edgeMask, w, h, 2, 3)).toEqual({ x: 3, y: 3 });
+    // Deep interior boundary pixel (0, 3) has no open neighbors -> null
+    expect(resolveReplayBoundaryEdgeSeed(edgeMask, w, h, 0, 3)).toBeNull();
+
+    // 1px horizontal wall at y === 3 separating top and bottom regions -> ambiguous -> null
+    const thinWallMask = new Uint8Array(w * h);
+    for (let x = 0; x < w; x++) thinWallMask[3 * w + x] = 1;
+    expect(resolveReplayBoundaryEdgeSeed(thinWallMask, w, h, 3, 3)).toBeNull();
+
+    // 1px diagonal wall separating upper-left and lower-right regions -> ambiguous -> null
+    const diagWallMask = new Uint8Array(w * h);
+    for (let i = 0; i < w; i++) diagWallMask[i * w + i] = 1;
+    expect(resolveReplayBoundaryEdgeSeed(diagWallMask, w, h, 3, 3)).toBeNull();
+  });
+
+  it('preserves Pencil azimuth across simplifyStrokePoints and normalizes stroke points to Float32', () => {
+    const pts = [
+      { x: 0.1, y: 0.2, pressure: 0.5, tilt: 0.6, dtMs: 0, twist: 0, azimuth: 0.35 },
+      { x: 0.2, y: 0.2, pressure: 0.5, tilt: 0.6, dtMs: 16, twist: 0, azimuth: 0.35 },
+      { x: 0.3, y: 0.2, pressure: 0.5, tilt: 0.6, dtMs: 16, twist: 0, azimuth: 1.45 },
+      { x: 0.4, y: 0.2, pressure: 0.5, tilt: 0.6, dtMs: 16, twist: 0, azimuth: 1.45 },
+    ];
+    const simplified = simplifyStrokePoints(pts, StrokeTool.PENCIL);
+    expect(simplified.some((p) => Math.abs((p.azimuth ?? 0) - 0.35) < 1e-3)).toBe(true);
+    expect(simplified.some((p) => Math.abs((p.azimuth ?? 0) - 1.45) < 1e-3)).toBe(true);
+
+    const op = createStrokeOp({
+      tool: StrokeTool.PENCIL,
+      color: '#111111',
+      opacity: 0.9,
+      size: 0.03,
+      seed: 42,
+      points: [
+        { x: 0.123456789012345, y: 0.987654321098765, pressure: 0.3333333333, tilt: 0.6666666666, azimuth: 1.23456789 },
+      ],
+    });
+    if (op.action.case !== 'stroke') throw new Error('Expected stroke op');
+    const pt = op.action.value.points[0];
+    expect(pt.x).toBe(Math.fround(0.123456789012345));
+    expect(pt.y).toBe(Math.fround(0.987654321098765));
+    expect(pt.pressure).toBe(Math.fround(0.3333333333));
+    expect(pt.tilt).toBe(Math.fround(0.6666666666));
+    expect(pt.azimuth).toBe(Math.fround(1.23456789));
   });
 
   it('clears localStorage, sessionStorage, IndexedDB, OPFS, and Cache Storage during web reset', async () => {

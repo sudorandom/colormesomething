@@ -81,7 +81,9 @@ const MAX_CACHED_SHEETS = 8;
 const SHEET_FETCH_TIMEOUT_MS = 15_000;
 const IMAGE_LOAD_TIMEOUT_MS = 12_000;
 const IMAGE_DECODE_TIMEOUT_MS = 1500;
-const SVG_IMAGE_DECODE_TIMEOUT_MS = 120;
+const SVG_IMAGE_DECODE_TIMEOUT_MS = 450;
+const LARGE_SVG_IMAGE_DECODE_TIMEOUT_MS = 1500;
+const LARGE_SVG_THRESHOLD_CHARS = 64_000;
 const INLINE_DATA_URL_SVG_MAX_CHARS = 262_144;
 const preparedCache = new Map<
   string,
@@ -307,17 +309,45 @@ export function clearCachedLineArt(cacheKey: string): void {
   void deleteCachedLineArtRecord(cacheKey);
 }
 
+function getSrgb2dContext(
+  canvas: HTMLCanvasElement,
+  willReadFrequently = false,
+): CanvasRenderingContext2D | null {
+  try {
+    const ctx = canvas.getContext('2d', {
+      ...(willReadFrequently ? { willReadFrequently: true } : {}),
+      colorSpace: 'srgb',
+    });
+    if (ctx) return ctx;
+  } catch {
+    // Older browsers that reject colorSpace option fall back below
+  }
+  return willReadFrequently
+    ? canvas.getContext('2d', { willReadFrequently: true })
+    : canvas.getContext('2d');
+}
+
 export function prepareSvgForImageLoad(svgText: string, width: number, height: number): string {
+  const { w: rawW, h: rawH } = parseSvgAspectRatio(svgText);
   return svgText.replace(/<svg\b([^>]*)>/i, (_m, attrs: string) => {
+    const hasViewBox = /(?:^|\s)viewBox\s*=/i.test(attrs);
+    const hasRootWidth = /(?:^|\s)width\s*=\s*["']\s*[0-9.]+(?:\s*(?:px|in|cm|mm|pt|pc))?\s*["']/i.test(attrs);
+    const hasRootHeight = /(?:^|\s)height\s*=\s*["']\s*[0-9.]+(?:\s*(?:px|in|cm|mm|pt|pc))?\s*["']/i.test(attrs);
     const stripped = attrs
-      .replace(/\bwidth\s*=\s*["'][^"']*["']/gi, '')
-      .replace(/\bheight\s*=\s*["'][^"']*["']/gi, '')
-      .replace(/\bpreserveAspectRatio\s*=\s*["'][^"']*["']/gi, '');
-    const xmlnsAttr = /\bxmlns\s*=/i.test(stripped) ? '' : ' xmlns="http://www.w3.org/2000/svg"';
+      .replace(/(^|\s)width\s*=\s*["'][^"']*["']/gi, '')
+      .replace(/(^|\s)height\s*=\s*["'][^"']*["']/gi, '')
+      .replace(/(^|\s)preserveAspectRatio\s*=\s*["'][^"']*["']/gi, '');
+    const xmlnsAttr = /(?:^|\s)xmlns\s*=/i.test(stripped)
+      ? ''
+      : ' xmlns="http://www.w3.org/2000/svg"';
+    const synthesizedViewBox =
+      !hasViewBox && hasRootWidth && hasRootHeight && rawW > 0 && rawH > 0
+        ? ` viewBox="0 0 ${rawW} ${rawH}"`
+        : '';
     // Force preserveAspectRatio="none" so Gecko/Firefox maps the viewBox linearly into the
     // uniformly-padded drawImage rect (width - 2*pad, height - 2*pad) just like Blink and WebKit,
     // instead of letterboxing non-square sheets and shifting flood-fill/clip coordinates.
-    return `<svg${stripped}${xmlnsAttr} width="${width}" height="${height}" preserveAspectRatio="none">`;
+    return `<svg${stripped}${xmlnsAttr}${synthesizedViewBox} width="${width}" height="${height}" preserveAspectRatio="none">`;
   });
 }
 
@@ -533,7 +563,7 @@ function extractLineArtFromRaster(
   height: number,
   options?: { hollowThickFills?: boolean },
 ): PreparedLineArt {
-  const rCtx = rasterCanvas.getContext('2d', { willReadFrequently: true });
+  const rCtx = getSrgb2dContext(rasterCanvas, true);
   if (!rCtx) throw new Error('2D canvas context unavailable');
 
   const srcData = rCtx.getImageData(0, 0, width, height).data;
@@ -541,7 +571,7 @@ function extractLineArtFromRaster(
   const lineOverlayCanvas = document.createElement('canvas');
   lineOverlayCanvas.width = width;
   lineOverlayCanvas.height = height;
-  const lineCtx = lineOverlayCanvas.getContext('2d');
+  const lineCtx = getSrgb2dContext(lineOverlayCanvas);
   if (!lineCtx) throw new Error('2D canvas context unavailable');
 
   const overlayImage = lineCtx.createImageData(width, height);
@@ -709,8 +739,17 @@ export async function prepareLineArt(
       width = Math.round(CANONICAL_MAX_DIM * ratio);
     }
 
-    // Ensure explicit pixel width/height and xmlns on root <svg> so all browsers rasterize crisply
-    const sizedSvg = prepareSvgForImageLoad(svgText, width, height);
+    // Gentle margin padding so drawings never touch the paper edge.
+    // Size the SVG image directly to the inner padded dimensions so WebKit/Safari never
+    // rasterizes at (width, height) and bilinear-downsamples thin strokes into (drawW, drawH).
+    const pad = Math.round(Math.min(width, height) * 0.03);
+    const drawW = Math.max(1, width - pad * 2);
+    const drawH = Math.max(1, height - pad * 2);
+    const sizedSvg = prepareSvgForImageLoad(svgText, drawW, drawH);
+    const decodeTimeoutMs =
+      sizedSvg.length > LARGE_SVG_THRESHOLD_CHARS
+        ? LARGE_SVG_IMAGE_DECODE_TIMEOUT_MS
+        : SVG_IMAGE_DECODE_TIMEOUT_MS;
 
     let objectUrl: string | null = null;
     try {
@@ -719,64 +758,94 @@ export async function prepareLineArt(
       if (preferDataUrl) {
         try {
           const dataUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(sizedSvg)}`;
-          img = await loadImage(dataUrl, IMAGE_LOAD_TIMEOUT_MS, undefined, SVG_IMAGE_DECODE_TIMEOUT_MS);
+          img = await loadImage(dataUrl, IMAGE_LOAD_TIMEOUT_MS, undefined, decodeTimeoutMs);
           if (img.naturalWidth === 0 || img.naturalHeight === 0) {
             throw new Error('SVG decoded with zero dimensions');
           }
         } catch {
           const blob = new Blob([sizedSvg], { type: 'image/svg+xml;charset=utf-8' });
           objectUrl = URL.createObjectURL(blob);
-          img = await loadImage(objectUrl, IMAGE_LOAD_TIMEOUT_MS, undefined, SVG_IMAGE_DECODE_TIMEOUT_MS);
+          img = await loadImage(objectUrl, IMAGE_LOAD_TIMEOUT_MS, undefined, LARGE_SVG_IMAGE_DECODE_TIMEOUT_MS);
         }
       } else {
         try {
           const blob = new Blob([sizedSvg], { type: 'image/svg+xml;charset=utf-8' });
           objectUrl = URL.createObjectURL(blob);
-          img = await loadImage(objectUrl, IMAGE_LOAD_TIMEOUT_MS, undefined, SVG_IMAGE_DECODE_TIMEOUT_MS);
+          img = await loadImage(objectUrl, IMAGE_LOAD_TIMEOUT_MS, undefined, LARGE_SVG_IMAGE_DECODE_TIMEOUT_MS);
           if (img.naturalWidth === 0 || img.naturalHeight === 0) {
             throw new Error('SVG decoded with zero dimensions');
           }
         } catch {
           const dataUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(sizedSvg)}`;
-          img = await loadImage(dataUrl, IMAGE_LOAD_TIMEOUT_MS, undefined, SVG_IMAGE_DECODE_TIMEOUT_MS);
+          img = await loadImage(dataUrl, IMAGE_LOAD_TIMEOUT_MS, undefined, decodeTimeoutMs);
         }
       }
       const rasterCanvas = document.createElement('canvas');
       rasterCanvas.width = width;
       rasterCanvas.height = height;
-      const ctx = rasterCanvas.getContext('2d', { willReadFrequently: true });
+      const ctx = getSrgb2dContext(rasterCanvas, true);
       if (!ctx) throw new Error('2D canvas context unavailable');
 
-      // Pure white paper base so transparent SVGs and white-masked Pastelki SVGs rasterize cleanly
-      ctx.fillStyle = '#FFFFFF';
-      ctx.fillRect(0, 0, width, height);
-
-      // Gentle margin padding so drawings never touch the paper edge
-      const pad = Math.round(Math.min(width, height) * 0.03);
-      ctx.drawImage(img, pad, pad, width - pad * 2, height - pad * 2);
+      const rasterizeSvg = () => {
+        // Pure white paper base so transparent SVGs and white-masked Pastelki SVGs rasterize cleanly
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(0, 0, width, height);
+        ctx.drawImage(img, pad, pad, drawW, drawH);
+      };
+      const hasAnyBoundaryInk = (mask: Uint8Array): boolean => {
+        for (let i = 0; i < mask.length; i++) {
+          if (mask[i] !== 0) return true;
+        }
+        return false;
+      };
 
       const hollowThickFills = /data-cm-hollow-thick=["']1["']/i.test(svgText);
-      const prepared = extractLineArtFromRaster(rasterCanvas, width, height, { hollowThickFills });
+      const expectsVectorInk = /<(?:path|rect|circle|ellipse|polygon|polyline|line)\b/i.test(svgText);
+      rasterizeSvg();
+      let prepared = extractLineArtFromRaster(rasterCanvas, width, height, { hollowThickFills });
+
+      // Guard against async SVG rasterizers returning a blank white frame on slow devices
+      if (expectsVectorInk && !hasAnyBoundaryInk(prepared.boundaryMask)) {
+        await new Promise<void>((resolve) => {
+          if (typeof requestAnimationFrame === 'function') {
+            requestAnimationFrame(() => resolve());
+          } else {
+            setTimeout(resolve, 16);
+          }
+        });
+        if (typeof img.decode === 'function') {
+          await Promise.race([
+            img.decode().catch(() => {}),
+            new Promise<void>((resolve) => setTimeout(resolve, LARGE_SVG_IMAGE_DECODE_TIMEOUT_MS)),
+          ]);
+        }
+        rasterizeSvg();
+        prepared = extractLineArtFromRaster(rasterCanvas, width, height, { hollowThickFills });
+      }
+
       rasterCanvas.width = 0;
       rasterCanvas.height = 0;
       prepared.sourceSvg = svgText;
-      if (preparedCache.get(cacheKey)?.promise === promise) {
-        storeCachedLineArt(cacheKey, prepared, sourceFingerprint);
-      }
+      const maskHasInk = hasAnyBoundaryInk(prepared.boundaryMask);
+      if (!expectsVectorInk || maskHasInk) {
+        if (preparedCache.get(cacheKey)?.promise === promise) {
+          storeCachedLineArt(cacheKey, prepared, sourceFingerprint);
+        }
 
-      // Persist rasterized overlay, packed boundary mask, and canonical source SVG in IndexedDB
-      void canvasToPngBlob(prepared.lineOverlayCanvas).then((overlayPngBlob) => {
-        if (!overlayPngBlob) return;
-        return writeCachedLineArt({
-          cacheKey,
-          sourceFingerprint,
-          width: prepared.width,
-          height: prepared.height,
-          overlayPngBlob,
-          boundaryMask: prepared.boundaryMask,
-          sourceSvg: svgText,
+        // Persist rasterized overlay, packed boundary mask, and canonical source SVG in IndexedDB
+        void canvasToPngBlob(prepared.lineOverlayCanvas).then((overlayPngBlob) => {
+          if (!overlayPngBlob) return;
+          return writeCachedLineArt({
+            cacheKey,
+            sourceFingerprint,
+            width: prepared.width,
+            height: prepared.height,
+            overlayPngBlob,
+            boundaryMask: prepared.boundaryMask,
+            sourceSvg: svgText,
+          });
         });
-      });
+      }
 
       return prepared;
     } finally {

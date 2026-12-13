@@ -4,9 +4,10 @@ import {
   type StrokeOperation,
 } from '../gen/coloring/v1/artwork_pb';
 import { ArtworkEngine } from './artworkEngine';
+import { computeArtworkFillRegion } from './artworkOpPrimitives';
 import { getBrushRuntimeSpec } from './brushes/runtimeRegistry';
 import { normalizeHex } from './color';
-import { computeDynamicFloodFill, computeFloodFillRegion } from './floodFill';
+import { clampOpOpacity, MIN_SOURCE_OVER_FILL_OPACITY } from './floodFill';
 import type { PreparedLineArt } from './lineArt';
 import {
   advanceInkSpeed,
@@ -244,6 +245,7 @@ export function exportArtworkToSvg(
   const engine = new ArtworkEngine(lineArt);
   const paintElements: string[] = [];
   const overPaintElements: string[] = [];
+  let hasNonPureMaskPaint = false;
 
   try {
     for (let i = 0; i < target; i++) {
@@ -252,21 +254,21 @@ export function exportArtworkToSvg(
         const fill = op.action.value;
         const px = fill.x * width;
         const py = fill.y * height;
-        const region =
-          !fill.dynamicBoundary && i === 0
-            ? computeFloodFillRegion(boundaryMask, width, height, px, py, fill.color)
-            : computeDynamicFloodFill(
-                engine.paintCtx.getImageData(0, 0, width, height).data,
-                width,
-                height,
-                px,
-                py,
-                fill.color,
-                48,
-                fill.dynamicBoundary ? undefined : boundaryMask,
-              );
+        const region = computeArtworkFillRegion(
+          engine.paintCtx,
+          width,
+          height,
+          px,
+          py,
+          fill.color,
+          fill.dynamicBoundary,
+          hasNonPureMaskPaint,
+          boundaryMask,
+          true,
+        );
 
         if (region) {
+          const alpha = clampOpOpacity(fill.opacity);
           // Composite onto engine.paintCanvas so subsequent dynamic fills see this region
           engine.scratchCtx.clearRect(0, 0, width, height);
           const imgData = new ImageData(
@@ -277,7 +279,7 @@ export function exportArtworkToSvg(
           engine.scratchCtx.putImageData(imgData, region.minX, region.minY);
           engine.paintCtx.save();
           engine.paintCtx.globalCompositeOperation = region.compositeMode ?? 'source-over';
-          engine.paintCtx.globalAlpha = Math.max(0.05, Math.min(1, fill.opacity));
+          engine.paintCtx.globalAlpha = alpha;
           engine.paintCtx.drawImage(
             engine.scratchCanvas,
             region.minX,
@@ -291,6 +293,9 @@ export function exportArtworkToSvg(
           );
           engine.paintCtx.restore();
           engine.scratchCtx.clearRect(0, 0, width, height);
+          if (fill.dynamicBoundary || alpha < MIN_SOURCE_OVER_FILL_OPACITY) {
+            hasNonPureMaskPaint = true;
+          }
 
           // Vectorize filled region mask into smooth C1 Bezier contours
           const mask = new Uint8Array(region.boxWidth * region.boxHeight);
@@ -324,6 +329,7 @@ export function exportArtworkToSvg(
         const stroke = op.action.value;
         engine.applyOperation(op, false);
         engine.renderedCount = i + 1;
+        hasNonPureMaskPaint = true;
         const el = buildStrokeSvgElement(stroke, width, height);
         if (el) {
           if (stroke.paintOverLines && stroke.tool !== StrokeTool.ERASER && !traceMode) {

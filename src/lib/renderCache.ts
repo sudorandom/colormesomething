@@ -893,7 +893,12 @@ export async function decodePngBlobToDrawable(
 ): Promise<{ source: CanvasImageSource; close: () => void } | null> {
   if (typeof createImageBitmap === 'function') {
     try {
-      const bitmap = await createImageBitmap(blob);
+      let bitmap: ImageBitmap;
+      try {
+        bitmap = await createImageBitmap(blob, { colorSpaceConversion: 'none' });
+      } catch {
+        bitmap = await createImageBitmap(blob);
+      }
       if (bitmap.width > 0 && bitmap.height > 0) {
         return { source: bitmap, close: () => bitmap.close() };
       }

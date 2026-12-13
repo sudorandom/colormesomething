@@ -474,33 +474,39 @@ export class ArtworkEngine {
       MAX_REPLAY_KEYFRAMES,
     );
 
+    const getEngine2dCtx = (canvas: HTMLCanvasElement): CanvasRenderingContext2D => {
+      try {
+        const srgbCtx = canvas.getContext('2d', { colorSpace: 'srgb' });
+        if (srgbCtx) return srgbCtx;
+      } catch {
+        // Fall back for browsers without colorSpace support
+      }
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('2D context unavailable');
+      return ctx;
+    };
+
     this.ownsPaintCanvas = !targetPaintCanvas;
     this.paintCanvas = targetPaintCanvas ?? document.createElement('canvas');
     this.paintCanvas.width = lineArt.width;
     this.paintCanvas.height = lineArt.height;
     // Do NOT set willReadFrequently: true here; keeping Metal/GPU acceleration active
     // is critical for lag-free 120Hz Apple Pencil drawing on iPadOS Safari.
-    const pCtx = this.paintCanvas.getContext('2d');
-    if (!pCtx) throw new Error('2D context unavailable');
-    this.paintCtx = pCtx;
+    this.paintCtx = getEngine2dCtx(this.paintCanvas);
 
     this.ownsOverPaintCanvas = !targetOverPaintCanvas;
     if (targetOverPaintCanvas) {
       this._overPaintCanvas = targetOverPaintCanvas;
       this._overPaintCanvas.width = lineArt.width;
       this._overPaintCanvas.height = lineArt.height;
-      const oCtx = this._overPaintCanvas.getContext('2d');
-      if (!oCtx) throw new Error('2D context unavailable');
-      this._overPaintCtx = oCtx;
+      this._overPaintCtx = getEngine2dCtx(this._overPaintCanvas);
     }
 
     this.ownsScratchCanvas = !targetScratchCanvas;
     this.scratchCanvas = targetScratchCanvas ?? document.createElement('canvas');
     this.scratchCanvas.width = lineArt.width;
     this.scratchCanvas.height = lineArt.height;
-    const sCtx = this.scratchCanvas.getContext('2d');
-    if (!sCtx) throw new Error('2D context unavailable');
-    this.scratchCtx = sCtx;
+    this.scratchCtx = getEngine2dCtx(this.scratchCanvas);
   }
 
   private ensureOverPaintLayer(): {
@@ -513,7 +519,13 @@ export class ArtworkEngine {
     const canvas = document.createElement('canvas');
     canvas.width = this.lineArt.width;
     canvas.height = this.lineArt.height;
-    const ctx = canvas.getContext('2d');
+    let ctx: CanvasRenderingContext2D | null = null;
+    try {
+      ctx = canvas.getContext('2d', { colorSpace: 'srgb' });
+    } catch {
+      // Fall back below
+    }
+    if (!ctx) ctx = canvas.getContext('2d');
     if (!ctx) throw new Error('2D context unavailable');
     this._overPaintCanvas = canvas;
     this._overPaintCtx = ctx;
@@ -1171,6 +1183,7 @@ export class ArtworkEngine {
         fill.dynamicBoundary,
         this.hasNonPureMaskPaint,
         boundaryMask,
+        !advanceCount,
       );
       if (!region) return false;
 

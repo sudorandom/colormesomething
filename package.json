@@ -2,7 +2,7 @@
   "name": "color-me-something",
   "private": true,
   "version": "1.0.2",
-  "buildNumber": 620,
+  "buildNumber": 621,
   "description": "No ads, no upsells, no accounts. Fill, draw, trace, and replay every stroke across 1,000+ pages.",
   "author": "Color Me Something <hello@colormesomething.com>",
   "type": "module",
@@ -22,6 +22,7 @@
     "mobile:sync": "pnpm run build:mobile && cap sync",
     "preview": "vite preview",
     "test": "vitest run",
+    "test:xbrowser": "node scripts/verify-cross-browser-determinism.mjs",
     "proto:gen": "protoc --plugin=protoc-gen-es=./node_modules/.bin/protoc-gen-es --es_out=src/gen --es_opt=target=ts -I proto proto/coloring/v1/artwork.proto",
     "sync-sheets": "node scripts/sync-sheets.mjs",
     "vectorize-cards": "uv run scripts/vectorize-cards.py && node scripts/sync-sheets.mjs"

@@ -174,6 +174,66 @@ export function blitCopy(ctx: RenderContext2D, source: CanvasImageSource): void 
   ctx.restore();
 }
 
+const RING8_DX = [0, 1, 1, 1, 0, -1, -1, -1] as const;
+const RING8_DY = [-1, -1, 0, 1, 1, 1, 0, -1] as const;
+
+/**
+ * Resolves a 1px anti-aliasing edge snap for a replayed Color-mode fill whose seed landed on a
+ * `boundaryMask === 1` pixel due to cross-browser SVG rasterization variance.
+ *
+ * Uses O(1) 8-neighbor ring connectivity: snaps ONLY when all open neighbors around `(sx, sy)`
+ * form a single contiguous 4-connected arc (so it can never cross a 1px thin outline into a
+ * different region). Returns `null` if deep inside an outline or on a thin wall between regions.
+ */
+export function resolveReplayBoundaryEdgeSeed(
+  boundaryMask: Uint8Array,
+  width: number,
+  height: number,
+  sx: number,
+  sy: number,
+): { x: number; y: number } | null {
+  if (sx < 0 || sx >= width || sy < 0 || sy >= height) return null;
+  if (boundaryMask[sy * width + sx] === 0) return { x: sx, y: sy };
+
+  let openMask = 0;
+  let openCount = 0;
+  let cardX = -1;
+  let cardY = -1;
+  let diagX = -1;
+  let diagY = -1;
+
+  for (let k = 0; k < 8; k++) {
+    const nx = sx + RING8_DX[k];
+    const ny = sy + RING8_DY[k];
+    if (nx < 0 || nx >= width || ny < 0 || ny >= height) continue;
+    if (boundaryMask[ny * width + nx] === 0) {
+      openMask |= 1 << k;
+      openCount++;
+      if ((k & 1) === 0 && cardX < 0) {
+        cardX = nx;
+        cardY = ny;
+      } else if ((k & 1) === 1 && diagX < 0) {
+        diagX = nx;
+        diagY = ny;
+      }
+    }
+  }
+
+  if (openCount === 0) return null;
+
+  // Count transitions around the clockwise 8-neighbor ring.
+  // A single contiguous 4-connected open arc has <= 2 transitions (0 when all 8 are open).
+  let transitions = 0;
+  for (let k = 0; k < 8; k++) {
+    const cur = (openMask >> k) & 1;
+    const nxt = (openMask >> ((k + 1) & 7)) & 1;
+    if (cur !== nxt) transitions++;
+  }
+  if (transitions > 2) return null;
+
+  return cardX >= 0 ? { x: cardX, y: cardY } : { x: diagX, y: diagY };
+}
+
 /**
  * Computes a Color-mode or dynamic flood-fill region using the zero-readback pure-mask fast path
  * whenever no prior strokes, dynamic fills, or low-alpha (<0.4) fills have touched `paintCtx`.
@@ -188,24 +248,34 @@ export function computeArtworkFillRegion(
   dynamicBoundary: boolean,
   hasNonPureMaskPaint: boolean,
   boundaryMask: Uint8Array | undefined,
+  allowBoundaryEdgeSnap = false,
 ): FloodFillResult | null {
   const maskForColorMode = dynamicBoundary ? undefined : boundaryMask;
-  if (!dynamicBoundary && !hasNonPureMaskPaint && maskForColorMode) {
-    return computeFloodFillRegion(maskForColorMode, width, height, px, py, color);
-  }
+  let seedX = px;
+  let seedY = py;
   if (maskForColorMode) {
     const sx = Math.floor(px);
     const sy = Math.floor(py);
-    if (sx < 0 || sx >= width || sy < 0 || sy >= height || maskForColorMode[sy * width + sx] !== 0) {
+    if (sx < 0 || sx >= width || sy < 0 || sy >= height) {
       return null;
     }
+    if (maskForColorMode[sy * width + sx] !== 0) {
+      if (!allowBoundaryEdgeSnap) return null;
+      const snapped = resolveReplayBoundaryEdgeSeed(maskForColorMode, width, height, sx, sy);
+      if (!snapped) return null;
+      seedX = snapped.x;
+      seedY = snapped.y;
+    }
+  }
+  if (!dynamicBoundary && !hasNonPureMaskPaint && maskForColorMode) {
+    return computeFloodFillRegion(maskForColorMode, width, height, seedX, seedY, color);
   }
   return computeDynamicFloodFill(
     paintCtx.getImageData(0, 0, width, height).data,
     width,
     height,
-    px,
-    py,
+    seedX,
+    seedY,
     color,
     48,
     maskForColorMode,

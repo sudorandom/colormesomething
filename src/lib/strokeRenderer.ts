@@ -221,29 +221,41 @@ const PENCIL_SHADE_SIN = Math.sin(-0.61);
 // Reusable flat coordinate buckets [x, y, size, ...] for batching graphite grains by opacity tier
 const pencilGrainBuckets: [number[], number[], number[], number[]] = [[], [], [], []];
 
+function resolvePencilAzimuth(azimuthRad?: number): number | undefined {
+  return typeof azimuthRad === 'number' && Number.isFinite(azimuthRad) && Math.abs(azimuthRad) > 1e-4
+    ? azimuthRad
+    : undefined;
+}
+
 function flushPencilGrainBuckets(
   ctx: Render2DContext,
   styles: [string, string, string, string],
 ) {
   const hasRect = typeof ctx.rect === 'function';
-  for (let b = 0; b < 4; b++) {
-    const arr = pencilGrainBuckets[b];
-    if (arr.length === 0) continue;
-    ctx.fillStyle = styles[b];
-    if (hasRect) {
-      ctx.beginPath();
-      for (let i = 0; i < arr.length; i += 3) {
-        const s = arr[i + 2];
-        ctx.rect(arr[i], arr[i + 1], s, s);
+  try {
+    for (let b = 0; b < 4; b++) {
+      const arr = pencilGrainBuckets[b];
+      if (arr.length === 0) continue;
+      ctx.fillStyle = styles[b];
+      if (hasRect) {
+        ctx.beginPath();
+        for (let i = 0; i < arr.length; i += 3) {
+          const s = arr[i + 2];
+          ctx.rect(arr[i], arr[i + 1], s, s);
+        }
+        ctx.fill();
+      } else {
+        for (let i = 0; i < arr.length; i += 3) {
+          const s = arr[i + 2];
+          ctx.fillRect(arr[i], arr[i + 1], s, s);
+        }
       }
-      ctx.fill();
-    } else {
-      for (let i = 0; i < arr.length; i += 3) {
-        const s = arr[i + 2];
-        ctx.fillRect(arr[i], arr[i + 1], s, s);
-      }
+      arr.length = 0;
     }
-    arr.length = 0;
+  } finally {
+    for (let b = 0; b < 4; b++) {
+      pencilGrainBuckets[b].length = 0;
+    }
   }
 }
 
@@ -323,9 +335,9 @@ function drawPencilDab(
   }
   const p = Number.isFinite(pressure) ? Math.max(0.08, Math.min(1, pressure)) : 0.65;
   const t = Number.isFinite(tilt) ? Math.max(0, Math.min(1, tilt)) : 0;
-  const hasAzimuth = typeof azimuthRad === 'number' && Number.isFinite(azimuthRad);
-  const shadeCos = hasAzimuth ? Math.cos(azimuthRad) : PENCIL_SHADE_COS;
-  const shadeSin = hasAzimuth ? Math.sin(azimuthRad) : PENCIL_SHADE_SIN;
+  const resolvedAz = resolvePencilAzimuth(azimuthRad);
+  const shadeCos = resolvedAz !== undefined ? Math.cos(resolvedAz) : PENCIL_SHADE_COS;
+  const shadeSin = resolvedAz !== undefined ? Math.sin(resolvedAz) : PENCIL_SHADE_SIN;
 
   collectPencilDabGrains(x, y, radius, p, t, rng, shadeCos, shadeSin);
   collectPencilDabGrains(x, y, radius * 0.78, p, t, rng, shadeCos, shadeSin);
@@ -421,9 +433,9 @@ function drawPencilSegment(
     return;
   }
 
-  const hasAzimuth = typeof azimuthRad === 'number' && Number.isFinite(azimuthRad);
-  const shadeCos = hasAzimuth ? Math.cos(azimuthRad) : PENCIL_SHADE_COS;
-  const shadeSin = hasAzimuth ? Math.sin(azimuthRad) : PENCIL_SHADE_SIN;
+  const resolvedAz = resolvePencilAzimuth(azimuthRad);
+  const shadeCos = resolvedAz !== undefined ? Math.cos(resolvedAz) : PENCIL_SHADE_COS;
+  const shadeSin = resolvedAz !== undefined ? Math.sin(resolvedAz) : PENCIL_SHADE_SIN;
   const dr = sr1 - sr0;
   const dp = sp1 - sp0;
   const dt = st1 - st0;
@@ -1247,7 +1259,17 @@ export function renderStrokeToScratch(
     if (tool === StrokeTool.CRAYON && crayonStyles && rng) {
       drawCrayonDab(scratchCtx, x, y, r, points[0].pressure, points[0].tilt, crayonStyles, rng);
     } else if (tool === StrokeTool.PENCIL && pencilStyles && rng) {
-      drawPencilDab(scratchCtx, x, y, r, points[0].pressure, points[0].tilt, pencilStyles, rng);
+      drawPencilDab(
+        scratchCtx,
+        x,
+        y,
+        r,
+        points[0].pressure,
+        points[0].tilt,
+        pencilStyles,
+        rng,
+        points[0].azimuth,
+      );
     } else if (tool === StrokeTool.PEN) {
       drawInkDab(scratchCtx, x, y, r, drawColor, resolveNibAngle(INK_NIB_ANGLE, points[0].twist));
     } else {
@@ -1288,6 +1310,8 @@ export function renderStrokeToScratch(
     const currT = currPt.tilt;
     const nibAngle =
       tool === StrokeTool.PEN ? resolveNibAngle(INK_NIB_ANGLE, currPt.twist) : INK_NIB_ANGLE;
+    const pencilAz =
+      tool === StrokeTool.PENCIL ? (currPt.azimuth ?? points[i - 1]?.azimuth) : undefined;
 
     const next = points[i + 1];
     if (next) {
@@ -1325,7 +1349,7 @@ export function renderStrokeToScratch(
         if (tool === StrokeTool.CRAYON && crayonStyles && rng) {
           drawCrayonSegment(scratchCtx, sx, sy, sr, sp, st, nx, ny, nr, np, nt, crayonStyles, rng, true);
         } else if (tool === StrokeTool.PENCIL && pencilStyles && rng) {
-          drawPencilSegment(scratchCtx, sx, sy, sr, sp, st, nx, ny, nr, np, nt, pencilStyles, rng);
+          drawPencilSegment(scratchCtx, sx, sy, sr, sp, st, nx, ny, nr, np, nt, pencilStyles, rng, pencilAz);
         } else if (tool === StrokeTool.PEN) {
           drawInkSegment(scratchCtx, sx, sy, sr, nx, ny, nr, drawColor, nibAngle, true);
         } else {
@@ -1379,6 +1403,7 @@ export function renderStrokeToScratch(
           currT,
           pencilStyles,
           rng,
+          pencilAz,
         );
       } else if (tool === StrokeTool.PEN) {
         drawInkSegment(scratchCtx, prevX, prevY, prevR, currX, currY, currR, drawColor, nibAngle, true);
@@ -1509,7 +1534,17 @@ export function renderPackedStrokeToScratch(
     if (tool === StrokeTool.CRAYON && crayonStyles && rng) {
       drawCrayonDab(scratchCtx, x, y, r, pointsBuffer[base0 + 2], pointsBuffer[base0 + 3], crayonStyles, rng);
     } else if (tool === StrokeTool.PENCIL && pencilStyles && rng) {
-      drawPencilDab(scratchCtx, x, y, r, pointsBuffer[base0 + 2], pointsBuffer[base0 + 3], pencilStyles, rng);
+      drawPencilDab(
+        scratchCtx,
+        x,
+        y,
+        r,
+        pointsBuffer[base0 + 2],
+        pointsBuffer[base0 + 3],
+        pencilStyles,
+        rng,
+        pointsBuffer[base0 + 6],
+      );
     } else if (tool === StrokeTool.PEN) {
       drawInkDab(scratchCtx, x, y, r, drawColor, resolveNibAngle(INK_NIB_ANGLE, pointsBuffer[base0 + 5]));
     } else {
@@ -1552,6 +1587,8 @@ export function renderPackedStrokeToScratch(
       tool === StrokeTool.PEN
         ? resolveNibAngle(INK_NIB_ANGLE, pointsBuffer[currBase + 5])
         : INK_NIB_ANGLE;
+    const pencilAz =
+      tool === StrokeTool.PENCIL ? pointsBuffer[currBase + 6] : undefined;
 
     if (i + 1 < pointCount) {
       const nextBase = currBase + WORKER_POINT_STRIDE;
@@ -1589,7 +1626,7 @@ export function renderPackedStrokeToScratch(
         if (tool === StrokeTool.CRAYON && crayonStyles && rng) {
           drawCrayonSegment(scratchCtx, sx, sy, sr, sp, st, nx, ny, nr, np, nt, crayonStyles, rng, true);
         } else if (tool === StrokeTool.PENCIL && pencilStyles && rng) {
-          drawPencilSegment(scratchCtx, sx, sy, sr, sp, st, nx, ny, nr, np, nt, pencilStyles, rng);
+          drawPencilSegment(scratchCtx, sx, sy, sr, sp, st, nx, ny, nr, np, nt, pencilStyles, rng, pencilAz);
         } else if (tool === StrokeTool.PEN) {
           drawInkSegment(scratchCtx, sx, sy, sr, nx, ny, nr, drawColor, nibAngle, true);
         } else {
@@ -1643,6 +1680,7 @@ export function renderPackedStrokeToScratch(
           currT,
           pencilStyles,
           rng,
+          pencilAz,
         );
       } else if (tool === StrokeTool.PEN) {
         drawInkSegment(scratchCtx, prevX, prevY, prevR, currX, currY, currR, drawColor, nibAngle, true);

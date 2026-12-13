@@ -96,7 +96,7 @@ export class ArtworkRenderWorkerClient {
   private workerFailed = false;
   private nextJobId = 1;
   private pending: PendingJob | null = null;
-  private sentMaskKey = '';
+  private sentMaskRef: Uint8Array | null = null;
   private watchdogTimer: ReturnType<typeof setTimeout> | null = null;
 
   private clearWatchdog(): void {
@@ -113,7 +113,7 @@ export class ArtworkRenderWorkerClient {
       if (this.pending?.jobId !== jobId) return;
       const pending = this.pending;
       this.pending = null;
-      this.sentMaskKey = '';
+      this.sentMaskRef = null;
       if (this.worker) {
         this.worker.terminate();
         this.worker = null;
@@ -137,7 +137,7 @@ export class ArtworkRenderWorkerClient {
         const pending = this.pending;
         this.pending = null;
         this.workerFailed = true;
-        this.sentMaskKey = '';
+        this.sentMaskRef = null;
         worker.terminate();
         this.worker = null;
         pending?.reject(new Error('Render worker message deserialization failed'));
@@ -147,7 +147,7 @@ export class ArtworkRenderWorkerClient {
         const pending = this.pending;
         this.pending = null;
         this.workerFailed = true;
-        this.sentMaskKey = '';
+        this.sentMaskRef = null;
         worker.terminate();
         this.worker = null;
         pending?.reject(new Error(err.message || 'Render worker failed'));
@@ -259,7 +259,7 @@ export class ArtworkRenderWorkerClient {
     if (hard && this.worker) {
       this.worker.terminate();
       this.worker = null;
-      this.sentMaskKey = '';
+      this.sentMaskRef = null;
     } else if (prev && this.worker) {
       const cancelMsg: RenderWorkerRequest = { type: 'cancel', jobId: prev.jobId };
       this.worker.postMessage(cancelMsg);
@@ -290,7 +290,13 @@ export class ArtworkRenderWorkerClient {
         try {
           let initialBitmap: ImageBitmap | undefined;
           if (params.initialCanvas && params.startIdx > 0) {
-            initialBitmap = await createImageBitmap(params.initialCanvas);
+            try {
+              initialBitmap = await createImageBitmap(params.initialCanvas, {
+                colorSpaceConversion: 'none',
+              });
+            } catch {
+              initialBitmap = await createImageBitmap(params.initialCanvas);
+            }
             if (cancelled || this.pending?.jobId !== jobId) {
               initialBitmap.close();
               return;
@@ -308,8 +314,8 @@ export class ArtworkRenderWorkerClient {
 
           let maskToSend: Uint8Array | undefined;
           let sentMaskNow = false;
-          if (packed.hasBoundaryFill && params.boundaryMask && params.maskKey) {
-            if (params.maskKey !== this.sentMaskKey) {
+          if (packed.hasBoundaryFill && params.boundaryMask) {
+            if (params.boundaryMask !== this.sentMaskRef) {
               maskToSend = params.boundaryMask.slice();
               transferables.push(maskToSend.buffer);
               sentMaskNow = true;
@@ -340,8 +346,8 @@ export class ArtworkRenderWorkerClient {
 
           worker.postMessage(request, transferables);
           this.armWatchdog(jobId);
-          if (sentMaskNow && params.maskKey) {
-            this.sentMaskKey = params.maskKey;
+          if (sentMaskNow && params.boundaryMask) {
+            this.sentMaskRef = params.boundaryMask;
           }
         } catch (err) {
           if (this.pending?.jobId === jobId) {
@@ -391,8 +397,8 @@ export class ArtworkRenderWorkerClient {
 
         let maskToSend: Uint8Array | undefined;
         let sentMaskNow = false;
-        if (packed.hasBoundaryFill && params.boundaryMask && params.maskKey) {
-          if (params.maskKey !== this.sentMaskKey) {
+        if (packed.hasBoundaryFill && params.boundaryMask) {
+          if (params.boundaryMask !== this.sentMaskRef) {
             maskToSend = params.boundaryMask.slice();
             transferables.push(maskToSend.buffer);
             sentMaskNow = true;
@@ -419,8 +425,8 @@ export class ArtworkRenderWorkerClient {
 
         worker.postMessage(request, transferables);
         this.armWatchdog(jobId);
-        if (sentMaskNow && params.maskKey) {
-          this.sentMaskKey = params.maskKey;
+        if (sentMaskNow && params.boundaryMask) {
+          this.sentMaskRef = params.boundaryMask;
         }
       } catch (err) {
         if (this.pending?.jobId === jobId) {

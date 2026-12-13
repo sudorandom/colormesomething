@@ -340,7 +340,7 @@ button:disabled {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  z-index: 28;
+  z-index: 44;
   transition: width 0.2s cubic-bezier(0.22, 1, 0.36, 1);
   animation: popoverIn 0.16s cubic-bezier(0.22, 1, 0.36, 1);
 }

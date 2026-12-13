@@ -477,14 +477,14 @@ export function renderSmudgeSegment(
       session.bw = strokeBounds.w;
       session.bh = strokeBounds.h;
       session.batchImgData = ctx.getImageData(session.bx, session.by, session.bw, session.bh);
-      // Soft smudge brushes (r >= 24px) execute 4x-16x faster on an integer-downsampled
-      // working grid with touched-only bilinear upsample, keeping untouched pixels bit-exact
+      // Keep default/medium Smudge brushes (r < 48px) at native ds=1 so live drawing and
+      // batch replay match 1:1; only huge soft brushes downsample on a touched-only grid.
       const approxR = baseDiameterPx * 0.5;
-      if (approxR >= 120 && session.bw >= 32 && session.bh >= 32) {
+      if (approxR >= 132 && session.bw >= 32 && session.bh >= 32) {
         session.ds = 4;
-      } else if (approxR >= 68 && session.bw >= 24 && session.bh >= 24) {
+      } else if (approxR >= 84 && session.bw >= 24 && session.bh >= 24) {
         session.ds = 3;
-      } else if (approxR >= 24 && session.bw >= 16 && session.bh >= 16) {
+      } else if (approxR >= 48 && session.bw >= 16 && session.bh >= 16) {
         session.ds = 2;
       } else {
         session.ds = 1;

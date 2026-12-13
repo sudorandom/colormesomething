@@ -1,0 +1,64 @@
+name: Cross-Browser Determinism
+
+on:
+  pull_request:
+    paths:
+      - 'src/lib/lineArt.ts'
+      - 'src/lib/svgLineArt.ts'
+      - 'src/lib/floodFill.ts'
+      - 'src/lib/artworkOpPrimitives.ts'
+      - 'src/lib/artworkEngine.ts'
+      - 'src/lib/artworkRenderWorker*.ts'
+      - 'src/lib/renderCache.ts'
+      - 'src/lib/strokeRenderer.ts'
+      - 'src/lib/strokeCompression.ts'
+      - 'src/lib/svgExport.ts'
+      - 'src/lib/brushes/**'
+      - 'scripts/verify-cross-browser-determinism.mjs'
+      - 'public/sheets/**'
+      - '.github/workflows/cross-browser-determinism.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'src/lib/lineArt.ts'
+      - 'src/lib/svgLineArt.ts'
+      - 'src/lib/floodFill.ts'
+      - 'src/lib/artworkOpPrimitives.ts'
+      - 'src/lib/artworkEngine.ts'
+      - 'src/lib/artworkRenderWorker*.ts'
+      - 'src/lib/renderCache.ts'
+      - 'src/lib/strokeRenderer.ts'
+      - 'src/lib/strokeCompression.ts'
+      - 'src/lib/svgExport.ts'
+      - 'src/lib/brushes/**'
+      - 'scripts/verify-cross-browser-determinism.mjs'
+      - '.github/workflows/cross-browser-determinism.yml'
+  workflow_dispatch:
+
+jobs:
+  verify:
+    name: Chrome vs Firefox Determinism
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run unit tests
+        run: pnpm test
+
+      - name: Install headless Chromium and Firefox
+        run: npx --yes playwright install chromium firefox
+
+      - name: Verify cross-browser determinism (Chromium vs Firefox)
+        run: pnpm run test:xbrowser

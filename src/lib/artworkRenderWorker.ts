@@ -46,7 +46,6 @@ let scratchCtx: OffscreenCanvasRenderingContext2D | null = null;
 let previewCanvas: OffscreenCanvas | null = null;
 let previewCtx: OffscreenCanvasRenderingContext2D | null = null;
 
-let cachedMaskKey = '';
 let cachedBoundaryMask: Uint8Array | null = null;
 
 type QueuedJobRequest =
@@ -101,6 +100,24 @@ function discardQueuedStartRequest(): void {
   queuedStartRequest = null;
 }
 
+function getWorker2dContext(
+  canvas: OffscreenCanvas,
+  willReadFrequently = false,
+): OffscreenCanvasRenderingContext2D | null {
+  try {
+    const ctx = canvas.getContext('2d', {
+      ...(willReadFrequently ? { willReadFrequently: true } : {}),
+      colorSpace: 'srgb',
+    });
+    if (ctx) return ctx;
+  } catch {
+    // Older browsers that reject colorSpace option fall back below
+  }
+  return willReadFrequently
+    ? canvas.getContext('2d', { willReadFrequently: true })
+    : canvas.getContext('2d');
+}
+
 function ensureCanvases(width: number, height: number): {
   paintCanvas: OffscreenCanvas;
   paintCtx: OffscreenCanvasRenderingContext2D;
@@ -112,18 +129,17 @@ function ensureCanvases(width: number, height: number): {
   // Use CPU-backed 2D context for paintCanvas (flood-fill & smudge readbacks), while keeping
   // scratchCanvas & previewCanvas GPU-eligible so dense vector brushes (Glitter, Splatter,
   // Brush Pen, Crayon) rasterize on hardware instead of single-threaded software Skia.
-  const paintCtxOpts: CanvasRenderingContext2DSettings = { willReadFrequently: true };
   if (!paintCanvas || paintCanvas.width !== width || paintCanvas.height !== height) {
     paintCanvas = new OffscreenCanvas(width, height);
-    paintCtx = paintCanvas.getContext('2d', paintCtxOpts);
+    paintCtx = getWorker2dContext(paintCanvas, true);
   }
   if (!scratchCanvas || scratchCanvas.width !== width || scratchCanvas.height !== height) {
     scratchCanvas = new OffscreenCanvas(width, height);
-    scratchCtx = scratchCanvas.getContext('2d');
+    scratchCtx = getWorker2dContext(scratchCanvas, false);
   }
   if (!previewCanvas || previewCanvas.width !== width || previewCanvas.height !== height) {
     previewCanvas = new OffscreenCanvas(width, height);
-    previewCtx = previewCanvas.getContext('2d');
+    previewCtx = getWorker2dContext(previewCanvas, false);
   }
   if (!paintCtx || !scratchCtx || !previewCtx) {
     throw new Error('OffscreenCanvas 2D context unavailable in render worker');
@@ -172,6 +188,7 @@ function applyWorkerOperation(
       op.dynamicBoundary,
       hasNonPureMaskPaint,
       boundaryMask,
+      true,
     );
     if (!region) return hasNonPureMaskPaint;
 
@@ -319,12 +336,10 @@ function startRenderJob(msg: Extract<RenderWorkerRequest, { type: 'render' }>): 
   activeJobId = msg.jobId;
   const jobId = msg.jobId;
 
-  if (msg.boundaryMask && msg.maskKey) {
-    cachedMaskKey = msg.maskKey;
+  if (msg.boundaryMask) {
     cachedBoundaryMask = msg.boundaryMask;
   }
-  const boundaryMask =
-    msg.boundaryMask ?? (msg.maskKey && msg.maskKey === cachedMaskKey ? cachedBoundaryMask ?? undefined : undefined);
+  const boundaryMask = msg.boundaryMask ?? cachedBoundaryMask ?? undefined;
 
   let canvases: ReturnType<typeof ensureCanvases>;
   try {
@@ -579,12 +594,10 @@ function startFilmstripJob(msg: Extract<RenderWorkerRequest, { type: 'filmstrip'
   activeJobId = msg.jobId;
   const jobId = msg.jobId;
 
-  if (msg.boundaryMask && msg.maskKey) {
-    cachedMaskKey = msg.maskKey;
+  if (msg.boundaryMask) {
     cachedBoundaryMask = msg.boundaryMask;
   }
-  const boundaryMask =
-    msg.boundaryMask ?? (msg.maskKey && msg.maskKey === cachedMaskKey ? cachedBoundaryMask ?? undefined : undefined);
+  const boundaryMask = msg.boundaryMask ?? cachedBoundaryMask ?? undefined;
 
   let canvases: ReturnType<typeof ensureCanvases>;
   try {
@@ -790,8 +803,7 @@ function flushQueuedStartRequest(): void {
 
 function enqueueJobRequest(msg: QueuedJobRequest): void {
   // Always retain the latest boundary mask even if this request gets superseded before running
-  if (msg.boundaryMask && msg.maskKey) {
-    cachedMaskKey = msg.maskKey;
+  if (msg.boundaryMask) {
     cachedBoundaryMask = msg.boundaryMask;
   }
   discardQueuedStartRequest();

@@ -8,23 +8,52 @@
  */
 export const SVG_LINE_ART_VERSION = 2;
 
+const SVG_CSS_UNIT_TO_PX: Record<string, number> = {
+  '': 1,
+  px: 1,
+  in: 96,
+  cm: 96 / 2.54,
+  mm: 96 / 25.4,
+  pt: 96 / 72,
+  pc: 16,
+};
+
+function extractRootSvgOpenTagAttrs(svgMarkup: string): string {
+  const withoutComments = svgMarkup.replace(/<!--[\s\S]*?-->/g, '');
+  const rootMatch = withoutComments.match(/<svg\b([^>]*)>/i);
+  return rootMatch ? rootMatch[1] : '';
+}
+
+function parseRootSvgCssLength(attrs: string, attrName: 'width' | 'height'): number | null {
+  const re = new RegExp(`(?:^|\\s)${attrName}\\s*=\\s*["']\\s*([0-9]+(?:\\.[0-9]+)?|\\.[0-9]+)\\s*([a-z%]*)\\s*["']`, 'i');
+  const match = attrs.match(re);
+  if (!match) return null;
+  const val = parseFloat(match[1]);
+  const unit = (match[2] || '').toLowerCase();
+  if (!Number.isFinite(val) || val <= 0 || unit === '%') return null;
+  const scale = SVG_CSS_UNIT_TO_PX[unit];
+  if (!scale) return null;
+  return val * scale;
+}
+
 export function parseSvgAspectRatio(svgMarkup: string): { w: number; h: number } {
-  const vbMatch = svgMarkup.match(/viewBox\s*=\s*["']([^"']+)["']/i);
-  if (vbMatch) {
-    const parts = vbMatch[1]
-      .trim()
-      .split(/[\s,]+/)
-      .map(Number);
-    if (parts.length === 4 && parts[2] > 0 && parts[3] > 0) {
-      return { w: parts[2], h: parts[3] };
+  const rootAttrs = extractRootSvgOpenTagAttrs(svgMarkup);
+  if (rootAttrs) {
+    const vbMatch = rootAttrs.match(/(?:^|\s)viewBox\s*=\s*["']([^"']+)["']/i);
+    if (vbMatch) {
+      const parts = vbMatch[1]
+        .trim()
+        .split(/[\s,]+/)
+        .map(Number);
+      if (parts.length === 4 && parts[2] > 0 && parts[3] > 0) {
+        return { w: parts[2], h: parts[3] };
+      }
     }
-  }
-  const wMatch = svgMarkup.match(/\bwidth\s*=\s*["']([0-9.]+)/i);
-  const hMatch = svgMarkup.match(/\bheight\s*=\s*["']([0-9.]+)/i);
-  if (wMatch && hMatch) {
-    const w = parseFloat(wMatch[1]);
-    const h = parseFloat(hMatch[1]);
-    if (w > 0 && h > 0) return { w, h };
+    const w = parseRootSvgCssLength(rootAttrs, 'width');
+    const h = parseRootSvgCssLength(rootAttrs, 'height');
+    if (w && h) {
+      return { w, h };
+    }
   }
   return { w: 1, h: 1 };
 }
@@ -942,29 +971,36 @@ export function convertColoredSvgToLineArt(svgText: string): {
 
   // Ensure root <svg> has explicit width/height and viewBox for crisp cross-browser rasterization
   const { w: rawW, h: rawH } = parseSvgAspectRatio(out);
-  if (!/viewBox\s*=/i.test(out)) {
-    out = out.replace(/<svg\b/i, `<svg viewBox="0 0 ${rawW} ${rawH}"`);
-  }
   out = out.replace(/<svg\b([^>]*)>/i, (_full, attrs: string) => {
-    if (/\bwidth\s*=/i.test(attrs) && /\bheight\s*=/i.test(attrs)) {
-      return `<svg${attrs}>`;
+    const hasViewBox = /(?:^|\s)viewBox\s*=/i.test(attrs);
+    const hasWidth = /(?:^|\s)width\s*=/i.test(attrs);
+    const hasHeight = /(?:^|\s)height\s*=/i.test(attrs);
+    let nextAttrs = attrs;
+    if (!hasViewBox) {
+      nextAttrs = ` viewBox="0 0 ${rawW} ${rawH}"${nextAttrs}`;
     }
-    const cleaned = attrs
-      .replace(/\s*\bwidth\s*=\s*["'][^"']*["']/gi, '')
-      .replace(/\s*\bheight\s*=\s*["'][^"']*["']/gi, '');
-    return `<svg${cleaned} width="${Math.max(1, Math.round(rawW))}" height="${Math.max(1, Math.round(rawH))}">`;
+    if (!hasWidth || !hasHeight) {
+      nextAttrs = nextAttrs
+        .replace(/(^|\s)(?:width|height)\s*=\s*["'][^"']*["']/gi, '')
+        .concat(` width="${Math.max(1, Math.round(rawW))}" height="${Math.max(1, Math.round(rawH))}"`);
+    }
+    return `<svg${nextAttrs}>`;
   });
+
+  // Strip drop-shadow / SVG filter references even on B&W line art so Gecko/Blink/WebKit render identically
+  const withoutFilters = out.replace(/(^|\s)filter\s*=\s*["']url\([^)]+\)["']/gi, '$1');
+  const strippedBwFilter = withoutFilters !== out;
+  out = withoutFilters;
 
   // Already a black-and-white line-art sheet: leave geometry and styling intact
   if (chromaticFillCount === 0) {
-    return { svg: out, suggestedColors: [], converted: false };
+    return { svg: out, suggestedColors: [], converted: strippedBwFilter };
   }
 
-  // Strip decorative color-only layers (e.g. reference strokes, highlights) and drop-shadow filters
+  // Strip decorative color-only layers (e.g. reference strokes, highlights)
   out = out
     .replace(/<g\b[^>]*\bdata-cm-color-only=["']1["'][^>]*>[\s\S]*?<\/g>/gi, '')
-    .replace(/<[a-z0-9_-]+\b[^>]*\bdata-cm-color-only=["']1["'][^>]*\/>/gi, '')
-    .replace(/\s*\bfilter\s*=\s*["']url\([^)]+\)["']/gi, '');
+    .replace(/<[a-z0-9_-]+\b[^>]*\bdata-cm-color-only=["']1["'][^>]*\/>/gi, '');
 
   let darkStrokeCount = 0;
   const strokeScan = /(?:stroke\s*=\s*["']([^"']+)["']|stroke\s*:\s*([^;"'\s}]+))/gi;

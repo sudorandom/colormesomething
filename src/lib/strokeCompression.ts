@@ -99,6 +99,8 @@ export function simplifyStrokePoints(
   const checkTilt = toolUsesTilt(tool);
   const checkTiming = toolUsesTiming(tool);
   const checkTwist = toolUsesTwist(tool);
+  const checkAzimuth = toolUsesAzimuth(tool);
+  const azimuthEpsRad = (6 * Math.PI) / 180;
 
   const keep = new Uint8Array(n);
   keep[0] = 1;
@@ -177,6 +179,19 @@ export function simplifyStrokePoints(
         }
       }
 
+      if (checkAzimuth) {
+        const azA = a.azimuth ?? 0;
+        const azB = b.azimuth ?? 0;
+        const azP = p.azimuth ?? 0;
+        if (Math.abs(azA) > 1e-4 || Math.abs(azB) > 1e-4 || Math.abs(azP) > 1e-4) {
+          const dAB = Math.atan2(Math.sin(azB - azA), Math.cos(azB - azA));
+          const interpAz = azA + dAB * t;
+          const errAz = Math.abs(Math.atan2(Math.sin(azP - interpAz), Math.cos(azP - interpAz)));
+          const azScore = errAz / azimuthEpsRad;
+          if (azScore > score) score = azScore;
+        }
+      }
+
       if (hasTiming) {
         const dt = p.dtMs ?? 0;
         if (dt > 0) {
@@ -217,6 +232,7 @@ export function simplifyStrokePoints(
         tilt: pt.tilt,
         dtMs: i === 0 ? (pt.dtMs ?? 0) : Math.min(2000, accumDt),
         twist: pt.twist ?? 0,
+        azimuth: pt.azimuth ?? 0,
       });
       accumDt = 0;
     }
@@ -455,13 +471,13 @@ export function unpackStrokePoints(packed: PackedStrokePoints): StrokePoint[] {
     }
 
     points[i] = create(StrokePointSchema, {
-      x: clamp(qx * invCoord, -2, 3),
-      y: clamp(qy * invCoord, -2, 3),
-      pressure: clamp(qp * invAttr, 0, 1),
-      tilt: clamp(qt * invAttr, 0, 1),
-      dtMs: hasDt ? packed.dtMs[i] : 0,
-      twist: qtw,
-      azimuth: encodedDegreesToRadians(qaz),
+      x: Math.fround(clamp(qx * invCoord, -2, 3)),
+      y: Math.fround(clamp(qy * invCoord, -2, 3)),
+      pressure: Math.fround(clamp(qp * invAttr, 0, 1)),
+      tilt: Math.fround(clamp(qt * invAttr, 0, 1)),
+      dtMs: hasDt ? Math.fround(packed.dtMs[i]) : 0,
+      twist: Math.fround(qtw),
+      azimuth: Math.fround(encodedDegreesToRadians(qaz)),
     });
   }
 
