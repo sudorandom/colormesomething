@@ -40,6 +40,10 @@ import { downloadBlob, slugifyExportFilename } from '../lib/artworkExport';
 import { translate } from '../lib/i18n';
 import { shareFileIfSupported, type PopoverAnchor } from '../lib/nativeBridge';
 import {
+  buildProgressiveStrokePlan,
+  ProgressiveStrokeSession,
+} from '../lib/progressiveStrokeReplay';
+import {
   detectSupportedReplayVideoSpec,
   exportReplayMedia,
   type ReplayExportFormat,
@@ -477,6 +481,10 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
     const replayPlayingRef = useRef(false);
     const replayPlayTokenRef = useRef(0);
     const replayStepJobRef = useRef<AsyncRenderHandle<boolean> | null>(null);
+    const replayStrokeSessionRef = useRef<{
+      session: ProgressiveStrokeSession;
+      stepAfter: number;
+    } | null>(null);
     const replayFilmstripJobRef = useRef<AsyncRenderHandle<ReplayFilmstripFrame[] | null> | null>(
       null,
     );
@@ -661,6 +669,11 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       return () => {
         flushPendingPaintSnapshot();
         clearPaintSnapshotTimer();
+        if (replayStrokeSessionRef.current) {
+          const active = replayStrokeSessionRef.current;
+          replayStrokeSessionRef.current = null;
+          active.session.cancel();
+        }
         if (replayFilmstripJobRef.current) {
           const fsJob = replayFilmstripJobRef.current;
           replayFilmstripJobRef.current = null;
@@ -1592,6 +1605,11 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         window.cancelAnimationFrame(replayFrameRafRef.current);
         replayFrameRafRef.current = null;
       }
+      if (replayStrokeSessionRef.current) {
+        const active = replayStrokeSessionRef.current;
+        replayStrokeSessionRef.current = null;
+        active.session.cancel();
+      }
       if (replayStepJobRef.current) {
         const job = replayStepJobRef.current;
         replayStepJobRef.current = null;
@@ -1691,7 +1709,11 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       const token = replayPlayTokenRef.current;
       const stepStart = performance.now();
 
-      const commitStep = (completedStep: number, targetDelayMs: number | null) => {
+      const commitStep = (
+        completedStep: number,
+        targetDelayMs: number | null,
+        exactDelay = false,
+      ) => {
         if (token !== replayPlayTokenRef.current || !replayActiveRef.current) return;
         replayStepRef.current = completedStep;
         const stillPlaying = completedStep < total && replayPlayingRef.current;
@@ -1711,7 +1733,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           if (targetDelayMs === null) {
             replayFrameRafRef.current = window.requestAnimationFrame(scheduleReplayStep);
           } else {
-            const elapsed = performance.now() - stepStart;
+            const elapsed = exactDelay ? 0 : performance.now() - stepStart;
             const nextDelay = Math.max(0, Math.round(targetDelayMs - elapsed));
             if (nextDelay <= 4) {
               replayFrameRafRef.current = window.requestAnimationFrame(scheduleReplayStep);
@@ -1772,6 +1794,106 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       const nextStep = idx + 1;
       const baseDelay = op.action.case === 'fill' ? 280 : 180;
       const targetDelay = Math.max(16, Math.round(baseDelay / speed));
+
+      // Progressive point-by-point stroke drawing during live replay (1x..10x), including mega-strokes
+      // (each rAF frame renders only a small slice of points so even 25,000-pt curves animate at 60fps).
+      if (op.action.case === 'stroke' && engine.renderedCount === idx) {
+        const plan = buildProgressiveStrokePlan(op.action.value, speed);
+        if (plan) {
+          const session = new ProgressiveStrokeSession(engine, op, plan, {
+            visibleScratchEl: scratchCanvasRef.current,
+          });
+          replayStrokeSessionRef.current = { session, stepAfter: nextStep };
+          // Show the active brush & color in the replay timeline while the stroke draws
+          setReplayProgress((prev) => ({
+            ...prev,
+            active: true,
+            playing: true,
+            step: nextStep,
+            total,
+            speed: replaySpeedRef.current,
+          }));
+
+          const finalizeProgressiveStep = (delayMs: number | null, exactDelay: boolean) => {
+            if (
+              !engine.hasReplayKeyframe(nextStep) &&
+              shouldUseAsyncRender(artwork.operations, idx, nextStep)
+            ) {
+              // Keep scratch-only preview visible while the worker commits canonical pixels off-thread
+              const keepScratchOverlay = session.isScratchOnlyPreview;
+              if (!keepScratchOverlay) {
+                replayStrokeSessionRef.current = null;
+                session.cancel();
+              }
+              const handle = engine.renderUpToAsync(artwork.operations, nextStep, {
+                forceFull: false,
+                maskKey: sheetCacheKey,
+              });
+              if (!handle.isAsync) {
+                if (keepScratchOverlay) {
+                  replayStrokeSessionRef.current = null;
+                  session.disposeWithoutRevert();
+                }
+                commitStep(nextStep, delayMs, exactDelay);
+                return;
+              }
+              replayStepJobRef.current = handle;
+              void handle.promise.then((completed) => {
+                if (replayStepJobRef.current === handle) {
+                  replayStepJobRef.current = null;
+                }
+                if (keepScratchOverlay) {
+                  if (replayStrokeSessionRef.current?.session === session) {
+                    replayStrokeSessionRef.current = null;
+                  }
+                  if (completed) {
+                    session.disposeWithoutRevert();
+                  } else {
+                    session.cancel();
+                  }
+                }
+                if (!completed || token !== replayPlayTokenRef.current) return;
+                commitStep(nextStep, delayMs, exactDelay);
+              });
+              return;
+            }
+
+            replayStrokeSessionRef.current = null;
+            session.commitCanonical(artwork.operations, nextStep);
+            commitStep(nextStep, delayMs, exactDelay);
+          };
+
+          let progress = 0;
+          let lastMs = performance.now();
+          session.advanceTo(0);
+
+          const tickStroke = () => {
+            replayFrameRafRef.current = null;
+            if (token !== replayPlayTokenRef.current || !replayActiveRef.current || !replayPlayingRef.current) {
+              return;
+            }
+            const curSpeed = replaySpeedRef.current;
+            if (curSpeed === 'max') {
+              finalizeProgressiveStep(null, false);
+              return;
+            }
+            const now = performance.now();
+            const dt = Math.min(50, Math.max(0, now - lastMs));
+            lastMs = now;
+            progress += (dt / plan.baseDurationMs) * curSpeed;
+            if (progress >= 1) {
+              session.advanceTo(1);
+              finalizeProgressiveStep(Math.max(16, Math.round(55 / curSpeed)), true);
+              return;
+            }
+            session.advanceTo(progress);
+            replayFrameRafRef.current = window.requestAnimationFrame(tickStroke);
+          };
+
+          replayFrameRafRef.current = window.requestAnimationFrame(tickStroke);
+          return;
+        }
+      }
 
       // If the filmstrip pass already captured a full-res keyframe for this exact step (e.g. every
       // step of mega-300k-pts), blit it in <1ms instead of re-rendering the stroke.
@@ -1937,8 +2059,19 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
 
       if (replayPlayingRef.current) {
         replayPlayingRef.current = false;
+        const activeStroke = replayStrokeSessionRef.current;
+        if (activeStroke) {
+          // Complete the stroke currently being drawn so pausing never makes it vanish backwards
+          replayStrokeSessionRef.current = null;
+          activeStroke.session.commitCanonical(artwork.operations, activeStroke.stepAfter);
+          replayStepRef.current = activeStroke.stepAfter;
+        }
         clearReplayTimer(true);
-        setReplayProgress((prev) => ({ ...prev, playing: false }));
+        setReplayProgress((prev) => ({
+          ...prev,
+          playing: false,
+          step: replayStepRef.current,
+        }));
         return;
       }
 
@@ -1953,18 +2086,19 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         setReplayProgress((prev) => ({ ...prev, playing: true }));
         replayTimerRef.current = window.setTimeout(scheduleReplayStep, 80);
       }
-    }, [cancelPendingRender, clearReplaySeekQueue, clearReplayTimer, scheduleReplayStep]);
+    }, [artwork.operations, cancelPendingRender, clearReplaySeekQueue, clearReplayTimer, scheduleReplayStep]);
 
     const setReplaySpeed = useCallback(
       (next: ReplaySpeed) => {
         replaySpeedRef.current = next;
         setReplayProgress((prev) => ({ ...prev, speed: next }));
-        // If playback is currently waiting on a slower timer, immediately reschedule so
-        // sliding up to 5x / 10x / MAX accelerates without waiting out the old interval.
+        // If playback is currently waiting on a slower timer (not mid-stroke, since active strokes
+        // read replaySpeedRef live every rAF frame), immediately reschedule for instant acceleration.
         if (
           replayActiveRef.current &&
           replayPlayingRef.current &&
           !replayStepJobRef.current &&
+          !replayStrokeSessionRef.current &&
           (replayTimerRef.current !== null || replayFrameRafRef.current !== null)
         ) {
           clearReplayTimer(false);

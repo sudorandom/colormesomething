@@ -13,6 +13,7 @@ import {
 } from '../artworkEngine';
 import { AnimatedGifEncoder, buildAdaptiveGifPalette } from '../gifEncoder';
 import {
+  buildProgressiveExportSteps,
   buildReplayExportSchedule,
   computeReplayExportDimensions,
   exportReplayMedia,
@@ -220,6 +221,31 @@ describe('Replay video & animated GIF export', () => {
     expect(gif1000.length).toBeLessThanOrEqual(49);
     expect(gif1000[0]).toEqual({ step: 0, holdMs: 400 });
     expect(gif1000[gif1000.length - 1]).toEqual({ step: 1000, holdMs: 1600 });
+
+    // Progressive export expansion gives marathon mega-strokes smooth 30fps sub-frames
+    const megaOps = Array.from({ length: 12 }, (_, s) =>
+      createStrokeOp({
+        tool: StrokeTool.PEN,
+        color: '#2563EB',
+        size: 0.015,
+        opacity: 1,
+        seed: s + 1,
+        points: Array.from({ length: 400 }, (_, p) => ({
+          x: 0.5 + Math.sin((p / 400) * Math.PI * 12) * 0.4,
+          y: 0.5 + Math.cos((p / 400) * Math.PI * 16) * 0.4,
+          pressure: 0.7,
+          tilt: 0,
+        })),
+      }),
+    );
+    const expandedVideo = buildProgressiveExportSteps(video12, megaOps, 'video');
+    expect(expandedVideo.length).toBe(13);
+    for (let i = 1; i <= 12; i++) {
+      expect(expandedVideo[i].subFrames).toBeGreaterThanOrEqual(20);
+      expect(expandedVideo[i].subHoldMs).toBeGreaterThanOrEqual(28);
+      expect(expandedVideo[i].subHoldMs).toBeLessThanOrEqual(40);
+    }
+    expect(expandedVideo[12].finalHoldMs).toBe(1500);
   });
 
   it('encodes spec-compliant GIF89a with adaptive palette, dirty-rect sub-frames, and LZW >4096 code reset', () => {
@@ -474,13 +500,17 @@ describe('Replay video & animated GIF export', () => {
       expect(result!.mimeType).toBe('image/gif');
       expect(result!.width).toBe(W);
       expect(result!.height).toBe(H);
-      expect(result!.frameCount).toBe(5); // step 0..4
-      expect(progressUpdates[progressUpdates.length - 1]).toEqual([5, 5]);
+      // step 0 + 3 fills + progressive stroke sub-frames (>5 total frames)
+      expect(result!.frameCount).toBeGreaterThan(5);
+      expect(progressUpdates[progressUpdates.length - 1]).toEqual([
+        result!.frameCount,
+        result!.frameCount,
+      ]);
 
       const gifBytes = new Uint8Array(await result!.blob.arrayBuffer());
       const parsed = parseAndDecodeGif(gifBytes);
       expect(parsed.header).toBe('GIF89a');
-      expect(parsed.frames.length).toBe(5);
+      expect(parsed.frames.length).toBe(result!.frameCount);
       expect(parsed.frames[parsed.frames.length - 1].delayCs).toBe(160);
 
       // Aborted signal returns null cleanly
