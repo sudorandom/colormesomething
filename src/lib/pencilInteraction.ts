@@ -41,12 +41,18 @@ export const PEN_CLICK_SUPPRESS_MS = 450;
 /**
  * Duration (ms) to hold still on a single canvas spot before switching to the eyedropper loupe.
  */
-export const HOLD_EYEDROPPER_MS = 420;
+export const HOLD_EYEDROPPER_MS = 900;
 
 /**
- * Maximum pointer travel (CSS px) during a press-and-hold before the hold-eyedropper cancels.
+ * Maximum pointer displacement (CSS px) from the initial press spot before hold-eyedropper cancels.
  */
-export const HOLD_EYEDROPPER_MOVE_TOL_PX = 9;
+export const HOLD_EYEDROPPER_MOVE_TOL_PX = 6;
+
+/**
+ * Maximum cumulative pointer travel (CSS px) during a hold before hold-eyedropper cancels
+ * (prevents tight small-area shading or circular scribbling from triggering the eyedropper).
+ */
+export const HOLD_EYEDROPPER_MAX_TRAVEL_PX = 10;
 
 export interface HoldEyedropperStartCheck {
   pointerType: string;

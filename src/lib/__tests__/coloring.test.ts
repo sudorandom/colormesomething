@@ -354,6 +354,7 @@ import {
   canStartHoldEyedropper,
   computePenTiltAndAzimuth,
   computeRangeValueFromClientX,
+  HOLD_EYEDROPPER_MAX_TRAVEL_PX,
   HOLD_EYEDROPPER_MOVE_TOL_PX,
   HOLD_EYEDROPPER_MS,
   isPalmLikeTouch,
@@ -2537,8 +2538,9 @@ describe('Apple Pencil only mode & wrist-rejection interaction rules', () => {
   });
 
   it('arms press-and-hold eyedropper on a single spot for touch, mouse, and pen while cancelling on movement', () => {
-    expect(HOLD_EYEDROPPER_MS).toBeGreaterThanOrEqual(350);
-    expect(HOLD_EYEDROPPER_MOVE_TOL_PX).toBeGreaterThanOrEqual(6);
+    expect(HOLD_EYEDROPPER_MS).toBeGreaterThanOrEqual(850);
+    expect(HOLD_EYEDROPPER_MOVE_TOL_PX).toBe(6);
+    expect(HOLD_EYEDROPPER_MAX_TRAVEL_PX).toBeGreaterThanOrEqual(HOLD_EYEDROPPER_MOVE_TOL_PX);
 
     // Touch, primary mouse click, and stylus tip inside target arm the hold-eyedropper
     expect(
@@ -2637,10 +2639,10 @@ describe('Apple Pencil only mode & wrist-rejection interaction rules', () => {
 
     // Staying within tolerance preserves the hold; dragging past it cancels
     expect(isWithinHoldEyedropperTolerance(100, 100, 100, 100)).toBe(true);
-    expect(isWithinHoldEyedropperTolerance(100, 100, 106, 106)).toBe(true);
+    expect(isWithinHoldEyedropperTolerance(100, 100, 104, 104)).toBe(true);
     expect(isWithinHoldEyedropperTolerance(100, 100, 100 + HOLD_EYEDROPPER_MOVE_TOL_PX, 100)).toBe(true);
     expect(isWithinHoldEyedropperTolerance(100, 100, 100 + HOLD_EYEDROPPER_MOVE_TOL_PX + 1, 100)).toBe(false);
-    expect(isWithinHoldEyedropperTolerance(100, 100, 108, 108)).toBe(false);
+    expect(isWithinHoldEyedropperTolerance(100, 100, 106, 106)).toBe(false);
   });
 
   it('maps pointer-driven range slider positions cleanly to stepped brush size and opacity values', () => {

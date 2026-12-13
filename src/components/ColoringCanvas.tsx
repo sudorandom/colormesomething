@@ -92,6 +92,7 @@ import { exportArtworkToSvg } from '../lib/svgExport';
 import {
   canStartHoldEyedropper,
   computePenTiltAndAzimuth,
+  HOLD_EYEDROPPER_MAX_TRAVEL_PX,
   HOLD_EYEDROPPER_MS,
   isPalmLikeTouch,
   isWithinHoldEyedropperTolerance,
@@ -514,6 +515,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       startY: number;
       currentX: number;
       currentY: number;
+      travelPx: number;
     } | null>(null);
     const holdEyedropperRef = useRef(false);
     const [holdEyedropperActive, setHoldEyedropperActive] = useState(false);
@@ -3303,6 +3305,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         startY: clientY,
         currentX: clientX,
         currentY: clientY,
+        travelPx: 0,
       };
       holdEyedropperTimerRef.current = window.setTimeout(() => {
         holdEyedropperTimerRef.current = null;
@@ -3979,17 +3982,23 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         }
       }
 
-      // Track current position & cancel pending press-and-hold eyedropper if pointer moves off the spot
+      // Track current position & cancel pending press-and-hold eyedropper if pointer moves or scribbles
       if (
         holdEyedropperPendingRef.current &&
         holdEyedropperPendingRef.current.pointerId === native.pointerId
       ) {
-        holdEyedropperPendingRef.current.currentX = native.clientX;
-        holdEyedropperPendingRef.current.currentY = native.clientY;
+        const pending = holdEyedropperPendingRef.current;
+        pending.travelPx += Math.hypot(
+          native.clientX - pending.currentX,
+          native.clientY - pending.currentY,
+        );
+        pending.currentX = native.clientX;
+        pending.currentY = native.clientY;
         if (
+          pending.travelPx > HOLD_EYEDROPPER_MAX_TRAVEL_PX ||
           !isWithinHoldEyedropperTolerance(
-            holdEyedropperPendingRef.current.startX,
-            holdEyedropperPendingRef.current.startY,
+            pending.startX,
+            pending.startY,
             native.clientX,
             native.clientY,
           )
