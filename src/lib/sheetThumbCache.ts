@@ -9,16 +9,22 @@
  *   sessions load directly from disk without re-parsing SVGs or scanning PNG pixels.
  */
 
+import { renderBwAndColoredCanvases } from './coloredPreviewCorner';
+
 export const MAX_RASTER_THUMB_CACHE = 1500;
 export const FAST_SCROLL_VELOCITY_PX_PER_MS = 2.8;
 export const SCROLL_SETTLE_DELAY_MS = 70;
 export const MAX_CONCURRENT_THUMB_DECODES = 3;
 export const MAX_CONCURRENT_PRECOMPUTED_DECODES = 12;
-export const PERSISTENT_THUMB_CACHE_NAME = 'color-me-thumb-cache-v2';
-const LEGACY_PERSISTENT_THUMB_CACHE_NAMES = ['color-me-thumb-cache-v1'] as const;
+export const PERSISTENT_THUMB_CACHE_NAME = 'color-me-thumb-cache-v4';
+const LEGACY_PERSISTENT_THUMB_CACHE_NAMES = [
+  'color-me-thumb-cache-v1',
+  'color-me-thumb-cache-v2',
+  'color-me-thumb-cache-v3',
+] as const;
 const MAX_PERSISTENT_THUMB_ENTRIES = 600;
 const PERSISTENT_PRUNE_INTERVAL = 25;
-const RASTER_THUMB_SIZE_PX = 480;
+const RASTER_THUMB_SIZE_PX = 280;
 let legacyCachesPruned = false;
 let persistentThumbWriteCount = 0;
 let persistentPruneInFlight = false;
@@ -31,19 +37,28 @@ function pruneLegacyPersistentCaches(): void {
   }
 }
 
+export interface SheetThumbPair {
+  bwUrl: string;
+  coloredUrl: string | null;
+  isCssFallback?: boolean;
+}
+
 interface CacheEntry {
   url: string;
   isObjectUrl: boolean;
+  coloredUrl: string | null;
+  isColoredObjectUrl: boolean;
+  isCssFallback: boolean;
 }
 
 const thumbCache = new Map<string, CacheEntry>();
-const inFlightLoads = new Map<string, Promise<string>>();
+const inFlightLoads = new Map<string, Promise<SheetThumbPair>>();
 
 let scratchCanvas: HTMLCanvasElement | null = null;
 let scratchCtx: CanvasRenderingContext2D | null = null;
 
 /**
- * Maps a bundled `/sheets/<name>.svg` URL to its precomputed `/sheet-thumbs/<name>.webp` URL.
+ * Maps a bundled `/sheets/<name>.svg` URL to its precomputed B&W `/sheet-thumbs/<name>.webp` URL.
  * Returns `null` for external URLs, data URIs, or non-sheet paths.
  */
 export function resolvePrecomputedSheetThumbUrl(src: string): string | null {
@@ -54,46 +69,119 @@ export function resolvePrecomputedSheetThumbUrl(src: string): string | null {
   return `${prefix}${match[1]}.webp`;
 }
 
-export function getCachedSheetThumbSrc(src: string): string | null {
+/**
+ * Maps a bundled `/sheets/<name>.svg` URL to its precomputed colored `/sheet-thumbs-colored/<name>.webp` URL.
+ * Returns `null` for external URLs, data URIs, or non-sheet paths.
+ */
+export function resolvePrecomputedColoredSheetThumbUrl(src: string): string | null {
+  if (!src || src.startsWith('data:') || /^https?:\/\//i.test(src)) return null;
+  const match = src.match(/^(?:\.\/|\/)?sheets\/([^/?#]+)\.svg(?:[?#].*)?$/i);
+  if (!match) return null;
+  const prefix = src.startsWith('./') ? './sheet-thumbs-colored/' : '/sheet-thumbs-colored/';
+  return `${prefix}${match[1]}.webp`;
+}
+
+function revokeCacheEntry(entry: CacheEntry | undefined): void {
+  if (!entry || typeof URL === 'undefined') return;
+  if (entry.isObjectUrl) {
+    URL.revokeObjectURL(entry.url);
+  }
+  if (entry.isColoredObjectUrl && entry.coloredUrl && entry.coloredUrl !== entry.url) {
+    URL.revokeObjectURL(entry.coloredUrl);
+  }
+}
+
+export function getCachedSheetThumbPair(src: string): SheetThumbPair | null {
   const hit = thumbCache.get(src);
   if (!hit) return null;
   // Refresh LRU recency
   thumbCache.delete(src);
   thumbCache.set(src, hit);
-  return hit.url;
+  return {
+    bwUrl: hit.url,
+    coloredUrl: hit.coloredUrl,
+    isCssFallback: hit.isCssFallback,
+  };
 }
 
-export function setCachedSheetThumbSrc(src: string, url: string, isObjectUrl: boolean): void {
+export function getCachedSheetThumbSrc(src: string): string | null {
+  return getCachedSheetThumbPair(src)?.bwUrl ?? null;
+}
+
+export function setCachedSheetThumbPair(
+  src: string,
+  entry: CacheEntry,
+): void {
   const existing = thumbCache.get(src);
   if (existing) {
-    if (existing.isObjectUrl && existing.url !== url && typeof URL !== 'undefined') {
+    if (existing.isObjectUrl && existing.url !== entry.url && typeof URL !== 'undefined') {
       URL.revokeObjectURL(existing.url);
+    }
+    if (
+      existing.isColoredObjectUrl &&
+      existing.coloredUrl &&
+      existing.coloredUrl !== entry.coloredUrl &&
+      existing.coloredUrl !== existing.url &&
+      typeof URL !== 'undefined'
+    ) {
+      URL.revokeObjectURL(existing.coloredUrl);
     }
     thumbCache.delete(src);
   }
-  thumbCache.set(src, { url, isObjectUrl });
+  thumbCache.set(src, entry);
   while (thumbCache.size > MAX_RASTER_THUMB_CACHE) {
     const oldestKey = thumbCache.keys().next().value as string | undefined;
     if (!oldestKey) break;
     const oldest = thumbCache.get(oldestKey);
     thumbCache.delete(oldestKey);
-    if (oldest?.isObjectUrl && typeof URL !== 'undefined') {
-      URL.revokeObjectURL(oldest.url);
-    }
+    revokeCacheEntry(oldest);
   }
+}
+
+export function setCachedSheetThumbSrc(src: string, url: string, isObjectUrl: boolean): void {
+  setCachedSheetThumbPair(src, {
+    url,
+    isObjectUrl,
+    coloredUrl: null,
+    isColoredObjectUrl: false,
+    isCssFallback: false,
+  });
 }
 
 export function clearSheetThumbCacheForTests(): void {
   for (const entry of thumbCache.values()) {
-    if (entry.isObjectUrl && typeof URL !== 'undefined') {
-      URL.revokeObjectURL(entry.url);
-    }
+    revokeCacheEntry(entry);
   }
   thumbCache.clear();
   inFlightLoads.clear();
 }
 
-function buildPersistentCacheKey(namespace: 'sheet' | 'book', key: string): string {
+/**
+ * Evicts a sheet's cached B&W + colored thumbnail pair from memory and persistent Cache Storage
+ * (used in local dev after saving a new hand-colored preview straight to disk).
+ */
+export async function invalidateSheetThumbCache(src: string): Promise<void> {
+  const existing = thumbCache.get(src);
+  if (existing) {
+    thumbCache.delete(src);
+    revokeCacheEntry(existing);
+  }
+  inFlightLoads.delete(src);
+  if (typeof caches !== 'undefined') {
+    try {
+      const cache = await caches.open(PERSISTENT_THUMB_CACHE_NAME);
+      await cache.delete(buildPersistentCacheKey('sheet', src));
+      await cache.delete(buildPersistentCacheKey('sheet-color', src));
+    } catch {
+      // Ignore cache deletion errors
+    }
+  }
+}
+
+function buildPersistentCacheKey(
+  namespace: 'sheet' | 'sheet-color' | 'book',
+  key: string,
+): string {
   // Hash long data URLs into a compact deterministic synthetic HTTPS cache key
   let h1 = 0x811c9dc5;
   let h2 = 0x1000193;
@@ -106,7 +194,7 @@ function buildPersistentCacheKey(namespace: 'sheet' | 'book', key: string): stri
 }
 
 export async function readPersistentThumbBlob(
-  namespace: 'sheet' | 'book',
+  namespace: 'sheet' | 'sheet-color' | 'book',
   key: string,
 ): Promise<Blob | null> {
   if (typeof caches === 'undefined') return null;
@@ -138,7 +226,7 @@ async function prunePersistentThumbCache(cache: Cache): Promise<void> {
 }
 
 export async function writePersistentThumbBlob(
-  namespace: 'sheet' | 'book',
+  namespace: 'sheet' | 'sheet-color' | 'book',
   key: string,
   blob: Blob,
 ): Promise<void> {
@@ -167,32 +255,57 @@ function isLikelySvgSrc(src: string): boolean {
   return clean.endsWith('.svg');
 }
 
+function isHttpUrl(src: string): boolean {
+  return /^https?:\/\//i.test(src);
+}
+
 function getScratchCanvas(): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } | null {
   if (typeof document === 'undefined') return null;
   if (!scratchCanvas) {
     scratchCanvas = document.createElement('canvas');
     scratchCanvas.width = RASTER_THUMB_SIZE_PX;
     scratchCanvas.height = RASTER_THUMB_SIZE_PX;
-    scratchCtx = scratchCanvas.getContext('2d', { alpha: false });
+    scratchCtx = scratchCanvas.getContext('2d', { alpha: false, willReadFrequently: true });
   }
   if (!scratchCtx) return null;
   return { canvas: scratchCanvas, ctx: scratchCtx };
 }
 
-async function rasterizeImageToThumbUrl(
+export interface SheetThumbDecodeOptions {
+  suggestedColors?: readonly string[];
+  seedKey?: string;
+  isColoredSourceFallback?: boolean;
+}
+
+async function encodeCanvasThumbBlob(canvas: HTMLCanvasElement): Promise<Blob | null> {
+  const webp = await new Promise<Blob | null>((resolve) => {
+    canvas.toBlob((b) => resolve(b), 'image/webp', 0.78);
+  });
+  if (webp && webp.size > 0) return webp;
+  const jpg = await new Promise<Blob | null>((resolve) => {
+    canvas.toBlob((b) => resolve(b), 'image/jpeg', 0.84);
+  });
+  return jpg && jpg.size > 0 ? jpg : null;
+}
+
+async function rasterizeImageToThumbPair(
   img: HTMLImageElement,
   originalSrc: string,
-): Promise<{ entry: CacheEntry; blob: Blob | null }> {
-  if (
-    !isLikelySvgSrc(originalSrc) ||
-    typeof URL === 'undefined' ||
-    typeof URL.createObjectURL !== 'function'
-  ) {
-    return { entry: { url: originalSrc, isObjectUrl: false }, blob: null };
+  options?: SheetThumbDecodeOptions,
+): Promise<{ entry: CacheEntry; bwBlob: Blob | null; colorBlob: Blob | null }> {
+  const fallbackEntry: CacheEntry = {
+    url: originalSrc,
+    isObjectUrl: false,
+    coloredUrl: options?.isColoredSourceFallback ? originalSrc : null,
+    isColoredObjectUrl: false,
+    isCssFallback: Boolean(options?.isColoredSourceFallback),
+  };
+  if (typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') {
+    return { entry: fallbackEntry, bwBlob: null, colorBlob: null };
   }
   const scratch = getScratchCanvas();
   if (!scratch) {
-    return { entry: { url: originalSrc, isObjectUrl: false }, blob: null };
+    return { entry: fallbackEntry, bwBlob: null, colorBlob: null };
   }
 
   const natW = img.naturalWidth || RASTER_THUMB_SIZE_PX;
@@ -210,28 +323,53 @@ async function rasterizeImageToThumbUrl(
   ctx.fillRect(0, 0, drawW, drawH);
 
   try {
-    ctx.drawImage(img, 0, 0, drawW, drawH);
-    const blob = await new Promise<Blob | null>((resolve) => {
-      canvas.toBlob((b) => resolve(b), 'image/jpeg', 0.84);
+    const pad = isLikelySvgSrc(originalSrc) ? Math.round(Math.min(drawW, drawH) * 0.03) : 0;
+    ctx.drawImage(img, pad, pad, Math.max(1, drawW - pad * 2), Math.max(1, drawH - pad * 2));
+    const split = renderBwAndColoredCanvases(canvas, {
+      suggestedColors: options?.suggestedColors,
+      seedKey: options?.seedKey ?? originalSrc,
     });
-    if (blob && blob.size > 0) {
-      return {
-        entry: { url: URL.createObjectURL(blob), isObjectUrl: true },
-        blob,
-      };
+    if (split) {
+      try {
+        const [bwBlob, colorBlob] = await Promise.all([
+          encodeCanvasThumbBlob(split.bwCanvas),
+          encodeCanvasThumbBlob(split.colorCanvas),
+        ]);
+        if (bwBlob) {
+          return {
+            entry: {
+              url: URL.createObjectURL(bwBlob),
+              isObjectUrl: true,
+              coloredUrl: colorBlob ? URL.createObjectURL(colorBlob) : null,
+              isColoredObjectUrl: Boolean(colorBlob),
+              isCssFallback: false,
+            },
+            bwBlob,
+            colorBlob,
+          };
+        }
+      } finally {
+        split.bwCanvas.width = 0;
+        split.bwCanvas.height = 0;
+        split.colorCanvas.width = 0;
+        split.colorCanvas.height = 0;
+      }
     }
   } catch {
-    // Tainted cross-origin SVG or canvas restriction: fall back to direct src
+    // Tainted cross-origin image or canvas restriction: fall back to direct src (+ CSS corner if colored)
   }
-  return { entry: { url: originalSrc, isObjectUrl: false }, blob: null };
+  return { entry: fallbackEntry, bwBlob: null, colorBlob: null };
 }
 
 const THUMB_DECODE_TIMEOUT_MS = 15_000;
 
-function decodeImageElement(url: string): Promise<HTMLImageElement> {
+function decodeImageElement(url: string, useCors = false): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image();
     img.decoding = 'async';
+    if (useCors) {
+      img.crossOrigin = 'anonymous';
+    }
     let settled = false;
     const cleanup = () => {
       img.onload = null;
@@ -270,62 +408,129 @@ function decodeImageElement(url: string): Promise<HTMLImageElement> {
   });
 }
 
-export function decodeAndCacheSheetThumb(src: string): Promise<string> {
-  const cached = getCachedSheetThumbSrc(src);
+export function decodeAndCacheSheetThumbPair(
+  src: string,
+  options?: SheetThumbDecodeOptions,
+): Promise<SheetThumbPair> {
+  const cached = getCachedSheetThumbPair(src);
   if (cached) return Promise.resolve(cached);
 
   const existing = inFlightLoads.get(src);
   if (existing) return existing;
 
-  const precomputedUrl = resolvePrecomputedSheetThumbUrl(src);
+  const precomputedBwUrl = resolvePrecomputedSheetThumbUrl(src);
+  const precomputedColorUrl = resolvePrecomputedColoredSheetThumbUrl(src);
 
   if (typeof Image === 'undefined') {
-    const target = precomputedUrl ?? src;
-    setCachedSheetThumbSrc(src, target, false);
-    return Promise.resolve(target);
+    const bwUrl = precomputedBwUrl ?? src;
+    const coloredUrl = precomputedColorUrl ?? (options?.isColoredSourceFallback ? src : null);
+    setCachedSheetThumbPair(src, {
+      url: bwUrl,
+      isObjectUrl: false,
+      coloredUrl,
+      isColoredObjectUrl: false,
+      isCssFallback: !precomputedColorUrl && Boolean(options?.isColoredSourceFallback),
+    });
+    return Promise.resolve({
+      bwUrl,
+      coloredUrl,
+      isCssFallback: !precomputedColorUrl && Boolean(options?.isColoredSourceFallback),
+    });
   }
 
-  const promise = (async () => {
-    // Fast path 1: precomputed static WebP thumbnail (decodes natively off main thread)
-    if (precomputedUrl) {
+  const promise = (async (): Promise<SheetThumbPair> => {
+    // Fast path 1: precomputed static B&W + colored WebP pair (decodes natively off main thread)
+    if (precomputedBwUrl) {
       try {
-        await decodeImageElement(precomputedUrl);
-        setCachedSheetThumbSrc(src, precomputedUrl, false);
-        return precomputedUrl;
+        const [, coloredOk] = await Promise.all([
+          decodeImageElement(precomputedBwUrl),
+          precomputedColorUrl
+            ? decodeImageElement(precomputedColorUrl)
+                .then(() => true)
+                .catch(() => false)
+            : Promise.resolve(false),
+        ]);
+        const resolvedColored = coloredOk ? precomputedColorUrl : null;
+        setCachedSheetThumbPair(src, {
+          url: precomputedBwUrl,
+          isObjectUrl: false,
+          coloredUrl: resolvedColored,
+          isColoredObjectUrl: false,
+          isCssFallback: false,
+        });
+        return { bwUrl: precomputedBwUrl, coloredUrl: resolvedColored, isCssFallback: false };
       } catch {
         // Fallback to SVG if a new sheet was added in dev before running generate:thumbs
       }
     }
 
-    // Fast path 2: persistent on-device Cache Storage hit for external/custom SVGs
+    // Fast path 2: persistent on-device Cache Storage hit for external/custom SVGs (B&W + colored pair)
     if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
-      const persistedBlob = await readPersistentThumbBlob('sheet', src);
-      if (persistedBlob) {
-        const blobUrl = URL.createObjectURL(persistedBlob);
+      const [persistedBw, persistedColor] = await Promise.all([
+        readPersistentThumbBlob('sheet', src),
+        readPersistentThumbBlob('sheet-color', src),
+      ]);
+      if (persistedBw) {
+        const bwBlobUrl = URL.createObjectURL(persistedBw);
+        const colorBlobUrl = persistedColor ? URL.createObjectURL(persistedColor) : null;
         try {
-          await decodeImageElement(blobUrl);
-          setCachedSheetThumbSrc(src, blobUrl, true);
-          return blobUrl;
+          await Promise.all([
+            decodeImageElement(bwBlobUrl),
+            colorBlobUrl ? decodeImageElement(colorBlobUrl).catch(() => {}) : Promise.resolve(),
+          ]);
+          setCachedSheetThumbPair(src, {
+            url: bwBlobUrl,
+            isObjectUrl: true,
+            coloredUrl: colorBlobUrl,
+            isColoredObjectUrl: Boolean(colorBlobUrl),
+            isCssFallback: false,
+          });
+          return { bwUrl: bwBlobUrl, coloredUrl: colorBlobUrl, isCssFallback: false };
         } catch {
-          URL.revokeObjectURL(blobUrl);
+          URL.revokeObjectURL(bwBlobUrl);
+          if (colorBlobUrl) URL.revokeObjectURL(colorBlobUrl);
         }
       }
     }
 
-    // Fallback: decode original SVG/image once, rasterize to 280px JPEG, and persist
-    const img = await decodeImageElement(src);
-    const { entry, blob } = await rasterizeImageToThumbUrl(img, src);
-    setCachedSheetThumbSrc(src, entry.url, entry.isObjectUrl);
-    if (blob) {
-      void writePersistentThumbBlob('sheet', src, blob);
+    // Fallback: decode original SVG/image (trying CORS first so B&W + colored split succeeds)
+    let img: HTMLImageElement;
+    if (isHttpUrl(src)) {
+      try {
+        img = await decodeImageElement(src, true);
+      } catch {
+        img = await decodeImageElement(src, false);
+      }
+    } else {
+      img = await decodeImageElement(src, false);
     }
-    return entry.url;
+    const { entry, bwBlob, colorBlob } = await rasterizeImageToThumbPair(img, src, options);
+    setCachedSheetThumbPair(src, entry);
+    if (bwBlob) {
+      void writePersistentThumbBlob('sheet', src, bwBlob);
+    }
+    if (colorBlob) {
+      void writePersistentThumbBlob('sheet-color', src, colorBlob);
+    }
+    return {
+      bwUrl: entry.url,
+      coloredUrl: entry.coloredUrl,
+      isCssFallback: entry.isCssFallback,
+    };
   })().finally(() => {
     inFlightLoads.delete(src);
   });
 
   inFlightLoads.set(src, promise);
   return promise;
+}
+
+export async function decodeAndCacheSheetThumb(
+  src: string,
+  options?: SheetThumbDecodeOptions,
+): Promise<string> {
+  const pair = await decodeAndCacheSheetThumbPair(src, options);
+  return pair.bwUrl;
 }
 
 export type ThumbPriority = 'high' | 'low';

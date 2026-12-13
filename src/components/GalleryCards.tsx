@@ -1,15 +1,16 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Download, Info, Trash2 } from 'lucide-react';
 import type { SavedArtwork } from '../gen/coloring/v1/artwork_pb';
 import { renderArtworkPreviewCanvasAsync } from '../lib/artworkEngine';
 import { translate, useI18n } from '../lib/i18n';
 import { prepareLineArt, resolveLineArtCacheSpec } from '../lib/lineArt';
 import {
-  decodeAndCacheSheetThumb,
-  getCachedSheetThumbSrc,
+  decodeAndCacheSheetThumbPair,
+  getCachedSheetThumbPair,
   readPersistentThumbBlob,
   resolvePrecomputedSheetThumbUrl,
   writePersistentThumbBlob,
+  type SheetThumbPair,
   type ThumbLoadScheduler,
   type ThumbPriority,
 } from '../lib/sheetThumbCache';
@@ -172,127 +173,276 @@ export const ThumbPlaceholderGraphic: React.FC = () => (
  * Shows a lightweight paper-sketch placeholder until decoded, cancels cards scrolled past
  * during fast flicks, and caches compact rasterized thumbnails for instant repeat passes.
  */
+const FULL_COLOR_CLIP =
+  'polygon(-2% 102%, -2% 76%, -2% 50%, -2% 24%, -2% -2%, -2% -2%, 24% -2%, 50% -2%, 76% -2%, 102% -2%, 102% -2%, 102% 102%)';
+const FULL_BW_CLIP =
+  'polygon(102% 102%, 102% 102%, 102% 102%, 102% 102%, 102% 102%, 102% 102%, 102% 102%, 102% 102%, 102% 102%, 102% 102%, 102% 102%, 102% 102%)';
+
+const ORGANIC_BLOOM_KEYFRAMES: Keyframe[] = [
+  { clipPath: FULL_BW_CLIP, offset: 0 },
+  {
+    clipPath:
+      'polygon(42% 102%, 38% 84%, 56% 82%, 52% 66%, 70% 62%, 66% 44%, 82% 48%, 84% 32%, 94% 30%, 96% 20%, 102% 36%, 102% 102%)',
+    offset: 0.28,
+  },
+  {
+    clipPath:
+      'polygon(4% 102%, 2% 72%, 16% 56%, 8% 36%, 28% 34%, 24% 14%, 44% 18%, 56% 6%, 74% 10%, 86% -2%, 102% 4%, 102% 102%)',
+    offset: 0.64,
+  },
+  { clipPath: FULL_COLOR_CLIP, offset: 1 },
+];
+
+const ORGANIC_RECEDE_KEYFRAMES: Keyframe[] = [
+  { clipPath: FULL_COLOR_CLIP, offset: 0 },
+  {
+    clipPath:
+      'polygon(14% 102%, 22% 82%, 8% 60%, 28% 54%, 22% 32%, 44% 38%, 48% 18%, 66% 24%, 76% 8%, 94% 16%, 102% 12%, 102% 102%)',
+    offset: 0.34,
+  },
+  {
+    clipPath:
+      'polygon(56% 102%, 54% 86%, 72% 88%, 68% 72%, 76% 62%, 86% 68%, 90% 54%, 88% 44%, 96% 48%, 98% 60%, 102% 58%, 102% 102%)',
+    offset: 0.68,
+  },
+  { clipPath: FULL_BW_CLIP, offset: 1 },
+];
+
 export const SheetThumbImg: React.FC<{
   src: string;
   alt: string;
+  suggestedColors?: readonly string[];
+  seedKey?: string;
+  isColoredSourceFallback?: boolean;
+  showColoredPreviews?: boolean;
+  previewToggleCount?: number;
+  staggerIndex?: number;
   observeVisibility: (el: Element, cb: VisibilitySubscriber) => () => void;
   scheduler: ThumbLoadScheduler;
-}> = React.memo(({ src, alt, observeVisibility, scheduler }) => {
-  const holderRef = useRef<HTMLDivElement>(null);
-  const { t } = useI18n();
-  const initialCached = getCachedSheetThumbSrc(src);
-  const [resolvedSrc, setResolvedSrc] = useState<string | null>(() => initialCached);
-  const [imgReady, setImgReady] = useState<boolean>(() => Boolean(initialCached));
-  const [failed, setFailed] = useState(false);
+}> = React.memo(
+  ({
+    src,
+    alt,
+    suggestedColors,
+    seedKey,
+    isColoredSourceFallback = false,
+    showColoredPreviews = true,
+    previewToggleCount = 0,
+    staggerIndex = 0,
+    observeVisibility,
+    scheduler,
+  }) => {
+    const holderRef = useRef<HTMLDivElement>(null);
+    const colorImgRef = useRef<HTMLImageElement>(null);
+    const activeAnimRef = useRef<{ anim: Animation; forwardTarget: boolean; delayMs: number } | null>(
+      null,
+    );
+    const { t } = useI18n();
+    const initialCached = getCachedSheetThumbPair(src);
+    const [resolvedPair, setResolvedPair] = useState<SheetThumbPair | null>(() => initialCached);
+    const [imgReady, setImgReady] = useState<boolean>(() => Boolean(initialCached));
+    const [failed, setFailed] = useState(false);
+    const mountedToggleCountRef = useRef(previewToggleCount);
 
-  useEffect(() => {
-    const cached = getCachedSheetThumbSrc(src);
-    setFailed(false);
-    if (cached) {
-      setResolvedSrc(cached);
-      setImgReady(true);
-      return;
-    }
-    setResolvedSrc(null);
-    setImgReady(false);
+    // Interruptible mid-flight Web Animation: rapid spam-clicking smoothly reverses
+    // the organic watercolor wave in mid-air from its exact current frame without snapping.
+    useLayoutEffect(() => {
+      if (previewToggleCount === mountedToggleCountRef.current) return;
+      mountedToggleCountRef.current = previewToggleCount;
 
-    const el = holderRef.current;
-    if (!el) return;
-    let cancelled = false;
-    let done = false;
-    const jobKey = `sheet:${src}`;
+      const img = colorImgRef.current;
+      if (!img || typeof img.animate !== 'function') return;
+      if (
+        typeof window !== 'undefined' &&
+        window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+      ) {
+        activeAnimRef.current?.anim.cancel();
+        activeAnimRef.current = null;
+        return;
+      }
 
-    const startDecode = (priority: ThumbPriority) => {
-      if (cancelled || done) return;
-      const quickHit = getCachedSheetThumbSrc(src);
-      if (quickHit) {
-        done = true;
-        setResolvedSrc(quickHit);
+      const active = activeAnimRef.current;
+      if (active && active.anim.playState === 'running') {
+        const desiredRate = showColoredPreviews === active.forwardTarget ? 1 : -1;
+        const curTime = typeof active.anim.currentTime === 'number' ? active.anim.currentTime : 0;
+        // If still inside initial stagger delay and reversing back to origin, cancel cleanly
+        if (desiredRate < 0 && curTime <= active.delayMs) {
+          active.anim.cancel();
+          activeAnimRef.current = null;
+          return;
+        }
+        if (Math.sign(active.anim.playbackRate) !== desiredRate) {
+          active.anim.playbackRate = desiredRate;
+        }
+        return;
+      }
+
+      active?.anim.cancel();
+      const delayMs = (staggerIndex % 6) * 16;
+      const anim = img.animate(
+        showColoredPreviews ? ORGANIC_BLOOM_KEYFRAMES : ORGANIC_RECEDE_KEYFRAMES,
+        {
+          duration: showColoredPreviews ? 440 : 400,
+          delay: delayMs,
+          easing: 'cubic-bezier(0.25, 0.8, 0.3, 1)',
+          fill: 'both',
+        },
+      );
+      activeAnimRef.current = { anim, forwardTarget: showColoredPreviews, delayMs };
+      anim.onfinish = () => {
+        if (activeAnimRef.current?.anim === anim) {
+          activeAnimRef.current = null;
+          anim.cancel();
+        }
+      };
+    }, [previewToggleCount, showColoredPreviews, staggerIndex]);
+
+    useEffect(() => {
+      const cached = getCachedSheetThumbPair(src);
+      setFailed(false);
+      mountedToggleCountRef.current = previewToggleCount;
+      activeAnimRef.current?.anim.cancel();
+      activeAnimRef.current = null;
+      if (cached) {
+        setResolvedPair(cached);
         setImgReady(true);
         return;
       }
-      scheduler.enqueue({
-        key: jobKey,
-        priority,
-        run: async () => {
-          if (cancelled || done) return;
-          try {
-            const readyUrl = await decodeAndCacheSheetThumb(src);
-            if (!cancelled) {
-              done = true;
-              setResolvedSrc(readyUrl);
-              setImgReady(true);
-            }
-          } catch {
-            if (!cancelled) {
-              done = true;
-              setFailed(true);
-            }
-          }
-        },
-      });
-    };
+      setResolvedPair(null);
+      setImgReady(false);
 
-    // Virtualized grid cards are already scoped to the viewport + overscan band, so
-    // precomputed WebP thumbnails can begin lookahead decoding right on mount without
-    // waiting for an IntersectionObserver tick during active scrolling.
-    if (resolvePrecomputedSheetThumbUrl(src)) {
-      startDecode('low');
-    }
+      const el = holderRef.current;
+      if (!el) return;
+      let cancelled = false;
+      let done = false;
+      const jobKey = `sheet:${src}`;
 
-    const unobserve = observeVisibility(el, (state) => {
-      if (done) {
-        unobserve();
-        return;
-      }
-      if (state === 'visible') {
-        startDecode('high');
-      } else if (state === 'prefetch') {
+      const startDecode = (priority: ThumbPriority) => {
+        if (cancelled || done) return;
+        const quickHit = getCachedSheetThumbPair(src);
+        if (quickHit) {
+          done = true;
+          setResolvedPair(quickHit);
+          setImgReady(true);
+          return;
+        }
+        scheduler.enqueue({
+          key: jobKey,
+          priority,
+          run: async () => {
+            if (cancelled || done) return;
+            try {
+              const pair = await decodeAndCacheSheetThumbPair(src, {
+                suggestedColors,
+                seedKey,
+                isColoredSourceFallback,
+              });
+              if (!cancelled) {
+                done = true;
+                setResolvedPair(pair);
+                setImgReady(true);
+              }
+            } catch {
+              if (!cancelled) {
+                done = true;
+                setFailed(true);
+              }
+            }
+          },
+        });
+      };
+
+      // Virtualized grid cards are already scoped to the viewport + overscan band, so
+      // precomputed WebP thumbnails can begin lookahead decoding right on mount without
+      // waiting for an IntersectionObserver tick during active scrolling.
+      if (resolvePrecomputedSheetThumbUrl(src)) {
         startDecode('low');
-      } else {
-        scheduler.cancel(jobKey);
       }
-    });
 
-    return () => {
-      cancelled = true;
-      scheduler.cancel(jobKey);
-      unobserve();
-    };
-  }, [src, observeVisibility, scheduler]);
+      const unobserve = observeVisibility(el, (state) => {
+        if (done) {
+          unobserve();
+          return;
+        }
+        if (state === 'visible') {
+          startDecode('high');
+        } else if (state === 'prefetch') {
+          startDecode('low');
+        } else {
+          scheduler.cancel(jobKey);
+        }
+      });
 
-  return (
-    <div
-      ref={holderRef}
-      className="sheet-thumb-stage"
-    >
-      {failed ? (
-        <span className="thumb-error-label">{t('gallery.offline')}</span>
-      ) : (
-        <>
-          {!imgReady && <ThumbPlaceholderGraphic />}
-          {resolvedSrc && (
-            <img
-              src={resolvedSrc}
-              alt={alt}
-              decoding="async"
-              draggable={false}
-              onLoad={() => setImgReady(true)}
-              onError={() => setFailed(true)}
-              className={imgReady ? 'thumb-img is-loaded' : 'thumb-img'}
-            />
-          )}
-        </>
-      )}
-    </div>
-  );
-});
+      return () => {
+        cancelled = true;
+        activeAnimRef.current?.anim.cancel();
+        activeAnimRef.current = null;
+        scheduler.cancel(jobKey);
+        unobserve();
+      };
+    }, [src, suggestedColors, seedKey, isColoredSourceFallback, observeVisibility, scheduler]);
+
+    const useCssBwFallback = Boolean(resolvedPair?.isCssFallback);
+    const revealClass = showColoredPreviews ? 'is-reveal-color' : 'is-reveal-bw';
+
+    return (
+      <div ref={holderRef} className={`sheet-thumb-stage ${revealClass}`}>
+        {failed ? (
+          <span className="thumb-error-label">{t('gallery.offline')}</span>
+        ) : (
+          <>
+            {!imgReady && <ThumbPlaceholderGraphic />}
+            {resolvedPair && (
+              <>
+                <img
+                  src={resolvedPair.bwUrl}
+                  alt={alt}
+                  decoding="async"
+                  draggable={false}
+                  onLoad={() => setImgReady(true)}
+                  onError={() => setFailed(true)}
+                  className={
+                    useCssBwFallback
+                      ? imgReady
+                        ? 'thumb-img thumb-img-bw-fallback is-loaded'
+                        : 'thumb-img thumb-img-bw-fallback'
+                      : imgReady
+                        ? 'thumb-img is-loaded'
+                        : 'thumb-img'
+                  }
+                />
+                {resolvedPair.coloredUrl && (
+                  <img
+                    ref={colorImgRef}
+                    src={resolvedPair.coloredUrl}
+                    alt=""
+                    aria-hidden="true"
+                    decoding="async"
+                    draggable={false}
+                    className={
+                      imgReady
+                        ? 'thumb-img thumb-img-color is-loaded'
+                        : 'thumb-img thumb-img-color'
+                    }
+                  />
+                )}
+              </>
+            )}
+          </>
+        )}
+      </div>
+    );
+  },
+);
 
 interface SheetCardItemProps {
   sheet: ColoringSheet;
   canEditSheet: boolean;
   isDownloading: boolean;
   isSheetInfoOpen: boolean;
+  showColoredPreviews: boolean;
+  previewToggleCount: number;
+  staggerIndex: number;
   observeVisibility: (el: Element, cb: VisibilitySubscriber) => () => void;
   scheduler: ThumbLoadScheduler;
   onSelectSheet: (sheet: ColoringSheet) => void;
@@ -309,6 +459,9 @@ export const SheetCardItem: React.FC<SheetCardItemProps> = React.memo(
     canEditSheet,
     isDownloading,
     isSheetInfoOpen,
+    showColoredPreviews,
+    previewToggleCount,
+    staggerIndex,
     observeVisibility,
     scheduler,
     onSelectSheet,
@@ -326,6 +479,12 @@ export const SheetCardItem: React.FC<SheetCardItemProps> = React.memo(
           <SheetThumbImg
             src={sheet.svgUrl}
             alt={sheet.title}
+            suggestedColors={sheet.suggestedColors}
+            seedKey={sheet.id}
+            isColoredSourceFallback={sheet.category === 'pokemon'}
+            showColoredPreviews={showColoredPreviews}
+            previewToggleCount={previewToggleCount}
+            staggerIndex={staggerIndex}
             observeVisibility={observeVisibility}
             scheduler={scheduler}
           />

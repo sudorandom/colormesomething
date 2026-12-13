@@ -7,6 +7,7 @@ import {
   FlaskConical,
   ImagePlus,
   Info,
+  Palette,
   PenTool,
   Play,
   Printer,
@@ -40,6 +41,8 @@ export interface AppOverflowMenuProps {
   onOpenAbout: () => void;
   onOpenBeta?: () => void;
   onOpenDevLab?: () => void;
+  onSaveDevColoredPreview?: () => void;
+  savingDevColoredPreview?: boolean;
   onClearPage: () => void;
   onDeletePage: () => void;
 }
@@ -64,6 +67,8 @@ export const AppOverflowMenu: React.FC<AppOverflowMenuProps> = ({
   onOpenAbout,
   onOpenBeta,
   onOpenDevLab,
+  onSaveDevColoredPreview,
+  savingDevColoredPreview = false,
   onClearPage,
   onDeletePage,
 }) => {
@@ -194,6 +199,24 @@ export const AppOverflowMenu: React.FC<AppOverflowMenuProps> = ({
           <Smartphone size={17} />
           <span className="menu-item-label">{t('menu.getTheApp')}</span>
           <span className="menu-beta-tag">{t('common.beta')}</span>
+        </button>
+      )}
+
+      {onSaveDevColoredPreview && (
+        <button
+          type="button"
+          className="menu-item menu-dev-item"
+          role="menuitem"
+          disabled={savingDevColoredPreview || totalSteps === 0 || isReplaying}
+          onClick={onSaveDevColoredPreview}
+        >
+          <Palette size={17} />
+          <span className="menu-item-label">
+            {/* i18n-ignore-next-line */}
+            {savingDevColoredPreview ? 'Saving Preview...' : 'Save Colored Preview'}
+          </span>
+          {/* i18n-ignore-next-line */}
+          <span className="menu-dev-tag">DEV</span>
         </button>
       )}
 

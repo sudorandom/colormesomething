@@ -9,6 +9,7 @@ import {
   FolderOpen,
   LayoutGrid,
   Loader2,
+  Palette,
   Pencil,
   Plus,
   RefreshCw,
@@ -141,6 +142,19 @@ export {
   type PlacedCollagePage,
   type TrimRect,
 };
+
+const GALLERY_COLORED_PREVIEWS_KEY = 'cms-gallery-colored-previews';
+
+function readStoredColoredPreviews(): boolean {
+  try {
+    const raw = window.localStorage.getItem(GALLERY_COLORED_PREVIEWS_KEY);
+    if (raw === '0' || raw === 'false') return false;
+    if (raw === '1' || raw === 'true') return true;
+  } catch {
+    // Ignore storage access failures in private/restricted modes
+  }
+  return true;
+}
 
 export type GalleryTab = 'sheets' | 'saved';
 export type SavedBookLayout = 'grid' | 'collage';
@@ -392,6 +406,23 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
   const savedSort: SavedArtworkSort = normalizeSavedArtworkSort(viewState.savedSort);
   const sheetSort: SheetSortMode = normalizeSheetSortMode(viewState.sheetSort);
   const [mixedSeed, setMixedSeed] = useState<number>(() => createRandomShuffleSeed());
+  const [mixedShuffleSpin, setMixedShuffleSpin] = useState(0);
+  const [showColoredPreviews, setShowColoredPreviews] = useState<boolean>(() =>
+    readStoredColoredPreviews(),
+  );
+  const [previewToggleCount, setPreviewToggleCount] = useState(0);
+  const handleToggleColoredPreviews = useCallback(() => {
+    setShowColoredPreviews((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(GALLERY_COLORED_PREVIEWS_KEY, next ? '1' : '0');
+      } catch {
+        // Ignore storage write failures
+      }
+      return next;
+    });
+    setPreviewToggleCount((n) => n + 1);
+  }, []);
   const [savedMixedSeed, setSavedMixedSeed] = useState<number>(() => createRandomShuffleSeed());
   const sheetsBodyElRef = useRef<HTMLDivElement | null>(null);
   const savedBodyElRef = useRef<HTMLDivElement | null>(null);
@@ -1875,12 +1906,51 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                 </span>
               </div>
               <div className="custom-pack-toolbar-actions">
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={showColoredPreviews}
+                  aria-label={t('gallery.togglePreviewStyleAria')}
+                  title={
+                    showColoredPreviews
+                      ? t('gallery.previewColored')
+                      : t('gallery.previewOutlines')
+                  }
+                  className={`gallery-preview-toggle ${showColoredPreviews ? 'is-colored' : ''}`}
+                  onClick={handleToggleColoredPreviews}
+                >
+                  <Palette size={14} strokeWidth={2.1} aria-hidden="true" />
+                  <span>
+                    {showColoredPreviews
+                      ? t('gallery.previewColored')
+                      : t('gallery.previewOutlines')}
+                  </span>
+                </button>
                 <GallerySelectMenu
                   value={sheetSort}
                   options={sheetSortOptions}
                   ariaLabel={t('gallery.sortPagesAria')}
                   onChange={setSheetSort}
                 />
+                {sheetSort === 'mixed' && (
+                  <button
+                    type="button"
+                    className="gallery-reshuffle-btn"
+                    onClick={() => {
+                      setMixedShuffleSpin((n) => n + 1);
+                      setSheetSort('mixed');
+                    }}
+                    aria-label={t('gallery.reshuffleMixed')}
+                    title={t('gallery.reshuffleMixed')}
+                  >
+                    <RefreshCw
+                      key={mixedShuffleSpin}
+                      size={14}
+                      strokeWidth={2.2}
+                      className={mixedShuffleSpin > 0 ? 'gallery-reshuffle-icon is-spinning' : 'gallery-reshuffle-icon'}
+                    />
+                  </button>
+                )}
                 {activeCustomCategory && (
                   <>
                     {activeCustomCategory.sourceUrl ? (
@@ -2197,6 +2267,9 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                         canEditSheet={deletableCustomCategoryIds.has(sheet.category)}
                         isDownloading={downloadingId === sheet.id}
                         isSheetInfoOpen={sheetInfoMenu?.sheet.id === sheet.id}
+                        showColoredPreviews={showColoredPreviews}
+                        previewToggleCount={previewToggleCount}
+                        staggerIndex={idx - sheetsOffset}
                         observeVisibility={observeSheetVisibility}
                         scheduler={
                           resolvePrecomputedSheetThumbUrl(sheet.svgUrl)

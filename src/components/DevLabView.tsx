@@ -11,6 +11,7 @@ import {
   Layers,
   Loader2,
   Paintbrush,
+  Palette,
   RefreshCw,
   Search,
   SlidersHorizontal,
@@ -53,6 +54,38 @@ export interface DevVectorizationEntry {
   suggestedColors?: string[];
 }
 
+export interface DevColoredCoverageEntry {
+  id: string;
+  title: string;
+  category: string;
+  origin: 'bundled' | 'pokemon' | 'open-archive' | 'pastelki';
+  svgName: string | null;
+  svgUrl: string;
+  thumbBwUrl: string | null;
+  thumbColoredUrl: string | null;
+  source: 'manual' | 'source-colored' | 'auto';
+  covered: boolean;
+  overrideFile: string | null;
+  paletteId?: string | null;
+  paletteName?: string | null;
+  paletteColors?: string[] | null;
+}
+
+export interface DevColoredCoverageSummary {
+  total: number;
+  covered: number;
+  manual: number;
+  sourceColored: number;
+  missing: number;
+  pct: number;
+}
+
+export interface DevColoredCoverageReport extends DevColoredCoverageSummary {
+  bundled: DevColoredCoverageSummary;
+  unmatchedFiles: string[];
+  entries: DevColoredCoverageEntry[];
+}
+
 interface DevTestdataIndex {
   fixtures: DevTestdataFixture[];
   vectorization: DevVectorizationEntry[];
@@ -66,6 +99,10 @@ export interface DevLabViewProps {
     options?: { openFirst?: boolean },
   ) => Promise<{ added: number; skipped: number }>;
   onOpenVectorizedSvg: (title: string, svgText: string) => Promise<void>;
+  onOpenSheet: (
+    sheetId: string,
+    options?: { prefillAutoColor?: boolean; paletteColors?: string[] },
+  ) => void | Promise<void>;
   onOpenMyBook: () => void;
   onClose: () => void;
 }
@@ -254,12 +291,24 @@ const DevLabView: React.FC<DevLabViewProps> = ({
   onChangeSection,
   onImportTestdataFiles,
   onOpenVectorizedSvg,
+  onOpenSheet,
   onOpenMyBook,
   onClose,
 }) => {
   const [indexData, setIndexData] = useState<DevTestdataIndex | null>(null);
   const [indexLoading, setIndexLoading] = useState(true);
   const [indexError, setIndexError] = useState<string | null>(null);
+
+  // Colored preview coverage state
+  const [coverageData, setCoverageData] = useState<DevColoredCoverageReport | null>(null);
+  const [coverageLoading, setCoverageLoading] = useState(true);
+  const [coverageError, setCoverageError] = useState<string | null>(null);
+  const [covScope, setCovScope] = useState<'all' | 'bundled' | 'external'>('all');
+  const [covStatus, setCovStatus] = useState<'missing' | 'covered' | 'manual' | 'source-colored' | 'all'>('missing');
+  const [covCategory, setCovCategory] = useState<string>('all');
+  const [covSearch, setCovSearch] = useState('');
+  const [covVisibleLimit, setCovVisibleLimit] = useState(60);
+  const [openingCovSheetId, setOpeningCovSheetId] = useState<string | null>(null);
 
   // Bulk import state
   const [importingKind, setImportingKind] = useState<'stress' | 'nonsensical' | 'single' | null>(null);
@@ -314,9 +363,29 @@ const DevLabView: React.FC<DevLabViewProps> = ({
     }
   }, []);
 
+  const loadCoverage = useCallback(async () => {
+    setCoverageLoading(true);
+    setCoverageError(null);
+    try {
+      const resp = await fetch('/__dev/colored-coverage.json', { cache: 'no-store' });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const json = (await resp.json()) as DevColoredCoverageReport;
+      setCoverageData(json);
+    } catch (err) {
+      setCoverageError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setCoverageLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     void loadIndex();
-  }, [loadIndex]);
+    void loadCoverage();
+  }, [loadIndex, loadCoverage]);
+
+  useEffect(() => {
+    setCovVisibleLimit(60);
+  }, [covScope, covStatus, covCategory, covSearch]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -348,6 +417,68 @@ const DevLabView: React.FC<DevLabViewProps> = ({
     }
     return Array.from(counts.entries()).sort((a, b) => a[0].localeCompare(b[0]));
   }, [indexData]);
+
+  const covScopedEntries = useMemo(() => {
+    const all = coverageData?.entries ?? [];
+    if (covScope === 'bundled') return all.filter((e) => e.origin === 'bundled');
+    if (covScope === 'external') return all.filter((e) => e.origin !== 'bundled');
+    return all;
+  }, [coverageData, covScope]);
+
+  const covScopeStats = useMemo(() => {
+    const total = covScopedEntries.length;
+    let manual = 0;
+    let sourceColored = 0;
+    for (const e of covScopedEntries) {
+      if (e.source === 'manual') manual += 1;
+      else if (e.source === 'source-colored') sourceColored += 1;
+    }
+    const covered = manual + sourceColored;
+    const missing = total - covered;
+    const pct = total > 0 ? (covered / total) * 100 : 0;
+    return { total, covered, manual, sourceColored, missing, pct };
+  }, [covScopedEntries]);
+
+  const covCategoryStats = useMemo(() => {
+    const byCat = new Map<
+      string,
+      { category: string; total: number; covered: number; manual: number; sourceColored: number; missing: number }
+    >();
+    for (const e of covScopedEntries) {
+      let row = byCat.get(e.category);
+      if (!row) {
+        row = { category: e.category, total: 0, covered: 0, manual: 0, sourceColored: 0, missing: 0 };
+        byCat.set(e.category, row);
+      }
+      row.total += 1;
+      if (e.source === 'manual') {
+        row.manual += 1;
+        row.covered += 1;
+      } else if (e.source === 'source-colored') {
+        row.sourceColored += 1;
+        row.covered += 1;
+      } else {
+        row.missing += 1;
+      }
+    }
+    return Array.from(byCat.values()).sort((a, b) => a.category.localeCompare(b.category));
+  }, [covScopedEntries]);
+
+  const covFilteredEntries = useMemo(() => {
+    const q = covSearch.trim().toLowerCase();
+    return covScopedEntries.filter((e) => {
+      if (covCategory !== 'all' && e.category !== covCategory) return false;
+      if (covStatus === 'missing' && e.covered) return false;
+      if (covStatus === 'covered' && !e.covered) return false;
+      if (covStatus === 'manual' && e.source !== 'manual') return false;
+      if (covStatus === 'source-colored' && e.source !== 'source-colored') return false;
+      if (q) {
+        const hay = `${e.id} ${e.title} ${e.category} ${e.origin} ${e.overrideFile ?? ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [covScopedEntries, covCategory, covStatus, covSearch]);
 
   const filteredVectorization = useMemo(() => {
     const q = vecSearch.trim().toLowerCase();
@@ -677,6 +808,16 @@ const DevLabView: React.FC<DevLabViewProps> = ({
               <Paintbrush size={14} />
               <span>Smudge Matrix</span>
             </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={section === 'colored'}
+              className={`gallery-tab ${section === 'colored' ? 'active' : ''}`}
+              onClick={() => onChangeSection('colored')}
+            >
+              <Palette size={14} />
+              <span>Colored Previews</span>
+            </button>
           </div>
 
           <div className="gallery-header-right">
@@ -743,6 +884,34 @@ const DevLabView: React.FC<DevLabViewProps> = ({
                     Live-rendered Smudge matrix across all 14 drawing tools on Dark-on-Light paper
                     and Light-on-Dark fills, plus an interactive scratchpad and Watercolor scrub
                     check.
+                  </p>
+                </div>
+                <ArrowRight size={18} className="devlab-nav-arrow" />
+              </button>
+
+              <button
+                type="button"
+                className="devlab-nav-card"
+                onClick={() => onChangeSection('colored')}
+              >
+                <div className="devlab-nav-card-icon colored">
+                  <Palette size={22} />
+                </div>
+                <div className="devlab-nav-card-body">
+                  <div className="devlab-nav-card-top">
+                    <h2>Colored Previews Coverage</h2>
+                    <span className="devlab-count-pill">
+                      {coverageLoading
+                        ? '...'
+                        : coverageData
+                          ? `${coverageData.covered} / ${coverageData.total} (${coverageData.pct.toFixed(1)}%)`
+                          : 'Unavailable'}
+                    </span>
+                  </div>
+                  <p>
+                    Track which coloring sheets still need hand-colored examples (already-colored
+                    source sheets count as covered), preview auto-colored outputs, and jump straight
+                    into coloring any missing page.
                   </p>
                 </div>
                 <ArrowRight size={18} className="devlab-nav-arrow" />
@@ -868,8 +1037,8 @@ const DevLabView: React.FC<DevLabViewProps> = ({
 
             <p className="devlab-shortcut-note">
               Shortcut: press <kbd>Shift</kbd> + <kbd>Alt</kbd> + <kbd>D</kbd> anywhere in local dev
-              or visit <code>/dev</code>, <code>/dev/vectorization</code>, or{' '}
-              <code>/dev/smudge</code>. Stripped completely from production builds.
+              or visit <code>/dev</code>, <code>/dev/vectorization</code>, <code>/dev/smudge</code>,
+              or <code>/dev/colored</code>. Stripped completely from production builds.
             </p>
           </div>
         )}
@@ -1242,6 +1411,358 @@ const DevLabView: React.FC<DevLabViewProps> = ({
                 ))}
               </div>
             </section>
+          </div>
+        )}
+
+        {/* ===================================================================
+            SECTION 4: COLORED PREVIEWS COVERAGE (/dev/colored)
+           =================================================================== */}
+        {section === 'colored' && (
+          <div className="devlab-colored">
+            {coverageError && (
+              <div className="devlab-banner error">
+                <span>Could not load colored preview coverage ({coverageError}).</span>
+                <button
+                  type="button"
+                  className="devlab-btn-secondary"
+                  onClick={() => void loadCoverage()}
+                >
+                  Retry
+                </button>
+              </div>
+            )}
+
+            <section className="devlab-card">
+              <div className="devlab-card-head">
+                <div>
+                  <h2>Colored Preview Coverage</h2>
+                  <p className="devlab-muted">
+                    Counts hand-colored overrides in <code>assets/colored-sheets/</code> and
+                    already-colored source sheets (like Pokemon and the colored app logo) as
+                    covered. Run <code>pnpm run generate:thumbs</code> after adding new PNGs.
+                  </p>
+                </div>
+                <div className="devlab-action-row">
+                  <div className="devlab-filter-pills" role="group" aria-label="Catalog scope">
+                    <button
+                      type="button"
+                      className={`devlab-pill-btn ${covScope === 'all' ? 'active' : ''}`}
+                      onClick={() => setCovScope('all')}
+                    >
+                      All ({coverageData?.total ?? 0})
+                    </button>
+                    <button
+                      type="button"
+                      className={`devlab-pill-btn ${covScope === 'bundled' ? 'active' : ''}`}
+                      onClick={() => setCovScope('bundled')}
+                    >
+                      Bundled ({coverageData?.bundled.total ?? 0})
+                    </button>
+                    <button
+                      type="button"
+                      className={`devlab-pill-btn ${covScope === 'external' ? 'active' : ''}`}
+                      onClick={() => setCovScope('external')}
+                    >
+                      External ({(coverageData?.total ?? 0) - (coverageData?.bundled.total ?? 0)})
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    className="devlab-btn-secondary compact"
+                    disabled={coverageLoading}
+                    onClick={() => void loadCoverage()}
+                  >
+                    <RefreshCw size={14} className={coverageLoading ? 'devlab-spin' : ''} />
+                    <span>Refresh</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="devlab-cov-stats">
+                <div className="devlab-cov-stat covered">
+                  <span className="devlab-cov-stat-label">Covered</span>
+                  <strong>
+                    {covScopeStats.covered} / {covScopeStats.total}
+                  </strong>
+                  <span className="devlab-cov-stat-sub">
+                    {covScopeStats.pct.toFixed(1)}% total
+                  </span>
+                </div>
+                <div className="devlab-cov-stat manual">
+                  <span className="devlab-cov-stat-label">Hand-colored</span>
+                  <strong>{covScopeStats.manual}</strong>
+                  <span className="devlab-cov-stat-sub">assets/colored-sheets/</span>
+                </div>
+                <div className="devlab-cov-stat source">
+                  <span className="devlab-cov-stat-label">Source-colored</span>
+                  <strong>{covScopeStats.sourceColored}</strong>
+                  <span className="devlab-cov-stat-sub">counted as covered</span>
+                </div>
+                <div className="devlab-cov-stat missing">
+                  <span className="devlab-cov-stat-label">Missing examples</span>
+                  <strong>{covScopeStats.missing}</strong>
+                  <span className="devlab-cov-stat-sub">using auto-color</span>
+                </div>
+              </div>
+
+              <div
+                className="devlab-cov-bar"
+                role="progressbar"
+                aria-valuenow={Math.round(covScopeStats.pct)}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-label="Colored preview coverage"
+              >
+                <div
+                  className="devlab-cov-bar-seg manual"
+                  style={{
+                    width: `${covScopeStats.total > 0 ? (covScopeStats.manual / covScopeStats.total) * 100 : 0}%`,
+                  }}
+                  title={`Hand-colored: ${covScopeStats.manual}`}
+                />
+                <div
+                  className="devlab-cov-bar-seg source"
+                  style={{
+                    width: `${covScopeStats.total > 0 ? (covScopeStats.sourceColored / covScopeStats.total) * 100 : 0}%`,
+                  }}
+                  title={`Already-colored source: ${covScopeStats.sourceColored}`}
+                />
+              </div>
+
+              {coverageData && coverageData.unmatchedFiles.length > 0 && (
+                <div className="devlab-banner error">
+                  <span>
+                    Unmatched files in <code>assets/colored-sheets/</code>:{' '}
+                    {coverageData.unmatchedFiles.join(', ')}
+                  </span>
+                </div>
+              )}
+
+              <div className="devlab-cov-cat-grid">
+                {covCategoryStats.map((cat) => {
+                  const pct = cat.total > 0 ? (cat.covered / cat.total) * 100 : 0;
+                  const active = covCategory === cat.category;
+                  return (
+                    <button
+                      key={cat.category}
+                      type="button"
+                      className={`devlab-cov-cat-chip ${active ? 'active' : ''} ${cat.missing === 0 ? 'complete' : ''}`}
+                      onClick={() =>
+                        setCovCategory((prev) => (prev === cat.category ? 'all' : cat.category))
+                      }
+                    >
+                      <div className="devlab-cov-cat-top">
+                        <strong>{cat.category}</strong>
+                        <span>
+                          {cat.covered}/{cat.total}
+                        </span>
+                      </div>
+                      <div className="devlab-cov-cat-track">
+                        <span style={{ width: `${pct}%` }} />
+                      </div>
+                      <div className="devlab-cov-cat-sub">
+                        {cat.missing === 0 ? 'All covered' : `${cat.missing} missing`}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+
+            <div className="devlab-toolbar">
+              <div className="devlab-filter-pills" role="group" aria-label="Filter by status">
+                <button
+                  type="button"
+                  className={`devlab-pill-btn ${covStatus === 'missing' ? 'active' : ''}`}
+                  onClick={() => setCovStatus('missing')}
+                >
+                  Missing ({covScopeStats.missing})
+                </button>
+                <button
+                  type="button"
+                  className={`devlab-pill-btn ${covStatus === 'covered' ? 'active' : ''}`}
+                  onClick={() => setCovStatus('covered')}
+                >
+                  Covered ({covScopeStats.covered})
+                </button>
+                <button
+                  type="button"
+                  className={`devlab-pill-btn ${covStatus === 'manual' ? 'active' : ''}`}
+                  onClick={() => setCovStatus('manual')}
+                >
+                  Hand-colored ({covScopeStats.manual})
+                </button>
+                <button
+                  type="button"
+                  className={`devlab-pill-btn ${covStatus === 'source-colored' ? 'active' : ''}`}
+                  onClick={() => setCovStatus('source-colored')}
+                >
+                  Source-colored ({covScopeStats.sourceColored})
+                </button>
+                <button
+                  type="button"
+                  className={`devlab-pill-btn ${covStatus === 'all' ? 'active' : ''}`}
+                  onClick={() => setCovStatus('all')}
+                >
+                  All ({covScopeStats.total})
+                </button>
+              </div>
+
+              <div className="devlab-toolbar-right">
+                {covCategory !== 'all' && (
+                  <button
+                    type="button"
+                    className="devlab-btn-secondary compact"
+                    onClick={() => setCovCategory('all')}
+                  >
+                    Category: {covCategory} x
+                  </button>
+                )}
+                <label className="devlab-search">
+                  <Search size={14} />
+                  <input
+                    type="search"
+                    value={covSearch}
+                    onChange={(e) => setCovSearch(e.target.value)}
+                    placeholder="Filter sheets or ID..."
+                  />
+                </label>
+              </div>
+            </div>
+
+            {coverageLoading && !coverageData ? (
+              <div className="devlab-empty">
+                <Loader2 size={22} className="devlab-spin" />
+                <span>Scanning colored sheet coverage...</span>
+              </div>
+            ) : covFilteredEntries.length === 0 ? (
+              <div className="devlab-empty">
+                <span>No sheets match the current filters.</span>
+              </div>
+            ) : (
+              <>
+                <div className="devlab-cov-count-line">
+                  Showing {Math.min(covVisibleLimit, covFilteredEntries.length)} of{' '}
+                  {covFilteredEntries.length} matching sheets
+                </div>
+                <div className="devlab-cov-grid">
+                  {covFilteredEntries.slice(0, covVisibleLimit).map((entry) => (
+                    <article key={entry.id} className="devlab-cov-card">
+                      <div className="devlab-cov-card-thumbs">
+                        {entry.origin === 'bundled' && entry.thumbBwUrl && entry.thumbColoredUrl ? (
+                          <>
+                            <div className="devlab-cov-thumb-pane">
+                              <img src={entry.thumbBwUrl} alt={`${entry.title} outline`} loading="lazy" />
+                              <span>B&amp;W</span>
+                            </div>
+                            <div className="devlab-cov-thumb-pane">
+                              <img
+                                src={entry.thumbColoredUrl}
+                                alt={`${entry.title} colored`}
+                                loading="lazy"
+                              />
+                              <span>
+                                {entry.source === 'manual'
+                                  ? 'Hand'
+                                  : entry.source === 'source-colored'
+                                    ? 'Source'
+                                    : 'Auto'}
+                              </span>
+                            </div>
+                          </>
+                        ) : (
+                          <div className="devlab-cov-thumb-pane single">
+                            {entry.thumbBwUrl && (
+                              <img src={entry.thumbBwUrl} alt={entry.title} loading="lazy" />
+                            )}
+                            <span>{entry.source === 'source-colored' ? 'Source' : 'External'}</span>
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="devlab-cov-card-body">
+                        <div className="devlab-cov-card-head">
+                          <h3 title={entry.title}>{entry.title}</h3>
+                          <span className={`devlab-cov-badge ${entry.source}`}>
+                            {entry.source === 'manual'
+                              ? 'Hand-colored'
+                              : entry.source === 'source-colored'
+                                ? 'Source-colored'
+                                : 'Auto-colored'}
+                          </span>
+                        </div>
+                        <div className="devlab-cov-card-meta">
+                          <code>{entry.id}</code>
+                          <span className="devlab-kind-pill">{entry.category}</span>
+                          {entry.origin !== 'bundled' && (
+                            <span className="devlab-kind-pill">{entry.origin}</span>
+                          )}
+                        </div>
+                        {entry.overrideFile && (
+                          <div className="devlab-cov-override" title={entry.overrideFile}>
+                            File: <code>{entry.overrideFile}</code>
+                          </div>
+                        )}
+                        {!entry.covered && entry.paletteName && entry.paletteColors && (
+                          <div className="devlab-cov-palette" title={entry.paletteId ?? entry.paletteName}>
+                            <span className="devlab-cov-palette-dots" aria-hidden="true">
+                              {entry.paletteColors.slice(0, 6).map((hex, i) => (
+                                <i key={`${entry.id}-c-${i}`} style={{ backgroundColor: hex }} />
+                              ))}
+                            </span>
+                            <span>{entry.paletteName}</span>
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="devlab-cov-card-foot">
+                        <button
+                          type="button"
+                          className="devlab-btn-secondary compact"
+                          disabled={openingCovSheetId !== null}
+                          onClick={() => {
+                            setOpeningCovSheetId(entry.id);
+                            void Promise.resolve(
+                              onOpenSheet(entry.id, {
+                                prefillAutoColor: !entry.covered,
+                                paletteColors: entry.paletteColors ?? undefined,
+                              }),
+                            ).finally(() => {
+                              setOpeningCovSheetId((prev) => (prev === entry.id ? null : prev));
+                            });
+                          }}
+                        >
+                          {openingCovSheetId === entry.id ? (
+                            <Loader2 size={13} className="devlab-spin" />
+                          ) : (
+                            <Paintbrush size={13} />
+                          )}
+                          <span>
+                            {openingCovSheetId === entry.id
+                              ? 'Preparing...'
+                              : entry.covered
+                                ? 'Open Sheet'
+                                : 'Open to Color'}
+                          </span>
+                        </button>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+
+                {covVisibleLimit < covFilteredEntries.length && (
+                  <div className="devlab-cov-more">
+                    <button
+                      type="button"
+                      className="devlab-btn-secondary"
+                      onClick={() => setCovVisibleLimit((prev) => prev + 60)}
+                    >
+                      Show 60 more ({covFilteredEntries.length - covVisibleLimit} remaining)
+                    </button>
+                  </div>
+                )}
+              </>
+            )}
           </div>
         )}
       </div>

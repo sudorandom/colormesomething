@@ -1,9 +1,10 @@
 import { execSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { loadExternalCatalogs } from './scripts/fetch-catalogs.mjs';
+import { buildColoredCoverageReport } from './scripts/generate-sheet-thumbs.mjs';
 import { generateProjectSitemapXml } from './scripts/sitemap.mjs';
 
 function resolveEnvCommitSha(): string {
@@ -204,11 +205,127 @@ function devLabTestdataPlugin(): Plugin {
       const testdataDir = path.resolve(server.config.root, 'testdata');
       const vecDir = path.join(testdataDir, 'vectorization');
       server.middlewares.use((req, res, next) => {
-        if (!req.url || !req.url.startsWith('/__dev/testdata/')) {
+        if (!req.url || !req.url.startsWith('/__dev/')) {
           next();
           return;
         }
         const [pathname] = req.url.split('?');
+
+        if (pathname === '/__dev/save-colored-example' && req.method === 'POST') {
+          const chunks: Buffer[] = [];
+          req.on('data', (chunk: Buffer) => chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)));
+          req.on('end', () => {
+            void (async () => {
+              try {
+                const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as {
+                  sheetId?: string;
+                  pngBase64?: string;
+                  thumbWebpBase64?: string;
+                };
+                const sheetId = typeof body.sheetId === 'string' ? body.sheetId.trim() : '';
+                const pngBase64 = typeof body.pngBase64 === 'string' ? body.pngBase64.trim() : '';
+                const thumbWebpBase64 =
+                  typeof body.thumbWebpBase64 === 'string' ? body.thumbWebpBase64.trim() : '';
+
+                if (!sheetId || !pngBase64) {
+                  res.statusCode = 400;
+                  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+                  res.end(JSON.stringify({ error: 'Missing sheetId or pngBase64' }));
+                  return;
+                }
+
+                const manifestPath = path.resolve(server.config.root, 'src', 'data', 'sheets.json');
+                const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as Array<{
+                  id?: string;
+                  svgUrl?: string;
+                }>;
+                const sheet = manifest.find((s) => s.id === sheetId);
+                const svgMatch = sheet?.svgUrl?.match(/\/sheets\/([^/?#]+)\.svg$/i);
+                if (!sheet || !svgMatch) {
+                  res.statusCode = 404;
+                  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+                  res.end(JSON.stringify({ error: `Bundled sheet not found: ${sheetId}` }));
+                  return;
+                }
+
+                const stem = path.basename(svgMatch[1]);
+                const safeSheetId = sheetId.replace(/[^a-zA-Z0-9_-]/g, '-');
+                const overridesDir = path.resolve(server.config.root, 'assets', 'colored-sheets');
+                const coloredThumbsDir = path.resolve(server.config.root, 'public', 'sheet-thumbs-colored');
+                mkdirSync(overridesDir, { recursive: true });
+                mkdirSync(coloredThumbsDir, { recursive: true });
+
+                const pngFilename = `${safeSheetId}-colored.png`;
+                const pngPath = path.join(overridesDir, pngFilename);
+                writeFileSync(pngPath, Buffer.from(pngBase64, 'base64'));
+
+                let thumbPath: string | null = null;
+                if (thumbWebpBase64) {
+                  thumbPath = path.join(coloredThumbsDir, `${stem}.webp`);
+                  writeFileSync(thumbPath, Buffer.from(thumbWebpBase64, 'base64'));
+                }
+
+                const report = await buildColoredCoverageReport({
+                  writeMarkdown: true,
+                  includeExternal: true,
+                });
+
+                res.statusCode = 200;
+                res.setHeader('Content-Type', 'application/json; charset=utf-8');
+                res.setHeader('Cache-Control', 'no-store');
+                res.end(
+                  JSON.stringify({
+                    ok: true,
+                    sheetId,
+                    pngFilename,
+                    thumbUpdated: Boolean(thumbPath),
+                    covered: report.covered,
+                    total: report.total,
+                    bundled: report.bundled,
+                  }),
+                );
+              } catch (err) {
+                res.statusCode = 500;
+                res.setHeader('Content-Type', 'application/json; charset=utf-8');
+                res.end(JSON.stringify({ error: String(err) }));
+              }
+            })();
+          });
+          return;
+        }
+
+        if (pathname === '/__dev/colored-coverage.json') {
+          void buildColoredCoverageReport({ writeMarkdown: false, includeExternal: true })
+            .then((report) => {
+              res.statusCode = 200;
+              res.setHeader('Content-Type', 'application/json; charset=utf-8');
+              res.setHeader('Cache-Control', 'no-store');
+              res.end(
+                JSON.stringify({
+                  total: report.total,
+                  covered: report.covered,
+                  manual: report.manual,
+                  sourceColored: report.sourceColored,
+                  missing: report.missing,
+                  pct: report.pct,
+                  bundled: report.bundled,
+                  unmatchedFiles: report.unmatchedFiles,
+                  entries: report.entries,
+                }),
+              );
+            })
+            .catch((err) => {
+              res.statusCode = 500;
+              res.setHeader('Content-Type', 'application/json; charset=utf-8');
+              res.end(JSON.stringify({ error: String(err) }));
+            });
+          return;
+        }
+
+        if (!pathname.startsWith('/__dev/testdata/')) {
+          next();
+          return;
+        }
 
         if (pathname === '/__dev/testdata/index.json') {
           try {

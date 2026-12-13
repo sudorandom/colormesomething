@@ -1,0 +1,170 @@
+[
+  {
+    "id": "woodland-earth",
+    "name": "Woodland Earth",
+    "mood": "Warm forest browns, moss sage, acorn gold, terracotta; great for bears, deer, owls, hedgehogs, forest scenes, cabins, mushrooms",
+    "colors": ["#B89B7A", "#7D9B76", "#D4A373", "#C87D55", "#5E7A52", "#E6B86A"]
+  },
+  {
+    "id": "autumn-harvest",
+    "name": "Autumn Harvest",
+    "mood": "Burnt sienna, pumpkin amber, golden ochre, olive leaf, cranberry; great for pumpkins, foxes, squirrels, maple leaves, harvest farms",
+    "colors": ["#E09F5A", "#C96A3B", "#E9C46A", "#7F8F52", "#A63D40", "#F2D096"]
+  },
+  {
+    "id": "deep-reef",
+    "name": "Deep Reef",
+    "mood": "Cerulean sea, seafoam teal, aqua, coral pink, sunbeam sand; great for whales, narwhals, jellyfish, coral, dolphins, octopuses, submarines",
+    "colors": ["#5BA4CF", "#4DB6AC", "#7CC6D4", "#3D7EA6", "#F28482", "#F6BD60"]
+  },
+  {
+    "id": "tropical-lagoon",
+    "name": "Tropical Lagoon",
+    "mood": "Turquoise lagoon, palm emerald, mango gold, hibiscus coral, orchid; great for parrots, toucans, flamingos, tropical fish, pineapples, islands",
+    "colors": ["#4CC9B0", "#52B788", "#F9C74F", "#48CAE4", "#F96E6E", "#B565A7"]
+  },
+  {
+    "id": "nordic-winter",
+    "name": "Nordic Winter",
+    "mood": "Frost blue, slate spruce, glacier mist, Scandinavian berry red, birch; great for snowflakes, Nordic stars, penguins, polar bears, winter cottages, sleds",
+    "colors": ["#8EB8D9", "#5F85A3", "#B8D4E3", "#6D8B74", "#C84B4B", "#D9B68C"]
+  },
+  {
+    "id": "storybook-pastel",
+    "name": "Storybook Pastel",
+    "mood": "Powder blue, blush rose, soft buttercream, mint sage, lavender mist, peach; great for baby animals, bunnies, rubber ducks, clouds, cute characters",
+    "colors": ["#A8DADC", "#F7C5CC", "#FCE2A6", "#B7E4C7", "#CDB4DB", "#F4A261"]
+  },
+  {
+    "id": "cozy-bakery",
+    "name": "Cozy Bakery",
+    "mood": "Warm biscuit, strawberry icing, cocoa tan, pistachio cream, berry jam, honey; great for cupcakes, cakes, donuts, fika tables, pancakes, coffee shops",
+    "colors": ["#F3C69F", "#F4A5AE", "#D89C6A", "#A9D18E", "#C85A70", "#F7D560"]
+  },
+  {
+    "id": "citrus-mediterranean",
+    "name": "Citrus Mediterranean",
+    "mood": "Lemon zest, cobalt tile, terracotta orange, olive sprig, blood orange; great for Mediterranean tiles, citrus fruit, scooters, villas, coastal towns",
+    "colors": ["#F2C14E", "#4C86C6", "#E28743", "#7CA982", "#D95D39", "#F6E08C"]
+  },
+  {
+    "id": "vintage-botanical",
+    "name": "Vintage Botanical",
+    "mood": "Dusty sage, antique rose, parchment ochre, eucalyptus teal, plum berry; great for botanical flowers, roses, wreaths, herbs, gardens, greenhouses",
+    "colors": ["#9EB39C", "#D99B9B", "#DFC38D", "#6C9A8B", "#9A5B72", "#C78A52"]
+  },
+  {
+    "id": "spring-sakura",
+    "name": "Spring Sakura",
+    "mood": "Cherry blossom pink, sprout green, sky whisper, lilac, petal rose, sun; great for blossoms, spring birds, butterflies, fairies, flower crowns",
+    "colors": ["#F7B2C4", "#9FD39C", "#A9D6F5", "#D4B2E8", "#E86F93", "#FCD86B"]
+  },
+  {
+    "id": "sunny-meadow",
+    "name": "Sunny Meadow",
+    "mood": "Sky blue, clover green, dandelion yellow, soft grass, poppy red, violet; great for outdoor parks, farms, picnics, tractors, dogs, cats, bicycles",
+    "colors": ["#79C2F0", "#78C26D", "#FAD656", "#9AD98B", "#EF6461", "#A27BE8"]
+  },
+  {
+    "id": "desert-terracotta",
+    "name": "Desert Terracotta",
+    "mood": "Warm adobe, cactus sage, mesa ochre, terracotta clay, twilight slate, marigold; great for cacti, camels, llamas, tacos, pyramids, southwestern patterns",
+    "colors": ["#DF9A73", "#89A889", "#E6B87D", "#C46D53", "#5B7A8C", "#F0A53B"]
+  },
+  {
+    "id": "cosmic-nebula",
+    "name": "Cosmic Nebula",
+    "mood": "Deep indigo, nebula violet, starlight cyan, midnight blue, aurora magenta, comet gold; great for rockets, astronauts, planets, aliens, spacewalks, galaxies",
+    "colors": ["#5C6BC0", "#8E6BC9", "#4FC3F7", "#3949AB", "#EC5E9E", "#FFD166"]
+  },
+  {
+    "id": "enchanted-twilight",
+    "name": "Enchanted Twilight",
+    "mood": "Moonlit periwinkle, amethyst plum, mystic teal, stardust lavender, lantern amber, rose; great for wizards, fairy lanterns, dragons, magic, nighttime scenes",
+    "colors": ["#7986CB", "#9C74B8", "#5CA4A9", "#B39DDB", "#F4B860", "#E87EA1"]
+  },
+  {
+    "id": "royal-storybook",
+    "name": "Royal Storybook",
+    "mood": "Regal sapphire, tapestry crimson, antique gold, forest velvet, plum silk, copper; great for knights, princesses, crowns, castles, crests, medieval art",
+    "colors": ["#4A6FA5", "#C85A5A", "#DFB459", "#4E7E66", "#8C5383", "#E8924C"]
+  },
+  {
+    "id": "stained-glass-jewel",
+    "name": "Stained Glass Jewel",
+    "mood": "Sapphire cobalt, ruby garnet, emerald glass, amber topaz, amethyst, turquoise; great for stained glass windows, mandalas, mosaics, kaleidoscopes",
+    "colors": ["#3E7CB1", "#D1495B", "#2E936C", "#E6A635", "#8854B8", "#28AFB0"]
+  },
+  {
+    "id": "folk-craft",
+    "name": "Folk Craft",
+    "mood": "Brick red, indigo denim, mustard ochre, pine green, warm linen, teal stitch; great for folk embroidery, patchwork quilts, pottery, traditional motifs",
+    "colors": ["#C8554B", "#496A94", "#DFA649", "#568265", "#D9B88F", "#458B94"]
+  },
+  {
+    "id": "retro-diner",
+    "name": "Retro Diner",
+    "mood": "Mint teal, cherry red, mustard cream, powder blue, coral orange, denim slate; great for vintage cars, diners, burgers, milkshakes, retro bikes, jukeboxes",
+    "colors": ["#6EC6B8", "#E05A5A", "#F4CA64", "#7FAFD4", "#F28C52", "#4F6D8A"]
+  },
+  {
+    "id": "primary-playroom",
+    "name": "Primary Playroom",
+    "mood": "Friendly cobalt, sunny yellow, apple red, grass green, tangerine, berry purple; great for toy trains, fire trucks, robots, blocks, simple shapes for kids",
+    "colors": ["#4B8DF8", "#F7CB45", "#EA5959", "#4BB56B", "#F58B3D", "#9A66E3"]
+  },
+  {
+    "id": "golden-savannah",
+    "name": "Golden Savannah",
+    "mood": "Warm honey, lion ochre, acacia olive, sunset terracotta, dusty sky, sienna; great for lions, giraffes, elephants, zebras, safaris, wildlife",
+    "colors": ["#E3B56E", "#C78A4B", "#8EA05C", "#D97848", "#8AB5C9", "#A65E38"]
+  },
+  {
+    "id": "jungle-canopy",
+    "name": "Jungle Canopy",
+    "mood": "Emerald leaf, fern lime, river teal, bamboo ochre, orchid magenta, toucan orange; great for dinosaurs, monkeys, frogs, chameleons, tigers, rainforests",
+    "colors": ["#4A9D6B", "#88C458", "#4BA3A3", "#D9B454", "#E0638D", "#F2833E"]
+  },
+  {
+    "id": "spooky-halloween",
+    "name": "Spooky Halloween",
+    "mood": "Twilight violet, pumpkin orange, eerie lime, midnight slate, berry crimson, moon gold; great for ghosts, witches, haunted houses, bats, pumpkins, skulls",
+    "colors": ["#7859A8", "#EC7D32", "#78B852", "#4C5D7A", "#C94B6B", "#F5CB5C"]
+  },
+  {
+    "id": "festive-holiday",
+    "name": "Festive Holiday",
+    "mood": "Holly pine, crimson berry, champagne gold, winter ice blue, gingerbread tan; great for Christmas trees, Santa, ornaments, wreaths, gifts, reindeer, snowmen",
+    "colors": ["#3D8B62", "#D1474E", "#E8BE5A", "#7BB4D9", "#C68B59", "#9E3A52"]
+  },
+  {
+    "id": "maritime-harbor",
+    "name": "Maritime Harbor",
+    "mood": "Harbor navy, seagull blue, driftwood tan, sea glass, lighthouse red, sunlit gold; great for sailboats, lighthouses, anchors, houseboats, pirates, harbor towns",
+    "colors": ["#4B749F", "#7BAEC9", "#D4B483", "#5CA49B", "#D9534F", "#EAB656"]
+  },
+  {
+    "id": "cozy-library",
+    "name": "Cozy Library",
+    "mood": "Warm walnut, bookcloth teal, mustard lamp, burgundy leather, sage linen, brass; great for bookstores, libraries, desks, teapots, reading nooks, instruments",
+    "colors": ["#B68D65", "#5A8D8A", "#D9AA5B", "#A3575C", "#8AA082", "#D4824E"]
+  },
+  {
+    "id": "candy-pop",
+    "name": "Candy Pop",
+    "mood": "Bubblegum pink, cotton-candy blue, lemon drop, mint sorbet, grape fizz, tangerine; great for unicorns, rainbows, lollipops, candy, balloons, kawaii art",
+    "colors": ["#F582AE", "#68C7F0", "#FBE16B", "#6EE0B8", "#AE7EF0", "#FFA05C"]
+  },
+  {
+    "id": "stone-heritage",
+    "name": "Stone Heritage",
+    "mood": "Warm limestone, slate blue, mossy ivy, terracotta roof, weathered copper, sandstone; great for architecture, temples, bridges, cathedrals, windmills, fossils",
+    "colors": ["#C5B39A", "#6A849E", "#7C9A73", "#C87A5B", "#5C9B91", "#DDB66B"]
+  },
+  {
+    "id": "soft-ink-monochrome",
+    "name": "Soft Ink Wash",
+    "mood": "Slate blue-gray, dusty sage, warm parchment, muted rose-taupe, steel blue, ochre; great for fine-art portraits, classical engravings, minimalist geometric art",
+    "colors": ["#8EA2B5", "#A7B8B0", "#C9B79C", "#B9979E", "#6D8299", "#D6B47B"]
+  }
+]

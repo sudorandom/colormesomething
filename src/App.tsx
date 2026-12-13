@@ -3,9 +3,11 @@ import { create } from '@bufbuild/protobuf';
 import {
   BookOpen,
   ChevronDown,
+  FlaskConical,
   FolderHeart,
   Info,
   MoreHorizontal,
+  Palette,
   Redo2,
   Share,
   Smartphone,
@@ -87,11 +89,18 @@ import {
   type InitialStartupState,
 } from './lib/appStartup';
 import {
+  buildEditableArtworkPngAndThumb,
   exportArtworkArchiveZip,
   exportCanvasArtwork,
   exportSavedArtworkDownload,
   exportSheetDownload,
 } from './lib/artworkExport';
+import {
+  invalidateSheetThumbCache,
+  resolvePrecomputedSheetThumbUrl,
+} from './lib/sheetThumbCache';
+import { computeAutoColorFillSeeds } from './lib/coloredPreviewCorner';
+import { resolveFallbackCuratedPalette } from './lib/coloringPalettes';
 import {
   parseAppRoute,
   pushAppRoute,
@@ -204,6 +213,7 @@ import {
 import {
   backfillArtworkBaseSvg,
   countArtworkOps,
+  createFillOp,
   createNewArtwork,
   decodeBackupBytes,
   deleteArtwork,
@@ -3889,6 +3899,176 @@ export function App() {
     [attachBaseSvgForPersistence, refreshSavedList, handleSelectSaved, showToast],
   );
 
+  const [devColoringSheetId, setDevColoringSheetId] = useState<string | null>(null);
+  const [savingDevColoredPreview, setSavingDevColoredPreview] = useState(false);
+
+  const handleOpenDevSheet = useCallback(
+    async (
+      sheetId: string,
+      options?: { prefillAutoColor?: boolean; paletteColors?: string[] },
+    ) => {
+      if (!import.meta.env.DEV) return;
+      const sheet = getSheetById(sheetId);
+      if (!sheet) return;
+      devLabPushedFromCanvasRef.current = false;
+      setDevLabOpen(false);
+      setDevColoringSheetId(sheet.id);
+
+      if (!options?.prefillAutoColor) {
+        handleSelectSheet(sheet);
+        return;
+      }
+
+      try {
+        const spec = resolveLineArtCacheSpec({
+          sheetId: sheet.id,
+          sheetSvgUrl: sheet.svgUrl,
+          sheetInlineSvg: sheet.inlineSvg,
+          cropPreset: sheet.cropPreset,
+        });
+        const prepared = await prepareLineArt(spec.cacheKey, spec.source);
+        const paletteColors =
+          options.paletteColors && options.paletteColors.length >= 3
+            ? options.paletteColors
+            : resolveFallbackCuratedPalette(sheet.id, sheet.category).colors;
+        const seeds = computeAutoColorFillSeeds(
+          prepared.boundaryMask,
+          prepared.width,
+          prepared.height,
+          paletteColors,
+          sheet.id,
+        );
+        if (seeds.length === 0) {
+          handleSelectSheet(sheet);
+          return;
+        }
+
+        userInteractedRef.current = true;
+        navigationSeqRef.current += 1;
+        instrumentSound.playPageFlipSound();
+        canvasRef.current?.stopReplay();
+        void flushPendingSave({ includePng: true });
+
+        const ops = seeds.map((s) =>
+          createFillOp({
+            x: s.x,
+            y: s.y,
+            color: s.color,
+            opacity: 1,
+            dynamicBoundary: false,
+          }),
+        );
+        const quickPalette = paletteColors.slice(0, 6);
+        const fresh = createNewArtwork({
+          sheetId: sheet.id,
+          sheetTitle: sheet.title,
+          traceMode: false,
+          paletteColors: quickPalette,
+        });
+        const prefilled = create(SavedArtworkSchema, {
+          ...fresh,
+          operations: ops,
+          cursor: ops.length,
+        });
+        setTraceMode(false);
+        setArtwork(prefilled);
+        writeLastOpened({ kind: 'sheet', sheetId: sheet.id, traceMode: false });
+        galleryPushedFromCanvasRef.current = false;
+        pushAppRoute({ view: 'sheet', sheetId: sheet.id, traceMode: false }, 'push');
+        if (quickPalette.length > 0) {
+          setColor(quickPalette[0]);
+          setSelectedSwatchIndex(0);
+          savedColorModePrefs.current = {
+            ...savedColorModePrefs.current,
+            sheetId: sheet.id,
+            color: quickPalette[0],
+            swatchIndex: 0,
+            tool: 'fill',
+          };
+        }
+        setActiveDockTool('fill');
+        // i18n-ignore-next-line
+        showToast(`Loaded auto-colored baseline (${ops.length} fills)`);
+      } catch {
+        handleSelectSheet(sheet);
+      }
+    },
+    [flushPendingSave, handleSelectSheet, showToast],
+  );
+
+  const activeBundledSheet = useMemo(
+    () => (isBlankPage ? undefined : getSheetById(artwork.sheetId)),
+    [isBlankPage, artwork.sheetId],
+  );
+
+  const canSaveDevColoredPreview = Boolean(
+    import.meta.env.DEV &&
+      !isBlankPage &&
+      activeBundledSheet?.svgUrl &&
+      resolvePrecomputedSheetThumbUrl(activeBundledSheet.svgUrl) !== null,
+  );
+
+  const handleSaveDevColoredPreview = useCallback(async () => {
+    if (!import.meta.env.DEV || savingDevColoredPreview) return;
+    if (
+      !activeBundledSheet?.svgUrl ||
+      !resolvePrecomputedSheetThumbUrl(activeBundledSheet.svgUrl)
+    ) {
+      // i18n-ignore-next-line
+      showToast('Only bundled sheets can be saved as repo colored previews.');
+      return;
+    }
+    setMenuOpen(false);
+    setSavingDevColoredPreview(true);
+    try {
+      const payload = await buildEditableArtworkPngAndThumb({
+        canvas: canvasRef.current,
+        artwork,
+        currentTool: currentToolStateRef.current,
+        attachBaseSvgForPersistence,
+      });
+      if (!payload) {
+        // i18n-ignore-next-line
+        showToast('Could not capture canvas PNG.');
+        return;
+      }
+      const resp = await fetch('/__dev/save-colored-example', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sheetId: artwork.sheetId,
+          pngBase64: payload.pngBase64,
+          thumbWebpBase64: payload.thumbWebpBase64,
+        }),
+      });
+      if (!resp.ok) {
+        const errText = await resp.text().catch(() => `HTTP ${resp.status}`);
+        throw new Error(errText);
+      }
+      const result = (await resp.json()) as {
+        pngFilename?: string;
+        bundled?: { covered: number; total: number };
+      };
+      await invalidateSheetThumbCache(activeBundledSheet.svgUrl);
+      const progressNote = result.bundled
+        ? ` (${result.bundled.covered}/${result.bundled.total} bundled)`
+        : '';
+      // i18n-ignore-next-line
+      showToast(`Saved ${result.pngFilename ?? 'colored preview'} to repo${progressNote}`);
+    } catch (err) {
+      // i18n-ignore-next-line
+      showToast(`Failed to save colored preview: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setSavingDevColoredPreview(false);
+    }
+  }, [
+    activeBundledSheet,
+    artwork,
+    attachBaseSvgForPersistence,
+    savingDevColoredPreview,
+    showToast,
+  ]);
+
   const [isDraggingFile, setIsDraggingFile] = useState(false);
   const [importStudioSession, setImportStudioSession] = useState<{
     files: File[];
@@ -5455,6 +5635,10 @@ export function App() {
           onOpenAbout={openAbout}
           onOpenGuide={openGuide}
           onOpenBeta={isWeb ? openBeta : undefined}
+          onSaveDevColoredPreview={
+            canSaveDevColoredPreview ? () => void handleSaveDevColoredPreview() : undefined
+          }
+          savingDevColoredPreview={savingDevColoredPreview}
           onOpenDevLab={import.meta.env.DEV ? () => openDevLab('home') : undefined}
           onClearPage={handleClearPage}
           onDeletePage={() => {
@@ -5579,7 +5763,54 @@ export function App() {
         </Suspense>
       )}
 
-      {/* Local-Development-Only Secret Dev Lab (/dev, /dev/vectorization, /dev/smudge) */}
+      {/* Local-Development-Only Secret Dev Lab (/dev, /dev/vectorization, /dev/smudge, /dev/colored) */}
+      {import.meta.env.DEV &&
+        !devLabOpen &&
+        !galleryOpen &&
+        !isReplaying &&
+        canSaveDevColoredPreview &&
+        devColoringSheetId === artwork.sheetId && (
+          <div
+            className="devlab-floating-bar"
+            role="region"
+            // i18n-ignore-next-line
+            aria-label="Dev colored preview actions"
+          >
+            <button
+              type="button"
+              className="devlab-floating-btn primary"
+              disabled={savingDevColoredPreview || totalSteps === 0}
+              onClick={() => void handleSaveDevColoredPreview()}
+            >
+              <Palette size={14} />
+              <span
+                // i18n-ignore-next-line
+              >
+                {/* i18n-ignore-next-line */}
+                {savingDevColoredPreview ? 'Saving...' : 'Save Colored Preview'}
+              </span>
+            </button>
+            <button
+              type="button"
+              className="devlab-floating-btn"
+              onClick={() => openDevLab('colored')}
+            >
+              <FlaskConical size={14} />
+              {/* i18n-ignore-next-line */}
+              <span>Dev Lab</span>
+            </button>
+            <button
+              type="button"
+              className="devlab-floating-dismiss"
+              // i18n-ignore-next-line
+              aria-label="Hide dev bar"
+              onClick={() => setDevColoringSheetId(null)}
+            >
+              <X size={13} />
+            </button>
+          </div>
+        )}
+
       {import.meta.env.DEV && devLabOpen && DevLabView && (
         <Suspense fallback={null}>
           <DevLabView
@@ -5587,6 +5818,7 @@ export function App() {
             onChangeSection={handleChangeDevLabSection}
             onImportTestdataFiles={handleImportDevTestdataFiles}
             onOpenVectorizedSvg={handleOpenDevVectorizedSvg}
+            onOpenSheet={handleOpenDevSheet}
             onOpenMyBook={() => openGallery('saved')}
             onClose={closeDevLab}
           />

@@ -221,6 +221,83 @@ export async function exportCanvasArtwork(options: {
   });
 }
 
+function uint8ArrayToBase64(bytes: Uint8Array): string {
+  let binary = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, Math.min(i + chunk, bytes.length)));
+  }
+  return btoa(binary);
+}
+
+/**
+ * Local-dev helper: renders the current artwork into an editable Color Me Something PNG
+ * (with embedded `squirrel-coloring-v1` metadata) plus a 240px WebP thumbnail matching
+ * `scripts/generate-sheet-thumbs.mjs` so Dev Lab can persist hand-colored previews straight to disk.
+ */
+export async function buildEditableArtworkPngAndThumb(options: {
+  canvas: ColoringCanvasHandle | null;
+  artwork: SavedArtwork;
+  currentTool: StoredStudioToolState;
+  attachBaseSvgForPersistence: (art: SavedArtwork) => Promise<SavedArtwork>;
+}): Promise<{ pngBase64: string; thumbWebpBase64: string } | null> {
+  const { canvas, artwork, currentTool, attachBaseSvgForPersistence } = options;
+  if (!canvas) return null;
+
+  const rawBlob = await canvas.exportPngBlob({ hideTraceGuide: false });
+  if (!rawBlob) return null;
+  const rawBytes = new Uint8Array(await rawBlob.arrayBuffer());
+
+  const artworkWithSettings = create(SavedArtworkSchema, {
+    ...artwork,
+    traceMode: false,
+    toolState: buildProtoToolState(currentTool),
+  });
+  const artworkToEmbed = await attachBaseSvgForPersistence(artworkWithSettings);
+  const embeddedBytes = await embedArtworkInPng(rawBytes, artworkToEmbed).catch(() => rawBytes);
+  const pngBase64 = uint8ArrayToBase64(embeddedBytes);
+
+  // Build 240px WebP preview matching scripts/generate-sheet-thumbs.mjs (MAX_DIM=240, q=0.72)
+  let thumbWebpBase64 = '';
+  const objectUrl = URL.createObjectURL(rawBlob);
+  try {
+    const img = new Image();
+    await new Promise<void>((resolve, reject) => {
+      img.onload = () => resolve();
+      img.onerror = () => reject(new Error('Failed to decode artwork PNG for thumbnail'));
+      img.src = objectUrl;
+    });
+    const natW = img.naturalWidth || 1024;
+    const natH = img.naturalHeight || 1024;
+    const scale = 240 / Math.max(natW, natH);
+    const outW = Math.max(1, Math.round(natW * scale));
+    const outH = Math.max(1, Math.round(natH * scale));
+    const thumbCanvas = document.createElement('canvas');
+    thumbCanvas.width = outW;
+    thumbCanvas.height = outH;
+    const ctx = thumbCanvas.getContext('2d', { alpha: false });
+    if (ctx) {
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, outW, outH);
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(img, 0, 0, outW, outH);
+      const webpBlob = await new Promise<Blob | null>((resolve) =>
+        thumbCanvas.toBlob(resolve, 'image/webp', 0.72),
+      );
+      if (webpBlob) {
+        thumbWebpBase64 = uint8ArrayToBase64(new Uint8Array(await webpBlob.arrayBuffer()));
+      }
+    }
+    thumbCanvas.width = 0;
+    thumbCanvas.height = 0;
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+
+  return { pngBase64, thumbWebpBase64 };
+}
+
 export async function exportSheetDownload(options: {
   sheet: ColoringSheet;
   anchor?: PopoverAnchor;

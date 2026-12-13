@@ -1,6 +1,6 @@
 import type { GalleryTab } from '../components/GalleryModal';
 
-export type DevLabSection = 'home' | 'vectorization' | 'smudge';
+export type DevLabSection = 'home' | 'vectorization' | 'smudge' | 'colored';
 
 export type AppRoute =
   | { view: 'home' }
@@ -36,6 +36,7 @@ export function formatAppRouteUrl(route: AppRoute): string {
   if (route.view === 'dev') {
     if (route.section === 'vectorization') return '/dev/vectorization';
     if (route.section === 'smudge') return '/dev/smudge';
+    if (route.section === 'colored') return '/dev/colored';
     return '/dev';
   }
   if (route.view === 'drawing') {
@@ -61,6 +62,9 @@ export function parseAppRoute(pathname: string, search = ''): AppRoute {
     }
     if (cleanPath === '/dev/smudge') {
       return { view: 'dev', section: 'smudge' };
+    }
+    if (cleanPath === '/dev/colored') {
+      return { view: 'dev', section: 'colored' };
     }
   }
 
