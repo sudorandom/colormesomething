@@ -632,7 +632,7 @@
     "modesDemoCaption": "Inside mode clips strokes to the starting shape. Trace mode fades outlines into a blue guide.",
     "quickShapeHeading": "QuickShape: snap rough strokes into clean shapes",
     "quickShapeLead": "QuickShape works with Pencil, Ink Pen, Marker, Crayon, and Eraser. It recognizes lines, arcs, circles, ovals, triangles, and rectangles. Because you trigger the snap yourself, it won't hijack a normal hand-drawn line by accident.",
-    "quickShapeCaption": "Sketch roughly, keep your pen down, tap a second finger (or Shift) to snap, then tap again to lock a perfect circle or square.",
+    "quickShapeCaption": "Sketch roughly, keep holding down, tap a second finger (or Shift) to snap, then tap again to lock a perfect circle or square.",
     "qsStep1Title": "Draw the shape and don't lift yet.",
     "qsStep1Body": "Sketch a rough line, loop, triangle, or box in one go, and keep holding down on the screen (or mouse button).",
     "qsStep2Title": "Tap with a second finger (or hit Shift).",

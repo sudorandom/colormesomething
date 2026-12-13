@@ -632,7 +632,7 @@
     "modesDemoCaption": "Le mode Dedans limite le trait à la forme de départ. Décalquer transforme les contours en guide bleu.",
     "quickShapeHeading": "QuickShape : redresser des traits en formes nettes",
     "quickShapeLead": "QuickShape fonctionne avec Crayon à papier, Stylo, Feutre, Pastel et Gomme. Il reconnaît les lignes, arcs, cercles, ovales, triangles et rectangles. Comme c'est toi qui déclenches l'alignement, il ne modifie jamais un trait à main levée par erreur.",
-    "quickShapeCaption": "Esquisse à main levée, garde le stylet posé, touche avec un second doigt (ou Shift) pour redresser, puis touche encore pour verrouiller un cercle ou un carré parfait.",
+    "quickShapeCaption": "Esquisse à main levée, garde appuyé, touche avec un second doigt (ou Shift) pour redresser, puis touche encore pour verrouiller un cercle ou un carré parfait.",
     "qsStep1Title": "Dessine la forme sans lever tout de suite.",
     "qsStep1Body": "Trace une ligne, une boucle, un triangle ou un rectangle d'un seul geste, en gardant le doigt (ou le bouton de souris) appuyé.",
     "qsStep2Title": "Touche avec un second doigt (ou appuie sur Shift).",

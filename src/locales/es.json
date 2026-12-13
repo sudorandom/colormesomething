@@ -632,7 +632,7 @@
     "modesDemoCaption": "El modo Dentro recorta el trazo a la forma inicial. El modo Calcar convierte los contornos en una guía azul.",
     "quickShapeHeading": "QuickShape: convierte trazos sueltos en formas limpias",
     "quickShapeLead": "QuickShape funciona con Lápiz, Pluma, Marcador, Crayón y Borrador. Reconoce líneas, arcos, círculos, óvalos, triángulos y rectángulos. Como tú activas el ajuste manualmente, nunca estropeará un trazo normal a mano alzada por accidente.",
-    "quickShapeCaption": "Traza a mano, mantén el lápiz apoyado, toca con un segundo dedo (o Shift) para ajustar y vuelve a tocar para bloquear un círculo o cuadrado perfecto.",
+    "quickShapeCaption": "Traza a mano, mantén pulsado, toca con un segundo dedo (o Shift) para ajustar y vuelve a tocar para bloquear un círculo o cuadrado perfecto.",
     "qsStep1Title": "Dibuja la forma sin levantar todavía.",
     "qsStep1Body": "Traza una línea, círculo, triángulo o rectángulo de una sola vez y mantén pulsado en la pantalla (o el botón del ratón).",
     "qsStep2Title": "Toca con un segundo dedo (o pulsa Shift).",

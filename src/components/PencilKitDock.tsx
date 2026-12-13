@@ -43,6 +43,7 @@ import {
   DEFAULT_DOCK_ANCHOR,
   detectDockEdgeForDrag,
   getSafeBounds,
+  getViewportProbeElement,
   isPointerInOppositeAxisZone,
   orientationForEdge,
   readViewportRect,
@@ -876,7 +877,34 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
   }, [collapsed, isVertical]);
 
   useEffect(() => {
-    const onResize = () => setViewport(readViewportRect());
+    let orientRaf: number | null = null;
+    let orientTimer: number | null = null;
+    const syncViewport = () => {
+      const next = readViewportRect();
+      setViewport((prev) =>
+        prev.width === next.width &&
+        prev.height === next.height &&
+        prev.safeTop === next.safeTop &&
+        prev.safeBottom === next.safeBottom &&
+        prev.safeLeft === next.safeLeft &&
+        prev.safeRight === next.safeRight
+          ? prev
+          : next,
+      );
+    };
+    const onOrientationChange = () => {
+      syncViewport();
+      if (orientRaf !== null) window.cancelAnimationFrame(orientRaf);
+      orientRaf = window.requestAnimationFrame(() => {
+        orientRaf = null;
+        syncViewport();
+      });
+      if (orientTimer !== null) window.clearTimeout(orientTimer);
+      orientTimer = window.setTimeout(() => {
+        orientTimer = null;
+        syncViewport();
+      }, 260);
+    };
     const resetTransientPointerState = () => {
       dragRef.current = null;
       setIsDragging(false);
@@ -885,15 +913,34 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
       closeQuickToolArc();
     };
     const onVisibilityChange = () => {
-      if (document.hidden) resetTransientPointerState();
+      if (document.hidden) {
+        resetTransientPointerState();
+      } else {
+        syncViewport();
+      }
     };
-    window.addEventListener('resize', onResize);
-    window.addEventListener('orientationchange', onResize);
+    syncViewport();
+    const probe = getViewportProbeElement();
+    const probeRo =
+      probe && typeof ResizeObserver !== 'undefined'
+        ? new ResizeObserver(syncViewport)
+        : null;
+    if (probe && probeRo) {
+      probeRo.observe(probe);
+    }
+    const vv = window.visualViewport;
+    window.addEventListener('resize', syncViewport);
+    window.addEventListener('orientationchange', onOrientationChange);
+    vv?.addEventListener('resize', syncViewport);
     window.addEventListener('blur', resetTransientPointerState);
     document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {
-      window.removeEventListener('resize', onResize);
-      window.removeEventListener('orientationchange', onResize);
+      if (orientRaf !== null) window.cancelAnimationFrame(orientRaf);
+      if (orientTimer !== null) window.clearTimeout(orientTimer);
+      probeRo?.disconnect();
+      window.removeEventListener('resize', syncViewport);
+      window.removeEventListener('orientationchange', onOrientationChange);
+      vv?.removeEventListener('resize', syncViewport);
       window.removeEventListener('blur', resetTransientPointerState);
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };

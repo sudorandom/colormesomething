@@ -253,8 +253,6 @@ button:disabled {
 .notes-shell {
   position: fixed;
   inset: 0;
-  width: 100%;
-  height: 100dvh;
   background: var(--desk-bg);
   user-select: none;
   -webkit-user-select: none;
@@ -6933,13 +6931,11 @@ a.about-version-badge:hover {
 }
 
 /* =========================================================
-   RESPONSIVE: iPad Landscape & Narrow Desktop (<= 1260px)
+   RESPONSIVE: Compact Tablet Portrait & Split View (<= 780px)
+   Lift Pencil Only badge above the centered bottom dock only when
+   the viewport is too narrow for it to sit cleanly beside the dock.
    ========================================================= */
-@media (max-width: 1260px) {
-  .zoom-pill {
-    bottom: calc(92px + var(--safe-bottom));
-  }
-
+@media (max-width: 780px) {
   .pencil-badge {
     bottom: calc(92px + var(--safe-bottom));
   }
