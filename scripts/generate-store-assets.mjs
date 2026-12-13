@@ -11,6 +11,15 @@ const CAPTURE_DIR = path.join(ROOT, '.cache', 'store-captures');
 const STORE_DIR = path.join(ROOT, 'store-assets');
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const README_SCREENSHOTS_DIR = path.join(ROOT, 'docs', 'screenshots');
+const SHOWCASE_DIR = path.join(ROOT, 'scripts', 'store-showcase');
+
+const SHOWCASE_ARTWORKS = {
+  narwhal: 'nature-narwhal-and-jellyfish-colored.png',
+  dinos: 'nature-dino-friends-volcano-colored.png',
+  squid: 'nps-giant-orthocone-squid-colored.png',
+  princess: 'chibi-princess-colored.png',
+  chefTrace: 'people-chef-cooking-my-drawing.png',
+};
 
 const SKIP_CAPTURE = process.argv.includes('--skip-capture');
 const VIEWPORTS_ARG = process.argv.find((arg) => arg.startsWith('--viewports='));
@@ -68,6 +77,17 @@ function startStaticServer() {
     const server = http.createServer((req, res) => {
       const urlObj = new URL(req.url || '/', 'http://127.0.0.1');
       let relPath = decodeURIComponent(urlObj.pathname);
+      if (relPath.startsWith('/__showcase/')) {
+        const showcaseFile = path.join(SHOWCASE_DIR, path.basename(relPath));
+        if (fs.existsSync(showcaseFile)) {
+          res.writeHead(200, { 'Content-Type': 'image/png' });
+          fs.createReadStream(showcaseFile).pipe(res);
+          return;
+        }
+        res.writeHead(404);
+        res.end('Not found');
+        return;
+      }
       if (relPath === '/') relPath = '/index.html';
       let filePath = path.join(DIST_DIR, relPath);
       if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
@@ -425,6 +445,87 @@ async function setDockAnchor(cdp, anchor) {
     cdp,
     `localStorage.setItem('color-me-something-dock-v1', ${JSON.stringify(JSON.stringify(anchor))})`,
   );
+}
+
+/**
+ * Imports a real editable showcase PNG from `scripts/store-showcase/` via the app's native
+ * drag-and-drop PNG handler, waits for full worker/canvas replay to settle, and ensures any
+ * transient import toast has cleared before screenshots are taken.
+ */
+async function importShowcaseArtwork(cdp, baseUrl, filename, dockAnchor) {
+  const curHref = await evalJs(cdp, `window.location.href`);
+  if (!curHref || !curHref.startsWith(baseUrl)) {
+    await cdp.send('Page.navigate', { url: `${baseUrl}/sheet/squirrel` });
+    await waitForCanvasReady(cdp);
+  }
+  if (dockAnchor) {
+    await setDockAnchor(cdp, dockAnchor);
+    await cdp.send('Page.navigate', { url: `${baseUrl}/sheet/squirrel` });
+    await waitForCanvasReady(cdp);
+  }
+  const prevPath = await evalJs(cdp, `window.location.pathname`);
+  await evalJs(
+    cdp,
+    `(async () => {
+      const resp = await fetch('/__showcase/${filename}');
+      if (!resp.ok) throw new Error('Failed to fetch showcase PNG: ${filename}');
+      const blob = await resp.blob();
+      const file = new File([blob], ${JSON.stringify(filename)}, { type: 'image/png' });
+      const dt = new DataTransfer();
+      dt.items.add(file);
+      const shell = document.querySelector('.notes-shell');
+      if (!shell) throw new Error('Missing .notes-shell for showcase import');
+      shell.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt }));
+    })()`,
+  );
+
+  // Wait for navigation to the imported drawing + render completion + non-empty paint layer
+  let settled = 0;
+  for (let i = 0; i < 160; i++) {
+    await sleep(180);
+    const state = await evalJs(
+      cdp,
+      `(() => {
+        const pathChanged = window.location.pathname !== ${JSON.stringify(prevPath)} || window.location.pathname.startsWith('/drawing/');
+        const pill = document.querySelector('.stage-render-progress');
+        const loading = document.querySelector('.canvas-stage[aria-busy="true"]');
+        const paint = document.querySelector('.canvas-layer-paint');
+        if (!pathChanged || pill || loading || !paint || paint.width < 100 || paint.height < 100) {
+          return { ready: false };
+        }
+        const ctx = paint.getContext('2d');
+        if (!ctx) return { ready: false };
+        const w = paint.width;
+        const h = paint.height;
+        let painted = false;
+        for (let gy = 1; gy <= 12 && !painted; gy++) {
+          for (let gx = 1; gx <= 12; gx++) {
+            const d = ctx.getImageData(Math.floor((gx / 13) * w), Math.floor((gy / 13) * h), 1, 1).data;
+            if (d[3] > 20) {
+              painted = true;
+              break;
+            }
+          }
+        }
+        return { ready: painted, hasToast: Boolean(document.querySelector('.toast')) };
+      })()`,
+    );
+    if (state?.ready) {
+      settled++;
+      if (settled >= 3 && !state.hasToast) break;
+      if (settled >= 18) break;
+    } else {
+      settled = 0;
+    }
+  }
+  // Ensure no transient toast overlay remains in frame
+  await evalJs(
+    cdp,
+    `(() => {
+      document.querySelectorAll('.toast').forEach((el) => { el.style.display = 'none'; });
+    })()`,
+  );
+  await sleep(220);
 }
 
 async function waitForGalleryThumbsReady(cdp, minImages = 4) {
@@ -896,9 +997,12 @@ async function captureViewportSuite(cdp, baseUrl, profile) {
   await cdp.send('Page.navigate', { url: `${baseUrl}/sheet/nature-stained-glass-mountain` });
   await waitForCanvasReady(cdp);
 
-  // --- SCENE 1 (Hero): Partially-done Squirrel with Acorn (bottom dock), then finished w/ sunny bg for My Book ---
-  // Palette: 1=#C46B34 (auburn), 2=#E6A85C (belly/tail accent), 3=#7C4A2D (acorn/branch), 4=#4F9D4A (leaves), 5=#E63946 (mushrooms), 6=#F4C430 (warm sunny bg)
-  await setDockAnchor(cdp, { rx: 0.5, ry: 1, edge: 'bottom', orientation: 'horizontal' });
+  // --- COMPLETED EXTRAS FOR MY BOOK ROW 2 (slots 6-8, beneath the 5 real showcase artworks) ---
+  // 1) Completed Squirrel with Acorn (sunny yellow background)
+  const bottomDock = { rx: 0.5, ry: 1, edge: 'bottom', orientation: 'horizontal' };
+  const isLandscapeViewport = width > height;
+  const canMoveDock = width > 680;
+  await setDockAnchor(cdp, bottomDock);
   await cdp.send('Page.navigate', { url: `${baseUrl}/sheet/squirrel` });
   await waitForCanvasReady(cdp);
 
@@ -906,128 +1010,36 @@ async function captureViewportSuite(cdp, baseUrl, profile) {
   const squirrelColorKey = (r, i) => {
     if (r.gy > 0.72) return r.count < 40 ? '5' : '4';
     if (r.gx > 0.55 && r.gy > 0.40 && r.gy < 0.72) return i % 2 === 0 ? '3' : '2';
-    if (r.gx < 0.42 && r.gy < 0.68) return i % 3 === 0 ? '2' : '1';
     return i % 3 === 0 ? '2' : '1';
   };
-  // Partially done: squirrel body, tail, and acorn colored; lower branch, leaves, mushrooms & bg crisp white
-  const squirrelPartial = squirrelTargets.interior.filter((r) => r.gy < 0.66);
-  const squirrelRest = squirrelTargets.interior.filter((r) => !(r.gy < 0.66));
   console.log(
-    `  [${name}] Filling Squirrel with Acorn (${squirrelPartial.length} partial + ${squirrelRest.length} finish + ${squirrelTargets.background.length} bg)`,
+    `  [${name}] Seeding completed Squirrel (${squirrelTargets.interior.length} cells + ${squirrelTargets.background.length} bg)`,
   );
-  for (let i = 0; i < squirrelPartial.length; i++) {
-    const r = squirrelPartial[i];
+  for (let i = 0; i < squirrelTargets.interior.length; i++) {
+    const r = squirrelTargets.interior[i];
     await fillInteriorSafely(cdp, squirrelColorKey(r, i), r.x, r.y);
-  }
-  await pressKey(cdp, '1');
-  await moveMouseOffCanvas(cdp);
-  await sleep(360);
-  await captureLocalizedScene(cdp, name, '1-hero');
-
-  // Finish Squirrel completely (leaves, branch, mushrooms + warm sunny yellow background) for My Book
-  for (let i = 0; i < squirrelRest.length; i++) {
-    const r = squirrelRest[i];
-    await fillInteriorSafely(cdp, squirrelColorKey(r, i + squirrelPartial.length), r.x, r.y);
   }
   for (const bg of squirrelTargets.background) {
     await pressKey(cdp, '6');
     await clickPoint(cdp, bg.x, bg.y);
     await sleep(14);
   }
-  await sleep(480);
+  await sleep(1100);
 
-  // --- SCENE 2 (Framed Brushes Showcase): Space Pup with Watercolor, Neon, Glitter, Oil Pastel + Brush Picker open ---
-  const isLandscapeViewport = width > height;
-  await setDockAnchor(
-    cdp,
-    isLandscapeViewport
-      ? { rx: 1, ry: 0.5, edge: 'right', orientation: 'vertical' }
-      : { rx: 0.5, ry: 1, edge: 'bottom', orientation: 'horizontal' },
-  );
+  // 2) Completed Space Pup cosmic brush showcase (Watercolor + Neon + Glitter + Oil Pastel)
   await cdp.send('Page.navigate', { url: `${baseUrl}/sheet/space-bold-moon-rover` });
   await waitForCanvasReady(cdp);
   await paintSpacePupBrushShowcase(cdp, name);
-  // Pick vivid sky cyan so live brush previews pop in the Brush Picker (Fun tab: Glitter, Neon, Rainbow, Splatter)
-  await pressKey(cdp, '1');
-  await openBrushPicker(cdp, 4);
-  await moveMouseOffCanvas(cdp);
-  await sleep(360);
-  await captureLocalizedScene(cdp, name, '2-brushes');
+  await sleep(1100);
+
+  // 3) Completed Dragon Hatchling (full sky background)
   await selectFillTool(cdp);
-  await sleep(240);
-
-  // --- SCENE 3 (Full-bleed Coloring): Mountain Waterfall with Watercolor & Glitter touches ---
-  // On large screens (desktop/iPad), show the movable right-edge vertical dock;
-  // on small phone screens (<= 680px), keep the fixed bottom horizontal dock that users actually see.
-  // Palette: 1=#38BDF8 (sky/waterfall), 2=#2563EB (deep water/peaks), 3=#2B9348 (pines), 4=#FFE14D (sun), 5=#8AC926 (meadow), 6=#94A3B8 (rocks)
-  const canMoveDock = width > 680;
-  await setDockAnchor(
-    cdp,
-    canMoveDock
-      ? { rx: 1, ry: 0.5, edge: 'right', orientation: 'vertical' }
-      : { rx: 0.5, ry: 1, edge: 'bottom', orientation: 'horizontal' },
-  );
-  await cdp.send('Page.navigate', { url: `${baseUrl}/sheet/nature-mountain-waterfall` });
-  await waitForCanvasReady(cdp);
-  await selectFillTool(cdp);
-
-  const waterfallRegions = await findFillTargets(cdp, 120);
-  const waterfallPartial = waterfallRegions.filter((r) => r.gy < 0.62 || r.gx < 0.48);
-  console.log(
-    `  [${name}] Filling Mountain Waterfall partially with moved dock (${waterfallPartial.length}/${waterfallRegions.length} cells)`,
-  );
-  for (let i = 0; i < waterfallPartial.length; i++) {
-    const r = waterfallPartial[i];
-    let key;
-    if (r.gy < 0.28 && r.gx > 0.62) {
-      key = '4';
-    } else if (r.gy < 0.34) {
-      key = r.count < 35 ? '4' : '1';
-    } else if (r.gy < 0.56) {
-      key = Math.abs(r.gx - 0.5) < 0.16 ? '1' : i % 3 === 0 ? '6' : '2';
-    } else if (r.gx < 0.34 || r.gx > 0.68) {
-      key = i % 2 === 0 ? '3' : '5';
-    } else {
-      key = r.count > 70 ? '1' : '2';
-    }
-    await fillInteriorSafely(cdp, key, r.x, r.y);
-  }
-  // Subtle Watercolor sky wash & Glitter waterfall mist accents (with Watercolor active so Edge Sliders show active state)
-  const wfPaper = await getPaperRect(cdp);
-  if (wfPaper) {
-    await selectBrushFromPicker(cdp, 4, 0); // Glitter mist on waterfall splash
-    await setEdgeSlider(cdp, 'size', 0.32);
-    await pressKey(cdp, '1');
-    await drawArcStroke(cdp, wfPaper, 0.43, 0.64, 0.57, 0.64, -0.02, 12);
-
-    await selectBrushFromPicker(cdp, 3, 1); // Watercolor sky wash behind top sky
-    await setEdgeSlider(cdp, 'size', 0.58);
-    await setEdgeSlider(cdp, 'opacity', 0.48);
-    await pressKey(cdp, '1');
-    await drawArcStroke(cdp, wfPaper, 0.14, 0.16, 0.52, 0.14, -0.02, 14);
-  }
-  await moveMouseOffCanvas(cdp);
-  await sleep(460);
-  await captureLocalizedScene(cdp, name, '2-color');
-  await selectFillTool(cdp);
-  await sleep(240);
-
-  // --- SCENE 3 (Full-bleed Replay): Completed Dragon Hatching Day (w/ sky background!) scrubbed to 50% ---
-  // Palette: 1=#2B9348 (dragon green), 2=#9333EA (wing/scales), 3=#F77F00 (belly/horns), 4=#FFE14D (egg/accents), 5=#38BDF8 (sky background), 6=#EC4899 (cheeks/stars)
-  await setDockAnchor(cdp, { rx: 0.5, ry: 1, edge: 'bottom', orientation: 'horizontal' });
   await cdp.send('Page.navigate', { url: `${baseUrl}/sheet/mythical-dragon-hatchling` });
   await waitForCanvasReady(cdp);
-
+  await selectFillTool(cdp);
   const dragonTargets = await findFillTargetsWithBg(cdp, 125);
-  // Sort interior regions center-outward so Replay builds dragon -> egg -> sky cleanly
-  dragonTargets.interior.sort((a, b) => {
-    const da = Math.hypot(a.gx - 0.5, a.gy - 0.5);
-    const db = Math.hypot(b.gx - 0.5, b.gy - 0.5);
-    if (Math.abs(da - db) > 0.04) return da - db;
-    return a.gy - b.gy;
-  });
   console.log(
-    `  [${name}] Filling Dragon Hatching Day completely (${dragonTargets.interior.length} cells + ${dragonTargets.background.length} bg)`,
+    `  [${name}] Seeding completed Dragon (${dragonTargets.interior.length} cells + ${dragonTargets.background.length} bg)`,
   );
   for (let i = 0; i < dragonTargets.interior.length; i++) {
     const r = dragonTargets.interior[i];
@@ -1043,18 +1055,53 @@ async function captureViewportSuite(cdp, baseUrl, profile) {
     }
     await fillInteriorSafely(cdp, key, r.x, r.y);
   }
-  // Color the full sky background LAST so at 50% replay the canvas is clean white and at 100% it has bright blue sky
   for (const bg of dragonTargets.background) {
     await pressKey(cdp, '5');
     await clickPoint(cdp, bg.x, bg.y);
     await sleep(14);
   }
-  await pressKey(cdp, '1');
-  await moveMouseOffCanvas(cdp);
-  await sleep(500);
-  await capturePng(cdp, path.join(CAPTURE_DIR, `${name}-dragon-done.png`));
+  await sleep(1100);
 
-  // Open Replay Steps, pause, and scrub to 50% halfway through the completed Dragon
+  // --- REAL SHOWCASE ARTWORKS (slots 1-5 in My Book, newest first, and featured on Slides 1-5!) ---
+
+  // --- SCENE 4 (Framed Trace Mode): Hand-drawn Crayon Chef over blue tracing guide ---
+  console.log(`  [${name}] Importing real Trace Mode showcase: ${SHOWCASE_ARTWORKS.chefTrace}`);
+  await importShowcaseArtwork(cdp, baseUrl, SHOWCASE_ARTWORKS.chefTrace, bottomDock);
+  // Turn the soft blue tracing guide back ON so viewers immediately see the blue guide behind the crayon strokes
+  await evalJs(
+    cdp,
+    `(() => {
+      const btn = document.querySelector('button.notes-sheet-mode-btn');
+      if (btn) btn.click();
+    })()`,
+  );
+  await sleep(180);
+  await evalJs(
+    cdp,
+    `(() => {
+      const toggle = document.querySelector('button.sheet-guide-toggle-row');
+      if (toggle && toggle.getAttribute('aria-pressed') === 'false') {
+        toggle.click();
+      }
+    })()`,
+  );
+  await sleep(160);
+  await evalJs(
+    cdp,
+    `(() => {
+      const btn = document.querySelector('button.notes-sheet-mode-btn');
+      if (btn && btn.getAttribute('aria-expanded') === 'true') btn.click();
+    })()`,
+  );
+  await moveMouseOffCanvas(cdp);
+  await sleep(360);
+  await captureLocalizedScene(cdp, name, '4-trace');
+
+  // --- SCENE 3 (Full-bleed Replay): Little Princess scrubbed to ~68% in Replay Timeline ---
+  console.log(`  [${name}] Importing real Replay showcase: ${SHOWCASE_ARTWORKS.princess}`);
+  await importShowcaseArtwork(cdp, baseUrl, SHOWCASE_ARTWORKS.princess, bottomDock);
+  await sleep(300);
+
   await evalJs(
     cdp,
     `(() => {
@@ -1091,7 +1138,7 @@ async function captureViewportSuite(cdp, baseUrl, profile) {
       const track = document.querySelector('.replay-filmstrip-track');
       if (!track) return null;
       const r = track.getBoundingClientRect();
-      return { x: r.left + r.width * 0.50, y: r.top + r.height * 0.5 };
+      return { x: r.left + r.width * 0.68, y: r.top + r.height * 0.5 };
     })()`,
   );
   if (trackPt) {
@@ -1110,156 +1157,47 @@ async function captureViewportSuite(cdp, baseUrl, profile) {
   );
   await sleep(280);
 
-  // --- SCENE 4 (Framed Trace Mode): Actual apple traced first over iPad & Apple guide ---
-  await cdp.send('Page.navigate', { url: `${baseUrl}/sheet/ipad-apple?mode=trace` });
-  await waitForCanvasReady(cdp);
-
-  const traceStrokes = await sampleSvgTraceStrokes(cdp, '/sheets/ipad-apple.svg');
-  console.log(`  [${name}] Tracing iPad & Apple (${traceStrokes.length} apple strokes)`);
-  for (const pts of traceStrokes) {
-    await dragStroke(cdp, pts);
-    await sleep(16);
-  }
+  // --- SCENE 2 (Framed Brushes Showcase): Dinosaur Friends by the Volcano + Brush Picker open ---
+  // Square composition keeps the volcano, sun, and dinos visible beside/above the Brush Picker on both iPad and iPhone
+  console.log(`  [${name}] Importing real Brushes showcase: ${SHOWCASE_ARTWORKS.dinos}`);
+  await importShowcaseArtwork(
+    cdp,
+    baseUrl,
+    SHOWCASE_ARTWORKS.dinos,
+    isLandscapeViewport
+      ? { rx: 1, ry: 0.5, edge: 'right', orientation: 'vertical' }
+      : bottomDock,
+  );
+  await pressKey(cdp, '5'); // Select vivid sky-cyan (#38BDF8) so Glitter/Neon/Splatter previews pop
+  await sleep(120);
+  await openBrushPicker(cdp, 4);
   await moveMouseOffCanvas(cdp);
-  await sleep(480);
-  await captureLocalizedScene(cdp, name, '4-trace');
-
-  // --- EXTRA ARTWORK 5 (for My Book): Completed Birthday Cake & Drink (with sky blue background!) ---
-  // (Space Pup was already painted with cosmic Watercolor/Neon/Glitter in Scene 2!)
-  // Palette: 1=#EC4899 (frosting), 2=#FFE14D (cake/lemon), 3=#38BDF8 (sky bg), 4=#E63946 (cherry/stripe), 5=#F77F00 (drink), 6=#8AC926 (leaf/lime)
+  await sleep(360);
+  await captureLocalizedScene(cdp, name, '2-brushes');
   await selectFillTool(cdp);
-  await cdp.send('Page.navigate', { url: `${baseUrl}/sheet/food-cake-and-juice` });
-  await waitForCanvasReady(cdp);
-  await selectFillTool(cdp);
+  await sleep(200);
 
-  const cakeTargets = await findFillTargetsWithBg(cdp, 95);
-  console.log(
-    `  [${name}] Filling Birthday Cake & Drink completely (${cakeTargets.interior.length} cells + ${cakeTargets.background.length} bg)`,
+  // --- SCENE 3 (Full-bleed Coloring): Ancient Giant Shell Squid (unobstructed blended showcase!) ---
+  console.log(`  [${name}] Importing real Full-Bleed Coloring showcase: ${SHOWCASE_ARTWORKS.squid}`);
+  await importShowcaseArtwork(
+    cdp,
+    baseUrl,
+    SHOWCASE_ARTWORKS.squid,
+    canMoveDock
+      ? { rx: 1, ry: 0.5, edge: 'right', orientation: 'vertical' }
+      : bottomDock,
   );
-  for (let i = 0; i < cakeTargets.interior.length; i++) {
-    const r = cakeTargets.interior[i];
-    const key =
-      r.gx > 0.58
-        ? i % 3 === 0
-          ? '5'
-          : i % 3 === 1
-            ? '6'
-            : '2'
-        : r.gy < 0.45
-          ? i % 2 === 0
-            ? '4'
-            : '2'
-          : i % 3 === 0
-            ? '1'
-            : i % 3 === 1
-              ? '2'
-              : '4';
-    await pressKey(cdp, key);
-    await clickPoint(cdp, r.x, r.y);
-    await sleep(11);
-  }
-  for (const bg of cakeTargets.background) {
-    await pressKey(cdp, '3');
-    await clickPoint(cdp, bg.x, bg.y);
-    await sleep(12);
-  }
-  await sleep(460);
+  await selectBrushFromPicker(cdp, 3, 2); // Airbrush active so edge sliders show active brush state
+  await moveMouseOffCanvas(cdp);
+  await sleep(360);
+  await captureLocalizedScene(cdp, name, '2-color');
 
-  // --- EXTRA ARTWORK 7 (for My Book): Partially-done Spring Easter Basket ---
-  // Palette: 1=#FFE14D (yellow), 2=#F9A8D4 (pink), 3=#38BDF8 (blue), 4=#8AC926 (green), 5=#9333EA (lavender), 6=#B4693E (basket)
-  await cdp.send('Page.navigate', { url: `${baseUrl}/sheet/holiday-easter-basket` });
-  await waitForCanvasReady(cdp);
-
-  const basketRegions = await findFillTargets(cdp, 95);
-  const basketPartial = basketRegions.filter((r) => r.gy < 0.56);
-  console.log(
-    `  [${name}] Filling Spring Easter Basket partially (${basketPartial.length}/${basketRegions.length} cells)`,
-  );
-  for (let i = 0; i < basketPartial.length; i++) {
-    const r = basketPartial[i];
-    const key = ['1', '2', '3', '4', '5'][i % 5];
-    await fillInteriorSafely(cdp, key, r.x, r.y);
-  }
-  await sleep(460);
-
-  // --- EXTRA ARTWORK 8 (for My Book): Completed Backyard Birdhouse (with sky blue background!) ---
-  // Palette: 1=#E63946 (roof), 2=#F77F00 (trim), 3=#FFE14D (house), 4=#2B9348 (grass/post), 5=#38BDF8 (sky bg), 6=#9333EA (accent)
-  await cdp.send('Page.navigate', { url: `${baseUrl}/sheet/everyday-cozy-rainy-window` });
-  await waitForCanvasReady(cdp);
-
-  const birdhouseTargets = await findFillTargetsWithBg(cdp, 55);
-  console.log(
-    `  [${name}] Filling Backyard Birdhouse completely (${birdhouseTargets.interior.length} cells + ${birdhouseTargets.background.length} bg)`,
-  );
-  for (let i = 0; i < birdhouseTargets.interior.length; i++) {
-    const r = birdhouseTargets.interior[i];
-    const key = r.gy < 0.38 ? '1' : r.gy < 0.68 ? (i % 2 === 0 ? '3' : '2') : '4';
-    await fillInteriorSafely(cdp, key, r.x, r.y);
-  }
-  for (const bg of birdhouseTargets.background) {
-    await pressKey(cdp, '5');
-    await clickPoint(cdp, bg.x, bg.y);
-    await sleep(12);
-  }
-  await sleep(460);
-
-  // --- EXTRA ARTWORK 9 (for My Book): Partially-done Surfer Riding a Big Wave ---
-  // Palette: 1=#2563EB (deep wave), 2=#38BDF8 (surf), 3=#00A896 (teal), 4=#F77F00 (surfboard), 5=#FFE14D (sun), 6=#E63946 (swimwear)
-  await cdp.send('Page.navigate', { url: `${baseUrl}/sheet/people-cozy-artist-loft` });
-  await waitForCanvasReady(cdp);
-
-  const surferRegions = await findFillTargets(cdp, 95);
-  const surferPartial = surferRegions.filter((r) => r.gy < 0.58 || r.gx < 0.46);
-  console.log(
-    `  [${name}] Filling Surfer Riding a Wave partially (${surferPartial.length}/${surferRegions.length} cells)`,
-  );
-  for (let i = 0; i < surferPartial.length; i++) {
-    const r = surferPartial[i];
-    const key =
-      r.gx > 0.34 && r.gx < 0.64 && r.gy > 0.25 && r.gy < 0.64
-        ? i % 3 === 0
-          ? '4'
-          : i % 3 === 1
-            ? '6'
-            : '5'
-        : i % 3 === 0
-          ? '1'
-          : i % 3 === 1
-            ? '2'
-            : '3';
-    await pressKey(cdp, key);
-    await clickPoint(cdp, r.x, r.y);
-    await sleep(11);
-  }
-  await sleep(460);
-
-  // --- EXTRA ARTWORK 10 (for My Book): Partially-done Monarch Butterfly (1 stained-glass accent) ---
-  await cdp.send('Page.navigate', { url: `${baseUrl}/sheet/animals-nordic-ocean-whale` });
-  await waitForCanvasReady(cdp);
-
-  const monarchRegions = await findFillTargets(cdp, 110);
-  const monarchPartial = monarchRegions.filter((r) => r.gx + r.gy * 0.72 < 1.0);
-  console.log(
-    `  [${name}] Filling Monarch Butterfly partially (${monarchPartial.length}/${monarchRegions.length} cells)`,
-  );
-  for (let i = 0; i < monarchPartial.length; i++) {
-    const r = monarchPartial[i];
-    const dx = Math.abs(r.gx - 0.5);
-    const dy = r.gy - 0.5;
-    const dist = Math.hypot(dx, dy);
-    let key;
-    if (dx < 0.045 && r.gy > 0.36 && r.gy < 0.68) {
-      key = r.gy < 0.44 ? '6' : '5';
-    } else if (dx < 0.34 && r.gy > 0.30 && r.gy < 0.72 && dist < 0.34) {
-      key = r.count < 45 ? '2' : i % 3 === 0 ? '6' : '1';
-    } else {
-      key = i % 2 === 0 ? '3' : '4';
-    }
-    await pressKey(cdp, key);
-    await clickPoint(cdp, r.x, r.y);
-    await sleep(11);
-  }
-  await sleep(550);
+  // --- SCENE 1 (Hero): Narwhal & Jellyfish Friends (bottom dock) ---
+  console.log(`  [${name}] Importing real Hero showcase: ${SHOWCASE_ARTWORKS.narwhal}`);
+  await importShowcaseArtwork(cdp, baseUrl, SHOWCASE_ARTWORKS.narwhal, bottomDock);
+  await moveMouseOffCanvas(cdp);
+  await sleep(360);
+  await captureLocalizedScene(cdp, name, '1-hero');
 
   // --- SCENE 5 (Full-bleed Gallery): Interleaved "All" Pages browser ---
   await evalJs(
@@ -1285,7 +1223,7 @@ async function captureViewportSuite(cdp, baseUrl, profile) {
   await waitForGalleryThumbsReady(cdp, 6);
   await captureLocalizedScene(cdp, name, '5-pages');
 
-  // --- SCENE 6 (Full-bleed My Book): Selection of 10 varied completed & partially-done drawings ---
+  // --- SCENE 6 (Full-bleed My Book): All 5 real showcase artworks on top + 3 completed companions ---
   await evalJs(
     cdp,
     `(() => {
@@ -1295,7 +1233,7 @@ async function captureViewportSuite(cdp, baseUrl, profile) {
     })()`,
   );
   await sleep(450);
-  await waitForGalleryThumbsReady(cdp, 10);
+  await waitForGalleryThumbsReady(cdp, 8);
   await captureLocalizedScene(cdp, name, '6-my-book');
 }
 
@@ -1324,95 +1262,34 @@ async function captureReadmeScreenshots(cdp, baseUrl) {
   });
   await sleep(120);
 
-  // 1) Light mode coloring studio (Squirrel with Acorn, bottom dock)
+  // 1) Light mode coloring studio (Dinosaur Friends by the Volcano, bottom dock)
+  const readmeBottomDock = { rx: 0.5, ry: 1, edge: 'bottom', orientation: 'horizontal' };
+  const readmeRightDock = { rx: 1, ry: 0.5, edge: 'right', orientation: 'vertical' };
   await cdp.send('Emulation.setEmulatedMedia', {
     features: [{ name: 'prefers-color-scheme', value: 'light' }],
   });
-  await cdp.send('Page.navigate', { url: `${baseUrl}/sheet/squirrel` });
-  await waitForCanvasReady(cdp);
-  await setDockAnchor(cdp, { rx: 0.5, ry: 1, edge: 'bottom', orientation: 'horizontal' });
-  await cdp.send('Page.navigate', { url: `${baseUrl}/sheet/squirrel` });
-  await waitForCanvasReady(cdp);
-
-  const squirrelTargets = await findFillTargetsWithBg(cdp, 80);
-  const squirrelPartial = squirrelTargets.interior.filter((r) => r.gy < 0.66);
-  console.log(`  [readme] Capturing coloring-light.png (${squirrelPartial.length} cells)`);
-  for (let i = 0; i < squirrelPartial.length; i++) {
-    const r = squirrelPartial[i];
-    const key =
-      r.gy > 0.72
-        ? r.count < 40
-          ? '5'
-          : '4'
-        : r.gx > 0.55 && r.gy > 0.40 && r.gy < 0.72
-          ? i % 2 === 0
-            ? '3'
-            : '2'
-          : i % 3 === 0
-            ? '2'
-            : '1';
-    await fillInteriorSafely(cdp, key, r.x, r.y);
-  }
-  await pressKey(cdp, '1');
+  console.log('  [readme] Capturing coloring-light.png (Dinosaur Friends by the Volcano)');
+  await importShowcaseArtwork(cdp, baseUrl, SHOWCASE_ARTWORKS.dinos, readmeBottomDock);
   await moveMouseOffCanvas(cdp);
   await sleep(360);
   await capturePng(cdp, path.join(README_SCREENSHOTS_DIR, 'coloring-light.png'));
 
-  // 2) Dark mode with right-docked vertical palette + subtle Watercolor & Glitter touches (Mountain Waterfall)
+  // 2) Dark mode with right-docked vertical palette (Ancient Giant Shell Squid)
   await cdp.send('Emulation.setEmulatedMedia', {
     features: [{ name: 'prefers-color-scheme', value: 'dark' }],
   });
-  await setDockAnchor(cdp, { rx: 1, ry: 0.5, edge: 'right', orientation: 'vertical' });
-  await cdp.send('Page.navigate', { url: `${baseUrl}/sheet/nature-mountain-waterfall` });
-  await waitForCanvasReady(cdp);
-  await selectFillTool(cdp);
-
-  const waterfallRegions = await findFillTargets(cdp, 120);
-  const waterfallPartial = waterfallRegions.filter((r) => r.gy < 0.62 || r.gx < 0.48);
-  console.log(`  [readme] Capturing coloring-dark.png (${waterfallPartial.length} cells)`);
-  for (let i = 0; i < waterfallPartial.length; i++) {
-    const r = waterfallPartial[i];
-    let key;
-    if (r.gy < 0.28 && r.gx > 0.62) {
-      key = '4';
-    } else if (r.gy < 0.34) {
-      key = r.count < 35 ? '4' : '1';
-    } else if (r.gy < 0.56) {
-      key = Math.abs(r.gx - 0.5) < 0.16 ? '1' : i % 3 === 0 ? '6' : '2';
-    } else if (r.gx < 0.34 || r.gx > 0.68) {
-      key = i % 2 === 0 ? '3' : '5';
-    } else {
-      key = r.count > 70 ? '1' : '2';
-    }
-    await fillInteriorSafely(cdp, key, r.x, r.y);
-  }
-  const readmeWfPaper = await getPaperRect(cdp);
-  if (readmeWfPaper) {
-    await selectBrushFromPicker(cdp, 4, 0); // Glitter waterfall splash
-    await setEdgeSlider(cdp, 'size', 0.32);
-    await pressKey(cdp, '1');
-    await drawArcStroke(cdp, readmeWfPaper, 0.43, 0.64, 0.57, 0.64, -0.02, 12);
-
-    await selectBrushFromPicker(cdp, 3, 1); // Watercolor sky wash
-    await setEdgeSlider(cdp, 'size', 0.58);
-    await setEdgeSlider(cdp, 'opacity', 0.48);
-    await pressKey(cdp, '1');
-    await drawArcStroke(cdp, readmeWfPaper, 0.14, 0.16, 0.52, 0.14, -0.02, 14);
-  }
+  console.log('  [readme] Capturing coloring-dark.png (Ancient Giant Shell Squid)');
+  await importShowcaseArtwork(cdp, baseUrl, SHOWCASE_ARTWORKS.squid, readmeRightDock);
   await moveMouseOffCanvas(cdp);
   await sleep(360);
   await capturePng(cdp, path.join(README_SCREENSHOTS_DIR, 'coloring-dark.png'));
 
-  // 2b) Dark mode Brushes & Brush Picker Showcase (Space Pup with Watercolor, Neon, Glitter, Oil Pastel)
-  await setDockAnchor(cdp, { rx: 1, ry: 0.5, edge: 'right', orientation: 'vertical' });
-  await cdp.send('Page.navigate', { url: `${baseUrl}/sheet/space-bold-moon-rover` });
-  await waitForCanvasReady(cdp);
-  await paintSpacePupBrushShowcase(cdp, 'readme');
-  await pressKey(cdp, '1');
+  // 2b) Dark mode Brushes & Brush Picker Showcase (Narwhal & Jellyfish Friends)
+  console.log('  [readme] Capturing brushes-picker.png (Narwhal & Jellyfish Friends)');
+  await importShowcaseArtwork(cdp, baseUrl, SHOWCASE_ARTWORKS.narwhal, readmeRightDock);
   await openBrushPicker(cdp, 4);
   await moveMouseOffCanvas(cdp);
   await sleep(340);
-  console.log('  [readme] Capturing brushes-picker.png');
   await capturePng(cdp, path.join(README_SCREENSHOTS_DIR, 'brushes-picker.png'));
 
   // Also refresh public/beta-preview-light.webp and public/beta-preview-dark.webp from fresh README captures
@@ -1435,25 +1312,27 @@ async function captureReadmeScreenshots(cdp, baseUrl) {
     console.warn('  [readme] Skipped beta-preview WebP update (cwebp unavailable):', err.message);
   }
 
-  // 3) Light mode Trace Mode with adjustable Tracing Guide popover open
+  // 3) Light mode Trace Mode with adjustable Tracing Guide popover open (Happy Chef Cooking)
   await cdp.send('Emulation.setEmulatedMedia', {
     features: [{ name: 'prefers-color-scheme', value: 'light' }],
   });
-  await setDockAnchor(cdp, { rx: 0.5, ry: 1, edge: 'bottom', orientation: 'horizontal' });
-  await cdp.send('Page.navigate', { url: `${baseUrl}/sheet/ipad-apple?mode=trace` });
-  await waitForCanvasReady(cdp);
-
-  const traceStrokes = await sampleSvgTraceStrokes(cdp, '/sheets/ipad-apple.svg');
-  console.log(`  [readme] Capturing trace-mode.png (${traceStrokes.length} strokes)`);
-  for (const pts of traceStrokes) {
-    await dragStroke(cdp, pts);
-    await sleep(16);
-  }
+  console.log('  [readme] Capturing trace-mode.png (Happy Chef Cooking)');
+  await importShowcaseArtwork(cdp, baseUrl, SHOWCASE_ARTWORKS.chefTrace, readmeBottomDock);
   await evalJs(
     cdp,
     `(() => {
       const btn = document.querySelector('button.notes-sheet-mode-btn');
       if (btn) btn.click();
+    })()`,
+  );
+  await sleep(200);
+  await evalJs(
+    cdp,
+    `(() => {
+      const toggle = document.querySelector('button.sheet-guide-toggle-row');
+      if (toggle && toggle.getAttribute('aria-pressed') === 'false') {
+        toggle.click();
+      }
     })()`,
   );
   await moveMouseOffCanvas(cdp);
