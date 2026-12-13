@@ -20,7 +20,11 @@ import {
   sampleQuickShadeColor,
 } from '../../components/QuickColorArc';
 import { TOOL_SELECT_SOUND_PROFILES } from '../soundEffects';
-import { computePersistedSnapshotTargetStep, estimateOperationRenderCost } from '../artworkEngine';
+import {
+  computePersistedSnapshotTargetStep,
+  estimateOperationRenderCost,
+  shouldPersistExactCursorSnapshot,
+} from '../artworkEngine';
 import { hexToRgb } from '../color';
 import { BRUSH_UI_META, getPickableBrushMetas } from '../../components/brushes/uiRegistry';
 import { packWorkerOperations, unpackWorkerStrokePoints, WORKER_POINT_STRIDE } from '../artworkRenderWorkerProtocol';
@@ -912,7 +916,7 @@ describe('Extensible enum-versioned brush engine, direct blending, and studio co
     );
     const glitterFills = glitterMock.ops.filter((op) => op.startsWith('fill:')).length;
     expect(glitterFills).toBeGreaterThan(0);
-    expect(glitterFills).toBeLessThan(300);
+    expect(glitterFills).toBeLessThan(120);
 
     const splatterMock = createMock2DContext(1600, 1600);
     renderCustomBrushStroke(
@@ -964,8 +968,53 @@ describe('Extensible enum-versioned brush engine, direct blending, and studio co
     expect(sparkles.length).toBeGreaterThan(0);
     expect(paintReadbacks).toBe(1);
 
-    // 3. Heavy Glitter/Splatter artworks trigger persisted base snapshots even with < 20 strokes
+    // 3. Heavy Glitter/Splatter artworks trigger persisted base + exact-cursor snapshots
     expect(estimateOperationRenderCost(heavyGlitterOps[0])).toBeGreaterThan(10);
     expect(computePersistedSnapshotTargetStep(heavyGlitterOps.length, heavyGlitterOps)).toBeGreaterThan(0);
+    expect(shouldPersistExactCursorSnapshot(1, [heavyGlitterOps[0]])).toBe(true);
+    const simpleMarkerOp = createStrokeOp({
+      tool: StrokeTool.MARKER,
+      color: '#2563EB',
+      opacity: 0.8,
+      size: 0.032,
+      seed: 1,
+      points: [
+        { x: 0.1, y: 0.2, pressure: 0.5, tilt: 0 },
+        { x: 0.4, y: 0.5, pressure: 0.5, tilt: 0 },
+      ],
+    });
+    expect(shouldPersistExactCursorSnapshot(1, [simpleMarkerOp])).toBe(false);
+
+    // 4. Smudge batch replay performs 1 getImageData + 1 putImageData per stroke (not 1 per point)
+    let smudgeReads = 0;
+    let smudgeWrites = 0;
+    const smudgeMockCtx = {
+      canvas: { width: 1200, height: 1200 },
+      getImageData: (_x: number, _y: number, w: number, h: number) => {
+        smudgeReads++;
+        const data = new Uint8ClampedArray(w * h * 4);
+        data.fill(180);
+        return { data, width: w, height: h };
+      },
+      putImageData: () => {
+        smudgeWrites++;
+      },
+    } as unknown as CanvasRenderingContext2D;
+    renderCustomBrushStroke(
+      smudgeMockCtx,
+      smudgeMockCtx.canvas,
+      {
+        tool: StrokeTool.SMUDGE,
+        color: '#000000',
+        opacity: 0.75,
+        size: 0.28,
+        seed: 707,
+        points: densePts,
+      },
+      1200,
+      1200,
+    );
+    expect(smudgeReads).toBe(1);
+    expect(smudgeWrites).toBe(1);
   });
 });

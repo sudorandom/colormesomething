@@ -3754,8 +3754,8 @@ export function App() {
             [{ artwork: embedded, pngBytes: bytes }],
             attachBaseSvgForPersistence,
           );
-          await refreshSavedList();
           handleSelectSaved(stamped);
+          void refreshSavedList();
           showToast(
             translate('toasts.openedFromPng', {
               title: stamped.sheetTitle || translate('toasts.untitledDrawing'),
@@ -4204,11 +4204,11 @@ export function App() {
               [{ artwork: embedded, pngBytes: bytes }],
               attachBaseSvgForPersistence,
             );
-            await refreshSavedList();
             setGuideOpen(false);
             setAboutOpen(false);
             closeAllPopovers();
             handleSelectSaved(stamped);
+            void refreshSavedList();
             showToast(
               translate('toasts.openedFromPng', {
                 title: stamped.sheetTitle || translate('toasts.untitledDrawing'),

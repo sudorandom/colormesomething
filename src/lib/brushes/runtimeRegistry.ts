@@ -25,7 +25,11 @@ import {
   createBaseStrokeState,
   disposeBaseStrokeState,
 } from './renderers/shared';
-import { renderSmudgeSegment } from './renderers/smudge';
+import {
+  disposeSmudgeState,
+  finalizeSmudgeStroke,
+  renderSmudgeSegment,
+} from './renderers/smudge';
 import {
   disposeSplatterState,
   finalizeSplatterStroke,
@@ -356,7 +360,8 @@ export const BRUSH_RUNTIME_SPECS: Record<ConcreteStrokeTool, BrushRuntimeSpec> =
       Math.max(8, Math.max(2, sanitizeSize(size) * canvasWidth) * (0.68 + pressure * 0.45)),
     createStrokeState: (seed) => createBaseStrokeState(seed, null),
     renderSegment: renderSmudgeSegment,
-    disposeStrokeState: disposeBaseStrokeState,
+    finalizeStroke: finalizeSmudgeStroke,
+    disposeStrokeState: disposeSmudgeState,
   },
   [StrokeTool.GLITTER]: {
     tool: StrokeTool.GLITTER,
@@ -584,6 +589,7 @@ export function renderCustomBrushStroke(
     ? spec.createStrokeState(op.seed || 1, drawColor, rgb, opacity, op.size, width, height)
     : createBaseStrokeState(op.seed || 1, rgb);
 
+  const strokeBounds: DirtyRect = { x: x0, y: y0, w, h };
   const rc: BrushRenderContext = {
     ctx: targetCtx,
     sourceCanvas,
@@ -596,6 +602,7 @@ export function renderCustomBrushStroke(
     baseDiameterPx,
     clipRegion: clip?.region ?? null,
     clipMaskCanvas: clip?.maskCanvas ?? null,
+    strokeBounds,
   };
 
   try {

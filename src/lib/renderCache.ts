@@ -18,8 +18,12 @@ export interface PaintSnapshotRecord {
   width: number;
   height: number;
   cursor: number;
-  pngBlob: Blob;
+  pngBlob?: Blob;
   overPngBlob?: Blob;
+  exactCursor?: number;
+  exactFingerprint?: string;
+  exactPngBlob?: Blob;
+  exactOverPngBlob?: Blob;
   updatedAtMs: number;
 }
 
@@ -33,6 +37,10 @@ interface StoredPaintSnapshotRecord {
   overPngBytes?: Uint8Array | ArrayBuffer;
   pngBlob?: Blob;
   overPngBlob?: Blob;
+  exactCursor?: number;
+  exactFingerprint?: string;
+  exactPngBytes?: Uint8Array | ArrayBuffer;
+  exactOverPngBytes?: Uint8Array | ArrayBuffer;
   updatedAtMs: number;
 }
 
@@ -44,6 +52,10 @@ export interface DecodedPaintSnapshot {
 export interface DecodedBasePaintSnapshot extends DecodedPaintSnapshot {
   cursor: number;
   fingerprint: string;
+  baseCursor?: number;
+  baseFingerprint?: string;
+  basePngBlob?: Blob;
+  baseOverPngBlob?: Blob;
 }
 
 export interface CachedLineArtRecord {
@@ -66,11 +78,19 @@ export interface DecodedCachedLineArt {
   sourceSvg?: string;
 }
 
+interface MemoryPaintSnapshotEntry {
+  fingerprint: string;
+  cursor: number;
+  pngBlob?: Blob;
+  overPngBlob?: Blob;
+  exactCursor?: number;
+  exactFingerprint?: string;
+  exactPngBlob?: Blob;
+  exactOverPngBlob?: Blob;
+}
+
 let dbPromise: Promise<IDBDatabase | null> | null = null;
-const memoryPaintSnapshots = new Map<
-  string,
-  { fingerprint: string; cursor: number; pngBlob: Blob; overPngBlob?: Blob }
->();
+const memoryPaintSnapshots = new Map<string, MemoryPaintSnapshotEntry>();
 const paintSnapshotWriteGen = new Map<string, number>();
 const paintSnapshotQueue = new Map<string, Promise<void>>();
 
@@ -88,7 +108,7 @@ function enqueuePaintSnapshotMutation(artworkId: string, task: () => Promise<voi
 
 function setMemoryPaintSnapshot(
   artworkId: string,
-  entry: { fingerprint: string; cursor: number; pngBlob: Blob; overPngBlob?: Blob },
+  entry: MemoryPaintSnapshotEntry,
 ): void {
   memoryPaintSnapshots.delete(artworkId);
   memoryPaintSnapshots.set(artworkId, entry);
@@ -358,14 +378,24 @@ export async function readPaintSnapshot(
   if (!artworkId || !expectedFingerprint) return null;
 
   const memHit = memoryPaintSnapshots.get(artworkId);
-  if (memHit && memHit.fingerprint === expectedFingerprint) {
-    // Refresh LRU recency
-    memoryPaintSnapshots.delete(artworkId);
-    memoryPaintSnapshots.set(artworkId, memHit);
-    return {
-      pngBlob: memHit.pngBlob,
-      ...(memHit.overPngBlob ? { overPngBlob: memHit.overPngBlob } : {}),
-    };
+  if (memHit) {
+    if (memHit.fingerprint === expectedFingerprint && memHit.pngBlob) {
+      // Refresh LRU recency
+      memoryPaintSnapshots.delete(artworkId);
+      memoryPaintSnapshots.set(artworkId, memHit);
+      return {
+        pngBlob: memHit.pngBlob,
+        ...(memHit.overPngBlob ? { overPngBlob: memHit.overPngBlob } : {}),
+      };
+    }
+    if (memHit.exactFingerprint === expectedFingerprint && memHit.exactPngBlob) {
+      memoryPaintSnapshots.delete(artworkId);
+      memoryPaintSnapshots.set(artworkId, memHit);
+      return {
+        pngBlob: memHit.exactPngBlob,
+        ...(memHit.exactOverPngBlob ? { overPngBlob: memHit.exactOverPngBlob } : {}),
+      };
+    }
   }
 
   return withRenderCacheDb<DecodedPaintSnapshot | null>(
@@ -404,10 +434,11 @@ export async function readPaintSnapshot(
 }
 
 /**
- * Reads a cached base paint snapshot for an artwork if its stored step `S` satisfies
- * `0 < S < params.cursor` and its fingerprint matches `operations[0..S-1]`.
- * Rejecting `S >= params.cursor` ensures opening an artwork replays the tail operations
- * (typically the final 50) while keeping the base snapshot loaded for fast Undo.
+ * Reads a cached paint snapshot for an artwork:
+ * 1. Prefers an exact-cursor snapshot (`exactCursor === targetCursor`) when present and matching,
+ *    allowing 0-op instant load on heavy Glitter/Splatter/blending artworks (plus optional base seed).
+ * 2. Otherwise falls back to any valid base snapshot at `0 < S < targetCursor` matching
+ *    `operations[0..S-1]` so opening replays only the final tail while keeping Undo fast.
  */
 export async function readBasePaintSnapshot(params: {
   artworkId: string;
@@ -418,10 +449,11 @@ export async function readBasePaintSnapshot(params: {
   cursor: number;
 }): Promise<DecodedBasePaintSnapshot | null> {
   const targetCursor = Math.max(0, Math.min(params.cursor, params.operations.length));
-  if (!params.artworkId || targetCursor <= 1) return null;
+  if (!params.artworkId || targetCursor <= 0) return null;
 
-  const matchesBase = (step: number, fingerprint: string): boolean => {
-    if (!Number.isInteger(step) || step <= 0 || step >= targetCursor) return false;
+  const matchesStep = (step: number | undefined, fingerprint: string | undefined, allowExact: boolean): boolean => {
+    if (!step || !fingerprint || !Number.isInteger(step) || step <= 0) return false;
+    if (allowExact ? step !== targetCursor : step >= targetCursor) return false;
     const expected = computePaintSnapshotFingerprint({
       sheetKey: params.sheetKey,
       width: params.width,
@@ -432,16 +464,44 @@ export async function readBasePaintSnapshot(params: {
     return fingerprint === expected;
   };
 
+  const resolveCandidate = (entry: MemoryPaintSnapshotEntry): DecodedBasePaintSnapshot | null => {
+    if (entry.exactPngBlob && matchesStep(entry.exactCursor, entry.exactFingerprint, true)) {
+      const hasValidBase =
+        Boolean(entry.pngBlob) && matchesStep(entry.cursor, entry.fingerprint, false);
+      return {
+        cursor: entry.exactCursor!,
+        fingerprint: entry.exactFingerprint!,
+        pngBlob: entry.exactPngBlob,
+        ...(entry.exactOverPngBlob ? { overPngBlob: entry.exactOverPngBlob } : {}),
+        ...(hasValidBase && entry.pngBlob
+          ? {
+              baseCursor: entry.cursor,
+              baseFingerprint: entry.fingerprint,
+              basePngBlob: entry.pngBlob,
+              ...(entry.overPngBlob ? { baseOverPngBlob: entry.overPngBlob } : {}),
+            }
+          : {}),
+      };
+    }
+    if (targetCursor > 1 && entry.pngBlob && matchesStep(entry.cursor, entry.fingerprint, false)) {
+      return {
+        cursor: entry.cursor,
+        fingerprint: entry.fingerprint,
+        pngBlob: entry.pngBlob,
+        ...(entry.overPngBlob ? { overPngBlob: entry.overPngBlob } : {}),
+      };
+    }
+    return null;
+  };
+
   const memHit = memoryPaintSnapshots.get(params.artworkId);
-  if (memHit && matchesBase(memHit.cursor, memHit.fingerprint)) {
-    memoryPaintSnapshots.delete(params.artworkId);
-    memoryPaintSnapshots.set(params.artworkId, memHit);
-    return {
-      cursor: memHit.cursor,
-      fingerprint: memHit.fingerprint,
-      pngBlob: memHit.pngBlob,
-      ...(memHit.overPngBlob ? { overPngBlob: memHit.overPngBlob } : {}),
-    };
+  if (memHit) {
+    const resolved = resolveCandidate(memHit);
+    if (resolved) {
+      memoryPaintSnapshots.delete(params.artworkId);
+      memoryPaintSnapshots.set(params.artworkId, memHit);
+      return resolved;
+    }
   }
 
   return withRenderCacheDb<DecodedBasePaintSnapshot | null>(
@@ -451,28 +511,31 @@ export async function readBasePaintSnapshot(params: {
         const req = tx.objectStore(PAINT_SNAPSHOT_STORE).get(params.artworkId);
         req.onsuccess = () => {
           const rec = req.result as StoredPaintSnapshotRecord | undefined;
-          if (!rec || !matchesBase(rec.cursor, rec.fingerprint)) {
+          if (!rec) {
             resolve(null);
             return;
           }
-          const pngBlob = storedPngToBlob(rec.pngBytes, rec.pngBlob);
-          if (!pngBlob) {
-            resolve(null);
-            return;
-          }
+          const pngBlob = storedPngToBlob(rec.pngBytes, rec.pngBlob) ?? undefined;
           const overPngBlob = storedPngToBlob(rec.overPngBytes, rec.overPngBlob) ?? undefined;
-          setMemoryPaintSnapshot(params.artworkId, {
+          const exactPngBlob = storedPngToBlob(rec.exactPngBytes) ?? undefined;
+          const exactOverPngBlob = storedPngToBlob(rec.exactOverPngBytes) ?? undefined;
+          const entry: MemoryPaintSnapshotEntry = {
             fingerprint: rec.fingerprint,
             cursor: rec.cursor,
-            pngBlob,
+            ...(pngBlob ? { pngBlob } : {}),
             ...(overPngBlob ? { overPngBlob } : {}),
-          });
-          resolve({
-            cursor: rec.cursor,
-            fingerprint: rec.fingerprint,
-            pngBlob,
-            ...(overPngBlob ? { overPngBlob } : {}),
-          });
+            ...(rec.exactCursor ? { exactCursor: rec.exactCursor } : {}),
+            ...(rec.exactFingerprint ? { exactFingerprint: rec.exactFingerprint } : {}),
+            ...(exactPngBlob ? { exactPngBlob } : {}),
+            ...(exactOverPngBlob ? { exactOverPngBlob } : {}),
+          };
+          const resolved = resolveCandidate(entry);
+          if (!resolved) {
+            resolve(null);
+            return;
+          }
+          setMemoryPaintSnapshot(params.artworkId, entry);
+          resolve(resolved);
         };
         req.onerror = () => reject(req.error ?? new Error('Base paint snapshot read failed'));
         tx.onabort = () => reject(tx.error ?? new Error('Base paint snapshot read aborted'));
@@ -482,38 +545,66 @@ export async function readBasePaintSnapshot(params: {
 }
 
 export async function writePaintSnapshot(record: PaintSnapshotRecord): Promise<void> {
-  if (!record.artworkId || record.cursor <= 0 || record.pngBlob.size === 0) return;
+  const hasBase = Boolean(record.cursor > 0 && record.pngBlob && record.pngBlob.size > 0);
+  const hasExact = Boolean(
+    record.exactCursor &&
+      record.exactCursor > 0 &&
+      record.exactFingerprint &&
+      record.exactPngBlob &&
+      record.exactPngBlob.size > 0,
+  );
+  if (!record.artworkId || (!hasBase && !hasExact)) return;
 
   const gen = (paintSnapshotWriteGen.get(record.artworkId) ?? 0) + 1;
   paintSnapshotWriteGen.set(record.artworkId, gen);
-  const expectsOver = Boolean(record.overPngBlob && record.overPngBlob.size > 0);
+  const expectsOver = Boolean(hasBase && record.overPngBlob && record.overPngBlob.size > 0);
+  const expectsExactOver = Boolean(
+    hasExact && record.exactOverPngBlob && record.exactOverPngBlob.size > 0,
+  );
 
   // Store plain Uint8Array bytes instead of raw Blobs to avoid iOS/iPadOS WKWebView IDB Blob bugs
-  const [pngBytes, overPngBytes] = await Promise.all([
-    blobToUint8Array(record.pngBlob),
-    expectsOver && record.overPngBlob
-      ? blobToUint8Array(record.overPngBlob)
+  const [pngBytes, overPngBytes, exactPngBytes, exactOverPngBytes] = await Promise.all([
+    hasBase && record.pngBlob ? blobToUint8Array(record.pngBlob) : Promise.resolve(null),
+    expectsOver && record.overPngBlob ? blobToUint8Array(record.overPngBlob) : Promise.resolve(null),
+    hasExact && record.exactPngBlob ? blobToUint8Array(record.exactPngBlob) : Promise.resolve(null),
+    expectsExactOver && record.exactOverPngBlob
+      ? blobToUint8Array(record.exactOverPngBlob)
       : Promise.resolve(null),
   ]);
-  if (!pngBytes || (expectsOver && !overPngBytes)) return;
+  if (
+    (hasBase && (!pngBytes || (expectsOver && !overPngBytes))) ||
+    (hasExact && (!exactPngBytes || (expectsExactOver && !exactOverPngBytes)))
+  ) {
+    return;
+  }
   if (paintSnapshotWriteGen.get(record.artworkId) !== gen) return;
 
   // Populate in-memory LRU once validated so switching pages and returning is instant
   setMemoryPaintSnapshot(record.artworkId, {
-    fingerprint: record.fingerprint,
-    cursor: record.cursor,
-    pngBlob: record.pngBlob,
+    fingerprint: hasBase ? record.fingerprint : '',
+    cursor: hasBase ? record.cursor : 0,
+    ...(hasBase && record.pngBlob ? { pngBlob: record.pngBlob } : {}),
     ...(expectsOver && record.overPngBlob ? { overPngBlob: record.overPngBlob } : {}),
+    ...(hasExact && record.exactCursor ? { exactCursor: record.exactCursor } : {}),
+    ...(hasExact && record.exactFingerprint ? { exactFingerprint: record.exactFingerprint } : {}),
+    ...(hasExact && record.exactPngBlob ? { exactPngBlob: record.exactPngBlob } : {}),
+    ...(expectsExactOver && record.exactOverPngBlob
+      ? { exactOverPngBlob: record.exactOverPngBlob }
+      : {}),
   });
 
   const storedRecord: StoredPaintSnapshotRecord = {
     artworkId: record.artworkId,
-    fingerprint: record.fingerprint,
+    fingerprint: hasBase ? record.fingerprint : '',
     width: record.width,
     height: record.height,
-    cursor: record.cursor,
-    pngBytes,
+    cursor: hasBase ? record.cursor : 0,
+    ...(pngBytes ? { pngBytes } : {}),
     ...(overPngBytes ? { overPngBytes } : {}),
+    ...(hasExact && record.exactCursor ? { exactCursor: record.exactCursor } : {}),
+    ...(hasExact && record.exactFingerprint ? { exactFingerprint: record.exactFingerprint } : {}),
+    ...(exactPngBytes ? { exactPngBytes } : {}),
+    ...(exactOverPngBytes ? { exactOverPngBytes } : {}),
     updatedAtMs: record.updatedAtMs,
   };
 

@@ -1,5 +1,5 @@
 import { StrokeTool } from '../../gen/coloring/v1/artwork_pb';
-import type { RenderCanvas2D } from '../artworkOpPrimitives';
+import type { DirtyRect, RenderCanvas2D } from '../artworkOpPrimitives';
 import type { FloodFillResult } from '../floodFill';
 import type { Render2DContext, StrokePointLike } from '../strokePrimitives';
 
@@ -99,6 +99,8 @@ export interface BrushRenderContext {
   baseDiameterPx: number;
   clipRegion?: FloodFillResult | null;
   clipMaskCanvas?: RenderCanvas2D | null;
+  /** Precomputed full-stroke dirty bounds during batch replay (enables 1-read/1-write direct-blend strokes). */
+  strokeBounds?: DirtyRect | null;
 }
 
 export interface BrushRuntimeSpec {

@@ -112,6 +112,30 @@ export function computePersistedSnapshotTargetStep(
   return 0;
 }
 
+/**
+ * Returns true when an artwork contains heavy procedural/particle/blending strokes
+ * (e.g. Glitter, Splatter, Watercolor, Oil Pastel, Smudge, Charcoal, Airbrush, or mega-point strokes)
+ * where persisting an exact-cursor snapshot eliminates multi-second replay on every open.
+ */
+export function shouldPersistExactCursorSnapshot(
+  cursor: number,
+  operations?: readonly DrawingOperation[],
+): boolean {
+  if (cursor <= 0 || !operations || operations.length === 0) return false;
+  const clamped = Math.min(cursor, operations.length);
+  let heavyCost = 0;
+  for (let i = 0; i < clamped; i++) {
+    const op = operations[i];
+    if (op.action.case !== 'stroke') continue;
+    const cost = estimateOperationRenderCost(op);
+    if (cost >= 2) {
+      heavyCost += cost;
+      if (heavyCost >= 8) return true;
+    }
+  }
+  return false;
+}
+
 export type RenderRestoreSource = 'none' | 'paint' | 'recent' | 'near' | 'deep';
 
 export interface RenderStats {
@@ -376,6 +400,22 @@ class CanvasSnapshotCache {
  * Replays ordered protobuf DrawingOperations (fills and strokes) onto a GPU-accelerated paint canvas.
  * Keeps transient GPU canvas checkpoints (no CPU getImageData stalls!) for instant undo/redo.
  */
+function shouldCaptureRenderTailSnapshots(
+  operations: readonly DrawingOperation[],
+  startIdx: number,
+  target: number,
+): boolean {
+  const span = target - startIdx;
+  if (span >= 4) return true;
+  if (span < 2) return false;
+  for (let i = startIdx; i < target; i++) {
+    if (operations[i] && estimateOperationRenderCost(operations[i]) >= 2) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export class ArtworkEngine {
   readonly lineArt: PreparedLineArt;
   readonly paintCanvas: HTMLCanvasElement;
@@ -1428,6 +1468,11 @@ export class ArtworkEngine {
     target: number,
     operations: readonly DrawingOperation[],
     overSource?: CanvasImageSource | null,
+    baseSeed?: {
+      source: CanvasImageSource;
+      step: number;
+      overSource?: CanvasImageSource | null;
+    } | null,
   ): void {
     this.releaseCheckpoints();
     this.paintCtx.save();
@@ -1452,7 +1497,9 @@ export class ArtworkEngine {
     this.renderedCount = target;
     this.hasPartialPreview = false;
     this.hasNonPureMaskPaint = hasNonPureMaskOps(operations, target);
-    if (target > 0) {
+    if (baseSeed && baseSeed.step > 0 && baseSeed.step < target) {
+      this.saveBaseSnapshot(baseSeed.step, baseSeed.source, baseSeed.overSource ?? null);
+    } else if (target > 0) {
       this.saveBaseSnapshot(
         target,
         this.paintCanvas,
@@ -1676,7 +1723,9 @@ export class ArtworkEngine {
     }
 
     const plannedTailSnapshots =
-      captureCheckpoints && plan.target - plan.startIdx >= 4 ? RENDER_TAIL_SNAPSHOT_COUNT : 0;
+      captureCheckpoints && shouldCaptureRenderTailSnapshots(operations, plan.startIdx, plan.target)
+        ? RENDER_TAIL_SNAPSHOT_COUNT
+        : 0;
     const pinnedBaseStep = captureCheckpoints
       ? computePersistedSnapshotTargetStep(plan.target, operations)
       : 0;
@@ -1739,7 +1788,9 @@ export class ArtworkEngine {
     }
 
     const plannedTailSnapshots =
-      captureCheckpoints && plan.target - plan.startIdx >= 4 ? RENDER_TAIL_SNAPSHOT_COUNT : 0;
+      captureCheckpoints && shouldCaptureRenderTailSnapshots(operations, plan.startIdx, plan.target)
+        ? RENDER_TAIL_SNAPSHOT_COUNT
+        : 0;
     const pinnedBaseStep = captureCheckpoints
       ? computePersistedSnapshotTargetStep(plan.target, operations)
       : 0;

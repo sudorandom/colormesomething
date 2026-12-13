@@ -1,6 +1,7 @@
 import type { DrawingOperation } from '../gen/coloring/v1/artwork_pb';
 import {
   computePersistedSnapshotTargetStep,
+  shouldPersistExactCursorSnapshot,
   type ArtworkEngine,
 } from './artworkEngine';
 import {
@@ -94,8 +95,11 @@ export function shouldHydrateBaseSnapshot(params: {
   hydratingSnapshot: boolean;
   hasActiveRenderJob: boolean;
 }): boolean {
+  const needsSnapshot =
+    computePersistedSnapshotTargetStep(params.clampedCursor, params.operations) > 0 ||
+    shouldPersistExactCursorSnapshot(params.clampedCursor, params.operations);
   return (
-    computePersistedSnapshotTargetStep(params.clampedCursor, params.operations) > 0 &&
+    needsSnapshot &&
     (params.switchedArtwork ||
       (params.renderedCount === 0 && !params.hydratingSnapshot && !params.hasActiveRenderJob))
   );
@@ -105,13 +109,19 @@ export interface PersistedSnapshotPlan {
   step: number;
   fingerprint: string;
   savedSnapshotKey: string;
-  paint: HTMLCanvasElement;
+  paint: HTMLCanvasElement | null;
   over: HTMLCanvasElement | null;
+  exactCursor?: number;
+  exactFingerprint?: string;
+  exactPaint?: HTMLCanvasElement | null;
+  exactOver?: HTMLCanvasElement | null;
 }
 
 /**
- * Resolves the base snapshot candidate (`<= cursor - 50`, or step 50 fallback for 51..99 ops)
- * and its dedupe key without starting any PNG encoding yet.
+ * Resolves the persisted snapshot plan:
+ * - Base snapshot candidate (`<= cursor - 100` cost units) for fast Undo + tail reload
+ * - Exact-cursor snapshot (`cursor`) for heavy Glitter/Splatter/blending artworks so
+ *   re-opening hydrates with 0 replayed operations (~15ms).
  */
 export function resolveBaseSnapshotPlan(params: {
   engine: ArtworkEngine;
@@ -120,31 +130,63 @@ export function resolveBaseSnapshotPlan(params: {
   operations: readonly DrawingOperation[];
   cursor: number;
 }): PersistedSnapshotPlan | null {
-  if (!params.artworkId || computePersistedSnapshotTargetStep(params.cursor, params.operations) <= 0) {
+  if (!params.artworkId) return null;
+  const wantsBase = computePersistedSnapshotTargetStep(params.cursor, params.operations) > 0;
+  const wantsExact = shouldPersistExactCursorSnapshot(params.cursor, params.operations);
+  if (!wantsBase && !wantsExact) {
     return null;
   }
-  const candidate = params.engine.getPersistedSnapshotCandidate(params.cursor, params.operations);
-  if (!candidate) return null;
+
+  const candidate = wantsBase
+    ? params.engine.getPersistedSnapshotCandidate(params.cursor, params.operations)
+    : null;
+  const canPersistExact = wantsExact && params.engine.renderedCount === params.cursor && params.cursor > 0;
+  if (!candidate && !canPersistExact) return null;
+
   const { width, height } = params.engine.lineArt;
-  const fingerprint = computePaintSnapshotFingerprint({
-    sheetKey: params.sheetKey,
-    width,
-    height,
-    operations: params.operations,
-    cursor: candidate.step,
-  });
+  const fingerprint = candidate
+    ? computePaintSnapshotFingerprint({
+        sheetKey: params.sheetKey,
+        width,
+        height,
+        operations: params.operations,
+        cursor: candidate.step,
+      })
+    : '';
+  const exactFingerprint = canPersistExact
+    ? computePaintSnapshotFingerprint({
+        sheetKey: params.sheetKey,
+        width,
+        height,
+        operations: params.operations,
+        cursor: params.cursor,
+      })
+    : undefined;
+  const savedSnapshotKey = exactFingerprint
+    ? `${params.artworkId}|${fingerprint}|exact:${exactFingerprint}`
+    : `${params.artworkId}|${fingerprint}`;
+
   return {
-    step: candidate.step,
+    step: candidate?.step ?? 0,
     fingerprint,
-    savedSnapshotKey: `${params.artworkId}|${fingerprint}`,
-    paint: candidate.paint,
-    over: candidate.over,
+    savedSnapshotKey,
+    paint: candidate?.paint ?? null,
+    over: candidate?.over ?? null,
+    ...(canPersistExact && exactFingerprint
+      ? {
+          exactCursor: params.cursor,
+          exactFingerprint,
+          exactPaint: params.engine.paintCanvas,
+          exactOver: params.engine.hasOverPaint ? params.engine.overPaintCanvas : null,
+        }
+      : {}),
   };
 }
 
 /**
- * Encodes and persists the engine's base snapshot candidate (`cursor - 50`) to `renderCache`,
- * deduplicating via `getLastSavedKey`/`setLastSavedKey` and rolling back on PNG encode failure.
+ * Encodes and persists the engine's base snapshot candidate (and exact-cursor snapshot for
+ * heavy brush artworks) to `renderCache`, deduplicating via `getLastSavedKey`/`setLastSavedKey`
+ * and rolling back on PNG encode failure.
  */
 export async function persistEngineBaseSnapshot(params: {
   engine: ArtworkEngine;
@@ -170,23 +212,35 @@ export async function persistEngineBaseSnapshot(params: {
     return { saved: false, step: 0, savedSnapshotKey: '' };
   }
   if (params.getLastSavedKey() === plan.savedSnapshotKey) {
-    return { saved: false, step: plan.step, savedSnapshotKey: plan.savedSnapshotKey };
+    return {
+      saved: false,
+      step: plan.exactCursor ?? plan.step,
+      savedSnapshotKey: plan.savedSnapshotKey,
+    };
   }
 
   const encodeCanvas = params.deps?.encodeCanvas ?? canvasToPngBlob;
   const writeSnapshot = params.deps?.writeSnapshot ?? writePaintSnapshot;
   const now = params.deps?.now ?? Date.now;
   const { width, height } = params.engine.lineArt;
-  const expectsOverPaint = Boolean(plan.over);
+  const hasBase = Boolean(plan.step > 0 && plan.paint);
+  const expectsOverPaint = Boolean(hasBase && plan.over);
+  const hasExact = Boolean(plan.exactCursor && plan.exactCursor > 0 && plan.exactPaint);
+  const expectsExactOver = Boolean(hasExact && plan.exactOver);
 
   // Mark optimistically so duplicate flushes do not re-encode the same frame,
   // and require overPaint PNG encoding to succeed whenever overPaint is present.
   params.setLastSavedKey(plan.savedSnapshotKey);
-  const [pngBlob, overPngBlob] = await Promise.all([
-    encodeCanvas(plan.paint),
-    plan.over ? encodeCanvas(plan.over) : Promise.resolve(null),
+  const [pngBlob, overPngBlob, exactPngBlob, exactOverPngBlob] = await Promise.all([
+    hasBase && plan.paint ? encodeCanvas(plan.paint) : Promise.resolve(null),
+    expectsOverPaint && plan.over ? encodeCanvas(plan.over) : Promise.resolve(null),
+    hasExact && plan.exactPaint ? encodeCanvas(plan.exactPaint) : Promise.resolve(null),
+    expectsExactOver && plan.exactOver ? encodeCanvas(plan.exactOver) : Promise.resolve(null),
   ]);
-  if (!pngBlob || (expectsOverPaint && !overPngBlob)) {
+  if (
+    (hasBase && (!pngBlob || (expectsOverPaint && !overPngBlob))) ||
+    (hasExact && (!exactPngBlob || (expectsExactOver && !exactOverPngBlob)))
+  ) {
     if (params.getLastSavedKey() === plan.savedSnapshotKey) {
       params.setLastSavedKey('');
     }
@@ -199,11 +253,23 @@ export async function persistEngineBaseSnapshot(params: {
     width,
     height,
     cursor: plan.step,
-    pngBlob,
+    ...(pngBlob ? { pngBlob } : {}),
     ...(overPngBlob ? { overPngBlob } : {}),
+    ...(hasExact && plan.exactCursor && plan.exactFingerprint && exactPngBlob
+      ? {
+          exactCursor: plan.exactCursor,
+          exactFingerprint: plan.exactFingerprint,
+          exactPngBlob,
+          ...(exactOverPngBlob ? { exactOverPngBlob } : {}),
+        }
+      : {}),
     updatedAtMs: now(),
   });
-  return { saved: true, step: plan.step, savedSnapshotKey: plan.savedSnapshotKey };
+  return {
+    saved: true,
+    step: plan.step > 0 ? plan.step : (plan.exactCursor ?? 0),
+    savedSnapshotKey: plan.savedSnapshotKey,
+  };
 }
 
 /**
@@ -245,30 +311,53 @@ export async function hydrateAndRenderWithBaseSnapshot(params: {
       return { hydratedFromStep: 0, completed: false, cancelled: true };
     }
     if (cached) {
-      const [decoded, decodedOver] = await Promise.all([
+      const [decoded, decodedOver, decodedBase, decodedBaseOver] = await Promise.all([
         decodeBlob(cached.pngBlob),
         cached.overPngBlob ? decodeBlob(cached.overPngBlob) : Promise.resolve(null),
+        cached.basePngBlob ? decodeBlob(cached.basePngBlob) : Promise.resolve(null),
+        cached.baseOverPngBlob ? decodeBlob(cached.baseOverPngBlob) : Promise.resolve(null),
       ]);
       if (decoded && (!cached.overPngBlob || decodedOver)) {
         try {
           if (params.isStale()) {
             return { hydratedFromStep: 0, completed: false, cancelled: true };
           }
+          const baseSeed =
+            cached.baseCursor &&
+            cached.baseCursor > 0 &&
+            cached.baseCursor < cached.cursor &&
+            decodedBase &&
+            (!cached.baseOverPngBlob || decodedBaseOver)
+              ? {
+                  source: decodedBase.source,
+                  step: cached.baseCursor,
+                  overSource: decodedBaseOver?.source ?? null,
+                }
+              : null;
           params.engine.hydrateFromPaintSnapshot(
             decoded.source,
             cached.cursor,
             params.operations,
             decodedOver?.source ?? null,
+            baseSeed,
           );
-          params.onHydratedSavedKey(`${params.artworkId}|${cached.fingerprint}`);
+          const hydratedKey =
+            cached.cursor === params.clampedCursor
+              ? `${params.artworkId}|${cached.baseFingerprint ?? ''}|exact:${cached.fingerprint}`
+              : `${params.artworkId}|${cached.fingerprint}`;
+          params.onHydratedSavedKey(hydratedKey);
           hydratedFromStep = cached.cursor;
         } finally {
           decoded.close();
           decodedOver?.close();
+          decodedBase?.close();
+          decodedBaseOver?.close();
         }
       } else {
         decoded?.close();
         decodedOver?.close();
+        decodedBase?.close();
+        decodedBaseOver?.close();
       }
     }
   } catch {

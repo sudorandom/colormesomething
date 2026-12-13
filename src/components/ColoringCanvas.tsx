@@ -1038,7 +1038,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         forceFull: false,
         label: translate('canvas.renderingArtwork'),
       }).then((completed) => {
-        if (completed && clampedCursor > 1) {
+        if (completed && clampedCursor >= 1) {
           schedulePaintSnapshotSave(
             engine,
             artwork.id,
@@ -1145,6 +1145,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         renderActiveRef.current = true;
         hydratingSnapshotRef.current = true;
 
+        const openStartedAt = import.meta.env.DEV ? performance.now() : 0;
         void hydrateAndRenderWithBaseSnapshot({
           engine,
           artworkId: artwork.id,
@@ -1182,6 +1183,13 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
               0,
             );
           },
+        }).then((res) => {
+          if (import.meta.env.DEV && res.completed) {
+            const elapsedMs = Math.round(performance.now() - openStartedAt);
+            console.debug(
+              `[Perf] open artwork=${artwork.id} total=${elapsedMs}ms hydratedStep=${res.hydratedFromStep}/${clampedCursor} replayedOps=${engine.lastRenderStats.replayedOps}`,
+            );
+          }
         });
         return;
       }
@@ -1194,13 +1202,20 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         }
       }
 
+      const directStartedAt = import.meta.env.DEV ? performance.now() : 0;
       void runCanvasRender(engine, artwork.operations, clampedCursor, {
         forceFull: artworkChanged,
         label: switchedArtwork
           ? translate('canvas.renderingArtwork')
           : translate('canvas.updatingCanvas'),
       }).then((completed) => {
-        if (completed && clampedCursor > 1 && engineRef.current === engine) {
+        if (import.meta.env.DEV && completed && switchedArtwork) {
+          const elapsedMs = Math.round(performance.now() - directStartedAt);
+          console.debug(
+            `[Perf] render artwork=${artwork.id} total=${elapsedMs}ms replayedOps=${engine.lastRenderStats.replayedOps}/${clampedCursor}`,
+          );
+        }
+        if (completed && clampedCursor >= 1 && engineRef.current === engine) {
           schedulePaintSnapshotSave(
             engine,
             artwork.id,
@@ -2345,7 +2360,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
             await deletePromise;
             if (
               completed &&
-              clampedCursor > 1 &&
+              clampedCursor >= 1 &&
               engineRef.current === engine &&
               activeRenderSignatureRef.current === renderSignature
             ) {

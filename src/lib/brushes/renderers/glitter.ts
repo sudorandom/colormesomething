@@ -4,8 +4,8 @@ import { hslToRgb, rgbToHsl } from '../pigmentMix';
 import type { BrushRenderContext, BrushStrokeState } from '../types';
 import { clampCoord, disposeBaseStrokeState, TWO_PI } from './shared';
 
-const GLITTER_PALETTE_SIZE = 24;
-const GLITTER_FLUSH_FLAKE_THRESHOLD = 1200;
+const GLITTER_PALETTE_SIZE = 12;
+const GLITTER_FLUSH_FLAKE_THRESHOLD = 4800;
 const SQRT1_2 = Math.SQRT1_2;
 
 // Shape tags stored in per-bucket numeric queues:
@@ -44,30 +44,24 @@ function getOrCreateGlitterBatch(
   const baseHsl = rgbToHsl(rgb.r, rgb.g, rgb.b);
   const hueOffsets = [-11.3, 0, 11.3];
   const baseLightSamples = [0.17, 0.5, 0.83];
-  const baseAlphas = [0.76, 0.94];
+  const baseAlphas = [0.80, 0.88, 0.94];
   const baseSat = clamp(baseHsl.s + 0.14, 0.12, 1);
   const hiSat = clamp(baseHsl.s * 0.45, 0, 0.5);
 
   const palette = new Array<string>(GLITTER_PALETTE_SIZE);
-  // 0..17: 3 hue x 3 lightness x 2 alpha buckets
+  // 0..8: 3 hue x 3 lightness buckets
   let idx = 0;
   for (let h = 0; h < 3; h++) {
     for (let l = 0; l < 3; l++) {
       const light = clamp(baseHsl.l + (baseLightSamples[l] - 0.35) * 0.36, 0.28, 0.92);
       const c = hslToRgb(baseHsl.h + hueOffsets[h], baseSat, light);
-      for (let a = 0; a < 2; a++) {
-        palette[idx++] = `rgba(${c.r},${c.g},${c.b},${baseAlphas[a]})`;
-      }
+      palette[idx++] = `rgba(${c.r},${c.g},${c.b},${baseAlphas[l]})`;
     }
   }
-  // 18..23: 3 hue x 2 highlight buckets
-  const hiLights = [0.89, 0.96];
-  const hiAlphas = [0.82, 0.96];
+  // 9..11: 3 specular highlight buckets
   for (let h = 0; h < 3; h++) {
-    for (let l = 0; l < 2; l++) {
-      const c = hslToRgb(baseHsl.h + hueOffsets[h], hiSat, hiLights[l]);
-      palette[idx++] = `rgba(${c.r},${c.g},${c.b},${hiAlphas[l]})`;
-    }
+    const c = hslToRgb(baseHsl.h + hueOffsets[h], hiSat, h === 1 ? 0.96 : 0.91);
+    palette[idx++] = `rgba(${c.r},${c.g},${c.b},${h === 1 ? 0.95 : 0.86})`;
   }
 
   const buckets: number[][] = new Array(GLITTER_PALETTE_SIZE);
@@ -178,8 +172,7 @@ function flushGlitterBatch(batch: GlitterBatchState, ctx: BrushRenderContext['ct
           const gx = q[i++];
           const gy = q[i++];
           const dotR = q[i++];
-          ctx.moveTo(gx + dotR, gy);
-          ctx.arc(gx, gy, dotR, 0, TWO_PI);
+          ctx.rect(gx - dotR, gy - dotR, dotR * 2, dotR * 2);
         }
       }
       ctx.fill();
@@ -300,17 +293,15 @@ export function renderGlitterSegment(
       const hueRand = rng();
       const isHighlight = rng() > 0.65;
       const lightRand = rng();
-      const alphaRand = rng();
+      rng(); // alphaRand
 
       const hIdx = hueRand < 0.3333 ? 0 : hueRand > 0.6667 ? 2 : 1;
       let bucketIdx: number;
       if (isHighlight) {
-        const hiTier = lightRand > 0.5 || alphaRand > 0.65 ? 1 : 0;
-        bucketIdx = 18 + hIdx * 2 + hiTier;
+        bucketIdx = 9 + hIdx;
       } else {
         const lIdx = lightRand < 0.3333 ? 0 : lightRand > 0.6667 ? 2 : 1;
-        const aIdx = alphaRand < 0.5 ? 0 : 1;
-        bucketIdx = (hIdx * 3 + lIdx) * 2 + aIdx;
+        bucketIdx = hIdx * 3 + lIdx;
       }
 
       const q = buckets[bucketIdx];

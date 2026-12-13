@@ -4,7 +4,7 @@ import type { BrushRenderContext, BrushStrokeState } from '../types';
 import { clampCoord, disposeBaseStrokeState, TWO_PI } from './shared';
 
 const SPLATTER_ALPHA_BUCKETS = 6;
-const SPLATTER_FLUSH_DROP_THRESHOLD = 1200;
+const SPLATTER_FLUSH_DROP_THRESHOLD = 4800;
 
 // Shape tags stored in per-bucket numeric queues:
 // 0 = circle:  [0, gx, gy, r]
@@ -69,8 +69,12 @@ function flushSplatterBatch(batch: SplatterBatchState, ctx: BrushRenderContext['
         const gx = q[i++];
         const gy = q[i++];
         const r = q[i++];
-        ctx.moveTo(gx + r, gy);
-        ctx.arc(gx, gy, r, 0, TWO_PI);
+        if (r <= 1.75) {
+          ctx.rect(gx - r, gy - r, r * 2, r * 2);
+        } else {
+          ctx.moveTo(gx + r, gy);
+          ctx.arc(gx, gy, r, 0, TWO_PI);
+        }
       }
     }
     ctx.fill();

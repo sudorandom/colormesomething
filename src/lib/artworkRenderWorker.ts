@@ -109,21 +109,21 @@ function ensureCanvases(width: number, height: number): {
   previewCanvas: OffscreenCanvas;
   previewCtx: OffscreenCanvasRenderingContext2D;
 } {
-  // Use CPU-backed 2D contexts inside the worker so heavy batch rendering never floods
-  // the browser's shared GPU process (which would freeze the main thread compositor)
-  // and so flood-fill getImageData calls avoid GPU readback stalls.
-  const ctxOpts: CanvasRenderingContext2DSettings = { willReadFrequently: true };
+  // Use CPU-backed 2D context for paintCanvas (flood-fill & smudge readbacks), while keeping
+  // scratchCanvas & previewCanvas GPU-eligible so dense vector brushes (Glitter, Splatter,
+  // Brush Pen, Crayon) rasterize on hardware instead of single-threaded software Skia.
+  const paintCtxOpts: CanvasRenderingContext2DSettings = { willReadFrequently: true };
   if (!paintCanvas || paintCanvas.width !== width || paintCanvas.height !== height) {
     paintCanvas = new OffscreenCanvas(width, height);
-    paintCtx = paintCanvas.getContext('2d', ctxOpts);
+    paintCtx = paintCanvas.getContext('2d', paintCtxOpts);
   }
   if (!scratchCanvas || scratchCanvas.width !== width || scratchCanvas.height !== height) {
     scratchCanvas = new OffscreenCanvas(width, height);
-    scratchCtx = scratchCanvas.getContext('2d', ctxOpts);
+    scratchCtx = scratchCanvas.getContext('2d');
   }
   if (!previewCanvas || previewCanvas.width !== width || previewCanvas.height !== height) {
     previewCanvas = new OffscreenCanvas(width, height);
-    previewCtx = previewCanvas.getContext('2d', ctxOpts);
+    previewCtx = previewCanvas.getContext('2d');
   }
   if (!paintCtx || !scratchCtx || !previewCtx) {
     throw new Error('OffscreenCanvas 2D context unavailable in render worker');

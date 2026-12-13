@@ -1925,7 +1925,7 @@ describe('Base paint snapshot (cursor - 50) hydration, tail replay, undo, and pe
     expect(saved.step).toBe(8);
     engine1.dispose();
 
-    // Cold reload hydrates step 8 and replays 4 strokes (8 -> 12), caching recent snapshots 9, 10, 11
+    // Cold reload hydrates exact step 12 with 0 replayed ops AND seeds baseSnapshot at step 8 for fast Undo
     clearRenderCacheMemoryForTests();
     const engine2 = makeEngine(lineArt);
     const opened = await hydrateAndRenderWithBaseSnapshot({
@@ -1944,12 +1944,17 @@ describe('Base paint snapshot (cursor - 50) hydration, tail replay, undo, and pe
       },
       deps,
     });
-    expect(opened).toEqual({ hydratedFromStep: 8, completed: true, cancelled: false });
-    expect(engine2.lastRenderStats.startIdx).toBe(8);
-    expect(engine2.lastRenderStats.replayedOps).toBe(4);
+    expect(opened).toEqual({ hydratedFromStep: 12, completed: true, cancelled: false });
+    expect(engine2.lastRenderStats.startIdx).toBe(12);
+    expect(engine2.lastRenderStats.replayedOps).toBe(0);
+    expect(engine2.getBaseSnapshotStep()).toBe(8);
 
-    // 4 consecutive Undos (12 -> 11 -> 10 -> 9 -> 8) and Redo (8 -> 9) are ALL 0 replayed ops!
-    for (const step of [11, 10, 9, 8]) {
+    // First Undo (12 -> 11) starts from the seeded step-8 baseSnapshot (replaying 3 strokes, never from 0)
+    // and caches 9, 10 so subsequent Undos (10, 9, 8) and Redo (9) are ALL 0 replayed ops!
+    engine2.renderUpTo(heavyOps, 11, false);
+    expect(engine2.lastRenderStats.startIdx).toBe(8);
+    expect(engine2.lastRenderStats.replayedOps).toBe(3);
+    for (const step of [10, 9, 8]) {
       engine2.renderUpTo(heavyOps, step, false);
       expect(engine2.lastRenderStats.replayedOps).toBe(0);
     }
