@@ -294,6 +294,152 @@ function devLabTestdataPlugin(): Plugin {
           return;
         }
 
+        if (pathname.startsWith('/__dev/colored-override/')) {
+          const rawName = decodeURIComponent(pathname.slice('/__dev/colored-override/'.length));
+          const safeName = path.basename(rawName);
+          const fullPath = path.resolve(server.config.root, 'assets', 'colored-sheets', safeName);
+          if (!existsSync(fullPath) || !statSync(fullPath).isFile()) {
+            res.statusCode = 404;
+            res.end('Not found');
+            return;
+          }
+          res.statusCode = 200;
+          res.setHeader('Content-Type', contentTypeFor(fullPath));
+          res.setHeader('Cache-Control', 'no-store');
+          res.end(readFileSync(fullPath));
+          return;
+        }
+
+        if (pathname.startsWith('/__dev/ai-raster/')) {
+          const rawName = decodeURIComponent(pathname.slice('/__dev/ai-raster/'.length));
+          const safeName = path.basename(rawName);
+          const fullPath = path.resolve(
+            server.config.root,
+            'assets',
+            'colored-sheets',
+            'ai-rasters',
+            safeName,
+          );
+          if (!existsSync(fullPath) || !statSync(fullPath).isFile()) {
+            res.statusCode = 404;
+            res.end('Not found');
+            return;
+          }
+          res.statusCode = 200;
+          res.setHeader('Content-Type', contentTypeFor(fullPath));
+          res.setHeader('Cache-Control', 'no-store');
+          res.end(readFileSync(fullPath));
+          return;
+        }
+
+        if (pathname.startsWith('/__dev/region-plan/') && pathname.endsWith('.json')) {
+          try {
+            const rawId = decodeURIComponent(
+              pathname.slice('/__dev/region-plan/'.length, -'.json'.length),
+            );
+            const plansPath = path.resolve(
+              server.config.root,
+              'assets',
+              'colored-sheets',
+              'region-plans.json',
+            );
+            let fills: Array<{ x: number; y: number; color: string }> = [];
+            if (existsSync(plansPath)) {
+              const allPlans = JSON.parse(readFileSync(plansPath, 'utf8')) as Record<
+                string,
+                Array<[number, number, string]>
+              >;
+              const tuples = allPlans[rawId];
+              if (Array.isArray(tuples)) {
+                fills = tuples
+                  .filter((t) => Array.isArray(t) && t.length >= 3)
+                  .map((t) => ({ x: Number(t[0]), y: Number(t[1]), color: String(t[2]) }));
+              }
+            }
+            res.statusCode = 200;
+            res.setHeader('Content-Type', 'application/json; charset=utf-8');
+            res.setHeader('Cache-Control', 'no-store');
+            res.end(JSON.stringify({ sheetId: rawId, fills }));
+          } catch (err) {
+            res.statusCode = 500;
+            res.setHeader('Content-Type', 'application/json; charset=utf-8');
+            res.end(JSON.stringify({ error: String(err) }));
+          }
+          return;
+        }
+
+        if (pathname === '/__dev/toggle-accepted-example' && req.method === 'POST') {
+          const chunks: Buffer[] = [];
+          req.on('data', (chunk: Buffer) =>
+            chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)),
+          );
+          req.on('end', () => {
+            void (async () => {
+              try {
+                const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as {
+                  sheetId?: string;
+                  accepted?: boolean;
+                };
+                const sheetId = typeof body.sheetId === 'string' ? body.sheetId.trim() : '';
+                const accepted = Boolean(body.accepted);
+                if (!sheetId) {
+                  res.statusCode = 400;
+                  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+                  res.end(JSON.stringify({ error: 'Missing sheetId' }));
+                  return;
+                }
+
+                const overridesDir = path.resolve(server.config.root, 'assets', 'colored-sheets');
+                mkdirSync(overridesDir, { recursive: true });
+                const acceptedPath = path.join(overridesDir, 'accepted.json');
+                const current = new Set<string>();
+                if (existsSync(acceptedPath)) {
+                  try {
+                    const parsed = JSON.parse(readFileSync(acceptedPath, 'utf8')) as unknown;
+                    if (Array.isArray(parsed)) {
+                      for (const item of parsed) {
+                        if (typeof item === 'string' && item.trim()) current.add(item.trim());
+                      }
+                    }
+                  } catch {
+                    // Rewrite clean list
+                  }
+                }
+                if (accepted) current.add(sheetId);
+                else current.delete(sheetId);
+
+                const sorted = Array.from(current).sort((a, b) => a.localeCompare(b));
+                writeFileSync(acceptedPath, JSON.stringify(sorted, null, 2) + '\n', 'utf8');
+
+                const report = await buildColoredCoverageReport({
+                  writeMarkdown: true,
+                  includeExternal: true,
+                });
+
+                res.statusCode = 200;
+                res.setHeader('Content-Type', 'application/json; charset=utf-8');
+                res.setHeader('Cache-Control', 'no-store');
+                res.end(
+                  JSON.stringify({
+                    ok: true,
+                    sheetId,
+                    accepted,
+                    covered: report.covered,
+                    acceptedCount: report.accepted,
+                    total: report.total,
+                    bundled: report.bundled,
+                  }),
+                );
+              } catch (err) {
+                res.statusCode = 500;
+                res.setHeader('Content-Type', 'application/json; charset=utf-8');
+                res.end(JSON.stringify({ error: String(err) }));
+              }
+            })();
+          });
+          return;
+        }
+
         if (pathname === '/__dev/colored-coverage.json') {
           void buildColoredCoverageReport({ writeMarkdown: false, includeExternal: true })
             .then((report) => {
@@ -306,6 +452,7 @@ function devLabTestdataPlugin(): Plugin {
                   covered: report.covered,
                   manual: report.manual,
                   sourceColored: report.sourceColored,
+                  accepted: report.accepted,
                   missing: report.missing,
                   pct: report.pct,
                   bundled: report.bundled,

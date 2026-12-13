@@ -14,7 +14,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { generateSheetThumbs } from './generate-sheet-thumbs.mjs';
+import { generateSheetThumbs, loadSemanticRegionPlans } from './generate-sheet-thumbs.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -3938,6 +3938,21 @@ async function main() {
   console.log(`Done! Saved ${manifest.length} coloring sheets to public/sheets/ and src/data/sheets.json.`);
   console.log('Category counts:', counts);
   await generateSheetThumbs();
+
+  const { plans } = loadSemanticRegionPlans();
+  const missingRegionPlans = manifest.filter(
+    (s) =>
+      s.id !== 'color-me-something-logo' &&
+      typeof s.svgUrl === 'string' &&
+      /\/sheets\/[^/?#]+\.svg$/i.test(s.svgUrl) &&
+      (!Array.isArray(plans[s.id]) || plans[s.id].length === 0),
+  );
+  if (missingRegionPlans.length > 0) {
+    console.log(
+      `\n${missingRegionPlans.length} bundled sheet(s) do not have semantic AI region plans yet.\n` +
+        `Run \`pnpm run prepare:region-maps\`, then run scripts/color-sheets-workflow.py and \`pnpm run generate:thumbs\`.`,
+    );
+  }
 }
 
 main().catch((err) => {

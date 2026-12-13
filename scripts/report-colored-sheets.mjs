@@ -37,6 +37,7 @@ if (asJson) {
         covered: report.covered,
         manual: report.manual,
         sourceColored: report.sourceColored,
+        accepted: report.accepted,
         missing: report.missing,
         pct: report.pct,
         bundled: report.bundled,
@@ -46,6 +47,7 @@ if (asJson) {
           covered: c.covered,
           manual: c.manual,
           sourceColored: c.sourceColored,
+          accepted: c.accepted,
           total: c.total,
           missingCount: c.missing.length,
           ...(showMissing
@@ -61,11 +63,11 @@ if (asJson) {
 }
 
 console.log(
-  `Colored previews (${bundledOnly ? 'bundled' : 'all sheets'}): ${report.covered} / ${report.total} (${report.pct.toFixed(1)}%) | ${report.manual} hand-colored + ${report.sourceColored} source-colored | ${report.missing} missing`,
+  `Colored previews (${bundledOnly ? 'bundled' : 'all sheets'}): ${report.covered} / ${report.total} (${report.pct.toFixed(1)}%) | ${report.manual} hand-colored + ${report.sourceColored} source-colored + ${report.accepted} accepted | ${report.missing} missing`,
 );
 if (!bundledOnly) {
   console.log(
-    `Bundled only: ${report.bundled.covered} / ${report.bundled.total} (${report.bundled.pct.toFixed(1)}%) | ${report.bundled.manual} hand-colored + ${report.bundled.sourceColored} source-colored | ${report.bundled.missing} missing`,
+    `Bundled only: ${report.bundled.covered} / ${report.bundled.total} (${report.bundled.pct.toFixed(1)}%) | ${report.bundled.manual} hand-colored + ${report.bundled.sourceColored} source-colored + ${report.bundled.accepted} accepted | ${report.bundled.missing} missing`,
   );
 }
 console.log('');
@@ -75,7 +77,7 @@ for (const cat of filteredCategories) {
   const filledBars = Math.round((cat.covered / Math.max(1, cat.total)) * 16);
   const bar = '#'.repeat(filledBars) + '.'.repeat(16 - filledBars);
   console.log(
-    `  ${cat.category.padEnd(11)} [${bar}] ${String(cat.covered).padStart(4)} / ${String(cat.total).padStart(4)} (${pct.padStart(5)}%)  ${String(cat.missing.length).padStart(3)} missing (${cat.manual} hand, ${cat.sourceColored} source)`,
+    `  ${cat.category.padEnd(11)} [${bar}] ${String(cat.covered).padStart(4)} / ${String(cat.total).padStart(4)} (${pct.padStart(5)}%)  ${String(cat.missing.length).padStart(3)} missing (${cat.manual} hand, ${cat.sourceColored} source, ${cat.accepted} accepted)`,
   );
 }
 

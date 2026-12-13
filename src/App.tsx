@@ -3920,24 +3920,67 @@ export function App() {
       }
 
       try {
-        const spec = resolveLineArtCacheSpec({
-          sheetId: sheet.id,
-          sheetSvgUrl: sheet.svgUrl,
-          sheetInlineSvg: sheet.inlineSvg,
-          cropPreset: sheet.cropPreset,
-        });
-        const prepared = await prepareLineArt(spec.cacheKey, spec.source);
-        const paletteColors =
-          options.paletteColors && options.paletteColors.length >= 3
-            ? options.paletteColors
-            : resolveFallbackCuratedPalette(sheet.id, sheet.category).colors;
-        const seeds = computeAutoColorFillSeeds(
-          prepared.boundaryMask,
-          prepared.width,
-          prepared.height,
-          paletteColors,
-          sheet.id,
-        );
+        let seeds: Array<{ x: number; y: number; color: string }> = [];
+        let quickPalette: string[] = [];
+
+        // Prefer semantic AI per-region fill plan if available for this sheet
+        try {
+          const planResp = await fetch(
+            `/__dev/region-plan/${encodeURIComponent(sheet.id)}.json`,
+            { cache: 'no-store' },
+          );
+          if (planResp.ok) {
+            const planJson = (await planResp.json()) as {
+              fills?: Array<{ x: number; y: number; color: string }>;
+            };
+            if (Array.isArray(planJson.fills) && planJson.fills.length > 0) {
+              seeds = planJson.fills.filter(
+                (f) => f && Number.isFinite(f.x) && Number.isFinite(f.y) && typeof f.color === 'string',
+              );
+              const distinctNonWhite: string[] = [];
+              for (const f of seeds) {
+                const hex = f.color.toUpperCase();
+                if (hex === '#FFFFFF' || hex === '#FFFDF5' || hex === '#F5F8FC') continue;
+                if (!distinctNonWhite.includes(hex)) distinctNonWhite.push(hex);
+                if (distinctNonWhite.length >= 6) break;
+              }
+              if (distinctNonWhite.length >= 3) {
+                quickPalette = distinctNonWhite;
+              }
+            }
+          }
+        } catch {
+          // Fall back to curated graph auto-color seeds
+        }
+
+        if (seeds.length === 0) {
+          const spec = resolveLineArtCacheSpec({
+            sheetId: sheet.id,
+            sheetSvgUrl: sheet.svgUrl,
+            sheetInlineSvg: sheet.inlineSvg,
+            cropPreset: sheet.cropPreset,
+          });
+          const prepared = await prepareLineArt(spec.cacheKey, spec.source);
+          const paletteColors =
+            options.paletteColors && options.paletteColors.length >= 3
+              ? options.paletteColors
+              : resolveFallbackCuratedPalette(sheet.id, sheet.category).colors;
+          seeds = computeAutoColorFillSeeds(
+            prepared.boundaryMask,
+            prepared.width,
+            prepared.height,
+            paletteColors,
+            sheet.id,
+          );
+          quickPalette = paletteColors.slice(0, 6);
+        } else if (quickPalette.length === 0) {
+          const paletteColors =
+            options.paletteColors && options.paletteColors.length >= 3
+              ? options.paletteColors
+              : resolveFallbackCuratedPalette(sheet.id, sheet.category).colors;
+          quickPalette = paletteColors.slice(0, 6);
+        }
+
         if (seeds.length === 0) {
           handleSelectSheet(sheet);
           return;
@@ -3958,7 +4001,6 @@ export function App() {
             dynamicBoundary: false,
           }),
         );
-        const quickPalette = paletteColors.slice(0, 6);
         const fresh = createNewArtwork({
           sheetId: sheet.id,
           sheetTitle: sheet.title,

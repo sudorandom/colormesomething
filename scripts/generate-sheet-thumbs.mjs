@@ -12,9 +12,12 @@ const SHEETS_DIR = path.join(ROOT, 'public', 'sheets');
 const THUMBS_DIR = path.join(ROOT, 'public', 'sheet-thumbs');
 const COLORED_THUMBS_DIR = path.join(ROOT, 'public', 'sheet-thumbs-colored');
 const COLORED_OVERRIDES_DIR = path.join(ROOT, 'assets', 'colored-sheets');
+const AI_RASTERS_DIR = path.join(COLORED_OVERRIDES_DIR, 'ai-rasters');
 const MANIFEST_PATH = path.join(ROOT, 'src', 'data', 'sheets.json');
 const CURATED_PALETTES_PATH = path.join(ROOT, 'src', 'data', 'coloringPalettes.json');
 const SHEET_PALETTE_MAP_PATH = path.join(COLORED_OVERRIDES_DIR, 'palettes.json');
+const REGION_PLANS_PATH = path.join(COLORED_OVERRIDES_DIR, 'region-plans.json');
+const ACCEPTED_SHEETS_PATH = path.join(COLORED_OVERRIDES_DIR, 'accepted.json');
 const REPORT_MD_PATH = path.join(COLORED_OVERRIDES_DIR, 'PROGRESS.md');
 const TMP_PROFILE_DIR = path.join(ROOT, '.cache', 'thumb-gen-chrome');
 const STYLE_STATE_PATH = path.join(ROOT, '.cache', 'sheet-thumbs-style.json');
@@ -174,6 +177,55 @@ export function loadCuratedPaletteRegistry() {
   return { list, byId, assignments, latestMtimeMs, resolveForSheet };
 }
 
+export function loadSemanticRegionPlans() {
+  let plans = {};
+  let mtimeMs = 0;
+  if (fs.existsSync(REGION_PLANS_PATH)) {
+    try {
+      mtimeMs = fs.statSync(REGION_PLANS_PATH).mtimeMs;
+      const parsed = JSON.parse(fs.readFileSync(REGION_PLANS_PATH, 'utf8'));
+      if (parsed && typeof parsed === 'object') {
+        plans = parsed;
+      }
+    } catch (err) {
+      console.warn('Warning: could not parse assets/colored-sheets/region-plans.json:', err.message);
+    }
+  }
+  return { plans, mtimeMs };
+}
+
+function readRegionAreaPct(sheetId) {
+  const regPath = path.join(ROOT, '.cache', 'region-guides', `${sheetId}.regions.json`);
+  if (!fs.existsSync(regPath)) return null;
+  try {
+    const meta = JSON.parse(fs.readFileSync(regPath, 'utf8'));
+    if (!Array.isArray(meta?.regions)) return null;
+    const sum = meta.regions.reduce((acc, r) => acc + (Number(r?.areaPct) || 0), 0);
+    return Number(sum.toFixed(1));
+  } catch {
+    return null;
+  }
+}
+
+export function loadAcceptedColoredSheetIds() {
+  const accepted = new Set();
+  if (fs.existsSync(ACCEPTED_SHEETS_PATH)) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(ACCEPTED_SHEETS_PATH, 'utf8'));
+      if (Array.isArray(parsed)) {
+        for (const id of parsed) {
+          if (typeof id === 'string' && id.trim()) {
+            accepted.add(id.trim());
+          }
+        }
+      }
+    } catch (err) {
+      console.warn('Warning: could not parse assets/colored-sheets/accepted.json:', err.message);
+    }
+  }
+  return accepted;
+}
+
 /**
  * Indexes manual hand-colored backfill images in `assets/colored-sheets/`.
  * Matches by embedded `sheet_id` inside Color Me Something PNGs first, then filename stem
@@ -203,6 +255,41 @@ export function indexColoredOverrides() {
     if (embeddedId) {
       byKey.set(embeddedId.toLowerCase(), record);
     }
+    if (!byKey.has(stem.toLowerCase())) {
+      byKey.set(stem.toLowerCase(), record);
+    }
+    if (stripped && !byKey.has(stripped.toLowerCase())) {
+      byKey.set(stripped.toLowerCase(), record);
+    }
+  }
+  return { byKey, allFiles };
+}
+
+/**
+ * Indexes AI-colored raster previews in `assets/colored-sheets/ai-rasters/` (used for
+ * open-stroke sketches where flood-fill cannot reach unenclosed interiors).
+ * Unlike manual hand-colored PNGs in `assets/colored-sheets/`, these keep the sheet's
+ * review status (`auto` or `accepted`) so they remain inspectable and overridable.
+ */
+export function indexAiRasters() {
+  const byKey = new Map();
+  const allFiles = [];
+  if (!fs.existsSync(AI_RASTERS_DIR)) return { byKey, allFiles };
+  const exts = new Set(['.png', '.webp', '.jpg', '.jpeg']);
+  const entries = fs
+    .readdirSync(AI_RASTERS_DIR)
+    .filter((f) => exts.has(path.extname(f).toLowerCase()))
+    .sort();
+
+  for (const filename of entries) {
+    const fullPath = path.join(AI_RASTERS_DIR, filename);
+    const stat = fs.statSync(fullPath);
+    if (!stat.isFile() || stat.size <= 0) continue;
+
+    const stem = filename.replace(/\.[^.]+$/, '');
+    const stripped = stem.replace(/-(?:colored|ai)$/i, '');
+    const record = { filename, fullPath, mtimeMs: stat.mtimeMs };
+    allFiles.push(record);
     if (!byKey.has(stem.toLowerCase())) {
       byKey.set(stem.toLowerCase(), record);
     }
@@ -396,7 +483,10 @@ export async function buildColoredCoverageReport({
 } = {}) {
   const manifest = loadManifestSheets();
   const paletteReg = loadCuratedPaletteRegistry();
+  const { plans: regionPlans } = loadSemanticRegionPlans();
+  const acceptedIds = loadAcceptedColoredSheetIds();
   const { byKey, allFiles } = indexColoredOverrides();
+  const { byKey: aiRastersByKey } = indexAiRasters();
   const matchedFilenames = new Set();
 
   const categories = new Map();
@@ -411,6 +501,7 @@ export async function buildColoredCoverageReport({
         covered: 0,
         manual: 0,
         sourceColored: 0,
+        accepted: 0,
         missing: [],
         done: [],
       });
@@ -423,6 +514,10 @@ export async function buildColoredCoverageReport({
       cat.done.push(entry);
     } else if (entry.source === 'source-colored') {
       cat.sourceColored += 1;
+      cat.covered += 1;
+      cat.done.push(entry);
+    } else if (entry.source === 'accepted') {
+      cat.accepted += 1;
       cat.covered += 1;
       cat.done.push(entry);
     } else {
@@ -445,8 +540,28 @@ export async function buildColoredCoverageReport({
       matchedFilenames.add(override.filename);
     }
     const sourceColored = !override && isColoredSvgFile(path.join(SHEETS_DIR, svgName));
-    const source = override ? 'manual' : sourceColored ? 'source-colored' : 'auto';
+    const isAccepted = !override && !sourceColored && acceptedIds.has(id);
+    const source = override
+      ? 'manual'
+      : sourceColored
+        ? 'source-colored'
+        : isAccepted
+          ? 'accepted'
+          : 'auto';
     const assignedPalette = paletteReg.resolveForSheet(id);
+    const hasRegionPlan = Array.isArray(regionPlans[id]) && regionPlans[id].length > 0;
+    const aiRaster =
+      !override && !sourceColored
+        ? aiRastersByKey.get(id.toLowerCase()) || aiRastersByKey.get(stem.toLowerCase()) || null
+        : null;
+    const enclosedAreaPct = readRegionAreaPct(id);
+    const isLowFill =
+      source !== 'manual' &&
+      source !== 'source-colored' &&
+      !aiRaster &&
+      (enclosedAreaPct !== null
+        ? enclosedAreaPct <= 8
+        : !hasRegionPlan || (Array.isArray(regionPlans[id]) && regionPlans[id].length <= 3));
 
     registerEntry({
       id,
@@ -459,7 +574,11 @@ export async function buildColoredCoverageReport({
       thumbColoredUrl: `/sheet-thumbs-colored/${stem}.webp`,
       source,
       covered: source !== 'auto',
+      hasRegionPlan,
+      enclosedAreaPct,
+      isLowFill,
       overrideFile: override ? override.filename : null,
+      aiRasterFile: aiRaster ? aiRaster.filename : null,
       paletteId: assignedPalette ? assignedPalette.id : null,
       paletteName: assignedPalette ? assignedPalette.name : null,
       paletteColors: assignedPalette ? assignedPalette.colors : null,
@@ -484,11 +603,14 @@ export async function buildColoredCoverageReport({
           if (override) {
             matchedFilenames.add(override.filename);
           }
+          const isAccepted = !override && !group.defaultSourceColored && acceptedIds.has(id);
           const source = override
             ? 'manual'
             : group.defaultSourceColored
               ? 'source-colored'
-              : 'auto';
+              : isAccepted
+                ? 'accepted'
+                : 'auto';
 
           registerEntry({
             id,
@@ -521,13 +643,15 @@ export async function buildColoredCoverageReport({
     const t = list.length;
     const man = list.filter((e) => e.source === 'manual').length;
     const srcCol = list.filter((e) => e.source === 'source-colored').length;
-    const cov = man + srcCol;
+    const acc = list.filter((e) => e.source === 'accepted').length;
+    const cov = man + srcCol + acc;
     const miss = t - cov;
     return {
       total: t,
       covered: cov,
       manual: man,
       sourceColored: srcCol,
+      accepted: acc,
       missing: miss,
       pct: t > 0 ? Number(((cov / t) * 100).toFixed(1)) : 0,
     };
@@ -544,22 +668,22 @@ export async function buildColoredCoverageReport({
     const lines = [
       '# Colored Sheet Coverage Report',
       '',
-      `Overall coverage: **${overall.covered} / ${overall.total}** sheets (**${overall.pct.toFixed(1)}%**) counted as colored (**${overall.manual}** hand-colored + **${overall.sourceColored}** already-colored source sheets), **${overall.missing}** auto-colored.`,
+      `Overall coverage: **${overall.covered} / ${overall.total}** sheets (**${overall.pct.toFixed(1)}%**) counted as covered (**${overall.manual}** hand-colored + **${overall.sourceColored}** already-colored source + **${overall.accepted}** accepted auto-colored), **${overall.missing}** remaining.`,
       '',
-      `Bundled sheets: **${bundled.covered} / ${bundled.total}** (**${bundled.pct.toFixed(1)}%**: **${bundled.manual}** hand-colored + **${bundled.sourceColored}** already-colored source sheets), **${bundled.missing}** auto-colored.`,
+      `Bundled sheets: **${bundled.covered} / ${bundled.total}** (**${bundled.pct.toFixed(1)}%**: **${bundled.manual}** hand-colored + **${bundled.sourceColored}** source-colored + **${bundled.accepted}** accepted), **${bundled.missing}** remaining.`,
       '',
       'Drop finished Color Me Something PNGs into `assets/colored-sheets/` and run `pnpm run generate:thumbs` to update thumbnails and refresh this report.',
       '',
       '## Category Summary',
       '',
-      '| Category | Hand-Colored | Source-Colored | Covered | Missing | Total | Progress |',
-      '| :--- | ---: | ---: | ---: | ---: | ---: | ---: |',
+      '| Category | Hand-Colored | Source-Colored | Accepted | Covered | Missing | Total | Progress |',
+      '| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |',
     ];
 
     for (const cat of sortedCategories) {
       const catPct = cat.total > 0 ? ((cat.covered / cat.total) * 100).toFixed(1) : '0.0';
       lines.push(
-        `| ${cat.category} | ${cat.manual} | ${cat.sourceColored} | ${cat.covered} | ${cat.missing.length} | ${cat.total} | ${catPct}% |`,
+        `| ${cat.category} | ${cat.manual} | ${cat.sourceColored} | ${cat.accepted} | ${cat.covered} | ${cat.missing.length} | ${cat.total} | ${catPct}% |`,
       );
     }
 
@@ -664,6 +788,8 @@ function collectPendingSheets(force) {
   }
 
   const { byKey: coloredOverrides } = indexColoredOverrides();
+  const { byKey: aiRasters } = indexAiRasters();
+  const { plans: regionPlans, mtimeMs: regionPlansMtimeMs } = loadSemanticRegionPlans();
   const prevStyleVersion = readStyleVersionState();
   const effectiveForce = force || prevStyleVersion !== THUMB_STYLE_VERSION;
 
@@ -699,6 +825,15 @@ function collectPendingSheets(force) {
     if (override) overrideCount += 1;
 
     const srcPath = path.join(SHEETS_DIR, svgName);
+    const aiRaster =
+      !override && !isColoredSvgFile(srcPath)
+        ? aiRasters.get(sheetId.toLowerCase()) || aiRasters.get(stem.toLowerCase()) || null
+        : null;
+    const regionFills =
+      !override && !aiRaster && Array.isArray(regionPlans[sheetId]) && regionPlans[sheetId].length > 0
+        ? regionPlans[sheetId]
+        : null;
+
     const bwDstPath = path.join(THUMBS_DIR, webpName);
     const colorDstPath = path.join(COLORED_THUMBS_DIR, webpName);
     if (!effectiveForce && fs.existsSync(bwDstPath) && fs.existsSync(colorDstPath)) {
@@ -707,7 +842,13 @@ function collectPendingSheets(force) {
       const colorStat = fs.statSync(colorDstPath);
       const latestInputMtime = Math.max(
         srcStat.mtimeMs,
-        override ? override.mtimeMs : paletteReg.latestMtimeMs,
+        override
+          ? override.mtimeMs
+          : aiRaster
+            ? aiRaster.mtimeMs
+            : regionFills
+              ? regionPlansMtimeMs
+              : paletteReg.latestMtimeMs,
       );
       if (
         bwStat.size > 0 &&
@@ -725,6 +866,8 @@ function collectPendingSheets(force) {
       sheetId,
       suggestedColors,
       coloredOverride: override ? override.filename : null,
+      aiRaster: aiRaster ? aiRaster.filename : null,
+      regionFills,
     });
   }
   return { total: svgFiles.length, pending, pruned, overrideCount };
@@ -1066,6 +1209,149 @@ function colorizeLineArtBuffer(rgba, width, height, suggestedColors, seedKey) {
   return out;
 }
 
+function colorizeFromRegionPlan(rgba, width, height, regionFills, fallbackHexes) {
+  const n = width * height;
+  const out = new Uint8ClampedArray(rgba);
+  if (n <= 4 || !Array.isArray(regionFills) || regionFills.length === 0) return out;
+
+  const wallMask = new Uint8Array(n);
+  const inkAlpha = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const off = i * 4;
+    const a = rgba[off + 3] / 255;
+    const lum = (0.299 * rgba[off] + 0.587 * rgba[off + 1] + 0.114 * rgba[off + 2]) * a + 255 * (1 - a);
+    if (lum < 176) wallMask[i] = 1;
+    if (lum < 238) inkAlpha[i] = Math.min(1, (238 - lum) / 195);
+  }
+
+  const labels = new Int32Array(n);
+  const queue = new Int32Array(n);
+  const regions = [];
+  for (let start = 0; start < n; start++) {
+    if (wallMask[start] || labels[start] !== 0) continue;
+    const lbl = regions.length + 1;
+    let head = 0, tail = 0;
+    queue[tail++] = start;
+    labels[start] = lbl;
+    let area = 0, touchesEdge = false;
+    let minX = width, maxX = 0, minY = height, maxY = 0;
+    while (head < tail) {
+      const cur = queue[head++];
+      const x = cur % width;
+      const y = (cur - x) / width;
+      area++;
+      if (x < minX) minX = x; if (x > maxX) maxX = x;
+      if (y < minY) minY = y; if (y > maxY) maxY = y;
+      if (x === 0 || y === 0 || x === width - 1 || y === height - 1) touchesEdge = true;
+      if (x > 0) { const nb = cur - 1; if (!wallMask[nb] && labels[nb] === 0) { labels[nb] = lbl; queue[tail++] = nb; } }
+      if (x + 1 < width) { const nb = cur + 1; if (!wallMask[nb] && labels[nb] === 0) { labels[nb] = lbl; queue[tail++] = nb; } }
+      if (y > 0) { const nb = cur - width; if (!wallMask[nb] && labels[nb] === 0) { labels[nb] = lbl; queue[tail++] = nb; } }
+      if (y + 1 < height) { const nb = cur + width; if (!wallMask[nb] && labels[nb] === 0) { labels[nb] = lbl; queue[tail++] = nb; } }
+    }
+    regions.push({ id: lbl, area, touchesEdge, w: maxX - minX + 1, h: maxY - minY + 1 });
+  }
+
+  const regionCount = regions.length;
+  const regionRgb = new Array(regionCount + 1).fill(null);
+  const aiPalette = [];
+  const seenHex = new Set();
+
+  for (const tuple of regionFills) {
+    if (!Array.isArray(tuple) || tuple.length < 3) continue;
+    const hex = String(tuple[2]).trim().toUpperCase();
+    const rgb = parseHexRgb(hex);
+    if (!rgb) continue;
+    const sx = Math.max(0, Math.min(width - 1, Math.floor(Number(tuple[0]) * width)));
+    const sy = Math.max(0, Math.min(height - 1, Math.floor(Number(tuple[1]) * height)));
+    let lbl = labels[sy * width + sx];
+    if (lbl === 0) {
+      outer: for (let rad = 1; rad <= 3; rad++) {
+        for (let dy = -rad; dy <= rad; dy++) {
+          for (let dx = -rad; dx <= rad; dx++) {
+            const nx = sx + dx, ny = sy + dy;
+            if (nx >= 0 && nx < width && ny >= 0 && ny < height) {
+              const cand = labels[ny * width + nx];
+              if (cand > 0) { lbl = cand; break outer; }
+            }
+          }
+        }
+      }
+    }
+    if (lbl > 0) regionRgb[lbl] = rgb;
+    const lum = 0.299 * rgb.r + 0.587 * rgb.g + 0.114 * rgb.b;
+    const chroma = Math.max(rgb.r, rgb.g, rgb.b) - Math.min(rgb.r, rgb.g, rgb.b);
+    if (!seenHex.has(hex) && lum > 42 && lum < 242 && chroma >= 16) {
+      seenHex.add(hex);
+      aiPalette.push(rgb);
+    }
+  }
+
+  // On dense sheets (e.g. stained glass / mandalas with > 120 panes), fill any remaining
+  // unnumbered interior panes using the sheet's own AI-chosen palette so zero patchy white gaps remain.
+  if (regionFills.length >= 90) {
+    if (aiPalette.length < 3 && Array.isArray(fallbackHexes)) {
+      for (const hex of fallbackHexes) {
+        const rgb = parseHexRgb(hex);
+        if (rgb) aiPalette.push(rgb);
+      }
+    }
+    if (aiPalette.length > 0) {
+      const minArea = Math.max(6, Math.floor(n * 0.00004));
+      const tinyHighlight = Math.max(10, Math.floor(n * 0.00025));
+      const adj = Array.from({ length: regionCount + 1 }, () => new Set());
+      const probeStep = Math.max(2, Math.min(4, Math.round(Math.max(width, height) / 140)));
+      for (let y = probeStep; y < height - probeStep; y++) {
+        const row = y * width;
+        for (let x = probeStep; x < width - probeStep; x++) {
+          const idx = row + x;
+          if (!wallMask[idx]) continue;
+          const l = labels[idx - probeStep], r = labels[idx + probeStep];
+          if (l > 0 && r > 0 && l !== r) { adj[l].add(r); adj[r].add(l); }
+          const u = labels[idx - probeStep * width], d = labels[idx + probeStep * width];
+          if (u > 0 && d > 0 && u !== d) { adj[u].add(d); adj[d].add(u); }
+        }
+      }
+      const usage = new Int32Array(aiPalette.length);
+      for (const r of regions) {
+        if (r.touchesEdge || r.area < minArea || regionRgb[r.id] !== null) continue;
+        if (r.area <= tinyHighlight && Math.max(r.w, r.h) / Math.max(1, Math.min(r.w, r.h)) < 2.2) continue;
+        const nbColors = new Set();
+        for (const nb of adj[r.id]) {
+          const c = regionRgb[nb];
+          if (c) nbColors.add((c.r << 16) | (c.g << 8) | c.b);
+        }
+        let chosen = -1, bestU = Infinity;
+        for (let c = 0; c < aiPalette.length; c++) {
+          const rgb = aiPalette[c];
+          const key = (rgb.r << 16) | (rgb.g << 8) | rgb.b;
+          if (!nbColors.has(key) && usage[c] < bestU) { bestU = usage[c]; chosen = c; }
+        }
+        if (chosen < 0) chosen = r.id % aiPalette.length;
+        regionRgb[r.id] = aiPalette[chosen];
+        usage[chosen]++;
+      }
+    }
+  }
+
+  for (let i = 0; i < n; i++) {
+    const lbl = labels[i];
+    const fill = lbl > 0 ? regionRgb[lbl] : null;
+    if (!fill) continue;
+    const off = i * 4;
+    const ink = inkAlpha[i];
+    if (ink <= 0.001) {
+      out[off] = fill.r; out[off + 1] = fill.g; out[off + 2] = fill.b; out[off + 3] = 255;
+    } else {
+      const inv = 1 - ink;
+      out[off] = Math.round(fill.r * inv + rgba[off] * ink);
+      out[off + 1] = Math.round(fill.g * inv + rgba[off + 1] * ink);
+      out[off + 2] = Math.round(fill.b * inv + rgba[off + 2] * ink);
+      out[off + 3] = 255;
+    }
+  }
+  return out;
+}
+
 async function loadImageUrl(url) {
   const img = new Image();
   img.decoding = 'async';
@@ -1166,6 +1452,20 @@ async function renderOne(item) {
       }
     }
 
+    if (!hasColored && item.aiRaster) {
+      try {
+        const aiImg = await loadImageUrl('/ai-raster/' + encodeURIComponent(item.aiRaster));
+        colorCtx.fillStyle = '#ffffff';
+        colorCtx.fillRect(0, 0, workW, workH);
+        colorCtx.imageSmoothingEnabled = true;
+        colorCtx.imageSmoothingQuality = 'high';
+        colorCtx.drawImage(aiImg, 0, 0, workW, workH);
+        hasColored = true;
+      } catch (err) {
+        console.warn('AI raster load failed, falling back to auto-color:', item.aiRaster, err);
+      }
+    }
+
     if (!hasColored) {
       const imgData = bwCtx.getImageData(0, 0, workW, workH);
       if (isColoredPixelBuffer(imgData.data, workW, workH)) {
@@ -1174,6 +1474,17 @@ async function renderOne(item) {
         const sketchData = bwCtx.createImageData(workW, workH);
         sketchData.data.set(sketchRgba);
         bwCtx.putImageData(sketchData, 0, 0);
+      } else if (item.regionFills && item.regionFills.length > 0) {
+        const coloredRgba = colorizeFromRegionPlan(
+          imgData.data,
+          workW,
+          workH,
+          item.regionFills,
+          item.suggestedColors,
+        );
+        const coloredData = colorCtx.createImageData(workW, workH);
+        coloredData.data.set(coloredRgba);
+        colorCtx.putImageData(coloredData, 0, 0);
       } else {
         const coloredRgba = colorizeLineArtBuffer(
           imgData.data,
@@ -1264,6 +1575,25 @@ run().catch((e) => {
     if (req.method === 'GET' && url.pathname.startsWith('/colored/')) {
       const name = path.basename(decodeURIComponent(url.pathname.slice('/colored/'.length)));
       const filePath = path.join(COLORED_OVERRIDES_DIR, name);
+      if (!fs.existsSync(filePath)) {
+        res.writeHead(404);
+        res.end('Not found');
+        return;
+      }
+      const ext = path.extname(name).toLowerCase();
+      const mime =
+        ext === '.webp'
+          ? 'image/webp'
+          : ext === '.jpg' || ext === '.jpeg'
+            ? 'image/jpeg'
+            : 'image/png';
+      res.writeHead(200, { 'Content-Type': mime });
+      fs.createReadStream(filePath).pipe(res);
+      return;
+    }
+    if (req.method === 'GET' && url.pathname.startsWith('/ai-raster/')) {
+      const name = path.basename(decodeURIComponent(url.pathname.slice('/ai-raster/'.length)));
+      const filePath = path.join(AI_RASTERS_DIR, name);
       if (!fs.existsSync(filePath)) {
         res.writeHead(404);
         res.end('Not found');
@@ -1408,8 +1738,10 @@ export async function generateSheetThumbs({ force = false, silent = false } = {}
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMain) {
   const force = process.argv.includes('--force');
-  generateSheetThumbs({ force }).catch((err) => {
-    console.error(err);
-    process.exit(1);
-  });
+  generateSheetThumbs({ force })
+    .then(() => process.exit(0))
+    .catch((err) => {
+      console.error(err);
+      process.exit(1);
+    });
 }

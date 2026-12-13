@@ -1,18 +1,23 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
+  Check,
   CheckCircle2,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
+  Columns2,
   Download,
   FlaskConical,
   FolderHeart,
   Image as ImageIcon,
   Layers,
   Loader2,
+  Maximize2,
   Paintbrush,
   Palette,
   RefreshCw,
+  RotateCcw,
   Search,
   SlidersHorizontal,
   Sparkles,
@@ -25,6 +30,7 @@ import {
   isDirectBlendStrokeTool,
   renderCustomBrushStroke,
 } from '../lib/brushes/runtimeRegistry';
+import { colorizeLineArtBuffer } from '../lib/coloredPreviewCorner';
 import { renderStrokeToScratch } from '../lib/strokeRenderer';
 import type { StrokePointLike } from '../lib/strokePrimitives';
 
@@ -63,9 +69,13 @@ export interface DevColoredCoverageEntry {
   svgUrl: string;
   thumbBwUrl: string | null;
   thumbColoredUrl: string | null;
-  source: 'manual' | 'source-colored' | 'auto';
+  source: 'manual' | 'source-colored' | 'accepted' | 'auto';
   covered: boolean;
+  hasRegionPlan?: boolean;
+  enclosedAreaPct?: number | null;
+  isLowFill?: boolean;
   overrideFile: string | null;
+  aiRasterFile?: string | null;
   paletteId?: string | null;
   paletteName?: string | null;
   paletteColors?: string[] | null;
@@ -76,6 +86,7 @@ export interface DevColoredCoverageSummary {
   covered: number;
   manual: number;
   sourceColored: number;
+  accepted: number;
   missing: number;
   pct: number;
 }
@@ -139,6 +150,290 @@ function formatKb(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   const kb = bytes / 1024;
   return kb >= 1024 ? `${(kb / 1024).toFixed(2)} MB` : `${kb.toFixed(1)} KB`;
+}
+
+function parseHexColorRgb(hex: string): { r: number; g: number; b: number } | null {
+  const clean = hex.trim().replace(/^#/, '');
+  if (!/^[0-9a-f]{6}$/i.test(clean)) return null;
+  return {
+    r: parseInt(clean.slice(0, 2), 16),
+    g: parseInt(clean.slice(2, 4), 16),
+    b: parseInt(clean.slice(4, 6), 16),
+  };
+}
+
+/**
+ * Renders a crisp high-resolution (720px) colored preview of a bundled SVG sheet in-browser
+ * using its semantic AI region plan (with dense-sheet AI-palette gap fill) or curated graph fill.
+ */
+async function renderHighResColoredSheetDataUrl(
+  svgUrl: string,
+  sheetId: string,
+  paletteColors?: readonly string[] | null,
+): Promise<string | null> {
+  const [svgResp, planResp] = await Promise.all([
+    fetch(svgUrl),
+    fetch(`/__dev/region-plan/${encodeURIComponent(sheetId)}.json`, { cache: 'no-store' }).catch(
+      () => null,
+    ),
+  ]);
+  if (!svgResp.ok) return null;
+  let svgText = await svgResp.text();
+  if (!/\bxmlns=/.test(svgText)) {
+    svgText = svgText.replace(/<svg\b/i, '<svg xmlns="http://www.w3.org/2000/svg"');
+  }
+
+  let planFills: Array<{ x: number; y: number; color: string }> = [];
+  if (planResp && planResp.ok) {
+    try {
+      const json = (await planResp.json()) as {
+        fills?: Array<{ x: number; y: number; color: string }>;
+      };
+      if (Array.isArray(json.fills)) planFills = json.fills;
+    } catch {
+      // Ignore malformed JSON
+    }
+  }
+
+  const MAX_DIM = 720;
+  let workW = MAX_DIM;
+  let workH = MAX_DIM;
+  const vbMatch = svgText.match(
+    /viewBox=["']\s*([\d.eE+-]+)[\s,]+([\d.eE+-]+)[\s,]+([\d.eE+-]+)[\s,]+([\d.eE+-]+)\s*["']/i,
+  );
+  if (vbMatch) {
+    const vbW = parseFloat(vbMatch[3]);
+    const vbH = parseFloat(vbMatch[4]);
+    if (vbW > 0 && vbH > 0) {
+      const scale = MAX_DIM / Math.max(vbW, vbH);
+      workW = Math.max(1, Math.round(vbW * scale));
+      workH = Math.max(1, Math.round(vbH * scale));
+    }
+  }
+  const pad = Math.round(Math.min(workW, workH) * 0.03);
+  const drawW = Math.max(1, workW - pad * 2);
+  const drawH = Math.max(1, workH - pad * 2);
+
+  svgText = svgText.replace(/<svg\b([^>]*)>/i, (_m, attrs: string) => {
+    const cleaned = attrs
+      .replace(/\swidth=["'][^"']*["']/gi, '')
+      .replace(/\sheight=["'][^"']*["']/gi, '')
+      .replace(/\spreserveAspectRatio=["'][^"']*["']/gi, '');
+    return `<svg${cleaned} width="${drawW}" height="${drawH}" preserveAspectRatio="none">`;
+  });
+
+  const blobUrl = URL.createObjectURL(new Blob([svgText], { type: 'image/svg+xml;charset=utf-8' }));
+  try {
+    const img = new Image();
+    await new Promise<void>((resolve, reject) => {
+      img.onload = () => resolve();
+      img.onerror = () => reject(new Error('SVG load failed'));
+      img.src = blobUrl;
+    });
+    const canvas = document.createElement('canvas');
+    canvas.width = workW;
+    canvas.height = workH;
+    const ctx = canvas.getContext('2d', { alpha: false, willReadFrequently: true });
+    if (!ctx) return null;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, workW, workH);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(img, pad, pad, drawW, drawH);
+
+    const imgData = ctx.getImageData(0, 0, workW, workH);
+    const rgba = imgData.data;
+
+    if (planFills.length > 0) {
+      const n = workW * workH;
+      const wallMask = new Uint8Array(n);
+      const inkAlpha = new Float32Array(n);
+      for (let i = 0; i < n; i++) {
+        const off = i * 4;
+        const lum = 0.299 * rgba[off] + 0.587 * rgba[off + 1] + 0.114 * rgba[off + 2];
+        if (lum < 176) wallMask[i] = 1;
+        if (lum < 238) inkAlpha[i] = Math.min(1, (238 - lum) / 195);
+      }
+
+      const labels = new Int32Array(n);
+      const queue = new Int32Array(n);
+      const regions: Array<{ id: number; area: number; touchesEdge: boolean; w: number; h: number }> = [];
+      for (let start = 0; start < n; start++) {
+        if (wallMask[start] || labels[start] !== 0) continue;
+        const lbl = regions.length + 1;
+        let head = 0;
+        let tail = 0;
+        queue[tail++] = start;
+        labels[start] = lbl;
+        let area = 0;
+        let touchesEdge = false;
+        let minX = workW;
+        let maxX = 0;
+        let minY = workH;
+        let maxY = 0;
+        while (head < tail) {
+          const cur = queue[head++];
+          const x = cur % workW;
+          const y = (cur - x) / workW;
+          area++;
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+          if (x === 0 || y === 0 || x === workW - 1 || y === workH - 1) touchesEdge = true;
+          if (x > 0 && !wallMask[cur - 1] && labels[cur - 1] === 0) {
+            labels[cur - 1] = lbl;
+            queue[tail++] = cur - 1;
+          }
+          if (x + 1 < workW && !wallMask[cur + 1] && labels[cur + 1] === 0) {
+            labels[cur + 1] = lbl;
+            queue[tail++] = cur + 1;
+          }
+          if (y > 0 && !wallMask[cur - workW] && labels[cur - workW] === 0) {
+            labels[cur - workW] = lbl;
+            queue[tail++] = cur - workW;
+          }
+          if (y + 1 < workH && !wallMask[cur + workW] && labels[cur + workW] === 0) {
+            labels[cur + workW] = lbl;
+            queue[tail++] = cur + workW;
+          }
+        }
+        regions.push({ id: lbl, area, touchesEdge, w: maxX - minX + 1, h: maxY - minY + 1 });
+      }
+
+      const regionRgb: Array<{ r: number; g: number; b: number } | null> = new Array(
+        regions.length + 1,
+      ).fill(null);
+      const aiPalette: Array<{ r: number; g: number; b: number }> = [];
+      const seenHex = new Set<string>();
+
+      for (const f of planFills) {
+        const hex = f.color.trim().toUpperCase();
+        const rgb = parseHexColorRgb(hex);
+        if (!rgb) continue;
+        const sx = Math.max(0, Math.min(workW - 1, Math.floor(f.x * workW)));
+        const sy = Math.max(0, Math.min(workH - 1, Math.floor(f.y * workH)));
+        let lbl = labels[sy * workW + sx];
+        if (lbl === 0) {
+          outer: for (let rad = 1; rad <= 4; rad++) {
+            for (let dy = -rad; dy <= rad; dy++) {
+              for (let dx = -rad; dx <= rad; dx++) {
+                const nx = sx + dx;
+                const ny = sy + dy;
+                if (nx >= 0 && nx < workW && ny >= 0 && ny < workH) {
+                  const cand = labels[ny * workW + nx];
+                  if (cand > 0) {
+                    lbl = cand;
+                    break outer;
+                  }
+                }
+              }
+            }
+          }
+        }
+        if (lbl > 0) regionRgb[lbl] = rgb;
+        const lum = 0.299 * rgb.r + 0.587 * rgb.g + 0.114 * rgb.b;
+        const chroma = Math.max(rgb.r, rgb.g, rgb.b) - Math.min(rgb.r, rgb.g, rgb.b);
+        if (!seenHex.has(hex) && lum > 42 && lum < 242 && chroma >= 16) {
+          seenHex.add(hex);
+          aiPalette.push(rgb);
+        }
+      }
+
+      if (planFills.length >= 90 && aiPalette.length > 0) {
+        const minArea = Math.max(8, Math.floor(n * 0.00004));
+        const tinyHighlight = Math.max(12, Math.floor(n * 0.00025));
+        const adj = Array.from({ length: regions.length + 1 }, () => new Set<number>());
+        const probeStep = Math.max(2, Math.min(5, Math.round(Math.max(workW, workH) / 140)));
+        for (let y = probeStep; y < workH - probeStep; y++) {
+          const row = y * workW;
+          for (let x = probeStep; x < workW - probeStep; x++) {
+            const idx = row + x;
+            if (!wallMask[idx]) continue;
+            const l = labels[idx - probeStep];
+            const r = labels[idx + probeStep];
+            if (l > 0 && r > 0 && l !== r) {
+              adj[l].add(r);
+              adj[r].add(l);
+            }
+            const u = labels[idx - probeStep * workW];
+            const d = labels[idx + probeStep * workW];
+            if (u > 0 && d > 0 && u !== d) {
+              adj[u].add(d);
+              adj[d].add(u);
+            }
+          }
+        }
+        const usage = new Int32Array(aiPalette.length);
+        for (const r of regions) {
+          if (r.touchesEdge || r.area < minArea || regionRgb[r.id] !== null) continue;
+          if (r.area <= tinyHighlight && Math.max(r.w, r.h) / Math.max(1, Math.min(r.w, r.h)) < 2.2) {
+            continue;
+          }
+          const nbColors = new Set<number>();
+          for (const nb of adj[r.id]) {
+            const c = regionRgb[nb];
+            if (c) nbColors.add((c.r << 16) | (c.g << 8) | c.b);
+          }
+          let chosen = -1;
+          let bestU = Infinity;
+          for (let c = 0; c < aiPalette.length; c++) {
+            const rgb = aiPalette[c];
+            const key = (rgb.r << 16) | (rgb.g << 8) | rgb.b;
+            if (!nbColors.has(key) && usage[c] < bestU) {
+              bestU = usage[c];
+              chosen = c;
+            }
+          }
+          if (chosen < 0) chosen = r.id % aiPalette.length;
+          regionRgb[r.id] = aiPalette[chosen];
+          usage[chosen]++;
+        }
+      }
+
+      const out = new Uint8ClampedArray(rgba);
+      for (let i = 0; i < n; i++) {
+        const lbl = labels[i];
+        const fill = lbl > 0 ? regionRgb[lbl] : null;
+        if (!fill) continue;
+        const off = i * 4;
+        const ink = inkAlpha[i];
+        if (ink <= 0.001) {
+          out[off] = fill.r;
+          out[off + 1] = fill.g;
+          out[off + 2] = fill.b;
+          out[off + 3] = 255;
+        } else {
+          const inv = 1 - ink;
+          out[off] = Math.round(fill.r * inv + rgba[off] * ink);
+          out[off + 1] = Math.round(fill.g * inv + rgba[off + 1] * ink);
+          out[off + 2] = Math.round(fill.b * inv + rgba[off + 2] * ink);
+          out[off + 3] = 255;
+        }
+      }
+      const outData = ctx.createImageData(workW, workH);
+      outData.data.set(out);
+      ctx.putImageData(outData, 0, 0);
+    } else {
+      const coloredRgba = colorizeLineArtBuffer(
+        rgba,
+        workW,
+        workH,
+        paletteColors ?? undefined,
+        sheetId,
+      );
+      const outData = ctx.createImageData(workW, workH);
+      outData.data.set(coloredRgba);
+      ctx.putImageData(outData, 0, 0);
+    }
+
+    const dataUrl = canvas.toDataURL('image/png');
+    canvas.width = 0;
+    canvas.height = 0;
+    return dataUrl;
+  } finally {
+    URL.revokeObjectURL(blobUrl);
+  }
 }
 
 function makeWavePoints(
@@ -303,12 +598,19 @@ const DevLabView: React.FC<DevLabViewProps> = ({
   const [coverageData, setCoverageData] = useState<DevColoredCoverageReport | null>(null);
   const [coverageLoading, setCoverageLoading] = useState(true);
   const [coverageError, setCoverageError] = useState<string | null>(null);
-  const [covScope, setCovScope] = useState<'all' | 'bundled' | 'external'>('all');
-  const [covStatus, setCovStatus] = useState<'missing' | 'covered' | 'manual' | 'source-colored' | 'all'>('missing');
+  const [covScope, setCovScope] = useState<'all' | 'bundled' | 'external'>('bundled');
+  const [covStatus, setCovStatus] = useState<
+    'missing' | 'low-fill' | 'covered' | 'manual' | 'source-colored' | 'accepted' | 'all'
+  >('missing');
   const [covCategory, setCovCategory] = useState<string>('all');
   const [covSearch, setCovSearch] = useState('');
   const [covVisibleLimit, setCovVisibleLimit] = useState(60);
   const [openingCovSheetId, setOpeningCovSheetId] = useState<string | null>(null);
+  const [togglingAcceptedId, setTogglingAcceptedId] = useState<string | null>(null);
+  const [inspectEntryId, setInspectEntryId] = useState<string | null>(null);
+  const [inspectSideBySide, setInspectSideBySide] = useState(false);
+  const [inspectHiResUrl, setInspectHiResUrl] = useState<string | null>(null);
+  const [inspectHiResLoading, setInspectHiResLoading] = useState(false);
 
   // Bulk import state
   const [importingKind, setImportingKind] = useState<'stress' | 'nonsensical' | 'single' | null>(null);
@@ -387,20 +689,6 @@ const DevLabView: React.FC<DevLabViewProps> = ({
     setCovVisibleLimit(60);
   }, [covScope, covStatus, covCategory, covSearch]);
 
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        if (compareItem) {
-          setCompareItem(null);
-        } else {
-          onClose();
-        }
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [compareItem, onClose]);
-
   const stressFixtures = useMemo(
     () => (indexData?.fixtures ?? []).filter((f) => f.kind === 'stress'),
     [indexData],
@@ -425,29 +713,112 @@ const DevLabView: React.FC<DevLabViewProps> = ({
     return all;
   }, [coverageData, covScope]);
 
+  const handleToggleAccepted = useCallback(
+    async (entry: DevColoredCoverageEntry) => {
+      if (togglingAcceptedId === entry.id) return;
+      const nextAccepted = entry.source !== 'accepted';
+      setTogglingAcceptedId(entry.id);
+      try {
+        const resp = await fetch('/__dev/toggle-accepted-example', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ sheetId: entry.id, accepted: nextAccepted }),
+        });
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        setCoverageData((prev) => {
+          if (!prev) return prev;
+          const nextEntries = prev.entries.map((e) => {
+            if (e.id !== entry.id) return e;
+            const nextSource: DevColoredCoverageEntry['source'] = nextAccepted
+              ? 'accepted'
+              : 'auto';
+            return {
+              ...e,
+              source: nextSource,
+              covered: nextSource !== 'auto',
+              isLowFill:
+                nextSource === 'auto' &&
+                (typeof e.enclosedAreaPct === 'number' ? e.enclosedAreaPct < 8 : Boolean(e.isLowFill)),
+            };
+          });
+          const summarize = (list: DevColoredCoverageEntry[]): DevColoredCoverageSummary => {
+            const total = list.length;
+            let manual = 0;
+            let sourceColored = 0;
+            let accepted = 0;
+            for (const item of list) {
+              if (item.source === 'manual') manual += 1;
+              else if (item.source === 'source-colored') sourceColored += 1;
+              else if (item.source === 'accepted') accepted += 1;
+            }
+            const covered = manual + sourceColored + accepted;
+            const missing = total - covered;
+            return {
+              total,
+              covered,
+              manual,
+              sourceColored,
+              accepted,
+              missing,
+              pct: total > 0 ? Number(((covered / total) * 100).toFixed(1)) : 0,
+            };
+          };
+          const overall = summarize(nextEntries);
+          const bundled = summarize(nextEntries.filter((e) => e.origin === 'bundled'));
+          return { ...prev, ...overall, bundled, entries: nextEntries };
+        });
+      } catch (err) {
+        setCoverageError(err instanceof Error ? err.message : String(err));
+      } finally {
+        setTogglingAcceptedId((prev) => (prev === entry.id ? null : prev));
+      }
+    },
+    [togglingAcceptedId],
+  );
+
   const covScopeStats = useMemo(() => {
     const total = covScopedEntries.length;
     let manual = 0;
     let sourceColored = 0;
+    let accepted = 0;
+    let lowFill = 0;
     for (const e of covScopedEntries) {
       if (e.source === 'manual') manual += 1;
       else if (e.source === 'source-colored') sourceColored += 1;
+      else if (e.source === 'accepted') accepted += 1;
+      if (e.isLowFill) lowFill += 1;
     }
-    const covered = manual + sourceColored;
+    const covered = manual + sourceColored + accepted;
     const missing = total - covered;
     const pct = total > 0 ? (covered / total) * 100 : 0;
-    return { total, covered, manual, sourceColored, missing, pct };
+    return { total, covered, manual, sourceColored, accepted, lowFill, missing, pct };
   }, [covScopedEntries]);
 
   const covCategoryStats = useMemo(() => {
     const byCat = new Map<
       string,
-      { category: string; total: number; covered: number; manual: number; sourceColored: number; missing: number }
+      {
+        category: string;
+        total: number;
+        covered: number;
+        manual: number;
+        sourceColored: number;
+        accepted: number;
+        missing: number;
+      }
     >();
     for (const e of covScopedEntries) {
       let row = byCat.get(e.category);
       if (!row) {
-        row = { category: e.category, total: 0, covered: 0, manual: 0, sourceColored: 0, missing: 0 };
+        row = {
+          category: e.category,
+          total: 0,
+          covered: 0,
+          manual: 0,
+          sourceColored: 0,
+          accepted: 0,
+          missing: 0,
+        };
         byCat.set(e.category, row);
       }
       row.total += 1;
@@ -456,6 +827,9 @@ const DevLabView: React.FC<DevLabViewProps> = ({
         row.covered += 1;
       } else if (e.source === 'source-colored') {
         row.sourceColored += 1;
+        row.covered += 1;
+      } else if (e.source === 'accepted') {
+        row.accepted += 1;
         row.covered += 1;
       } else {
         row.missing += 1;
@@ -469,9 +843,11 @@ const DevLabView: React.FC<DevLabViewProps> = ({
     return covScopedEntries.filter((e) => {
       if (covCategory !== 'all' && e.category !== covCategory) return false;
       if (covStatus === 'missing' && e.covered) return false;
+      if (covStatus === 'low-fill' && !e.isLowFill) return false;
       if (covStatus === 'covered' && !e.covered) return false;
       if (covStatus === 'manual' && e.source !== 'manual') return false;
       if (covStatus === 'source-colored' && e.source !== 'source-colored') return false;
+      if (covStatus === 'accepted' && e.source !== 'accepted') return false;
       if (q) {
         const hay = `${e.id} ${e.title} ${e.category} ${e.origin} ${e.overrideFile ?? ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
@@ -479,6 +855,143 @@ const DevLabView: React.FC<DevLabViewProps> = ({
       return true;
     });
   }, [covScopedEntries, covCategory, covStatus, covSearch]);
+
+  const inspectEntry = useMemo(() => {
+    if (!inspectEntryId || !coverageData) return null;
+    return coverageData.entries.find((e) => e.id === inspectEntryId) ?? null;
+  }, [inspectEntryId, coverageData]);
+
+  const inspectIndex = useMemo(() => {
+    if (!inspectEntryId) return -1;
+    return covFilteredEntries.findIndex((e) => e.id === inspectEntryId);
+  }, [inspectEntryId, covFilteredEntries]);
+
+  useEffect(() => {
+    if (!inspectEntry) {
+      setInspectHiResUrl(null);
+      setInspectHiResLoading(false);
+      return;
+    }
+    if (inspectEntry.source === 'manual' && inspectEntry.overrideFile) {
+      setInspectHiResUrl(`/__dev/colored-override/${encodeURIComponent(inspectEntry.overrideFile)}`);
+      setInspectHiResLoading(false);
+      return;
+    }
+    if (inspectEntry.aiRasterFile) {
+      setInspectHiResUrl(`/__dev/ai-raster/${encodeURIComponent(inspectEntry.aiRasterFile)}`);
+      setInspectHiResLoading(false);
+      return;
+    }
+    if (inspectEntry.source === 'source-colored' || inspectEntry.origin !== 'bundled') {
+      setInspectHiResUrl(inspectEntry.svgUrl || inspectEntry.thumbColoredUrl || inspectEntry.thumbBwUrl);
+      setInspectHiResLoading(false);
+      return;
+    }
+
+    let cancelled = false;
+    setInspectHiResUrl(null);
+    setInspectHiResLoading(true);
+    void renderHighResColoredSheetDataUrl(
+      inspectEntry.svgUrl,
+      inspectEntry.id,
+      inspectEntry.paletteColors,
+    )
+      .then((url) => {
+        if (!cancelled) setInspectHiResUrl(url);
+      })
+      .catch(() => {
+        // Fall back gracefully to WebP thumbnail
+      })
+      .finally(() => {
+        if (!cancelled) setInspectHiResLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [inspectEntry]);
+
+  const handleStepInspect = useCallback(
+    (delta: number) => {
+      if (covFilteredEntries.length === 0) return;
+      if (inspectIndex < 0) {
+        setInspectEntryId(covFilteredEntries[0]?.id ?? null);
+        return;
+      }
+      const nextIdx = (inspectIndex + delta + covFilteredEntries.length) % covFilteredEntries.length;
+      setInspectEntryId(covFilteredEntries[nextIdx]?.id ?? null);
+    },
+    [covFilteredEntries, inspectIndex],
+  );
+
+  const handleInspectAccept = useCallback(async () => {
+    if (!inspectEntry || (inspectEntry.source !== 'auto' && inspectEntry.source !== 'accepted')) {
+      return;
+    }
+    const willRemoveFromCurrentFilter =
+      (covStatus === 'missing' && inspectEntry.source === 'auto') ||
+      (covStatus === 'accepted' && inspectEntry.source === 'accepted');
+    const nextCandidate =
+      willRemoveFromCurrentFilter && inspectIndex >= 0
+        ? covFilteredEntries[inspectIndex + 1]?.id ??
+          covFilteredEntries[inspectIndex - 1]?.id ??
+          null
+        : inspectEntry.id;
+    await handleToggleAccepted(inspectEntry);
+    if (willRemoveFromCurrentFilter) {
+      setInspectEntryId(nextCandidate);
+    }
+  }, [inspectEntry, covStatus, inspectIndex, covFilteredEntries, handleToggleAccepted]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const inInput =
+        target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable);
+
+      if (e.key === 'Escape') {
+        if (inspectEntryId) {
+          setInspectEntryId(null);
+        } else if (compareItem) {
+          setCompareItem(null);
+        } else {
+          onClose();
+        }
+        return;
+      }
+
+      if (!inspectEntryId || inInput) return;
+      if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        handleStepInspect(1);
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        handleStepInspect(-1);
+      } else if (e.key === 'b' || e.key === 'B') {
+        e.preventDefault();
+        setInspectSideBySide((prev) => !prev);
+      } else if (e.key === 'a' || e.key === 'A') {
+        e.preventDefault();
+        void handleInspectAccept();
+      } else if ((e.key === 'o' || e.key === 'O') && inspectEntry) {
+        e.preventDefault();
+        setInspectEntryId(null);
+        void onOpenSheet(inspectEntry.id, {
+          prefillAutoColor: inspectEntry.source === 'auto' || inspectEntry.source === 'accepted',
+          paletteColors: inspectEntry.paletteColors ?? undefined,
+        });
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    compareItem,
+    handleInspectAccept,
+    handleStepInspect,
+    inspectEntry,
+    inspectEntryId,
+    onClose,
+    onOpenSheet,
+  ]);
 
   const filteredVectorization = useMemo(() => {
     const q = vecSearch.trim().toLowerCase();
@@ -1498,10 +2011,15 @@ const DevLabView: React.FC<DevLabViewProps> = ({
                   <strong>{covScopeStats.sourceColored}</strong>
                   <span className="devlab-cov-stat-sub">counted as covered</span>
                 </div>
+                <div className="devlab-cov-stat accepted">
+                  <span className="devlab-cov-stat-label">Accepted</span>
+                  <strong>{covScopeStats.accepted}</strong>
+                  <span className="devlab-cov-stat-sub">approved auto/AI</span>
+                </div>
                 <div className="devlab-cov-stat missing">
                   <span className="devlab-cov-stat-label">Missing examples</span>
                   <strong>{covScopeStats.missing}</strong>
-                  <span className="devlab-cov-stat-sub">using auto-color</span>
+                  <span className="devlab-cov-stat-sub">needs review or art</span>
                 </div>
               </div>
 
@@ -1526,6 +2044,13 @@ const DevLabView: React.FC<DevLabViewProps> = ({
                     width: `${covScopeStats.total > 0 ? (covScopeStats.sourceColored / covScopeStats.total) * 100 : 0}%`,
                   }}
                   title={`Already-colored source: ${covScopeStats.sourceColored}`}
+                />
+                <div
+                  className="devlab-cov-bar-seg accepted"
+                  style={{
+                    width: `${covScopeStats.total > 0 ? (covScopeStats.accepted / covScopeStats.total) * 100 : 0}%`,
+                  }}
+                  title={`Accepted auto-colored: ${covScopeStats.accepted}`}
                 />
               </div>
 
@@ -1578,6 +2103,16 @@ const DevLabView: React.FC<DevLabViewProps> = ({
                 >
                   Missing ({covScopeStats.missing})
                 </button>
+                {covScopeStats.lowFill > 0 && (
+                  <button
+                    type="button"
+                    className={`devlab-pill-btn ${covStatus === 'low-fill' ? 'active' : ''}`}
+                    onClick={() => setCovStatus('low-fill')}
+                    title="Open-stroke sketches where flood-fill covers under 8% of the page"
+                  >
+                    Low-fill ({covScopeStats.lowFill})
+                  </button>
+                )}
                 <button
                   type="button"
                   className={`devlab-pill-btn ${covStatus === 'covered' ? 'active' : ''}`}
@@ -1598,6 +2133,13 @@ const DevLabView: React.FC<DevLabViewProps> = ({
                   onClick={() => setCovStatus('source-colored')}
                 >
                   Source-colored ({covScopeStats.sourceColored})
+                </button>
+                <button
+                  type="button"
+                  className={`devlab-pill-btn ${covStatus === 'accepted' ? 'active' : ''}`}
+                  onClick={() => setCovStatus('accepted')}
+                >
+                  Accepted ({covScopeStats.accepted})
                 </button>
                 <button
                   type="button"
@@ -1648,7 +2190,12 @@ const DevLabView: React.FC<DevLabViewProps> = ({
                 <div className="devlab-cov-grid">
                   {covFilteredEntries.slice(0, covVisibleLimit).map((entry) => (
                     <article key={entry.id} className="devlab-cov-card">
-                      <div className="devlab-cov-card-thumbs">
+                      <button
+                        type="button"
+                        className="devlab-cov-card-thumbs"
+                        aria-label={`Inspect larger preview of ${entry.title}`}
+                        onClick={() => setInspectEntryId(entry.id)}
+                      >
                         {entry.origin === 'bundled' && entry.thumbBwUrl && entry.thumbColoredUrl ? (
                           <>
                             <div className="devlab-cov-thumb-pane">
@@ -1666,7 +2213,9 @@ const DevLabView: React.FC<DevLabViewProps> = ({
                                   ? 'Hand'
                                   : entry.source === 'source-colored'
                                     ? 'Source'
-                                    : 'Auto'}
+                                    : entry.hasRegionPlan
+                                      ? 'AI'
+                                      : 'Auto'}
                               </span>
                             </div>
                           </>
@@ -1678,7 +2227,10 @@ const DevLabView: React.FC<DevLabViewProps> = ({
                             <span>{entry.source === 'source-colored' ? 'Source' : 'External'}</span>
                           </div>
                         )}
-                      </div>
+                        <span className="devlab-cov-zoom-hint" aria-hidden="true">
+                          <Maximize2 size={12} />
+                        </span>
+                      </button>
 
                       <div className="devlab-cov-card-body">
                         <div className="devlab-cov-card-head">
@@ -1688,7 +2240,11 @@ const DevLabView: React.FC<DevLabViewProps> = ({
                               ? 'Hand-colored'
                               : entry.source === 'source-colored'
                                 ? 'Source-colored'
-                                : 'Auto-colored'}
+                                : entry.source === 'accepted'
+                                  ? 'Accepted'
+                                  : entry.hasRegionPlan
+                                    ? 'AI-colored'
+                                    : 'Auto-colored'}
                           </span>
                         </div>
                         <div className="devlab-cov-card-meta">
@@ -1703,19 +2259,38 @@ const DevLabView: React.FC<DevLabViewProps> = ({
                             File: <code>{entry.overrideFile}</code>
                           </div>
                         )}
-                        {!entry.covered && entry.paletteName && entry.paletteColors && (
-                          <div className="devlab-cov-palette" title={entry.paletteId ?? entry.paletteName}>
-                            <span className="devlab-cov-palette-dots" aria-hidden="true">
-                              {entry.paletteColors.slice(0, 6).map((hex, i) => (
-                                <i key={`${entry.id}-c-${i}`} style={{ backgroundColor: hex }} />
-                              ))}
-                            </span>
-                            <span>{entry.paletteName}</span>
-                          </div>
-                        )}
+                        {(entry.source === 'auto' || entry.source === 'accepted') &&
+                          entry.paletteName &&
+                          entry.paletteColors && (
+                            <div className="devlab-cov-palette" title={entry.paletteId ?? entry.paletteName}>
+                              <span className="devlab-cov-palette-dots" aria-hidden="true">
+                                {entry.paletteColors.slice(0, 6).map((hex, i) => (
+                                  <i key={`${entry.id}-c-${i}`} style={{ backgroundColor: hex }} />
+                                ))}
+                              </span>
+                              <span>{entry.paletteName}</span>
+                            </div>
+                          )}
                       </div>
 
                       <div className="devlab-cov-card-foot">
+                        {(entry.source === 'auto' || entry.source === 'accepted') && (
+                          <button
+                            type="button"
+                            className={`devlab-btn-secondary compact ${entry.source === 'accepted' ? '' : 'devlab-btn-accept'}`}
+                            disabled={togglingAcceptedId === entry.id}
+                            onClick={() => void handleToggleAccepted(entry)}
+                          >
+                            {togglingAcceptedId === entry.id ? (
+                              <Loader2 size={13} className="devlab-spin" />
+                            ) : entry.source === 'accepted' ? (
+                              <RotateCcw size={13} />
+                            ) : (
+                              <Check size={13} />
+                            )}
+                            <span>{entry.source === 'accepted' ? 'Unaccept' : 'Accept'}</span>
+                          </button>
+                        )}
                         <button
                           type="button"
                           className="devlab-btn-secondary compact"
@@ -1724,7 +2299,8 @@ const DevLabView: React.FC<DevLabViewProps> = ({
                             setOpeningCovSheetId(entry.id);
                             void Promise.resolve(
                               onOpenSheet(entry.id, {
-                                prefillAutoColor: !entry.covered,
+                                prefillAutoColor:
+                                  entry.source === 'auto' || entry.source === 'accepted',
                                 paletteColors: entry.paletteColors ?? undefined,
                               }),
                             ).finally(() => {
@@ -1740,9 +2316,9 @@ const DevLabView: React.FC<DevLabViewProps> = ({
                           <span>
                             {openingCovSheetId === entry.id
                               ? 'Preparing...'
-                              : entry.covered
-                                ? 'Open Sheet'
-                                : 'Open to Color'}
+                              : entry.source === 'auto' || entry.source === 'accepted'
+                                ? 'Open to Color'
+                                : 'Open Sheet'}
                           </span>
                         </button>
                       </div>
@@ -1766,6 +2342,180 @@ const DevLabView: React.FC<DevLabViewProps> = ({
           </div>
         )}
       </div>
+
+      {/* Large High-Res Colored Preview Lightbox for /dev/colored */}
+      {inspectEntry && (
+        <div
+          className="devlab-lightbox-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Inspect colored preview for ${inspectEntry.title}`}
+          onClick={() => setInspectEntryId(null)}
+        >
+          <div
+            className="devlab-lightbox devlab-cov-lightbox"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="devlab-lightbox-head">
+              <div className="devlab-cov-lightbox-title">
+                <strong>{inspectEntry.title}</strong>
+                <span className={`devlab-cov-badge ${inspectEntry.source}`}>
+                  {inspectEntry.source === 'manual'
+                    ? 'Hand-colored'
+                    : inspectEntry.source === 'source-colored'
+                      ? 'Source-colored'
+                      : inspectEntry.source === 'accepted'
+                        ? 'Accepted'
+                        : inspectEntry.hasRegionPlan
+                          ? 'AI-colored'
+                          : 'Auto-colored'}
+                </span>
+                {inspectIndex >= 0 && (
+                  <span className="devlab-muted">
+                    {inspectIndex + 1} / {covFilteredEntries.length}
+                  </span>
+                )}
+              </div>
+              <div className="devlab-cov-lightbox-head-actions">
+                <button
+                  type="button"
+                  className={`devlab-btn-secondary compact ${inspectSideBySide ? 'is-active' : ''}`}
+                  onClick={() => setInspectSideBySide((prev) => !prev)}
+                  title="Toggle side-by-side outline comparison (B)"
+                >
+                  <Columns2 size={14} />
+                  <span>{inspectSideBySide ? 'Colored Only' : 'Side-by-Side'}</span>
+                </button>
+                <button
+                  type="button"
+                  className="devlab-icon-close"
+                  aria-label="Close preview modal"
+                  onClick={() => setInspectEntryId(null)}
+                >
+                  <X size={18} />
+                </button>
+              </div>
+            </div>
+
+            <div className={`devlab-cov-lightbox-stage ${inspectSideBySide ? 'split' : 'single'}`}>
+              {inspectSideBySide && (
+                <figure className="devlab-cov-lightbox-pane">
+                  <div className="devlab-cov-lightbox-frame">
+                    <img
+                      src={inspectEntry.svgUrl || inspectEntry.thumbBwUrl || ''}
+                      alt={`${inspectEntry.title} outline`}
+                    />
+                  </div>
+                  <figcaption>B&amp;W Outline</figcaption>
+                </figure>
+              )}
+
+              <figure className="devlab-cov-lightbox-pane">
+                <div className="devlab-cov-lightbox-frame">
+                  <img
+                    src={
+                      inspectHiResUrl ||
+                      inspectEntry.thumbColoredUrl ||
+                      inspectEntry.thumbBwUrl ||
+                      ''
+                    }
+                    alt={`${inspectEntry.title} colored preview`}
+                  />
+                  {inspectHiResLoading && (
+                    <span className="devlab-cov-hires-pill">
+                      <Loader2 size={12} className="devlab-spin" />
+                      Rendering crisp preview...
+                    </span>
+                  )}
+                </div>
+                {inspectSideBySide && (
+                  <figcaption>
+                    {inspectEntry.source === 'manual'
+                      ? 'Hand-Colored'
+                      : inspectEntry.source === 'source-colored'
+                        ? 'Source-Colored'
+                        : inspectEntry.hasRegionPlan
+                          ? 'AI-Colored (720px)'
+                          : 'Auto-Colored'}
+                  </figcaption>
+                )}
+              </figure>
+            </div>
+
+            <div className="devlab-cov-lightbox-foot">
+              <div className="devlab-cov-lightbox-nav">
+                <button
+                  type="button"
+                  className="devlab-btn-secondary compact"
+                  disabled={covFilteredEntries.length <= 1}
+                  onClick={() => handleStepInspect(-1)}
+                >
+                  <ChevronLeft size={15} />
+                  <span>Prev</span>
+                </button>
+                <button
+                  type="button"
+                  className="devlab-btn-secondary compact"
+                  disabled={covFilteredEntries.length <= 1}
+                  onClick={() => handleStepInspect(1)}
+                >
+                  <span>Next</span>
+                  <ChevronRight size={15} />
+                </button>
+                <span className="devlab-cov-lightbox-keys">
+                  <kbd>←</kbd> <kbd>→</kbd> step &middot; <kbd>A</kbd> accept &middot; <kbd>B</kbd>{' '}
+                  compare &middot; <kbd>O</kbd> color
+                </span>
+              </div>
+
+              <div className="devlab-cov-lightbox-actions">
+                {(inspectEntry.source === 'auto' || inspectEntry.source === 'accepted') && (
+                  <button
+                    type="button"
+                    className={`devlab-btn-secondary compact ${inspectEntry.source === 'accepted' ? '' : 'devlab-btn-accept'}`}
+                    disabled={togglingAcceptedId === inspectEntry.id}
+                    onClick={() => void handleInspectAccept()}
+                  >
+                    {togglingAcceptedId === inspectEntry.id ? (
+                      <Loader2 size={14} className="devlab-spin" />
+                    ) : inspectEntry.source === 'accepted' ? (
+                      <RotateCcw size={14} />
+                    ) : (
+                      <Check size={14} />
+                    )}
+                    <span>{inspectEntry.source === 'accepted' ? 'Unaccept' : 'Accept & Next'}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="devlab-btn-primary compact"
+                  disabled={openingCovSheetId !== null}
+                  onClick={() => {
+                    const target = inspectEntry;
+                    setInspectEntryId(null);
+                    setOpeningCovSheetId(target.id);
+                    void Promise.resolve(
+                      onOpenSheet(target.id, {
+                        prefillAutoColor: target.source === 'auto' || target.source === 'accepted',
+                        paletteColors: target.paletteColors ?? undefined,
+                      }),
+                    ).finally(() => {
+                      setOpeningCovSheetId((prev) => (prev === target.id ? null : prev));
+                    });
+                  }}
+                >
+                  <Paintbrush size={14} />
+                  <span>
+                    {inspectEntry.source === 'auto' || inspectEntry.source === 'accepted'
+                      ? 'Open to Color'
+                      : 'Open Sheet'}
+                  </span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Swipe Compare Lightbox Modal for Vectorization */}
       {compareItem && (

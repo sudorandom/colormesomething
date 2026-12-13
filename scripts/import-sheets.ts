@@ -712,6 +712,16 @@ function runImportMode(
       `total ${(totalRaw / 1048576).toFixed(2)} MB raw, ${(totalGz / 1048576).toFixed(2)} MB gzip | ` +
       `catalog total: ${merged.length} sheets`,
   );
+  const importedIdsArg = importedEntries.map((s) => s.id).join(',');
+  try {
+    execFileSync(
+      process.execPath,
+      [path.join(REPO_ROOT, 'scripts', 'prepare-region-maps.mjs'), `--ids=${importedIdsArg}`],
+      { stdio: 'inherit' },
+    );
+  } catch (err) {
+    console.warn('Warning: could not prepare numbered region guides for AI coloring:', err);
+  }
   try {
     execFileSync(process.execPath, [path.join(REPO_ROOT, 'scripts', 'generate-sheet-thumbs.mjs')], {
       stdio: 'inherit',
@@ -719,6 +729,12 @@ function runImportMode(
   } catch (err) {
     console.warn('Warning: could not refresh precomputed sheet thumbnails:', err);
   }
+  console.log(
+    `\nNext step for colored previews:\n` +
+      `  1. Run scripts/color-sheets-workflow.py to generate semantic AI region plans for the ${importedEntries.length} new sheet(s)\n` +
+      `  2. Run \`pnpm run generate:thumbs\` to render their AI-colored WebP previews\n` +
+      `  3. Review, accept, or hand-edit them at http://localhost:5173/dev/colored`,
+  );
 }
 
 function main(): void {
