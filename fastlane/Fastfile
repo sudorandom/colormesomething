@@ -253,8 +253,13 @@ platform :android do
   lane :metadata do
     stage_android_images
 
-    upload_to_play_store(
+    play_track = ENV["PLAY_TRACK"]&.strip
+    play_track = "internal" if play_track.nil? || play_track.empty?
+
+    upload_opts = {
       package_name: "com.colormesomething.app",
+      track: play_track,
+      release_status: "draft",
       metadata_path: File.join(ROOT_DIR, "fastlane", "metadata", "android"),
       skip_upload_aab: true,
       skip_upload_apk: true,
@@ -262,6 +267,16 @@ platform :android do
       skip_upload_changelogs: true,
       skip_upload_images: false,
       skip_upload_screenshots: false
-    )
+    }
+
+    begin
+      upload_to_play_store(upload_opts)
+    rescue => e
+      if e.message.to_s.include?("More than one release found")
+        upload_to_play_store(upload_opts.merge(version_code: resolve_build_number.to_i))
+      else
+        raise
+      end
+    end
   end
 end
