@@ -648,3 +648,75 @@ export const BrushToolArtwork: React.FC<{
       );
   }
 };
+
+/**
+ * Shared upright paint-bucket illustration used in both the PencilKit dock and the Tool Picker menu.
+ */
+export const PaintBucketArtwork: React.FC<{ color: string; opacity: number; gradId: string }> = ({
+  color,
+  opacity,
+  gradId,
+}) => {
+  const paintOpacity = Math.max(0.55, opacity);
+  return (
+    <>
+      <path
+        d="M11 28 C11 16.5 33 16.5 33 28"
+        fill="none"
+        stroke="var(--pk-tool-handle)"
+        strokeWidth="1.9"
+        strokeLinecap="round"
+      />
+      <path
+        d="M11 28 L33 28 L31.2 50 C30.9 53 28.4 55 24.8 55 L19.2 55 C15.6 55 13.1 53 12.8 50 Z"
+        fill={`url(#${gradId})`}
+        stroke="var(--pk-tool-stroke)"
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+      />
+      <ellipse
+        cx="22"
+        cy="28"
+        rx="11.2"
+        ry="3.9"
+        fill={color}
+        fillOpacity={paintOpacity}
+        stroke="var(--pk-tool-rim)"
+        strokeWidth="1.7"
+      />
+      <path
+        d="M16 27.6 C18.2 26.2 23.6 26 26.6 27.1"
+        fill="none"
+        stroke="var(--pk-tool-sheen)"
+        strokeWidth="1.4"
+        strokeLinecap="round"
+      />
+      <path
+        d="M11.6 29.2 C14.4 31.6 29.6 31.6 32.4 29.2 L32.1 33.4 C30.2 34.4 28.6 33.4 28.2 35.6 L27.9 39.2 C27.8 41.2 24.6 41.2 24.5 39.2 L24.3 34.4 C22.5 34.8 20.6 34.7 19.6 36.2 L19.1 45.2 C19 47.7 15.2 47.7 15.1 45.2 L14.8 35.5 C13.6 34.8 12.4 34.4 11.9 33.5 Z"
+        fill={color}
+        fillOpacity={paintOpacity}
+        stroke="var(--pk-tool-stroke)"
+        strokeWidth="1.2"
+        strokeLinejoin="round"
+      />
+      <ellipse cx="16.8" cy="43.8" rx="0.9" ry="1.7" fill="var(--pk-tool-sheen)" />
+      <circle cx="26.1" cy="38.4" r="0.85" fill="var(--pk-tool-sheen)" />
+      <circle
+        cx="10.8"
+        cy="28.4"
+        r="1.5"
+        fill="var(--pk-tool-ring)"
+        stroke="var(--pk-tool-stroke)"
+        strokeWidth="1"
+      />
+      <circle
+        cx="33.2"
+        cy="28.4"
+        r="1.5"
+        fill="var(--pk-tool-ring)"
+        stroke="var(--pk-tool-stroke)"
+        strokeWidth="1"
+      />
+    </>
+  );
+};

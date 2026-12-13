@@ -79,16 +79,21 @@
     "edgeSlidersAria": "Controles de tamaño y opacidad del pincel"
   },
   "brushes": {
-    "pickerTitle": "Pinceles",
-    "categoryAria": "Categorías de pinceles",
-    "categoryAll": "Todos",
+    "pickerTitle": "Herramientas",
+    "categoryAria": "Categorías de herramientas",
     "categorySketch": "Boceto",
     "categoryInk": "Tinta",
     "categoryPaint": "Pintura",
     "categoryFun": "Efectos",
     "recent": "Recientes",
-    "activeBrushAria": "{brush} (toca otra vez para cambiar de pincel)",
-    "activeBrushTitle": "{brush} (toca otra vez para cambiar de pincel)",
+    "activeBrushAria": "{brush} (toca otra vez para cambiar de herramienta)",
+    "activeBrushTitle": "{brush} (toca otra vez para cambiar de herramienta)",
+    "switchToolsAria": "Cambiar herramienta o pincel",
+    "switchToolsTitle": "Cambiar herramienta o pincel",
+    "fill": {
+      "name": "Bote de pintura",
+      "desc": "Toca una forma cerrada para rellenarla de color"
+    },
     "pencil": {
       "name": "Lápiz",
       "desc": "Grafito granulado con sombreado por inclinación"
@@ -158,6 +163,7 @@
     "title": "Colores",
     "close": "Cerrar selector de color",
     "recentColors": "Colores recientes",
+    "quickArcAria": "Selector rápido de colores",
     "selectColor": "Seleccionar color {hex}",
     "hexInputAria": "Código de color hex",
     "selectedHexAria": "Color seleccionado {hex}, toca para editar código hex",

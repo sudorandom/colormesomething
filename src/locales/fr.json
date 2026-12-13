@@ -79,16 +79,21 @@
     "edgeSlidersAria": "Curseurs de taille et d'opacité du pinceau"
   },
   "brushes": {
-    "pickerTitle": "Pinceaux",
-    "categoryAria": "Catégories de pinceaux",
-    "categoryAll": "Tous",
+    "pickerTitle": "Outils",
+    "categoryAria": "Catégories d'outils",
     "categorySketch": "Croquis",
     "categoryInk": "Encre",
     "categoryPaint": "Peinture",
     "categoryFun": "Effets",
     "recent": "Récents",
-    "activeBrushAria": "{brush} (touche encore pour changer de pinceau)",
-    "activeBrushTitle": "{brush} (touche encore pour changer de pinceau)",
+    "activeBrushAria": "{brush} (touche encore pour changer d'outil)",
+    "activeBrushTitle": "{brush} (touche encore pour changer d'outil)",
+    "switchToolsAria": "Changer d'outil ou de pinceau",
+    "switchToolsTitle": "Changer d'outil ou de pinceau",
+    "fill": {
+      "name": "Pot de peinture",
+      "desc": "Touche une zone fermée pour la remplir de couleur"
+    },
     "pencil": {
       "name": "Crayon",
       "desc": "Graphite granuleux avec ombrage à l'inclinaison"
@@ -158,6 +163,7 @@
     "title": "Couleurs",
     "close": "Fermer la palette de couleurs",
     "recentColors": "Couleurs récentes",
+    "quickArcAria": "Sélecteur rapide de couleurs",
     "selectColor": "Choisir la couleur {hex}",
     "hexInputAria": "Code couleur hex",
     "selectedHexAria": "Couleur sélectionnée {hex}, toucher pour modifier le code hex",

@@ -349,9 +349,13 @@ export const CanvasEdgeSliders: React.FC<CanvasEdgeSlidersProps> = ({
         </div>
       </div>
 
-      {/* Live centered HUD while dragging Size or Opacity */}
+      {/* Live HUD anchored right beside the active edge slider while dragging Size or Opacity */}
       {draggingKind && (
-        <div className="edge-slider-hud" aria-live="polite" aria-hidden="true">
+        <div
+          className={`edge-slider-hud edge-${side} kind-${draggingKind}`}
+          aria-live="polite"
+          aria-hidden="true"
+        >
           {draggingKind === 'size' ? (
             <>
               <div

@@ -79,16 +79,21 @@
     "edgeSlidersAria": "Brush size and opacity sliders"
   },
   "brushes": {
-    "pickerTitle": "Brushes",
-    "categoryAria": "Brush categories",
-    "categoryAll": "All",
+    "pickerTitle": "Tools",
+    "categoryAria": "Tool categories",
     "categorySketch": "Sketch",
     "categoryInk": "Ink",
     "categoryPaint": "Paint",
     "categoryFun": "Fun",
     "recent": "Recent",
-    "activeBrushAria": "{brush} brush (tap again to switch brushes)",
-    "activeBrushTitle": "{brush} (tap again to switch brushes)",
+    "activeBrushAria": "{brush} (tap again to switch tools)",
+    "activeBrushTitle": "{brush} (tap again to switch tools)",
+    "switchToolsAria": "Switch tool or brush",
+    "switchToolsTitle": "Switch tool or brush",
+    "fill": {
+      "name": "Fill Bucket",
+      "desc": "Tap any enclosed shape to flood it with color"
+    },
     "pencil": {
       "name": "Pencil",
       "desc": "Grainy graphite with tilt shading"
@@ -158,6 +163,7 @@
     "title": "Colors",
     "close": "Close color palette",
     "recentColors": "Recent colors",
+    "quickArcAria": "Quick color switcher",
     "selectColor": "Select color {hex}",
     "hexInputAria": "Hex color code",
     "selectedHexAria": "Selected color {hex}, tap to edit hex code",

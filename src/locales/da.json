@@ -79,16 +79,21 @@
     "edgeSlidersAria": "Skydeknapper til penselstørrelse og dækkeevne"
   },
   "brushes": {
-    "pickerTitle": "Pensler",
-    "categoryAria": "Penselkategorier",
-    "categoryAll": "Alle",
+    "pickerTitle": "Værktøjer",
+    "categoryAria": "Værktøjskategorier",
     "categorySketch": "Skitse",
     "categoryInk": "Blæk",
     "categoryPaint": "Maling",
     "categoryFun": "Sjov",
     "recent": "Seneste",
-    "activeBrushAria": "{brush} (tryk igen for at skifte pensel)",
-    "activeBrushTitle": "{brush} (tryk igen for at skifte pensel)",
+    "activeBrushAria": "{brush} (tryk igen for at skifte værktøj)",
+    "activeBrushTitle": "{brush} (tryk igen for at skifte værktøj)",
+    "switchToolsAria": "Skift værktøj eller pensel",
+    "switchToolsTitle": "Skift værktøj eller pensel",
+    "fill": {
+      "name": "Malerspand",
+      "desc": "Tryk på et lukket felt for at fylde det med farve"
+    },
     "pencil": {
       "name": "Blyant",
       "desc": "Kornet grafit med vippe-skygge"
@@ -158,6 +163,7 @@
     "title": "Farver",
     "close": "Luk farvevælger",
     "recentColors": "Seneste farver",
+    "quickArcAria": "Hurtig farvevælger",
     "selectColor": "Vælg farve {hex}",
     "hexInputAria": "Hex-farvekode",
     "selectedHexAria": "Valgt farve {hex}, tryk for at redigere hex-kode",

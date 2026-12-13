@@ -441,16 +441,11 @@ try {
   await cdp.click(paper.x + paper.w * 0.60, paper.y + paper.h * 0.70);
   await sleep(160);
 
-  // Helper: open the new Brush Picker popover and select a category tab (0=Recent, 1=Sketch, 2=Ink, 3=Paint, 4=Fun, 5=All)
+  // Helper: open the Tools & Brushes popover and select a category tab (0=Recent, 1=Sketch, 2=Ink, 3=Paint, 4=Fun)
   const openBrushPickerTab = async (tabIndex = 4) => {
     await cdp.eval(`(() => {
-      const btn = document.querySelector('.pk-tool-brush');
-      if (btn && !btn.classList.contains('selected')) btn.click();
-    })()`);
-    await sleep(120);
-    await cdp.eval(`(() => {
       if (!document.querySelector('.brush-picker-popover')) {
-        document.querySelector('.pk-tool-brush')?.click();
+        document.querySelector('.pk-tools-menu-btn')?.click();
       }
     })()`);
     await sleep(220);
@@ -511,7 +506,7 @@ try {
   console.log('2) Capturing dock-move.webp...');
   const dockFrames = [];
   dockFrames.push(await grabFrame(650));
-  await clickSelector('.pk-tool-fill');
+  await selectBrush(3, 0); // Paint -> Fill Bucket
   dockFrames.push(await grabFrame(340));
   await selectBrush(3, 1); // Paint -> Watercolor
   dockFrames.push(await grabFrame(380, true));
@@ -519,7 +514,7 @@ try {
   dockFrames.push(await grabFrame(340));
   await clickSelector('.pk-tool-eraser');
   dockFrames.push(await grabFrame(340));
-  await clickSelector('.pk-tool-brush');
+  await clickSelector('.pk-tool-primary');
   dockFrames.push(await grabFrame(320));
 
   const dragDockSmooth = async (targetX, targetY, steps = 7) => {

@@ -79,9 +79,8 @@
     "edgeSlidersAria": "Regler für Pinselgröße und Deckkraft"
   },
   "brushes": {
-    "pickerTitle": "Pinsel",
-    "categoryAria": "Pinselkategorien",
-    "categoryAll": "Alle",
+    "pickerTitle": "Werkzeuge",
+    "categoryAria": "Werkzeugkategorien",
     "categorySketch": "Skizze",
     "categoryInk": "Tinte",
     "categoryPaint": "Farbe",
@@ -89,6 +88,12 @@
     "recent": "Zuletzt",
     "activeBrushAria": "{brush} (erneut tippen zum Wechseln)",
     "activeBrushTitle": "{brush} (erneut tippen zum Wechseln)",
+    "switchToolsAria": "Werkzeug oder Pinsel wechseln",
+    "switchToolsTitle": "Werkzeug oder Pinsel wechseln",
+    "fill": {
+      "name": "Fülleimer",
+      "desc": "Tippe eine geschlossene Fläche an, um sie zu füllen"
+    },
     "pencil": {
       "name": "Bleistift",
       "desc": "Körniger Graphit mit Neigungsschattierung"
@@ -158,6 +163,7 @@
     "title": "Farben",
     "close": "Farbauswahl schließen",
     "recentColors": "Zuletzt verwendet",
+    "quickArcAria": "Schnelle Farbauswahl",
     "selectColor": "Farbe {hex} wählen",
     "hexInputAria": "Hex-Farbcode",
     "selectedHexAria": "Gewählte Farbe {hex}, tippen zum Bearbeiten des Hex-Codes",

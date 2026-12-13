@@ -24,11 +24,10 @@ const MAX_STORED_DRAWING_PREFS = 64;
 
 export type EdgeSliderSide = 'left' | 'right';
 export type HotbarMode = 'fill' | 'brush' | 'eraser';
-export type BrushPickerTab = 'recent' | 'all' | 'sketch' | 'ink' | 'paint' | 'fun';
+export type BrushPickerTab = 'recent' | 'sketch' | 'ink' | 'paint' | 'fun';
 
 const VALID_BRUSH_PICKER_TABS: readonly BrushPickerTab[] = [
   'recent',
-  'all',
   'sketch',
   'ink',
   'paint',

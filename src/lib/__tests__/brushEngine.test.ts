@@ -13,6 +13,12 @@ import {
   computeVerticalSliderValue,
 } from '../../components/CanvasEdgeSliders';
 import { PencilKitDock } from '../../components/PencilKitDock';
+import {
+  buildQuickArcColors,
+  computeQuickColorArcLayout,
+  resolveQuickColorArcIndex,
+} from '../../components/QuickColorArc';
+import { TOOL_SELECT_SOUND_PROFILES } from '../soundEffects';
 import { BRUSH_UI_META, getPickableBrushMetas } from '../../components/brushes/uiRegistry';
 import { packWorkerOperations, unpackWorkerStrokePoints, WORKER_POINT_STRIDE } from '../artworkRenderWorkerProtocol';
 import {
@@ -367,16 +373,21 @@ describe('Extensible enum-versioned brush engine, direct blending, and studio co
     const pickerHtml = renderToStaticMarkup(
       React.createElement(BrushPickerPopover, {
         activeBrush: StrokeTool.WATERCOLOR,
+        activeToolIsFill: false,
         recentBrushes: [StrokeTool.WATERCOLOR, StrokeTool.GLITTER],
         color: '#2563EB',
         opacity: 0.8,
         onSelectBrush: () => {},
+        onSelectFill: () => {},
         onClose: () => {},
       }),
     );
     expect(pickerHtml).toContain('Watercolor');
     expect(pickerHtml).toContain('Glitter');
+    expect(pickerHtml).toContain('Fill Bucket');
     expect(pickerHtml).toContain('role="tab"');
+    // "All" category is removed — only 5 tabs (Recent, Sketch, Ink, Paint, Fun)
+    expect((pickerHtml.match(/role="tab"/g) ?? []).length).toBe(5);
     expect(readStoredBrushPickerTab()).toBe('recent');
     const seededRecents = readStoredRecentBrushes(StrokeTool.MARKER);
     expect(seededRecents).toEqual([
@@ -387,6 +398,54 @@ describe('Extensible enum-versioned brush engine, direct blending, and studio co
     ]);
     expect(seededRecents).not.toContain(StrokeTool.WATERCOLOR);
     expect(getPickableBrushMetas().length).toBe(15);
+
+    // Quick half-circle color arc layout, clamping, and pointer hit-testing
+    const arcColors = buildQuickArcColors(
+      '#2563EB',
+      ['#EF4444', '#F59E0B'],
+      ['#EF4444', '#10B981', '#8B5CF6', '#EC4899'],
+      6,
+    );
+    expect(arcColors).toEqual(['#EF4444', '#F59E0B', '#10B981', '#8B5CF6', '#EC4899', '#2563EB']);
+
+    const bottomArc = computeQuickColorArcLayout({
+      anchorX: 350,
+      anchorY: 740,
+      edge: 'bottom',
+      colors: arcColors,
+      viewportWidth: 375,
+      viewportHeight: 812,
+    });
+    expect(bottomArc.swatches).toHaveLength(6);
+    for (const sw of bottomArc.swatches) {
+      expect(sw.x).toBeGreaterThanOrEqual(20);
+      expect(sw.x).toBeLessThanOrEqual(355);
+      expect(sw.y).toBeLessThan(bottomArc.cy);
+    }
+    // Center deadzone returns null; aiming at swatch 2 resolves index 2
+    expect(resolveQuickColorArcIndex(bottomArc.cx, bottomArc.cy, bottomArc)).toBeNull();
+    expect(
+      resolveQuickColorArcIndex(bottomArc.swatches[2].x, bottomArc.swatches[2].y, bottomArc),
+    ).toBe(2);
+
+    // Expanded tool-switch sound profiles cover all brush families distinctly
+    expect(Object.keys(TOOL_SELECT_SOUND_PROFILES)).toEqual(
+      expect.arrayContaining([
+        'fill',
+        'pencil',
+        'pen',
+        'marker',
+        'crayon',
+        'eraser',
+        'charcoal',
+        'watercolor',
+        'airbrush',
+        'smudge',
+        'glitter',
+        'neon',
+        'splatter',
+      ]),
+    );
 
     // Brush Pen varies stroke width from drawing speed even with constant desktop mouse pressure
     const slowBrushPen = createMock2DContext(200, 200);

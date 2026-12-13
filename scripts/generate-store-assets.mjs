@@ -676,29 +676,35 @@ async function selectFillTool(cdp) {
   await evalJs(
     cdp,
     `(() => {
-      document.querySelector('.pk-tool-fill')?.click();
+      if (!document.querySelector('.brush-picker-popover')) {
+        document.querySelector('.pk-tools-menu-btn')?.click();
+      }
     })()`,
   );
-  await sleep(120);
+  await sleep(180);
+  await evalJs(
+    cdp,
+    `(() => {
+      const tabs = Array.from(document.querySelectorAll('.brush-picker-rail-btn'));
+      tabs[3]?.click(); // Paint tab includes Fill Bucket at top
+    })()`,
+  );
+  await sleep(140);
+  await evalJs(
+    cdp,
+    `(() => {
+      document.querySelector('.brush-picker-card-fill')?.click();
+    })()`,
+  );
+  await sleep(140);
 }
 
 async function openBrushPicker(cdp, tabIndex = 4) {
   await evalJs(
     cdp,
     `(() => {
-      const brushBtn = document.querySelector('.pk-tool-brush');
-      if (!brushBtn) return;
-      if (!brushBtn.classList.contains('selected')) {
-        brushBtn.click();
-      }
-    })()`,
-  );
-  await sleep(120);
-  await evalJs(
-    cdp,
-    `(() => {
       if (!document.querySelector('.brush-picker-popover')) {
-        document.querySelector('.pk-tool-brush')?.click();
+        document.querySelector('.pk-tools-menu-btn')?.click();
       }
     })()`,
   );

@@ -3,7 +3,20 @@ import { getBrushRuntimeSpec } from './brushes/runtimeRegistry';
 
 export const SOUND_STORAGE_KEY = 'cms.soundEffects.v1';
 
-export type SoundInstrumentId = 'fill' | 'pencil' | 'pen' | 'marker' | 'crayon' | 'eraser';
+export type SoundInstrumentId =
+  | 'fill'
+  | 'pencil'
+  | 'pen'
+  | 'marker'
+  | 'crayon'
+  | 'eraser'
+  | 'charcoal'
+  | 'watercolor'
+  | 'airbrush'
+  | 'smudge'
+  | 'glitter'
+  | 'neon'
+  | 'splatter';
 
 export interface ToolSelectSoundProfile {
   /** Human-readable foley character for this instrument pickup cue */
@@ -14,16 +27,39 @@ export interface ToolSelectSoundProfile {
   durationMs: number;
 }
 
+// Dreamy C-Lydian fairy-tale celesta scale (C6 -> G7) for whimsical Glitter sparkles
+const GLITTER_SPARKLE_SCALE_HZ = [
+  1046.5,  // C6
+  1174.66, // D6
+  1318.51, // E6
+  1479.98, // F#6 (Lydian magic!)
+  1567.98, // G6
+  1760.0,  // A6
+  1975.53, // B6
+  2093.0,  // C7
+  2349.32, // D7
+  2637.02, // E7
+  2959.96, // F#7
+  3135.96, // G7
+] as const;
+
 /**
  * Distinct procedural foley profiles played when switching between drawing tools.
  */
 export const TOOL_SELECT_SOUND_PROFILES: Record<SoundInstrumentId, ToolSelectSoundProfile> = {
-  fill: { character: 'watercolor-drop', anchorFreqHz: 310, durationMs: 85 },
-  marker: { character: 'cap-pop', anchorFreqHz: 260, durationMs: 75 },
-  pen: { character: 'retract-click', anchorFreqHz: 1960, durationMs: 65 },
-  pencil: { character: 'wood-tap-graphite', anchorFreqHz: 640, durationMs: 55 },
-  crayon: { character: 'wax-knock-rustle', anchorFreqHz: 220, durationMs: 75 },
-  eraser: { character: 'rubber-bounce-rub', anchorFreqHz: 155, durationMs: 75 },
+  fill: { character: 'watercolor-drop', anchorFreqHz: 310, durationMs: 92 },
+  marker: { character: 'cap-pop', anchorFreqHz: 260, durationMs: 80 },
+  pen: { character: 'retract-click', anchorFreqHz: 1960, durationMs: 70 },
+  pencil: { character: 'wood-tap-graphite', anchorFreqHz: 640, durationMs: 60 },
+  crayon: { character: 'wax-knock-rustle', anchorFreqHz: 220, durationMs: 80 },
+  eraser: { character: 'rubber-bounce-rub', anchorFreqHz: 155, durationMs: 80 },
+  charcoal: { character: 'chalk-stick-tap', anchorFreqHz: 480, durationMs: 72 },
+  watercolor: { character: 'wet-brush-dip', anchorFreqHz: 390, durationMs: 110 },
+  airbrush: { character: 'pneumatic-psst', anchorFreqHz: 2800, durationMs: 88 },
+  smudge: { character: 'velvet-finger-swipe', anchorFreqHz: 620, durationMs: 85 },
+  glitter: { character: 'crystal-sparkle-chime', anchorFreqHz: 2480, durationMs: 145 },
+  neon: { character: 'tube-glow-ignition', anchorFreqHz: 520, durationMs: 115 },
+  splatter: { character: 'bristle-flick-pop', anchorFreqHz: 940, durationMs: 85 },
 };
 
 export interface StrokeAcousticTargets {
@@ -368,17 +404,17 @@ export function computeStrokeAcousticTargets(
       };
 
     case StrokeTool.GLITTER:
-      // Smooth gel-pen glide with bright crystalline sparkle shimmer
+      // Whisper-soft airy stardust bed (paired with whimsical celesta sparkle bells during strokes)
       return {
-        primaryFreq: (1450 + speedNorm * 1050) * sizePitchScale,
-        primaryQ: 1.8,
-        primaryGain: env * 0.19,
-        secondaryFreq: (5100 + speedNorm * 2100) * sizePitchScale,
-        secondaryQ: 5.8,
-        secondaryGain: env * 0.12,
-        grainRate: 26 + speedNorm * 44,
-        grainDepth: 0.32 + speedNorm * 0.12,
-        playbackRate: 0.86 + speedNorm * 0.64,
+        primaryFreq: (2400 + speedNorm * 1400) * sizePitchScale,
+        primaryQ: 1.6,
+        primaryGain: env * 0.085,
+        secondaryFreq: (4600 + speedNorm * 1900) * sizePitchScale,
+        secondaryQ: 3.4,
+        secondaryGain: env * 0.065,
+        grainRate: 24 + speedNorm * 38,
+        grainDepth: 0.22 + speedNorm * 0.1,
+        playbackRate: 0.9 + speedNorm * 0.52,
       };
 
     case StrokeTool.NEON:
@@ -460,6 +496,8 @@ interface ActiveStrokeVoice {
   gainWander: number;
   rateWander: number;
   lastUpdateAt: number;
+  lastGlitterSparkleAt: number;
+  glitterNoteIndex: number;
 }
 
 /**
@@ -1012,12 +1050,15 @@ export class InstrumentSoundEngine {
         peak = 0.08 * p * randRange(0.88, 1.12);
         dur = randRange(0.03, 0.042);
         break;
-      case StrokeTool.GLITTER:
-        freq = randRange(4600, 6200);
-        q = randRange(4.2, 6.0);
-        peak = 0.085 * p * randRange(0.88, 1.12);
-        dur = randRange(0.024, 0.036);
-        break;
+      case StrokeTool.GLITTER: {
+        // Delicate ascending 2-note celesta fairy-bell twinkle on touchdown
+        const baseIdx = Math.floor(Math.random() * 5) + 2;
+        const n1 = GLITTER_SPARKLE_SCALE_HZ[baseIdx];
+        const n2 = GLITTER_SPARKLE_SCALE_HZ[Math.min(GLITTER_SPARKLE_SCALE_HZ.length - 1, baseIdx + 2)];
+        this.playGlitterBell(ctx, now, n1, 0.068 * p, 0.14);
+        this.playGlitterBell(ctx, now + 0.028, n2, 0.056 * p, 0.17);
+        return;
+      }
       case StrokeTool.NEON:
         freq = randRange(740, 1020);
         q = randRange(3.2, 4.4);
@@ -1053,6 +1094,43 @@ export class InstrumentSoundEngine {
 
     const offset = Math.random() * Math.max(0.1, this.noiseBuffer.duration - 0.1);
     src.start(now, offset, dur + 0.015);
+  }
+
+  /**
+   * Synthesizes a dreamy, glassy celesta / fairy-dust bell twinkle with gentle octave overtone.
+   */
+  private playGlitterBell(
+    ctx: AudioContext,
+    startAt: number,
+    freqHz: number,
+    peak: number,
+    decayDur: number,
+  ): void {
+    const jitter = randRange(0.994, 1.006);
+    const fundamental = clamp(freqHz * jitter, 600, 4200);
+    this.scheduleToneBurst(ctx, {
+      type: 'sine',
+      startAt,
+      startFreq: fundamental,
+      endFreq: fundamental * 1.012,
+      rampDur: Math.min(0.04, decayDur * 0.35),
+      decayDur,
+      peak: peak * BRUSH_VOLUME_SCALE,
+      attackDur: 0.003,
+    });
+    // Whisper-soft crystalline octave shimmer overtone
+    if (fundamental * 2 <= 6800) {
+      this.scheduleToneBurst(ctx, {
+        type: 'sine',
+        startAt: startAt + 0.002,
+        startFreq: fundamental * 2,
+        endFreq: fundamental * 2.02,
+        rampDur: Math.min(0.03, decayDur * 0.25),
+        decayDur: decayDur * 0.65,
+        peak: peak * 0.26 * BRUSH_VOLUME_SCALE,
+        attackDur: 0.002,
+      });
+    }
   }
 
   /**
@@ -1166,6 +1244,8 @@ export class InstrumentSoundEngine {
       gainWander: 0,
       rateWander: 0,
       lastUpdateAt: 0,
+      lastGlitterSparkleAt: now,
+      glitterNoteIndex: Math.floor(Math.random() * 5) + 1,
     };
   }
 
@@ -1231,6 +1311,36 @@ export class InstrumentSoundEngine {
 
     voice.grainSource.playbackRate.setTargetAtTime(grainPlaybackRate, now, 0.03);
     voice.grainDepthGain.gain.setTargetAtTime(targets.grainDepth * 0.42, now, 0.03);
+
+    // Whimsical cascading fairy-dust celesta chimes while drawing with Glitter
+    if (voice.tool === StrokeTool.GLITTER && voice.smoothedSpeed > 28) {
+      const speedNorm = clamp(Math.pow(voice.smoothedSpeed / 1350, 0.72), 0, 1);
+      const minIntervalSec = 0.118 - speedNorm * 0.062; // ~118ms slow -> ~56ms brisk sweep
+      if (now - voice.lastGlitterSparkleAt >= minIntervalSec) {
+        voice.lastGlitterSparkleAt = now;
+        // Walk melodically along the C-Lydian fairy scale, rising gently with stroke speed
+        const stepChoices = speedNorm > 0.45 ? [1, 1, 2, 2, -1] : [1, 2, -1, 1, -2];
+        const step = stepChoices[Math.floor(Math.random() * stepChoices.length)];
+        const maxIdx = GLITTER_SPARKLE_SCALE_HZ.length - 1;
+        let nextIdx = voice.glitterNoteIndex + step;
+        if (nextIdx > maxIdx) nextIdx = Math.max(2, maxIdx - 3 - Math.floor(Math.random() * 3));
+        if (nextIdx < 0) nextIdx = 1 + Math.floor(Math.random() * 3);
+        voice.glitterNoteIndex = nextIdx;
+
+        const baseHz = GLITTER_SPARKLE_SCALE_HZ[nextIdx];
+        const p = clamp(pressure || 0.65, 0.2, 1);
+        const bellPeak = (0.048 + speedNorm * 0.042) * (0.72 + p * 0.35);
+        const bellDecay = 0.13 + (1 - speedNorm) * 0.08;
+        this.playGlitterBell(ctx, now, baseHz, bellPeak, bellDecay);
+
+        // Occasional paired upper-harmony star twinkle on wider or livelier strokes
+        if (speedNorm > 0.32 || brushSize > 0.05) {
+          const echoIdx = Math.min(maxIdx, nextIdx + (Math.random() < 0.6 ? 2 : 3));
+          const echoHz = GLITTER_SPARKLE_SCALE_HZ[echoIdx];
+          this.playGlitterBell(ctx, now + randRange(0.02, 0.038), echoHz, bellPeak * 0.58, bellDecay * 0.9);
+        }
+      }
+    }
 
     // If the pointer stops moving while still held down, fade friction smoothly to silence
     if (voice.stopTimer !== null) {
@@ -1636,25 +1746,250 @@ export class InstrumentSoundEngine {
           this.scheduleToneBurst(ctx, {
             type: 'sine',
             startAt: now,
-            startFreq: 155 * jitter,
-            endFreq: 88 * jitter,
-            rampDur: 0.046,
-            decayDur: 0.062,
-            peak: 0.17,
-            attackDur: 0.005,
+            startFreq: 165 * jitter,
+            endFreq: 92 * jitter,
+            rampDur: 0.048,
+            decayDur: 0.068,
+            peak: 0.21,
+            attackDur: 0.004,
           });
           this.scheduleNoiseBurst(ctx, {
             startAt: now + 0.012,
-            startFreq: 440 * jitter,
-            endFreq: 700 * jitter,
+            startFreq: 460 * jitter,
+            endFreq: 720 * jitter,
             q: 2.3,
             dur: 0.056,
-            peak: 0.1,
+            peak: 0.12,
+            attackDur: 0.007,
+          });
+          break;
+        }
+
+        case 'charcoal': {
+          // Dry chalky stick knock + gritty dusty scrape
+          this.scheduleToneBurst(ctx, {
+            type: 'triangle',
+            startAt: now,
+            startFreq: 480 * jitter,
+            endFreq: 310 * jitter,
+            rampDur: 0.022,
+            decayDur: 0.036,
+            peak: 0.16,
+            attackDur: 0.002,
+            lowpassHz: 1400,
+          });
+          this.scheduleNoiseBurst(ctx, {
+            startAt: now + 0.01,
+            startFreq: 1650 * jitter,
+            endFreq: 2350 * jitter,
+            q: 1.7,
+            dur: 0.048,
+            peak: 0.11,
+            attackDur: 0.004,
+          });
+          break;
+        }
+
+        case 'watercolor': {
+          // Soft wet brush dip + bright water surface ripple
+          this.scheduleToneBurst(ctx, {
+            type: 'sine',
+            startAt: now,
+            startFreq: 340 * jitter,
+            endFreq: 740 * jitter,
+            rampDur: 0.064,
+            decayDur: 0.095,
+            peak: 0.17,
+            attackDur: 0.006,
+          });
+          this.scheduleToneBurst(ctx, {
+            type: 'sine',
+            startAt: now + 0.032,
+            startFreq: 690 * jitter,
+            endFreq: 980 * jitter,
+            rampDur: 0.044,
+            decayDur: 0.068,
+            peak: 0.08,
+            attackDur: 0.005,
+          });
+          this.scheduleNoiseBurst(ctx, {
+            startAt: now + 0.008,
+            startFreq: 1400 * jitter,
+            endFreq: 860 * jitter,
+            q: 1.4,
+            dur: 0.065,
+            peak: 0.065,
             attackDur: 0.008,
           });
           break;
         }
+
+        case 'airbrush': {
+          // Crisp pneumatic nozzle psst-puff + tiny valve click
+          this.scheduleToneBurst(ctx, {
+            type: 'triangle',
+            startAt: now,
+            startFreq: 1850 * jitter,
+            endFreq: 1320 * jitter,
+            rampDur: 0.01,
+            decayDur: 0.016,
+            peak: 0.075,
+            attackDur: 0.0015,
+          });
+          this.scheduleNoiseBurst(ctx, {
+            startAt: now + 0.008,
+            startFreq: 3200 * jitter,
+            endFreq: 2100 * jitter,
+            q: 1.1,
+            dur: 0.078,
+            peak: 0.115,
+            attackDur: 0.006,
+          });
+          break;
+        }
+
+        case 'smudge': {
+          // Warm velvet fingertip swipe across soft paper
+          this.scheduleNoiseBurst(ctx, {
+            startAt: now,
+            startFreq: 520 * jitter,
+            endFreq: 940 * jitter,
+            q: 1.9,
+            dur: 0.074,
+            peak: 0.115,
+            attackDur: 0.012,
+          });
+          this.scheduleToneBurst(ctx, {
+            type: 'sine',
+            startAt: now + 0.008,
+            startFreq: 210 * jitter,
+            endFreq: 280 * jitter,
+            rampDur: 0.048,
+            decayDur: 0.062,
+            peak: 0.09,
+            attackDur: 0.01,
+          });
+          break;
+        }
+
+        case 'glitter': {
+          // Whimsical four-note C-Lydian fairy-dust arpeggio shimmer
+          const notes = [1318.51, 1479.98, 1975.53, 2637.02];
+          notes.forEach((hz, idx) => {
+            this.playGlitterBell(ctx, now + idx * 0.028, hz * jitter, 0.11 - idx * 0.012, 0.15 + idx * 0.02);
+          });
+          break;
+        }
+
+        case 'neon': {
+          // Warm glowing tube ignition hum + crisp upward harmonic bloom
+          this.scheduleToneBurst(ctx, {
+            type: 'triangle',
+            startAt: now,
+            startFreq: 290 * jitter,
+            endFreq: 580 * jitter,
+            rampDur: 0.055,
+            decayDur: 0.092,
+            peak: 0.13,
+            attackDur: 0.005,
+            lowpassHz: 2400,
+          });
+          this.scheduleToneBurst(ctx, {
+            type: 'sine',
+            startAt: now + 0.016,
+            startFreq: 880 * jitter,
+            endFreq: 1320 * jitter,
+            rampDur: 0.045,
+            decayDur: 0.08,
+            peak: 0.075,
+            attackDur: 0.004,
+          });
+          break;
+        }
+
+        case 'splatter': {
+          // Bristle flick + three tiny staggered droplet pops
+          this.scheduleNoiseBurst(ctx, {
+            startAt: now,
+            startFreq: 2200 * jitter,
+            endFreq: 1200 * jitter,
+            q: 2.0,
+            dur: 0.024,
+            peak: 0.09,
+            attackDur: 0.002,
+          });
+          const drops = [
+            { t: 0.012, f0: 420, f1: 790, pk: 0.12 },
+            { t: 0.032, f0: 560, f1: 960, pk: 0.095 },
+            { t: 0.052, f0: 680, f1: 1120, pk: 0.075 },
+          ];
+          for (const d of drops) {
+            this.scheduleToneBurst(ctx, {
+              type: 'sine',
+              startAt: now + d.t,
+              startFreq: d.f0 * jitter,
+              endFreq: d.f1 * jitter,
+              rampDur: 0.022,
+              decayDur: 0.034,
+              peak: d.pk,
+              attackDur: 0.002,
+            });
+          }
+          break;
+        }
       }
+    });
+  }
+
+  /**
+   * Subtle tactile pop when opening/closing tool menus or switching categories.
+   */
+  playMenuClickSound(pitchMultiplier = 1): void {
+    const nowMs = performance.now();
+    if (nowMs - this.lastSelectSoundAt < 35) return;
+    this.lastSelectSoundAt = nowMs;
+
+    this.withRunningContext((ctx) => {
+      if (!this.warmthFilter) return;
+      const now = ctx.currentTime;
+      const mul = clamp(pitchMultiplier, 0.75, 1.45);
+      this.scheduleToneBurst(ctx, {
+        type: 'sine',
+        startAt: now,
+        startFreq: 520 * mul,
+        endFreq: 740 * mul,
+        rampDur: 0.022,
+        decayDur: 0.036,
+        peak: 0.09,
+        attackDur: 0.002,
+      });
+    });
+  }
+
+  /**
+   * Gentle musical marimba tick as the pointer glides across swatches in the quick color arc.
+   */
+  playQuickColorTickSound(index: number, total: number): void {
+    const nowMs = performance.now();
+    if (nowMs - this.lastSelectSoundAt < 28) return;
+    this.lastSelectSoundAt = nowMs;
+
+    this.withRunningContext((ctx) => {
+      if (!this.warmthFilter) return;
+      const now = ctx.currentTime;
+      const frac = total > 1 ? clamp(index / (total - 1), 0, 1) : 0.5;
+      // Pentatonic-feeling upward arc from ~440Hz to ~880Hz
+      const freq = 440 * Math.pow(2, frac * 0.85);
+      this.scheduleToneBurst(ctx, {
+        type: 'sine',
+        startAt: now,
+        startFreq: freq,
+        endFreq: freq * 1.06,
+        rampDur: 0.018,
+        decayDur: 0.044,
+        peak: 0.085,
+        attackDur: 0.002,
+      });
     });
   }
 

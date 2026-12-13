@@ -15,7 +15,15 @@ import { buildShadeRamp } from '../lib/brushes/pigmentMix';
 import type { ConcreteStrokeTool } from '../lib/brushes/runtimeRegistry';
 import { normalizeHex } from '../lib/color';
 import { useI18n } from '../lib/i18n';
-import { BrushToolArtwork, getBrushUiMeta } from './brushes/uiRegistry';
+import { instrumentSound } from '../lib/soundEffects';
+import { BrushToolArtwork, getBrushUiMeta, PaintBucketArtwork } from './brushes/uiRegistry';
+import {
+  buildQuickArcColors,
+  computeQuickColorArcLayout,
+  QuickColorArc,
+  resolveQuickColorArcIndex,
+  type QuickColorArcLayout,
+} from './QuickColorArc';
 import {
   penInteraction,
   shouldIgnoreControlTouch,
@@ -61,90 +69,13 @@ interface PencilKitDockProps {
   onOpenBrushPicker: () => void;
   onOpenColorMixer: () => void;
   onStepShadeColor?: (hex: string) => void;
+  quickPaletteColors?: readonly string[];
+  recentColors?: readonly string[];
+  onQuickSelectColor?: (hex: string) => void;
   onToggleCollapsed: () => void;
   onUndo: () => void;
   onRedo: () => void;
 }
-
-/**
- * Authored upright SVG illustrations modeled on iPadOS Apple Notes / PencilKit tools.
- * Each coloring tool reflects the user's live color and opacity on its tip and barrel band.
- */
-const PaintBucketArtwork: React.FC<{ color: string; opacity: number; gradId: string }> = ({
-  color,
-  opacity,
-  gradId,
-}) => {
-  const paintOpacity = Math.max(0.55, opacity);
-  return (
-    <>
-      {/* Wire bucket bail anchored at side rivet ears */}
-      <path
-        d="M11 28 C11 16.5 33 16.5 33 28"
-        fill="none"
-        stroke="var(--pk-tool-handle)"
-        strokeWidth="1.9"
-        strokeLinecap="round"
-      />
-      {/* Rounded paint bucket body */}
-      <path
-        d="M11 28 L33 28 L31.2 50 C30.9 53 28.4 55 24.8 55 L19.2 55 C15.6 55 13.1 53 12.8 50 Z"
-        fill={`url(#${gradId})`}
-        stroke="var(--pk-tool-stroke)"
-        strokeWidth="1.5"
-        strokeLinejoin="round"
-      />
-      {/* Open oval rim brimming with glossy liquid paint */}
-      <ellipse
-        cx="22"
-        cy="28"
-        rx="11.2"
-        ry="3.9"
-        fill={color}
-        fillOpacity={paintOpacity}
-        stroke="var(--pk-tool-rim)"
-        strokeWidth="1.7"
-      />
-      {/* Specular highlight across the liquid paint surface */}
-      <path
-        d="M16 27.6 C18.2 26.2 23.6 26 26.6 27.1"
-        fill="none"
-        stroke="var(--pk-tool-sheen)"
-        strokeWidth="1.4"
-        strokeLinecap="round"
-      />
-      {/* Thick glossy paint drips spilling over the front rim down the can */}
-      <path
-        d="M11.6 29.2 C14.4 31.6 29.6 31.6 32.4 29.2 L32.1 33.4 C30.2 34.4 28.6 33.4 28.2 35.6 L27.9 39.2 C27.8 41.2 24.6 41.2 24.5 39.2 L24.3 34.4 C22.5 34.8 20.6 34.7 19.6 36.2 L19.1 45.2 C19 47.7 15.2 47.7 15.1 45.2 L14.8 35.5 C13.6 34.8 12.4 34.4 11.9 33.5 Z"
-        fill={color}
-        fillOpacity={paintOpacity}
-        stroke="var(--pk-tool-stroke)"
-        strokeWidth="1.2"
-        strokeLinejoin="round"
-      />
-      {/* Glossy gleam highlights on the paint drips */}
-      <ellipse cx="16.8" cy="43.8" rx="0.9" ry="1.7" fill="var(--pk-tool-sheen)" />
-      <circle cx="26.1" cy="38.4" r="0.85" fill="var(--pk-tool-sheen)" />
-      {/* Side rivet ears for the wire bail */}
-      <circle
-        cx="10.8"
-        cy="28.4"
-        r="1.5"
-        fill="var(--pk-tool-ring)"
-        stroke="var(--pk-tool-stroke)"
-        strokeWidth="1"
-      />
-      <circle
-        cx="33.2"
-        cy="28.4"
-        r="1.5"
-        fill="var(--pk-tool-ring)"
-        stroke="var(--pk-tool-stroke)"
-        strokeWidth="1"
-      />
-    </>
-  );
-};
 
 const FillBucketToolSvg: React.FC<{
   color: string;
@@ -259,6 +190,31 @@ const FillBucketToolSvg: React.FC<{
   );
 };
 
+const ToolSwitchIcon: React.FC = () => (
+  <svg
+    className="pk-tools-switch-svg"
+    viewBox="0 0 24 24"
+    width="20"
+    height="20"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.85"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    {/* Curved swap arrows framing the drawing tool */}
+    <g className="pk-tools-switch-arrows">
+      <path d="M4.2 12.2A7.8 7.8 0 0 1 11.4 4.3" />
+      <path d="M9.6 2.5 L12.2 4.3 L9.8 6.4" />
+      <path d="M19.8 11.8A7.8 7.8 0 0 1 12.6 19.7" />
+      <path d="M14.4 21.5 L11.8 19.7 L14.2 17.6" />
+    </g>
+    {/* Crisp diagonal pencil/brush in the center */}
+    <path d="M14.3 8.1 L15.9 9.7 L10.3 15.3 L8.1 15.9 L8.7 13.7 Z" fill="currentColor" fillOpacity="0.16" />
+  </svg>
+);
+
 const EraserToolSvg: React.FC = () => (
   <svg viewBox="0 0 40 88" className="pk-tool-svg" aria-hidden="true">
     <defs>
@@ -321,6 +277,9 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
   onOpenBrushPicker,
   onOpenColorMixer,
   onStepShadeColor,
+  quickPaletteColors = [],
+  recentColors = [],
+  onQuickSelectColor,
   onToggleCollapsed,
   onUndo,
   onRedo,
@@ -336,6 +295,37 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
   }, [normalizedColor]);
   const canStepDarker = darkerShade !== normalizedColor;
   const canStepLighter = lighterShade !== normalizedColor;
+  const quickArcColors = useMemo(
+    () => buildQuickArcColors(normalizedColor, recentColors, quickPaletteColors, 9),
+    [normalizedColor, recentColors, quickPaletteColors],
+  );
+  const [lastPrimaryIsFill, setLastPrimaryIsFill] = useState<boolean>(activeTool === 'fill');
+  const [toolPopSeq, setToolPopSeq] = useState(0);
+  const prevToolSigRef = useRef<string>(`${activeTool}:${activeBrush}`);
+  useEffect(() => {
+    if (activeTool === 'fill') {
+      setLastPrimaryIsFill(true);
+    } else if (activeTool !== 'eraser') {
+      setLastPrimaryIsFill(false);
+    }
+    const sig = `${activeTool}:${activeBrush}`;
+    if (prevToolSigRef.current !== sig) {
+      prevToolSigRef.current = sig;
+      setToolPopSeq((seq) => seq + 1);
+    }
+  }, [activeTool, activeBrush]);
+
+  const [quickArcLayout, setQuickArcLayout] = useState<QuickColorArcLayout | null>(null);
+  const [quickArcHoveredIdx, setQuickArcHoveredIdx] = useState<number | null>(null);
+  const quickArcHoldTimerRef = useRef<number | null>(null);
+  const quickArcPointerIdRef = useRef<number | null>(null);
+  const quickArcStartPosRef = useRef<{ x: number; y: number } | null>(null);
+  const quickArcOpenedByHoldRef = useRef(false);
+  const quickArcHoveredIdxRef = useRef<number | null>(null);
+  const quickArcLayoutRef = useRef<QuickColorArcLayout | null>(null);
+  quickArcLayoutRef.current = quickArcLayout;
+  const wheelBtnRef = useRef<HTMLButtonElement | null>(null);
+
   const longPressTimerRef = useRef<number | null>(null);
   const longPressPointerIdRef = useRef<number | null>(null);
   const longPressTriggeredRef = useRef(false);
@@ -458,11 +448,161 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
     [clearLongPress],
   );
 
+  const clearQuickArcTimer = useCallback(() => {
+    if (quickArcHoldTimerRef.current !== null) {
+      window.clearTimeout(quickArcHoldTimerRef.current);
+      quickArcHoldTimerRef.current = null;
+    }
+  }, []);
+
+  const closeQuickArc = useCallback(() => {
+    clearQuickArcTimer();
+    quickArcPointerIdRef.current = null;
+    quickArcStartPosRef.current = null;
+    quickArcHoveredIdxRef.current = null;
+    setQuickArcHoveredIdx(null);
+    setQuickArcLayout(null);
+  }, [clearQuickArcTimer]);
+
+  useEffect(() => {
+    if (colorPickerOpen || brushPickerOpen || collapsed) {
+      closeQuickArc();
+    }
+  }, [colorPickerOpen, brushPickerOpen, collapsed, closeQuickArc]);
+
+  useEffect(() => {
+    if (!quickArcLayout) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        closeQuickArc();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [quickArcLayout, closeQuickArc]);
+
+  useEffect(() => () => clearQuickArcTimer(), [clearQuickArcTimer]);
+
+  const handleSelectQuickArcColor = useCallback(
+    (hex: string) => {
+      const handler = onQuickSelectColor ?? onStepShadeColor;
+      handler?.(hex);
+      closeQuickArc();
+    },
+    [onQuickSelectColor, onStepShadeColor, closeQuickArc],
+  );
+
   const isCompactPhone = viewport.width <= 680;
   const resolvedAnchor = isCompactPhone ? DEFAULT_DOCK_ANCHOR : dockAnchor;
   const effectiveEdge = liveDragPos?.edge ?? resolvedAnchor.edge;
   const effectiveOrientation = liveDragPos?.orientation ?? resolvedAnchor.orientation;
   const isVertical = effectiveOrientation === 'vertical';
+
+  const handleWheelPointerDown = useCallback(
+    (e: React.PointerEvent<HTMLButtonElement>) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      if (
+        shouldIgnoreControlTouch({
+          pencilOnly,
+          pointerType: e.pointerType,
+          width: e.width,
+          height: e.height,
+          penActive: penInteraction.isPenActive(),
+          lastPenUpAt: penInteraction.getLastPenUpAt(),
+          now: performance.now(),
+        })
+      ) {
+        return;
+      }
+      if (quickArcColors.length === 0) return;
+
+      quickArcOpenedByHoldRef.current = false;
+      quickArcPointerIdRef.current = e.pointerId;
+      quickArcStartPosRef.current = { x: e.clientX, y: e.clientY };
+      clearQuickArcTimer();
+
+      const btn = e.currentTarget;
+      try {
+        btn.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore synthetic pointer capture errors
+      }
+
+      quickArcHoldTimerRef.current = window.setTimeout(() => {
+        quickArcHoldTimerRef.current = null;
+        if (quickArcPointerIdRef.current !== e.pointerId) return;
+        const rect = (wheelBtnRef.current ?? btn).getBoundingClientRect();
+        const vp = readViewportRect();
+        const layout = computeQuickColorArcLayout({
+          anchorX: rect.left + rect.width / 2,
+          anchorY: rect.top + rect.height / 2,
+          edge: effectiveEdge,
+          colors: quickArcColors,
+          viewportWidth: vp.width,
+          viewportHeight: vp.height,
+        });
+        quickArcOpenedByHoldRef.current = true;
+        quickArcHoveredIdxRef.current = null;
+        setQuickArcHoveredIdx(null);
+        setQuickArcLayout(layout);
+        instrumentSound.playMenuClickSound(1.22);
+      }, 220);
+    },
+    [pencilOnly, quickArcColors, clearQuickArcTimer, effectiveEdge],
+  );
+
+  const handleWheelPointerMove = useCallback(
+    (e: React.PointerEvent<HTMLButtonElement>) => {
+      if (quickArcPointerIdRef.current !== e.pointerId) return;
+      const activeLayout = quickArcLayoutRef.current;
+      if (!activeLayout) {
+        const start = quickArcStartPosRef.current;
+        if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) > 12) {
+          clearQuickArcTimer();
+        }
+        return;
+      }
+      const nextIdx = resolveQuickColorArcIndex(e.clientX, e.clientY, activeLayout);
+      if (nextIdx !== quickArcHoveredIdxRef.current) {
+        quickArcHoveredIdxRef.current = nextIdx;
+        setQuickArcHoveredIdx(nextIdx);
+        if (nextIdx !== null) {
+          instrumentSound.playQuickColorTickSound(nextIdx, activeLayout.swatches.length);
+        }
+      }
+    },
+    [clearQuickArcTimer],
+  );
+
+  const handleWheelPointerUp = useCallback(
+    (e: React.PointerEvent<HTMLButtonElement>, cancelled = false) => {
+      if (quickArcPointerIdRef.current !== e.pointerId) return;
+      clearQuickArcTimer();
+      quickArcPointerIdRef.current = null;
+      quickArcStartPosRef.current = null;
+      try {
+        if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+          e.currentTarget.releasePointerCapture(e.pointerId);
+        }
+      } catch {
+        // Ignore synthetic pointer capture errors
+      }
+      const activeLayout = quickArcLayoutRef.current;
+      if (!activeLayout) return;
+      if (cancelled) {
+        closeQuickArc();
+        return;
+      }
+      const idx =
+        quickArcHoveredIdxRef.current ??
+        resolveQuickColorArcIndex(e.clientX, e.clientY, activeLayout);
+      if (idx !== null && activeLayout.swatches[idx]) {
+        handleSelectQuickArcColor(activeLayout.swatches[idx].hex);
+      }
+      // If lifted inside the center deadzone without choosing a swatch, keep the arc open for tap selection.
+    },
+    [clearQuickArcTimer, closeQuickArc, handleSelectQuickArcColor],
+  );
 
   // Measure actual rendered dock dimensions so clamping is always exact
   useLayoutEffect(() => {
@@ -975,46 +1115,41 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
           {isVertical ? <GripHorizontal size={15} /> : <GripVertical size={15} />}
         </div>
 
-        {/* Compact 3-Slot Hotbar: Fill Bucket + Active Brush (opens Brush Picker) + Eraser */}
+        {/* Unified 2-Slot + Tools Switcher Hotbar: Active Tool (Fill or Brush) + Tools Menu + Eraser */}
         <div className="pk-tools-group" role="group" aria-label={t('tools.toolsGroup')}>
           {(() => {
             const isFillSelected = activeTool === 'fill' && !eyedropperActive;
             const isBrushSelected =
               activeTool !== 'fill' && activeTool !== 'eraser' && !eyedropperActive;
+            const isPrimarySelected = isFillSelected || isBrushSelected;
+            const showFillInPrimary = activeTool === 'fill' || (activeTool === 'eraser' && lastPrimaryIsFill);
             const isEraserSelected = activeTool === 'eraser' && !eyedropperActive;
             const activeBrushMeta = getBrushUiMeta(activeBrush);
-            const activeBrushLabel = t(activeBrushMeta.nameKey);
-            const fillLabel = t('tools.fill');
+            const primaryLabel = showFillInPrimary ? t('brushes.fill.name') : t(activeBrushMeta.nameKey);
             const eraserLabel = t('tools.eraser');
 
             return (
               <>
                 <button
                   type="button"
-                  className={`pk-tool-slot pk-tool-fill ${isFillSelected ? 'selected' : ''}`}
-                  aria-pressed={isFillSelected}
-                  aria-label={fillLabel}
-                  title={fillLabel}
-                  onClick={() => onSelectTool('fill')}
+                  className={`pk-tools-menu-btn ${brushPickerOpen ? 'active' : ''}`}
+                  aria-label={t('brushes.switchToolsAria')}
+                  title={t('brushes.switchToolsTitle')}
+                  aria-haspopup="dialog"
+                  aria-expanded={brushPickerOpen}
+                  onClick={onOpenBrushPicker}
                 >
-                  <span className="pk-tool-visual">
-                    <FillBucketToolSvg
-                      color={color}
-                      opacity={opacity}
-                      selected={isFillSelected}
-                      edge={effectiveEdge}
-                    />
-                  </span>
+                  <ToolSwitchIcon />
                 </button>
 
                 <button
                   type="button"
-                  className={`pk-tool-slot pk-tool-brush ${isBrushSelected ? 'selected' : ''} ${brushPickerOpen ? 'picker-open' : ''}`}
-                  aria-pressed={isBrushSelected}
+                  className={`pk-tool-slot pk-tool-primary ${showFillInPrimary ? 'pk-tool-fill' : 'pk-tool-brush'} ${isPrimarySelected ? 'selected' : ''} ${brushPickerOpen ? 'picker-open' : ''}`}
+                  aria-pressed={isPrimarySelected}
                   aria-haspopup="dialog"
                   aria-expanded={brushPickerOpen}
-                  aria-label={t('brushes.activeBrushAria', { brush: activeBrushLabel })}
-                  title={t('brushes.activeBrushTitle', { brush: activeBrushLabel })}
+                  aria-label={t('brushes.activeBrushAria', { brush: primaryLabel })}
+                  title={t('brushes.activeBrushTitle', { brush: primaryLabel })}
                   onPointerDown={(e) => startLongPress(e, onOpenBrushPicker)}
                   onPointerMove={moveLongPress}
                   onPointerUp={(e) => clearLongPress(e.pointerId)}
@@ -1031,30 +1166,52 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
                       return;
                     }
                     clearLongPress();
-                    if (isBrushSelected) {
+                    if (isPrimarySelected) {
                       onTapActiveTool(activeTool);
+                    } else if (showFillInPrimary) {
+                      onSelectTool('fill');
                     } else {
                       onSelectTool('marker');
                     }
                   }}
                 >
-                  <span className="pk-tool-visual">
-                    <svg className="pk-tool-svg" viewBox="0 0 44 68" aria-hidden="true">
-                      <defs>
-                        <linearGradient id="pkActiveBrushGrad" x1="0" y1="0" x2="1" y2="0">
-                          <stop offset="0%" stopColor="var(--pk-tool-barrel-lo)" />
-                          <stop offset="32%" stopColor="var(--pk-tool-barrel-hi)" />
-                          <stop offset="68%" stopColor="var(--pk-tool-barrel-mid)" />
-                          <stop offset="100%" stopColor="var(--pk-tool-barrel-lo)" />
-                        </linearGradient>
-                      </defs>
-                      <BrushToolArtwork
-                        tool={activeBrush}
+                  {isPrimarySelected && toolPopSeq > 0 && (
+                    <span
+                      key={`pulse-p-${toolPopSeq}`}
+                      className="pk-tool-switch-pulse"
+                      style={{ borderColor: color }}
+                      aria-hidden="true"
+                    />
+                  )}
+                  <span
+                    key={isPrimarySelected ? `pop-p-${toolPopSeq}` : 'rest-p'}
+                    className={`pk-tool-visual ${isPrimarySelected && toolPopSeq > 0 ? 'is-tool-pop' : ''}`}
+                  >
+                    {showFillInPrimary ? (
+                      <FillBucketToolSvg
                         color={color}
                         opacity={opacity}
-                        gradId="pkActiveBrushGrad"
+                        selected={isFillSelected}
+                        edge={effectiveEdge}
                       />
-                    </svg>
+                    ) : (
+                      <svg className="pk-tool-svg" viewBox="0 0 44 68" aria-hidden="true">
+                        <defs>
+                          <linearGradient id="pkActiveBrushGrad" x1="0" y1="0" x2="1" y2="0">
+                            <stop offset="0%" stopColor="var(--pk-tool-barrel-lo)" />
+                            <stop offset="32%" stopColor="var(--pk-tool-barrel-hi)" />
+                            <stop offset="68%" stopColor="var(--pk-tool-barrel-mid)" />
+                            <stop offset="100%" stopColor="var(--pk-tool-barrel-lo)" />
+                          </linearGradient>
+                        </defs>
+                        <BrushToolArtwork
+                          tool={activeBrush}
+                          color={color}
+                          opacity={opacity}
+                          gradId="pkActiveBrushGrad"
+                        />
+                      </svg>
+                    )}
                   </span>
                 </button>
 
@@ -1066,7 +1223,17 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
                   title={eraserLabel}
                   onClick={() => onSelectTool('eraser')}
                 >
-                  <span className="pk-tool-visual">
+                  {isEraserSelected && toolPopSeq > 0 && (
+                    <span
+                      key={`pulse-e-${toolPopSeq}`}
+                      className="pk-tool-switch-pulse pk-tool-switch-pulse-eraser"
+                      aria-hidden="true"
+                    />
+                  )}
+                  <span
+                    key={isEraserSelected ? `pop-e-${toolPopSeq}` : 'rest-e'}
+                    className={`pk-tool-visual ${isEraserSelected && toolPopSeq > 0 ? 'is-tool-pop' : ''}`}
+                  >
                     <EraserToolSvg />
                   </span>
                 </button>
@@ -1091,14 +1258,30 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
                 title={t('tools.darkerShadeTitle', { color: darkerShade })}
               />
 
-              {/* Active Color Circle with Spectrum Ring */}
+              {/* Active Color Circle with Spectrum Ring (tap for full mixer, hold for radial half-circle quick picker) */}
               <button
+                ref={wheelBtnRef}
                 type="button"
-                className={`pk-wheel-btn ${colorPickerOpen ? 'active' : ''}`}
-                onClick={onOpenColorMixer}
+                className={`pk-wheel-btn ${colorPickerOpen || Boolean(quickArcLayout) ? 'active' : ''}`}
+                onPointerDown={handleWheelPointerDown}
+                onPointerMove={handleWheelPointerMove}
+                onPointerUp={(e) => handleWheelPointerUp(e, false)}
+                onPointerCancel={(e) => handleWheelPointerUp(e, true)}
+                onContextMenu={(e) => e.preventDefault()}
+                onClick={() => {
+                  if (quickArcOpenedByHoldRef.current) {
+                    quickArcOpenedByHoldRef.current = false;
+                    return;
+                  }
+                  if (quickArcLayout) {
+                    closeQuickArc();
+                    return;
+                  }
+                  onOpenColorMixer();
+                }}
                 aria-label={t('tools.colorsAria', { color })}
                 aria-haspopup="dialog"
-                aria-expanded={colorPickerOpen}
+                aria-expanded={colorPickerOpen || Boolean(quickArcLayout)}
                 title={t('tools.colorsTitle', { color })}
               >
                 <span className="pk-wheel-ring" aria-hidden="true" />
@@ -1201,6 +1384,24 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
           </div>
         </div>
       </div>
+      {quickArcLayout && (
+        <QuickColorArc
+          layout={quickArcLayout}
+          activeColor={normalizedColor}
+          hoveredIndex={quickArcHoveredIdx}
+          onHoverIndex={(idx) => {
+            if (idx !== quickArcHoveredIdxRef.current) {
+              quickArcHoveredIdxRef.current = idx;
+              setQuickArcHoveredIdx(idx);
+              if (idx !== null) {
+                instrumentSound.playQuickColorTickSound(idx, quickArcLayout.swatches.length);
+              }
+            }
+          }}
+          onSelectColor={handleSelectQuickArcColor}
+          onClose={closeQuickArc}
+        />
+      )}
     </div>
   );
 };

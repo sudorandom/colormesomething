@@ -31,6 +31,7 @@ import { ColorPickerPopover } from './components/ColorPickerPopover';
 import { AppOverflowMenu } from './components/AppOverflowMenu';
 import { CanvasInfoPanel } from './components/CanvasInfoPanel';
 import { EyedropperFlight, type EyedropperFlightEvent } from './components/EyedropperFlight';
+import { ToolSwitchFlight, type ToolSwitchFlightEvent } from './components/ToolSwitchFlight';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { PencilKitDock, type DockToolId } from './components/PencilKitDock';
 import { BrushPickerPopover } from './components/BrushPickerPopover';
@@ -406,6 +407,9 @@ export function App() {
   const [eyedropperFlight, setEyedropperFlight] = useState<EyedropperFlightEvent | null>(null);
   const eyedropperFlightIdRef = useRef(0);
   const pendingEyedropperFlightIdRef = useRef<number | null>(null);
+  const [toolFlight, setToolFlight] = useState<ToolSwitchFlightEvent | null>(null);
+  const toolFlightIdRef = useRef(0);
+  const pendingToolFlightIdRef = useRef<number | null>(null);
   const [colorPickerOpen, setColorPickerOpen] = useState(false);
   const [brushPickerOpen, setBrushPickerOpen] = useState(false);
   const [sheetModeOpen, setSheetModeOpen] = useState(false);
@@ -2072,19 +2076,40 @@ export function App() {
     setSheetModeOpen(false);
     setMenuOpen(false);
     setActiveDockTool(legacyDock);
-    instrumentSound.playToolSelectSound(
-      brush === StrokeTool.PENCIL
-        ? 'pencil'
-        : brush === StrokeTool.PEN || brush === StrokeTool.BRUSH_PEN || brush === StrokeTool.MONOLINE
-          ? 'pen'
-          : brush === StrokeTool.CRAYON || brush === StrokeTool.OIL_PASTEL
-            ? 'crayon'
-            : brush === StrokeTool.ERASER || brush === StrokeTool.SMUDGE
-              ? 'eraser'
-              : brush === StrokeTool.WATERCOLOR || brush === StrokeTool.SPLATTER
-                ? 'fill'
-                : 'marker',
-    );
+    const strokeToolToSound = (tool: ConcreteStrokeTool) => {
+      switch (tool) {
+        case StrokeTool.PENCIL:
+          return 'pencil' as const;
+        case StrokeTool.CHARCOAL:
+          return 'charcoal' as const;
+        case StrokeTool.PEN:
+        case StrokeTool.BRUSH_PEN:
+        case StrokeTool.MONOLINE:
+          return 'pen' as const;
+        case StrokeTool.CRAYON:
+        case StrokeTool.OIL_PASTEL:
+          return 'crayon' as const;
+        case StrokeTool.WATERCOLOR:
+          return 'watercolor' as const;
+        case StrokeTool.AIRBRUSH:
+          return 'airbrush' as const;
+        case StrokeTool.SMUDGE:
+          return 'smudge' as const;
+        case StrokeTool.GLITTER:
+          return 'glitter' as const;
+        case StrokeTool.NEON:
+          return 'neon' as const;
+        case StrokeTool.SPLATTER:
+          return 'splatter' as const;
+        case StrokeTool.ERASER:
+          return 'eraser' as const;
+        case StrokeTool.MARKER:
+        case StrokeTool.RAINBOW:
+        default:
+          return 'marker' as const;
+      }
+    };
+    instrumentSound.playToolSelectSound(strokeToolToSound(brush));
   }, []);
 
   // Selecting an illustrated tool in the floating PencilKit dock (stays in Color or Trace mode)
@@ -2117,16 +2142,47 @@ export function App() {
         return next;
       });
     }
-    instrumentSound.playToolSelectSound(resolvedDockTool);
+    if (resolvedDockTool === 'fill' || resolvedDockTool === 'eraser') {
+      instrumentSound.playToolSelectSound(resolvedDockTool);
+    } else {
+      const active = activeBrushRef.current;
+      instrumentSound.playToolSelectSound(
+        active === StrokeTool.PENCIL
+          ? 'pencil'
+          : active === StrokeTool.CHARCOAL
+            ? 'charcoal'
+            : active === StrokeTool.PEN || active === StrokeTool.BRUSH_PEN || active === StrokeTool.MONOLINE
+              ? 'pen'
+              : active === StrokeTool.CRAYON || active === StrokeTool.OIL_PASTEL
+                ? 'crayon'
+                : active === StrokeTool.WATERCOLOR
+                  ? 'watercolor'
+                  : active === StrokeTool.AIRBRUSH
+                    ? 'airbrush'
+                    : active === StrokeTool.SMUDGE
+                      ? 'smudge'
+                      : active === StrokeTool.GLITTER
+                        ? 'glitter'
+                        : active === StrokeTool.NEON
+                          ? 'neon'
+                          : active === StrokeTool.SPLATTER
+                            ? 'splatter'
+                            : 'marker',
+      );
+    }
   }, []);
 
-  // Tapping the already-selected active brush toggles the Brush Picker drawer
+  // Tapping the already-selected active tool toggles the Tools & Brushes drawer
   const handleTapActiveTool = useCallback(() => {
     setPopoverAnchorPoint(null);
     setColorPickerOpen(false);
     setSheetModeOpen(false);
     setMenuOpen(false);
-    setBrushPickerOpen((prev) => !prev);
+    setBrushPickerOpen((prev) => {
+      const next = !prev;
+      instrumentSound.playMenuClickSound(next ? 1.1 : 0.92);
+      return next;
+    });
   }, []);
 
   const handleOpenBrushPicker = useCallback(() => {
@@ -2136,10 +2192,11 @@ export function App() {
     setColorPickerOpen(false);
     setSheetModeOpen(false);
     setMenuOpen(false);
-    if (activeDockToolRef.current === 'fill' || activeDockToolRef.current === 'eraser') {
-      setActiveDockTool(strokeToolToLegacyDockTool(activeBrushRef.current));
-    }
-    setBrushPickerOpen(true);
+    setBrushPickerOpen((prev) => {
+      const next = !prev;
+      instrumentSound.playMenuClickSound(next ? 1.1 : 0.92);
+      return next;
+    });
   }, []);
 
   const handleChangeCurrentToolSize = useCallback(
@@ -4651,6 +4708,78 @@ export function App() {
     [selectColor, showToast],
   );
 
+  const launchToolFlight = useCallback(
+    (
+      choice: { kind: 'fill' } | { kind: 'brush'; brush: ConcreteStrokeTool },
+      origin?: { x: number; y: number },
+    ) => {
+      instrumentSound.prime();
+      setBrushPickerOpen(false);
+      setColorPickerOpen(false);
+      setSheetModeOpen(false);
+      setMenuOpen(false);
+
+      if (origin && typeof document !== 'undefined') {
+        const target = document.querySelector<HTMLElement>('.pk-tool-primary, .pk-minimized-btn');
+        if (target) {
+          const rect = target.getBoundingClientRect();
+          const toX = rect.left + rect.width * 0.5;
+          const toY = rect.top + rect.height * 0.5;
+          const edge = dockRect?.edge ?? dockAnchor.edge;
+          const targetRotationDeg =
+            edge === 'top'
+              ? 180
+              : edge === 'left'
+                ? choice.kind === 'fill'
+                  ? 0
+                  : 90
+                : edge === 'right'
+                  ? choice.kind === 'fill'
+                    ? 0
+                    : -90
+                  : 0;
+          const nextId = toolFlightIdRef.current + 1;
+          toolFlightIdRef.current = nextId;
+          pendingToolFlightIdRef.current = nextId;
+          instrumentSound.playMenuClickSound(1.16);
+          setToolFlight({
+            id: nextId,
+            kind: choice.kind,
+            brush: choice.kind === 'brush' ? choice.brush : undefined,
+            color,
+            opacity: activeOpacity,
+            fromX: origin.x,
+            fromY: origin.y,
+            toX,
+            toY,
+            targetRotationDeg,
+          });
+          return;
+        }
+      }
+
+      if (choice.kind === 'fill') {
+        handleSelectDockTool('fill');
+      } else {
+        handleSelectBrush(choice.brush);
+      }
+    },
+    [color, activeOpacity, dockRect?.edge, dockAnchor.edge, handleSelectDockTool, handleSelectBrush],
+  );
+
+  const handleToolFlightArrive = useCallback(
+    (flight: ToolSwitchFlightEvent) => {
+      if (pendingToolFlightIdRef.current !== flight.id) return;
+      pendingToolFlightIdRef.current = null;
+      if (flight.kind === 'fill') {
+        handleSelectDockTool('fill');
+      } else if (flight.brush !== undefined) {
+        handleSelectBrush(flight.brush);
+      }
+    },
+    [handleSelectDockTool, handleSelectBrush],
+  );
+
   const { strokes, fills } = countArtworkOps(artwork);
   const totalSteps = strokes + fills;
   const pictureColors = useMemo(
@@ -5164,6 +5293,12 @@ export function App() {
             selectColor(hex, true);
             instrumentSound.playColorSelectSound(hex);
           }}
+          quickPaletteColors={activePalette}
+          recentColors={recentColors}
+          onQuickSelectColor={(hex) => {
+            selectColor(hex, true);
+            instrumentSound.playColorSelectSound(hex);
+          }}
           onToggleCollapsed={() => {
             closeAllPopovers();
             setDockCollapsed((prev) => !prev);
@@ -5173,15 +5308,17 @@ export function App() {
         />
       )}
 
-      {/* Live Brush Picker Popover */}
+      {/* Live Tool & Brush Picker Popover */}
       {brushPickerOpen && (
         <BrushPickerPopover
           activeBrush={activeBrush}
+          activeToolIsFill={activeDockTool === 'fill'}
           recentBrushes={recentBrushes}
           color={color}
           opacity={activeOpacity}
           style={makeDockedPopoverStyle(412, 468)}
-          onSelectBrush={handleSelectBrush}
+          onSelectBrush={(tool, origin) => launchToolFlight({ kind: 'brush', brush: tool }, origin)}
+          onSelectFill={(origin) => launchToolFlight({ kind: 'fill' }, origin)}
           onClose={() => setBrushPickerOpen(false)}
         />
       )}
@@ -5494,6 +5631,17 @@ export function App() {
           onArrive={handleEyedropperFlightArrive}
           onComplete={(id) =>
             setEyedropperFlight((curr) => (curr && curr.id === id ? null : curr))
+          }
+        />
+      )}
+
+      {toolFlight && (
+        <ToolSwitchFlight
+          key={toolFlight.id}
+          flight={toolFlight}
+          onArrive={handleToolFlightArrive}
+          onComplete={(id) =>
+            setToolFlight((curr) => (curr && curr.id === id ? null : curr))
           }
         />
       )}
