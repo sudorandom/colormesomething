@@ -90,6 +90,7 @@
     "activeBrushTitle": "{brush} (tryk igen for at skifte værktøj)",
     "switchToolsAria": "Skift værktøj eller pensel",
     "switchToolsTitle": "Skift værktøj eller pensel",
+    "quickToolsAria": "Hurtig skift mellem seneste værktøjer",
     "fill": {
       "name": "Malerspand",
       "desc": "Tryk på et lukket felt for at fylde det med farve"

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronDown,
   ChevronLeft,
@@ -23,6 +23,14 @@ import {
   sampleQuickShadeColor,
   type QuickColorArcLayout,
 } from './QuickColorArc';
+import {
+  buildQuickRecentToolSlots,
+  computeQuickToolArcLayout,
+  QuickToolArc,
+  resolveQuickToolArcIndex,
+  type QuickToolArcLayout,
+  type QuickToolItem,
+} from './QuickToolArc';
 import {
   penInteraction,
   shouldIgnoreControlTouch,
@@ -68,6 +76,8 @@ interface PencilKitDockProps {
   onOpenBrushPicker: () => void;
   onOpenColorMixer: () => void;
   onQuickSelectColor?: (hex: string) => void;
+  recentTools?: readonly QuickToolItem[];
+  onQuickSelectTool?: (item: QuickToolItem) => void;
   onToggleCollapsed: () => void;
   onUndo: () => void;
   onRedo: () => void;
@@ -273,6 +283,8 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
   onOpenBrushPicker,
   onOpenColorMixer,
   onQuickSelectColor,
+  recentTools,
+  onQuickSelectTool,
   onToggleCollapsed,
   onUndo,
   onRedo,
@@ -312,9 +324,30 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
   normalizedColorRef.current = normalizedColor;
   const wheelBtnRef = useRef<HTMLButtonElement | null>(null);
 
-  const longPressTimerRef = useRef<number | null>(null);
-  const longPressPointerIdRef = useRef<number | null>(null);
-  const longPressTriggeredRef = useRef(false);
+  const [quickToolArcLayout, setQuickToolArcLayout] = useState<QuickToolArcLayout | null>(null);
+  const [quickToolArcIdx, setQuickToolArcIdx] = useState<number | null>(null);
+  const quickToolHoldTimerRef = useRef<number | null>(null);
+  const quickToolPointerIdRef = useRef<number | null>(null);
+  const quickToolStartPosRef = useRef<{ x: number; y: number } | null>(null);
+  const quickToolOpenedByHoldRef = useRef(false);
+  const quickToolOpenedByDragRef = useRef(false);
+  const quickToolSuppressClickUntilRef = useRef(0);
+  const quickToolIdxRef = useRef<number | null>(null);
+  const quickToolLayoutRef = useRef<QuickToolArcLayout | null>(null);
+  quickToolLayoutRef.current = quickToolArcLayout;
+  const toolArcListenersCleanupRef = useRef<(() => void) | null>(null);
+
+  const quickToolSlots = useMemo(() => {
+    const activeQuick: QuickToolItem | { kind: 'eraser' } =
+      activeTool === 'eraser'
+        ? { kind: 'eraser' }
+        : activeTool === 'fill'
+          ? { kind: 'fill' }
+          : { kind: 'brush', tool: activeBrush };
+    return buildQuickRecentToolSlots(recentTools ?? [], activeQuick, 4);
+  }, [recentTools, activeTool, activeBrush]);
+  const quickToolSlotsRef = useRef(quickToolSlots);
+  quickToolSlotsRef.current = quickToolSlots;
 
   const dockRef = useRef<HTMLDivElement>(null);
   const collapseBtnRef = useRef<HTMLButtonElement>(null);
@@ -372,66 +405,38 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
     suppressProximityFlip: boolean;
   } | null>(null);
   const suppressClickRef = useRef(false);
-  const longPressStartRef = useRef<{ x: number; y: number } | null>(null);
 
-  const clearLongPress = useCallback((pointerId?: number) => {
-    if (pointerId !== undefined && longPressPointerIdRef.current !== pointerId) return;
-    longPressPointerIdRef.current = null;
-    longPressStartRef.current = null;
-    if (longPressTimerRef.current !== null) {
-      window.clearTimeout(longPressTimerRef.current);
-      longPressTimerRef.current = null;
+  const clearQuickToolTimer = useCallback(() => {
+    if (quickToolHoldTimerRef.current !== null) {
+      window.clearTimeout(quickToolHoldTimerRef.current);
+      quickToolHoldTimerRef.current = null;
     }
   }, []);
 
-  useEffect(() => () => clearLongPress(), [clearLongPress]);
+  const detachToolArcListeners = useCallback(() => {
+    toolArcListenersCleanupRef.current?.();
+    toolArcListenersCleanupRef.current = null;
+  }, []);
 
-  const startLongPress = useCallback(
-    (e: React.PointerEvent<HTMLElement>, onTrigger: () => void) => {
-      if (e.pointerType === 'mouse' && e.button !== 0) return;
-      if (
-        shouldIgnoreControlTouch({
-          pencilOnly,
-          pointerType: e.pointerType,
-          width: e.width,
-          height: e.height,
-          penActive: penInteraction.isPenActive(),
-          lastPenUpAt: penInteraction.getLastPenUpAt(),
-          now: performance.now(),
-        })
-      ) {
-        return;
-      }
-      longPressTriggeredRef.current = false;
-      longPressPointerIdRef.current = e.pointerId;
-      longPressStartRef.current = { x: e.clientX, y: e.clientY };
-      if (longPressTimerRef.current !== null) {
-        window.clearTimeout(longPressTimerRef.current);
-      }
-      longPressTimerRef.current = window.setTimeout(() => {
-        longPressTriggeredRef.current = true;
-        longPressPointerIdRef.current = null;
-        longPressStartRef.current = null;
-        longPressTimerRef.current = null;
-        onTrigger();
-      }, 380);
-    },
-    [pencilOnly],
-  );
+  const closeQuickToolArc = useCallback(() => {
+    clearQuickToolTimer();
+    detachToolArcListeners();
+    quickToolPointerIdRef.current = null;
+    quickToolStartPosRef.current = null;
+    quickToolOpenedByHoldRef.current = false;
+    quickToolOpenedByDragRef.current = false;
+    quickToolIdxRef.current = null;
+    quickToolLayoutRef.current = null;
+    setQuickToolArcIdx(null);
+    setQuickToolArcLayout(null);
+  }, [clearQuickToolTimer, detachToolArcListeners]);
 
-  const moveLongPress = useCallback(
-    (e: React.PointerEvent<HTMLElement>) => {
-      if (longPressPointerIdRef.current !== e.pointerId || !longPressStartRef.current) return;
-      if (
-        Math.hypot(
-          e.clientX - longPressStartRef.current.x,
-          e.clientY - longPressStartRef.current.y,
-        ) > 10
-      ) {
-        clearLongPress(e.pointerId);
-      }
+  useEffect(
+    () => () => {
+      clearQuickToolTimer();
+      detachToolArcListeners();
     },
-    [clearLongPress],
+    [clearQuickToolTimer, detachToolArcListeners],
   );
 
   const clearQuickArcTimer = useCallback(() => {
@@ -463,19 +468,21 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
   useEffect(() => {
     if (colorPickerOpen || brushPickerOpen || collapsed) {
       closeQuickArc();
+      closeQuickToolArc();
     }
-  }, [colorPickerOpen, brushPickerOpen, collapsed, closeQuickArc]);
+  }, [colorPickerOpen, brushPickerOpen, collapsed, closeQuickArc, closeQuickToolArc]);
 
   useEffect(() => {
-    if (!quickArcLayout) return;
+    if (!quickArcLayout && !quickToolArcLayout) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         closeQuickArc();
+        closeQuickToolArc();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [quickArcLayout, closeQuickArc]);
+  }, [quickArcLayout, quickToolArcLayout, closeQuickArc, closeQuickToolArc]);
 
   useEffect(
     () => () => {
@@ -513,6 +520,181 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
     }
   }, []);
 
+  const handleSelectQuickToolItem = useCallback(
+    (item: QuickToolItem) => {
+      onQuickSelectTool?.(item);
+      closeQuickToolArc();
+    },
+    [onQuickSelectTool, closeQuickToolArc],
+  );
+  const handleSelectQuickToolItemRef = useRef(handleSelectQuickToolItem);
+  handleSelectQuickToolItemRef.current = handleSelectQuickToolItem;
+
+  const updateQuickToolArcIdx = useCallback((nextIdx: number | null) => {
+    const prevIdx = quickToolIdxRef.current;
+    quickToolIdxRef.current = nextIdx;
+    setQuickToolArcIdx(nextIdx);
+    if (nextIdx !== prevIdx && nextIdx !== null) {
+      instrumentSound.playQuickColorTickSound(nextIdx, Math.max(2, quickToolSlotsRef.current.length));
+    }
+  }, []);
+
+  const openQuickToolArc = useCallback(
+    (
+      anchorBtn: HTMLElement | null,
+      mode: 'hold' | 'drag',
+      clientX?: number,
+      clientY?: number,
+    ) => {
+      if (quickToolLayoutRef.current) return;
+      closeQuickArc();
+      const rect = anchorBtn?.getBoundingClientRect();
+      if (!rect) return;
+      const vp = readViewportRect();
+      const layout = computeQuickToolArcLayout({
+        anchorX: rect.left + rect.width / 2,
+        anchorY: rect.top + rect.height / 2,
+        edge: effectiveEdge,
+        viewportWidth: vp.width,
+        viewportHeight: vp.height,
+      });
+      quickToolOpenedByHoldRef.current = true;
+      quickToolOpenedByDragRef.current = mode === 'drag';
+      quickToolSuppressClickUntilRef.current = performance.now() + 450;
+      quickToolLayoutRef.current = layout;
+      quickToolIdxRef.current = null;
+      setQuickToolArcLayout(layout);
+      instrumentSound.playMenuClickSound(1.22);
+
+      if (clientX !== undefined && clientY !== undefined) {
+        updateQuickToolArcIdx(
+          resolveQuickToolArcIndex(clientX, clientY, layout, quickToolSlotsRef.current.length, 22),
+        );
+      } else {
+        setQuickToolArcIdx(null);
+      }
+    },
+    [closeQuickArc, effectiveEdge, updateQuickToolArcIdx],
+  );
+
+  const handleToolArcPointerDown = useCallback(
+    (e: React.PointerEvent<HTMLButtonElement>) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      if (
+        shouldIgnoreControlTouch({
+          pencilOnly,
+          pointerType: e.pointerType,
+          width: e.width,
+          height: e.height,
+          penActive: penInteraction.isPenActive(),
+          lastPenUpAt: penInteraction.getLastPenUpAt(),
+          now: performance.now(),
+        })
+      ) {
+        return;
+      }
+
+      detachToolArcListeners();
+      quickToolOpenedByHoldRef.current = false;
+      quickToolOpenedByDragRef.current = false;
+      quickToolSuppressClickUntilRef.current = 0;
+      quickToolPointerIdRef.current = e.pointerId;
+      quickToolStartPosRef.current = { x: e.clientX, y: e.clientY };
+      clearQuickToolTimer();
+
+      const btn = e.currentTarget;
+      try {
+        btn.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore synthetic pointer capture errors
+      }
+
+      const onWindowMove = (moveEvent: PointerEvent) => {
+        if (quickToolPointerIdRef.current !== moveEvent.pointerId) return;
+        const activeLayout = quickToolLayoutRef.current;
+        if (!activeLayout) {
+          const start = quickToolStartPosRef.current;
+          if (start && Math.hypot(moveEvent.clientX - start.x, moveEvent.clientY - start.y) >= 7) {
+            clearQuickToolTimer();
+            openQuickToolArc(btn, 'drag', moveEvent.clientX, moveEvent.clientY);
+          }
+          return;
+        }
+        const nextIdx = resolveQuickToolArcIndex(
+          moveEvent.clientX,
+          moveEvent.clientY,
+          activeLayout,
+          quickToolSlotsRef.current.length,
+          22,
+        );
+        updateQuickToolArcIdx(nextIdx);
+      };
+
+      const finishToolPointer = (upEvent: PointerEvent, cancelled: boolean) => {
+        if (quickToolPointerIdRef.current !== upEvent.pointerId) return;
+        clearQuickToolTimer();
+        detachToolArcListeners();
+        quickToolPointerIdRef.current = null;
+        quickToolStartPosRef.current = null;
+        try {
+          if (btn.hasPointerCapture(upEvent.pointerId)) {
+            btn.releasePointerCapture(upEvent.pointerId);
+          }
+        } catch {
+          // Ignore synthetic pointer capture errors
+        }
+        const activeLayout = quickToolLayoutRef.current;
+        if (!activeLayout) return;
+        quickToolSuppressClickUntilRef.current = performance.now() + 450;
+        if (cancelled) {
+          closeQuickToolArc();
+          return;
+        }
+        const resolvedAtUp = resolveQuickToolArcIndex(
+          upEvent.clientX,
+          upEvent.clientY,
+          activeLayout,
+          quickToolSlotsRef.current.length,
+          22,
+        );
+        const finalIdx = resolvedAtUp !== null ? resolvedAtUp : quickToolIdxRef.current;
+        if (finalIdx !== null && quickToolSlotsRef.current[finalIdx]) {
+          handleSelectQuickToolItemRef.current(quickToolSlotsRef.current[finalIdx]);
+          return;
+        }
+        if (quickToolOpenedByDragRef.current) {
+          closeQuickToolArc();
+        }
+      };
+
+      const onWindowUp = (upEvent: PointerEvent) => finishToolPointer(upEvent, false);
+      const onWindowCancel = (cancelEvent: PointerEvent) => finishToolPointer(cancelEvent, true);
+
+      window.addEventListener('pointermove', onWindowMove);
+      window.addEventListener('pointerup', onWindowUp);
+      window.addEventListener('pointercancel', onWindowCancel);
+      toolArcListenersCleanupRef.current = () => {
+        window.removeEventListener('pointermove', onWindowMove);
+        window.removeEventListener('pointerup', onWindowUp);
+        window.removeEventListener('pointercancel', onWindowCancel);
+      };
+
+      quickToolHoldTimerRef.current = window.setTimeout(() => {
+        quickToolHoldTimerRef.current = null;
+        if (quickToolPointerIdRef.current !== e.pointerId) return;
+        openQuickToolArc(btn, 'hold');
+      }, 220);
+    },
+    [
+      pencilOnly,
+      clearQuickToolTimer,
+      detachToolArcListeners,
+      openQuickToolArc,
+      updateQuickToolArcIdx,
+      closeQuickToolArc,
+    ],
+  );
+
   const openQuickArc = useCallback(
     (
       anchorBtn: HTMLElement | null,
@@ -521,6 +703,7 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
       clientY?: number,
     ) => {
       if (quickArcLayoutRef.current) return;
+      closeQuickToolArc();
       const rect = (wheelBtnRef.current ?? anchorBtn)?.getBoundingClientRect();
       if (!rect) return;
       const vp = readViewportRect();
@@ -546,7 +729,7 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
         setQuickArcT(null);
       }
     },
-    [effectiveEdge, updateQuickArcT],
+    [closeQuickToolArc, effectiveEdge, updateQuickArcT],
   );
 
   const handleWheelPointerDown = useCallback(
@@ -698,12 +881,8 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
       dragRef.current = null;
       setIsDragging(false);
       setLiveDragPos(null);
-      longPressPointerIdRef.current = null;
-      longPressStartRef.current = null;
-      if (longPressTimerRef.current !== null) {
-        window.clearTimeout(longPressTimerRef.current);
-        longPressTimerRef.current = null;
-      }
+      closeQuickArc();
+      closeQuickToolArc();
     };
     const onVisibilityChange = () => {
       if (document.hidden) resetTransientPointerState();
@@ -717,12 +896,8 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
       window.removeEventListener('orientationchange', onResize);
       window.removeEventListener('blur', resetTransientPointerState);
       document.removeEventListener('visibilitychange', onVisibilityChange);
-      if (longPressTimerRef.current !== null) {
-        window.clearTimeout(longPressTimerRef.current);
-        longPressTimerRef.current = null;
-      }
     };
-  }, []);
+  }, [closeQuickArc, closeQuickToolArc]);
 
   const clampedRestRect = computeClampedDockRect(
     resolvedAnchor,
@@ -1192,40 +1367,57 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
               <>
                 <button
                   type="button"
-                  className={`pk-tools-menu-btn ${brushPickerOpen ? 'active' : ''}`}
+                  className={`pk-tools-menu-btn ${brushPickerOpen || Boolean(quickToolArcLayout) ? 'active' : ''}`}
                   aria-label={t('brushes.switchToolsAria')}
                   title={t('brushes.switchToolsTitle')}
                   aria-haspopup="dialog"
-                  aria-expanded={brushPickerOpen}
-                  onClick={onOpenBrushPicker}
+                  aria-expanded={brushPickerOpen || Boolean(quickToolArcLayout)}
+                  onPointerDown={handleToolArcPointerDown}
+                  onContextMenu={(e) => e.preventDefault()}
+                  onClick={() => {
+                    if (
+                      quickToolOpenedByHoldRef.current ||
+                      performance.now() < quickToolSuppressClickUntilRef.current
+                    ) {
+                      quickToolOpenedByHoldRef.current = false;
+                      return;
+                    }
+                    if (quickToolArcLayout) {
+                      closeQuickToolArc();
+                      return;
+                    }
+                    onOpenBrushPicker();
+                  }}
                 >
                   <ToolSwitchIcon />
                 </button>
 
                 <button
                   type="button"
-                  className={`pk-tool-slot pk-tool-primary ${showFillInPrimary ? 'pk-tool-fill' : 'pk-tool-brush'} ${isPrimarySelected ? 'selected' : ''} ${brushPickerOpen ? 'picker-open' : ''}`}
+                  className={`pk-tool-slot pk-tool-primary ${showFillInPrimary ? 'pk-tool-fill' : 'pk-tool-brush'} ${isPrimarySelected ? 'selected' : ''} ${brushPickerOpen || Boolean(quickToolArcLayout) ? 'picker-open' : ''}`}
                   aria-pressed={isPrimarySelected}
                   aria-haspopup="dialog"
-                  aria-expanded={brushPickerOpen}
+                  aria-expanded={brushPickerOpen || Boolean(quickToolArcLayout)}
                   aria-label={t('brushes.activeBrushAria', { brush: primaryLabel })}
                   title={t('brushes.activeBrushTitle', { brush: primaryLabel })}
-                  onPointerDown={(e) => startLongPress(e, onOpenBrushPicker)}
-                  onPointerMove={moveLongPress}
-                  onPointerUp={(e) => clearLongPress(e.pointerId)}
-                  onPointerLeave={(e) => clearLongPress(e.pointerId)}
-                  onPointerCancel={(e) => clearLongPress(e.pointerId)}
+                  onPointerDown={handleToolArcPointerDown}
                   onContextMenu={(e) => {
                     e.preventDefault();
-                    clearLongPress();
+                    closeQuickToolArc();
                     onOpenBrushPicker();
                   }}
                   onClick={() => {
-                    if (longPressTriggeredRef.current) {
-                      longPressTriggeredRef.current = false;
+                    if (
+                      quickToolOpenedByHoldRef.current ||
+                      performance.now() < quickToolSuppressClickUntilRef.current
+                    ) {
+                      quickToolOpenedByHoldRef.current = false;
                       return;
                     }
-                    clearLongPress();
+                    if (quickToolArcLayout) {
+                      closeQuickToolArc();
+                      return;
+                    }
                     if (isPrimarySelected) {
                       onTapActiveTool(activeTool);
                     } else if (showFillInPrimary) {
@@ -1429,6 +1621,18 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
           onChangeT={updateQuickArcT}
           onSelectColor={handleSelectQuickArcColor}
           onClose={closeQuickArc}
+        />
+      )}
+      {quickToolArcLayout && (
+        <QuickToolArc
+          layout={quickToolArcLayout}
+          items={quickToolSlots}
+          activeIndex={quickToolArcIdx}
+          color={normalizedColor}
+          opacity={opacity}
+          onChangeIndex={updateQuickToolArcIdx}
+          onSelectItem={handleSelectQuickToolItem}
+          onClose={closeQuickToolArc}
         />
       )}
     </div>

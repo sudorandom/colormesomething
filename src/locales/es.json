@@ -90,6 +90,7 @@
     "activeBrushTitle": "{brush} (toca otra vez para cambiar de herramienta)",
     "switchToolsAria": "Cambiar herramienta o pincel",
     "switchToolsTitle": "Cambiar herramienta o pincel",
+    "quickToolsAria": "Herramientas recientes rápidas",
     "fill": {
       "name": "Bote de pintura",
       "desc": "Toca una forma cerrada para rellenarla de color"

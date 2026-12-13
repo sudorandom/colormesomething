@@ -90,6 +90,7 @@
     "activeBrushTitle": "{brush} (erneut tippen zum Wechseln)",
     "switchToolsAria": "Werkzeug oder Pinsel wechseln",
     "switchToolsTitle": "Werkzeug oder Pinsel wechseln",
+    "quickToolsAria": "Schnellauswahl zuletzt verwendeter Werkzeuge",
     "fill": {
       "name": "Fülleimer",
       "desc": "Tippe eine geschlossene Fläche an, um sie zu füllen"

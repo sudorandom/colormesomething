@@ -10202,6 +10202,9 @@ a.about-version-badge:hover {
 .pk-tool-brush,
 .pk-tool-primary {
   position: relative;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 /* Dedicated orientation-neutral Tools & Brushes menu button on the dock */
@@ -10214,6 +10217,9 @@ a.about-version-badge:hover {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
   color: var(--ink);
   background: var(--control-fill);
   border: 0.5px solid var(--border-strong);
@@ -10530,10 +10536,93 @@ a.about-version-badge:hover {
   z-index: 4;
 }
 
+/* Radial 4-tool recent-tools quick wheel (mirrors QuickColorArc) */
+.quick-tool-arc-track-shadow {
+  fill: none;
+  stroke: rgba(0, 0, 0, 0.22);
+  stroke-width: 62px;
+  stroke-linecap: round;
+  filter: blur(9px);
+}
+
+.quick-tool-arc-track {
+  fill: none;
+  stroke: var(--glass-strong);
+  stroke-width: 58px;
+  stroke-linecap: round;
+  opacity: 0.96;
+}
+
+.quick-tool-arc-item {
+  position: fixed;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  transform: translate(-50%, -50%) scale(0.95);
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.16);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 3;
+  transition:
+    transform 0.14s cubic-bezier(0.34, 1.56, 0.64, 1),
+    box-shadow 0.14s ease,
+    border-color 0.14s ease,
+    background-color 0.14s ease;
+}
+
+.quick-tool-arc-item.is-active {
+  transform: translate(-50%, -50%) scale(1.22);
+  border-color: var(--ink);
+  box-shadow:
+    0 0 0 2px var(--surface),
+    0 0 0 4px var(--ink),
+    0 8px 22px rgba(0, 0, 0, 0.28);
+  z-index: 5;
+}
+
+.quick-tool-arc-svg-icon {
+  width: 34px;
+  height: 44px;
+  display: block;
+  transform: translateY(3px);
+}
+
+.quick-tool-arc-svg-icon.is-fill {
+  width: 34px;
+  height: 36px;
+  transform: translateY(1px);
+}
+
+.quick-tool-arc-label {
+  position: fixed;
+  transform: translate(-50%, -50%);
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--surface);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.26);
+  pointer-events: none;
+  z-index: 6;
+}
+
 @media (max-width: 680px) {
   .quick-color-arc-thumb {
     width: 38px;
     height: 38px;
+  }
+
+  .quick-tool-arc-item {
+    width: 52px;
+    height: 52px;
   }
 }
 

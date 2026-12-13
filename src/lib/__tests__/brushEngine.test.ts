@@ -19,6 +19,11 @@ import {
   resolveQuickColorArcT,
   sampleQuickShadeColor,
 } from '../../components/QuickColorArc';
+import {
+  buildQuickRecentToolSlots,
+  computeQuickToolArcLayout,
+  resolveQuickToolArcIndex,
+} from '../../components/QuickToolArc';
 import { TOOL_SELECT_SOUND_PROFILES } from '../soundEffects';
 import {
   computePersistedSnapshotTargetStep,
@@ -433,6 +438,48 @@ describe('Extensible enum-versioned brush engine, direct blending, and studio co
     expect(resolveQuickColorArcT(bottomArc.cx - bottomArc.radius, bottomArc.cy - 12, bottomArc)).toBeCloseTo(0, 1);
     expect(resolveQuickColorArcT(bottomArc.cx, bottomArc.cy - bottomArc.radius, bottomArc)).toBeCloseTo(0.5, 2);
     expect(resolveQuickColorArcT(bottomArc.cx + bottomArc.radius, bottomArc.cy - 12, bottomArc)).toBeCloseTo(1, 1);
+
+    // Quick 4-tool recent-tools wheel builds 4 distinct swap slots, excluding active tool unless Eraser
+    const slotsForMarker = buildQuickRecentToolSlots(
+      [
+        { kind: 'brush', tool: StrokeTool.MARKER },
+        { kind: 'fill' },
+        { kind: 'brush', tool: StrokeTool.GLITTER },
+        { kind: 'brush', tool: StrokeTool.SMUDGE },
+        { kind: 'brush', tool: StrokeTool.WATERCOLOR },
+      ],
+      { kind: 'brush', tool: StrokeTool.MARKER },
+      4,
+    );
+    expect(slotsForMarker).toHaveLength(4);
+    expect(slotsForMarker[0]).toEqual({ kind: 'fill' });
+    expect(slotsForMarker[1]).toEqual({ kind: 'brush', tool: StrokeTool.GLITTER });
+    expect(slotsForMarker.some((s) => s.kind === 'brush' && s.tool === StrokeTool.MARKER)).toBe(false);
+
+    const slotsForEraser = buildQuickRecentToolSlots(
+      [
+        { kind: 'brush', tool: StrokeTool.GLITTER },
+        { kind: 'fill' },
+      ],
+      { kind: 'eraser' },
+      4,
+    );
+    expect(slotsForEraser).toHaveLength(4);
+    expect(slotsForEraser[0]).toEqual({ kind: 'brush', tool: StrokeTool.GLITTER });
+    expect(slotsForEraser[1]).toEqual({ kind: 'fill' });
+
+    const toolArc = computeQuickToolArcLayout({
+      anchorX: 160,
+      anchorY: 740,
+      edge: 'bottom',
+      viewportWidth: 375,
+      viewportHeight: 812,
+    });
+    expect(resolveQuickToolArcIndex(toolArc.cx, toolArc.cy, toolArc, 4)).toBeNull();
+    expect(resolveQuickToolArcIndex(toolArc.cx - toolArc.radius, toolArc.cy - 20, toolArc, 4)).toBe(0);
+    expect(resolveQuickToolArcIndex(toolArc.cx - 28, toolArc.cy - toolArc.radius, toolArc, 4)).toBe(1);
+    expect(resolveQuickToolArcIndex(toolArc.cx + 28, toolArc.cy - toolArc.radius, toolArc, 4)).toBe(2);
+    expect(resolveQuickToolArcIndex(toolArc.cx + toolArc.radius, toolArc.cy - 20, toolArc, 4)).toBe(3);
 
     // Expanded tool-switch sound profiles cover all brush families distinctly
     expect(Object.keys(TOOL_SELECT_SOUND_PROFILES)).toEqual(

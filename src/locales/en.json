@@ -90,6 +90,7 @@
     "activeBrushTitle": "{brush} (tap again to switch tools)",
     "switchToolsAria": "Switch tool or brush",
     "switchToolsTitle": "Switch tool or brush",
+    "quickToolsAria": "Quick recent tools",
     "fill": {
       "name": "Fill Bucket",
       "desc": "Tap any enclosed shape to flood it with color"

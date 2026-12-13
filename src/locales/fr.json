@@ -90,6 +90,7 @@
     "activeBrushTitle": "{brush} (touche encore pour changer d'outil)",
     "switchToolsAria": "Changer d'outil ou de pinceau",
     "switchToolsTitle": "Changer d'outil ou de pinceau",
+    "quickToolsAria": "Outils récents rapides",
     "fill": {
       "name": "Pot de peinture",
       "desc": "Touche une zone fermée pour la remplir de couleur"

@@ -1,5 +1,6 @@
 import { create } from '@bufbuild/protobuf';
 import type { DockToolId } from '../components/PencilKitDock';
+import type { QuickToolItem } from '../components/QuickToolArc';
 import {
   DockTool,
   StrokeTool,
@@ -20,6 +21,7 @@ export const STUDIO_TOOL_STORAGE_KEY = 'squirrel-coloring-studio-tool-v2';
 export const EDGE_SLIDER_SIDE_STORAGE_KEY = 'cms.edgeSliderSide.v1';
 export const BRUSH_PICKER_TAB_STORAGE_KEY = 'cms.brushPickerTab.v1';
 export const RECENT_BRUSHES_STORAGE_KEY = 'cms.recentBrushes.v1';
+export const RECENT_TOOLS_STORAGE_KEY = 'cms.recentTools.v1';
 const MAX_STORED_DRAWING_PREFS = 64;
 
 export type EdgeSliderSide = 'left' | 'right';
@@ -108,6 +110,91 @@ export function writeStoredRecentBrushes(brushes: readonly ConcreteStrokeTool[])
     if (typeof window === 'undefined' || !window.localStorage) return;
     const filtered = brushes.filter((b) => b !== StrokeTool.ERASER).slice(0, 8);
     window.localStorage.setItem(RECENT_BRUSHES_STORAGE_KEY, JSON.stringify(filtered));
+  } catch {
+    // Ignore storage quota/privacy failures
+  }
+}
+
+export function readStoredRecentTools(
+  fallbackBrushes: readonly ConcreteStrokeTool[],
+  initialIsFill = false,
+): QuickToolItem[] {
+  const buildSeed = (items: readonly QuickToolItem[]): QuickToolItem[] => {
+    const out: QuickToolItem[] = [];
+    const pushUnique = (item: QuickToolItem) => {
+      if (item.kind === 'brush' && item.tool === StrokeTool.ERASER) return;
+      const resolved: QuickToolItem =
+        item.kind === 'fill' ? item : { kind: 'brush', tool: resolveActiveStrokeTool(item.tool) };
+      if (resolved.kind === 'brush' && resolved.tool === StrokeTool.ERASER) return;
+      if (
+        !out.some((e) =>
+          e.kind === 'fill'
+            ? resolved.kind === 'fill'
+            : resolved.kind === 'brush' && e.tool === resolved.tool,
+        )
+      ) {
+        out.push(resolved);
+      }
+    };
+    for (const item of items) pushUnique(item);
+    if (initialIsFill) pushUnique({ kind: 'fill' });
+    for (const b of fallbackBrushes) pushUnique({ kind: 'brush', tool: b });
+    pushUnique({ kind: 'fill' });
+    for (const starter of STARTER_RECENT_BRUSHES) pushUnique({ kind: 'brush', tool: starter });
+    return out.slice(0, 8);
+  };
+
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) {
+      return buildSeed(
+        initialIsFill
+          ? [{ kind: 'fill' }, ...fallbackBrushes.map((tool): QuickToolItem => ({ kind: 'brush', tool }))]
+          : [
+              ...(fallbackBrushes.slice(0, 1).map((tool): QuickToolItem => ({ kind: 'brush', tool }))),
+              { kind: 'fill' },
+              ...fallbackBrushes.slice(1).map((tool): QuickToolItem => ({ kind: 'brush', tool })),
+            ],
+      );
+    }
+    const raw = window.localStorage.getItem(RECENT_TOOLS_STORAGE_KEY);
+    if (!raw) {
+      return buildSeed(
+        initialIsFill
+          ? [{ kind: 'fill' }, ...fallbackBrushes.map((tool): QuickToolItem => ({ kind: 'brush', tool }))]
+          : [
+              ...(fallbackBrushes.slice(0, 1).map((tool): QuickToolItem => ({ kind: 'brush', tool }))),
+              { kind: 'fill' },
+              ...fallbackBrushes.slice(1).map((tool): QuickToolItem => ({ kind: 'brush', tool })),
+            ],
+      );
+    }
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return buildSeed([]);
+    const valid: QuickToolItem[] = [];
+    for (const entry of parsed) {
+      if (entry === 'fill') {
+        valid.push({ kind: 'fill' });
+      } else if (typeof entry === 'number' && isKnownConcreteStrokeTool(entry)) {
+        const resolved = resolveActiveStrokeTool(entry);
+        if (resolved !== StrokeTool.ERASER) {
+          valid.push({ kind: 'brush', tool: resolved });
+        }
+      }
+    }
+    return buildSeed(valid);
+  } catch {
+    return buildSeed([]);
+  }
+}
+
+export function writeStoredRecentTools(tools: readonly QuickToolItem[]): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    const encoded = tools
+      .filter((item) => item.kind === 'fill' || item.tool !== StrokeTool.ERASER)
+      .slice(0, 8)
+      .map((item) => (item.kind === 'fill' ? 'fill' : item.tool));
+    window.localStorage.setItem(RECENT_TOOLS_STORAGE_KEY, JSON.stringify(encoded));
   } catch {
     // Ignore storage quota/privacy failures
   }

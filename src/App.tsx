@@ -34,6 +34,7 @@ import { EyedropperFlight, type EyedropperFlightEvent } from './components/Eyedr
 import { ToolSwitchFlight, type ToolSwitchFlightEvent } from './components/ToolSwitchFlight';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { PencilKitDock, type DockToolId } from './components/PencilKitDock';
+import { quickToolItemsEqual, type QuickToolItem } from './components/QuickToolArc';
 import { BrushPickerPopover } from './components/BrushPickerPopover';
 import { CanvasEdgeSliders } from './components/CanvasEdgeSliders';
 import { SheetModeGlyph, SheetModePopover } from './components/SheetModePopover';
@@ -249,11 +250,13 @@ import {
   pickFreshestTraceMode,
   readStoredEdgeSliderSide,
   readStoredRecentBrushes,
+  readStoredRecentTools,
   readStoredStudioToolState,
   resolveRestoredToolAndColor,
   strokeToolToLegacyDockTool,
   writeStoredEdgeSliderSide,
   writeStoredRecentBrushes,
+  writeStoredRecentTools,
   writeStoredStudioToolState,
   type BrushSizeOpacity,
   type EdgeSliderSide,
@@ -324,6 +327,18 @@ export function App() {
         initialStartup.dockTool,
         initialStartup.traceMode ? StrokeTool.PENCIL : StrokeTool.MARKER,
       ),
+    ),
+  );
+  const [recentTools, setRecentTools] = useState<QuickToolItem[]>(() =>
+    readStoredRecentTools(
+      readStoredRecentBrushes(
+        resolveRestoredActiveBrush(
+          initialStartup.storedToolState,
+          initialStartup.dockTool,
+          initialStartup.traceMode ? StrokeTool.PENCIL : StrokeTool.MARKER,
+        ),
+      ),
+      initialStartup.dockTool === 'fill',
     ),
   );
   const [brushSettings, setBrushSettings] = useState<Record<ConcreteStrokeTool, BrushSizeOpacity>>(
@@ -2069,6 +2084,12 @@ export function App() {
         writeStoredRecentBrushes(next);
         return next;
       });
+      setRecentTools((prev) => {
+        const item: QuickToolItem = { kind: 'brush', tool: brush };
+        const next = [item, ...prev.filter((existing) => !quickToolItemsEqual(existing, item))].slice(0, 8);
+        writeStoredRecentTools(next);
+        return next;
+      });
     }
     setEyedropperActive(false);
     setBrushPickerOpen(false);
@@ -2133,12 +2154,25 @@ export function App() {
     const resolvedDockTool: DockToolId =
       tool === 'marker' ? strokeToolToLegacyDockTool(activeBrushRef.current) : tool;
     setActiveDockTool(resolvedDockTool);
-    if (tool !== 'fill' && tool !== 'eraser' && tool !== 'marker') {
+    if (tool === 'fill') {
+      setRecentTools((prev) => {
+        const item: QuickToolItem = { kind: 'fill' };
+        const next = [item, ...prev.filter((existing) => !quickToolItemsEqual(existing, item))].slice(0, 8);
+        writeStoredRecentTools(next);
+        return next;
+      });
+    } else if (tool !== 'eraser' && tool !== 'marker') {
       const strokeTool = dockToolIdToStrokeTool(tool);
       setActiveBrush(strokeTool);
       setRecentBrushes((prev) => {
         const next = [strokeTool, ...prev.filter((b) => b !== strokeTool)].slice(0, 8);
         writeStoredRecentBrushes(next);
+        return next;
+      });
+      setRecentTools((prev) => {
+        const item: QuickToolItem = { kind: 'brush', tool: strokeTool };
+        const next = [item, ...prev.filter((existing) => !quickToolItemsEqual(existing, item))].slice(0, 8);
+        writeStoredRecentTools(next);
         return next;
       });
     }
@@ -5292,6 +5326,14 @@ export function App() {
           onQuickSelectColor={(hex) => {
             selectColor(hex, true);
             instrumentSound.playColorSelectSound(hex);
+          }}
+          recentTools={recentTools}
+          onQuickSelectTool={(item) => {
+            if (item.kind === 'fill') {
+              handleSelectDockTool('fill');
+            } else {
+              handleSelectBrush(item.tool);
+            }
           }}
           onToggleCollapsed={() => {
             closeAllPopovers();
