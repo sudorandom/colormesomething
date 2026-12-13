@@ -105,7 +105,7 @@
     },
     "crayon": {
       "name": "Wachsmalstift",
-      "desc": "Strukturierter Wachsstift mit Papierkorn"
+      "desc": "Strukturierter Wachsmalstift mit Papiermaserung"
     },
     "oilPastel": {
       "name": "Ölpastell",
@@ -133,7 +133,7 @@
     },
     "airbrush": {
       "name": "Airbrush",
-      "desc": "Seidiger Sprühnebel für weiche Verläufe"
+      "desc": "Weicher Sprühnebel für Verläufe und Schattierungen"
     },
     "smudge": {
       "name": "Verwischen",
@@ -153,11 +153,11 @@
     },
     "splatter": {
       "name": "Spritzer",
-      "desc": "Organische Farbtropfen und feine Sprenkel"
+      "desc": "Farbtropfen und feine Spritzer"
     },
     "eraser": {
       "name": "Radierer",
-      "desc": "Entfernt Farbe sauber bis aufs Papier"
+      "desc": "Radiert Farbe zurück zum weißen Papier"
     }
   },
   "colorPicker": {
@@ -611,13 +611,13 @@
     "toolsHeading": "Werkzeuge, Pinselgröße und die Leiste verschieben",
     "toolsP1": "Die Werkzeugleiste enthält dein aktives Werkzeug, die Werkzeugauswahl, den Radierer und den Farbring. Tippe auf die Werkzeugauswahl (oder halte und ziehe für zuletzt genutzte Werkzeuge), um Füllen oder einen der 15 Pinsel auszuwählen. Größe und Deckkraft stellst du über die Regler am Bildschirmrand ein; jedes Werkzeug merkt sich seine eigenen Einstellungen.",
     "toolsP2": "Ziehe am gepunkteten Griff der Werkzeugleiste, um sie an den oberen, unteren, linken oder rechten Bildschirmrand zu verschieben. Tippe auf den Pfeil am anderen Ende, um die Leiste zu einem Knopf in der Ecke einzuklappen.",
-    "toolsPopoverCaption": "Tippe das aktive Werkzeug erneut an, um Größe und Deckkraft anzupassen. Der Vorschaupunkt wächst live mit.",
+    "toolsPopoverCaption": "Nutze die Regler am Bildschirmrand, um Pinselgröße und Deckkraft anzupassen.",
     "dockMoveCaption": "Ziehe am Griff, um die Werkzeugleiste an jedem Bildschirmrand anzudocken.",
     "colorsHeading": "Farben wählen und Pipette nutzen",
     "colorsP1": "Tippe auf den Farbring in der Werkzeugleiste, um die Farbauswahl mit den Tabs Raster, Farbrad, HSB-Regler und Harmonien sowie deinen 15 letzten Farben zu öffnen. Halte und ziehe direkt auf dem Farbring, um einen helleren oder dunkleren Ton auszuwählen.",
     "colorsP2": "Tippe auf die Pipette neben dem Hex-Feld und ziehe über die Zeichenfläche, um eine Farbe aufzunehmen. Du kannst auch eine Stelle auf der Zeichenfläche oder in der Seitenvorschau gedrückt halten, um die Pipette direkt zu starten.",
     "colorPickerCaption": "Wechsle links zwischen Raster, Farbrad, Reglern und Harmonien oder gib direkt einen Hex-Code ein.",
-    "eyedropperCaption": "Die Pipettenlupe vergrößert das Pixel unter deinem Finger und lässt die Farbe direkt in die Leiste fliegen.",
+    "eyedropperCaption": "Die Pipettenlupe zoomt auf das Pixel unter dem Zeiger und übernimmt die Farbe in die Leiste.",
     "modesHeading": "Unter, Innen, Über und Abpausen",
     "modesLead": "Mit der Modus-Taste oben (neben i) wechselst du zwischen Ausmalen und Abpausen und legst fest, wie dein Stift mit den schwarzen Linien umgeht.",
     "modeUnderTitle": "Unter",
@@ -636,7 +636,7 @@
     "qsStep1Title": "Form zeichnen und noch nicht abheben.",
     "qsStep1Body": "Zeichne eine grobe Linie, Schleife, ein Dreieck oder Rechteck in einem Zug und halte auf dem Bildschirm (oder die Maustaste) gedrückt.",
     "qsStep2Title": "Mit einem zweiten Finger tippen (oder Shift drücken).",
-    "qsStep2Body": "Der wackelige Strich springt in eine saubere Form und oben erscheint eine kleine Anzeige. Ziehe einfach weiter, um Größe oder Winkel anzupassen.",
+    "qsStep2Body": "Der Strich rastet in eine saubere Form ein und oben erscheint ein Hinweis. Ziehe weiter, um Größe oder Winkel anzupassen.",
     "qsStep3Title": "Noch einmal mit dem zweiten Finger (oder Shift) tippen zum Einrasten.",
     "qsStep3Body": "Ovale werden perfekte Kreise, Rechtecke werden Quadrate, Dreiecke gleichseitig, Bögen zu Kreisbögen und Linien rasten in 15-Grad-Schritten ein. Loslassen zum Fertigstellen.",
     "qsShapesHeading": "Formen, die QuickShape erkennt",
@@ -681,7 +681,7 @@
     "importP1": "Du kannst eigene Dateien über Seiten, Mein Buch oder das ...-Menü importieren oder direkt ins Fenster ziehen und einfügen. Alles wird lokal im Import-Studio umgewandelt (mit Zuschnitt, Drehen, Stil-Presets, Linienstärke, Bereinigung und mehrseitigen PDFs): Fotos, Scans, SVGs, PDFs, Photoshop .psd, Procreate .procreate, Krita .kra, OpenRaster .ora und HEIC-Bilder.",
     "importP2": "Mit Als Vorlage speichern im ...-Menü wird eine Zeichnung von einer leeren Seite zu einer wiederverwendbaren Malvorlage. Exportierte PNG-Dateien enthalten den gesamten Strichverlauf in ihren Metadaten, sodass du nach dem Import auf einem anderen Gerät direkt weiterzeichnen kannst. Halte Speichern gedrückt (oder klicke rechts), um zwischen PNG und SVG zu wählen.",
     "moreMenuCaption": "Speichern, Drucken, Importieren, Leere Seite, Wiedergabe, Als Vorlage speichern, Einstellungen (Sprache, Render-Cache, Diagnose und Zurücksetzen) und Nur Stift findest du im ...-Menü. Im i-Infopanel lässt sich das Bild außerdem von Grund auf neu zeichnen.",
-    "footerPrompt": "Bereit, eine Funktion direkt auszuprobieren?",
+    "footerPrompt": "Zurück zur Zeichenfläche",
     "footerBack": "Zurück zum Zeichnen",
     "footerAbout": "Über & Nachweise"
   },
@@ -925,7 +925,7 @@
     "lineArtCache": "Linien-Masken",
     "lineArtCacheDesc": "Vorbereitete Konturen für schnelles Füllen und Wechseln",
     "clearCacheTitle": "Render-Cache leeren",
-    "clearCacheDesc": "Entfernt temporäre Snapshots und Masken, ohne Zeichnungen, Vorlagen oder Einstellungen zu ändern",
+    "clearCacheDesc": "Löscht temporäre Snapshots und Masken. Deine Zeichnungen, Vorlagen und Einstellungen bleiben erhalten.",
     "clearCacheBtn": "Cache leeren",
     "clearingCache": "Leert...",
     "cacheClearedFreed": "Cache geleert. {size} freigegeben.",
@@ -933,7 +933,7 @@
     "cacheClearFailed": "Cache konnte nicht geleert werden.",
     "diagnosticsHeading": "Speicherzustand & Diagnose",
     "storageHealthTitle": "Speicherzustand",
-    "storageHealthOk": "Alle gespeicherten Zeichnungen und Einträge sind in Ordnung",
+    "storageHealthOk": "Keine unlesbaren Dateien gefunden",
     "storageHealthIssues_one": "{count} unlesbare Datei beim Laden übersprungen",
     "storageHealthIssues_other": "{count} unlesbare Dateien beim Laden übersprungen",
     "storageHealthOkBadge": "OK",
@@ -953,8 +953,8 @@
     "gauntletContinue": "Weiter",
     "gauntletSliderPrompt": "Zum Scharfstellen ganz nach rechts ziehen",
     "gauntletSliderArmed": "Scharfgestellt",
-    "gauntletSliderSnapBack": "Zurückgesprungen! Bis ganz nach rechts ziehen, um zu verriegeln.",
-    "gauntletStage3Title": "Tippe genau diesen Satz ein, um zu bestätigen:",
+    "gauntletSliderSnapBack": "Zum Bestätigen ganz nach rechts schieben.",
+    "gauntletStage3Title": "Gib diesen genauen Satz zur Bestätigung ein:",
     "erasePhrase": "ALLE MEINE BILDER LOESCHEN"
   },
   "errorBoundary": {

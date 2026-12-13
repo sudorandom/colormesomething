@@ -1,15 +1,17 @@
-Color Me Something est un atelier de coloriage et de dessin pensé pour les enfants et les familles. Ouvre une page, dessine librement ou transforme tes propres photos en nouveaux coloriages.
+Color Me Something est une app gratuite de coloriage et de dessin pour les enfants et les familles. Ouvre un coloriage, dessine sur une page blanche ou importe tes propres photos et fichiers.
 
-POINTS FORTS
-- Remplissage au toucher & outils naturels : Remplis des zones nettement sans bord blanc, ou dessine au Crayon à papier, Stylo, Feutre, Pastel et Gomme en gardant des contours noirs nets.
-- Mode Décalquer (table lumineuse) : Transforme n'importe quel coloriage en guide bleu réglable sous tes traits, avec pression et inclinaison Apple Pencil et export PNG sans guide.
-- Revoir chaque trait : Chaque remplissage et chaque trait est conservé dans l'ordre. Ouvre Revoir pour regarder ton dessin se construire étape par étape, parcourir la chronologie ou toucher Restaurer ici pour créer une copie sans toucher à l'original.
-- PNG modifiables & sauvegarde facile : Chaque PNG exporté embarque tout l'historique des traits dans le fichier image. Ouvre ce PNG sur un autre appareil pour continuer, imprime en un clic ou sauvegarde tout Mon livre en archive ZIP.
-- Plus de 1 000 pages & tes propres photos : Parcours Fêtes, Nature, Nourriture, Espace, Personnages, Imaginaire, Formes, Open Archive et Pastelki, ouvre une Page blanche ou importe tes photos et SVG.
-- Privé & hors ligne : Fonctionne en mode avion avec stockage local, sans publicité et sans compte.
+FONCTIONNALITÉS
+- Remplissage au toucher et 15 pinceaux : Remplis les zones fermées dans les contours ou dessine avec Crayon, Fusain, Pastel, Pastel à l'huile, Stylo, Pinceau calligraphique, Monoligne, Feutre, Aquarelle, Aérographe, Estompe, Paillettes, Néon, Arc-en-ciel, Éclaboussures et Gomme.
+- Modes de contours (Dedans, Dessous, Dessus) : Limite les traits à la forme de départ (par défaut), peins derrière les contours ou dessine par-dessus les lignes noires.
+- Mode Calque : Transforme n'importe quel coloriage en guide bleu réglable sous tes traits, avec export PNG sans le guide.
+- QuickShape : Trace une ligne, un arc, un cercle, un ovale, un carré, un rectangle ou un triangle, puis touche avec un second doigt (ou Shift) pour obtenir une forme nette.
+- Lecture et export vidéo : Chaque remplissage et trait est enregistré dans l'ordre. Parcours la chronologie, crée une nouvelle copie à partir de n'importe quelle étape avec Restaurer ici ou exporte une vidéo accélérée (MP4/WebM) ou un GIF animé.
+- PNG modifiables, dossiers et sauvegardes : Les fichiers PNG exportés intègrent tout l'historique des traits dans leurs métadonnées pour reprendre sur n'importe quel appareil. Choisis un dossier dans Fichiers ou iCloud Drive, imprime directement ou sauvegarde toute ta bibliothèque en ZIP.
+- Plus de 1 000 pages et import local : Parcours les catégories intégrées, dessine sur une page blanche ou convertis tes photos, SVG, PDF, PSD, Procreate, Krita, OpenRaster et HEIC directement sur l'appareil.
+- Hors ligne et privé : Fonctionne en mode avion avec stockage local. Sans publicité, sans compte et sans traceur.
 
-CONÇU POUR LE TACTILE & L'APPLE PENCIL
-- Zoom fluide au pincement, déplacement et rotation de la feuille à deux doigts.
+TACTILE ET APPLE PENCIL
+- Pince et pivote avec deux doigts pour zoomer, déplacer et tourner la page.
 - Toucher à deux doigts pour Annuler, à trois doigts pour Rétablir.
-- Mode Stylet uniquement pour déplacer avec le doigt tout en dessinant au stylet.
-- Couleurs récentes, sélecteur HSB, harmonies et pipette directe sur le dessin.
+- Prise en charge de la pression, de l'inclinaison, du double toucher (Gomme), de la pression (Couleurs) et du mode Stylet uniquement de l'Apple Pencil.
+- Sélecteur de couleurs avec Grille, Disque, Curseurs HSB, Harmonies, roue rapide de nuances et d'outils récents, et pipette.

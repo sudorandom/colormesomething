@@ -105,7 +105,7 @@
     },
     "crayon": {
       "name": "Cera",
-      "desc": "Cera texturizada con grano cálido de papel"
+      "desc": "Crayón de cera con textura de papel"
     },
     "oilPastel": {
       "name": "Pastel al óleo",
@@ -133,7 +133,7 @@
     },
     "airbrush": {
       "name": "Aerógrafo",
-      "desc": "Rociado suave para degradados y rubor"
+      "desc": "Rociado suave para degradados y sombras"
     },
     "smudge": {
       "name": "Difuminar",
@@ -153,11 +153,11 @@
     },
     "splatter": {
       "name": "Salpicadura",
-      "desc": "Gotas orgánicas de pintura y motas finas"
+      "desc": "Gotas de pintura y salpicaduras finas"
     },
     "eraser": {
       "name": "Borrador",
-      "desc": "Quita la pintura limpiamente hasta el papel"
+      "desc": "Borra la pintura hasta el papel en blanco"
     }
   },
   "colorPicker": {
@@ -611,13 +611,13 @@
     "toolsHeading": "Herramientas, grosor del pincel y mover la barra",
     "toolsP1": "La barra incluye tu herramienta activa, el selector de herramientas, el borrador y el anillo de color. Toca el selector de herramientas (o mantén pulsado y arrastra para ver las herramientas recientes) para elegir Relleno o cualquiera de los 15 pinceles. Ajusta el tamaño y la opacidad con los controles deslizantes del borde de la pantalla; cada herramienta recuerda sus propios ajustes.",
     "toolsP2": "Arrastra el tirador punteado de la barra para moverla al borde superior, inferior, izquierdo o derecho de la pantalla. Toca la flecha del otro extremo para plegarla en un botón en la esquina.",
-    "toolsPopoverCaption": "Toca de nuevo la herramienta activa para ajustar su tamaño y opacidad. El punto de vista previa cambia al deslizar.",
+    "toolsPopoverCaption": "Usa los controles deslizantes del borde de la pantalla para ajustar el tamaño y la opacidad.",
     "dockMoveCaption": "Arrastra el agarre lateral para acoplar la barra de herramientas a cualquier borde de la pantalla.",
     "colorsHeading": "Elegir colores y usar el cuentagotas",
     "colorsP1": "Toca el anillo de color en la barra para abrir el selector con las pestañas Cuadrícula, Disco, Controles HSB y Armonías, además de tus 15 colores recientes. Mantén pulsado y arrastra directamente sobre el anillo de color para elegir un tono más claro o más oscuro.",
     "colorsP2": "Toca el cuentagotas junto al campo hexadecimal y arrastra sobre el lienzo para tomar cualquier color. También puedes mantener pulsado un punto en el lienzo o en la vista previa de información de la hoja para activar el cuentagotas directamente.",
     "colorPickerCaption": "Cambia entre Cuadrícula, Disco, Deslizadores y Armonías desde el lateral izquierdo, o escribe un código hex directamente.",
-    "eyedropperCaption": "La lupa del cuentagotas acerca el píxel bajo tu dedo y envía el color elegido hasta la barra.",
+    "eyedropperCaption": "La lupa del cuentagotas amplía el píxel bajo el puntero y actualiza el color en la barra.",
     "modesHeading": "Modos Debajo, Dentro, Encima y Calcar",
     "modesLead": "El botón de modo arriba (junto a i) alterna entre Colorear y Calcar, y define cómo interactúa tu pincel con las líneas negras.",
     "modeUnderTitle": "Debajo",
@@ -636,7 +636,7 @@
     "qsStep1Title": "Dibuja la forma sin levantar todavía.",
     "qsStep1Body": "Traza una línea, círculo, triángulo o rectángulo de una sola vez y mantén pulsado en la pantalla (o el botón del ratón).",
     "qsStep2Title": "Toca con un segundo dedo (o pulsa Shift).",
-    "qsStep2Body": "El trazo irregular se convierte en una forma limpia y aparece un pequeño aviso arriba. Sigue arrastrando con tu mano de dibujo para cambiar tamaño o inclinación.",
+    "qsStep2Body": "El trazo se ajusta en una forma limpia y aparece un aviso arriba. Sigue arrastrando para cambiar su tamaño o ángulo.",
     "qsStep3Title": "Toca con un segundo dedo (o Shift) otra vez para bloquearla.",
     "qsStep3Body": "Los óvalos se bloquean en círculos perfectos, los rectángulos en cuadrados, los triángulos en equiláteros, los arcos en arcos circulares y las líneas en ángulos de 15 grados. Levanta para terminar.",
     "qsShapesHeading": "Formas que reconoce QuickShape",
@@ -681,7 +681,7 @@
     "importP1": "Puedes importar tus archivos desde Páginas, Mi libro o el menú ..., o arrastrar y pegar un archivo en la ventana. Todo se convierte localmente en el estudio de importación (con recorte, rotación, estilos, grosor de línea, limpieza y soporte para PDF de varias páginas): fotos, escaneos, SVG, PDF, Photoshop .psd, Procreate .procreate, Krita .kra, OpenRaster .ora e imágenes HEIC.",
     "importP2": "Usa Guardar como plantilla en el menú «...» para convertir un dibujo de una página en blanco en una página para colorear reutilizable. Los archivos PNG exportados guardan el historial completo de trazos en sus metadatos, así que importar un PNG en otro dispositivo te permite continuar desde tu último trazo. Mantén pulsado o haz clic derecho en Guardar para elegir PNG o SVG.",
     "moreMenuCaption": "Guardar, Imprimir, Importar, Página en blanco, Reproducir, Guardar como plantilla, Ajustes (idioma, caché de renderizado, diagnóstico y restablecimiento) y Solo stylus viven en el menú .... También puedes regenerar desde cero dentro del panel de información i.",
-    "footerPrompt": "¿Listo para probar alguna función en el lienzo?",
+    "footerPrompt": "Volver al lienzo",
     "footerBack": "Volver al dibujo",
     "footerAbout": "Acerca de y Créditos"
   },
@@ -925,7 +925,7 @@
     "lineArtCache": "Máscaras de contorno",
     "lineArtCacheDesc": "Líneas precalculadas para rellenos y cambios de página rápidos",
     "clearCacheTitle": "Vaciar caché de renderizado",
-    "clearCacheDesc": "Libera instantáneas y máscaras temporales sin tocar tus dibujos, plantillas ni ajustes",
+    "clearCacheDesc": "Borra capturas temporales y máscaras. Tus dibujos, plantillas y ajustes no se ven afectados.",
     "clearCacheBtn": "Vaciar caché",
     "clearingCache": "Vaciando...",
     "cacheClearedFreed": "Caché vaciada. Se liberaron {size}.",
@@ -933,7 +933,7 @@
     "cacheClearFailed": "No se pudo vaciar la caché.",
     "diagnosticsHeading": "Estado del almacenamiento y diagnóstico",
     "storageHealthTitle": "Estado del almacenamiento",
-    "storageHealthOk": "Todos los dibujos y registros guardados están en buen estado",
+    "storageHealthOk": "No se encontraron archivos ilegibles",
     "storageHealthIssues_one": "Se omitió {count} archivo ilegible al cargar",
     "storageHealthIssues_other": "Se omitieron {count} archivos ilegibles al cargar",
     "storageHealthOkBadge": "Bien",
@@ -953,8 +953,8 @@
     "gauntletContinue": "Continuar",
     "gauntletSliderPrompt": "Desliza hasta el final derecho para armar",
     "gauntletSliderArmed": "Armado y listo",
-    "gauntletSliderSnapBack": "¡Volvió atrás! Desliza hasta el final derecho para fijarlo.",
-    "gauntletStage3Title": "Escribe esta frase exacta para confirmar que lo dices en serio:",
+    "gauntletSliderSnapBack": "Desliza hasta la derecha para confirmar.",
+    "gauntletStage3Title": "Escribe esta frase exacta para confirmar:",
     "erasePhrase": "BORRAR TODO MI ARTE"
   },
   "errorBoundary": {

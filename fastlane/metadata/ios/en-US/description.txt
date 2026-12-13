@@ -1,15 +1,17 @@
-Color Me Something is a coloring and learn-to-draw studio built for kids and families. Open a page, sketch from scratch, or turn your own photos into fresh coloring sheets.
+Color Me Something is a free coloring and drawing app for kids and families. Open a coloring sheet, sketch on a blank page, or import your own photos and files.
 
-HIGHLIGHTS
-- Tap-to-Fill & Natural Drawing Tools: Flood-fill crisp stained-glass cells cleanly with zero white edges, or shade freely with Pencil, calligraphic Ink Pen, Marker, waxy Crayon, and Eraser while black outlines stay sharp on top.
-- Trace Mode (Learn to Draw Lightbox): Switch any coloring page into an adjustable non-photo blue tracing guide underneath your strokes, complete with Apple Pencil pressure and tilt support and guide-free PNG export.
-- Replay Every Stroke: Every fill and brushstroke is recorded as compact vector history. Open Replay Steps to watch your drawing unfold on a visual filmstrip timeline, scrub to any moment, or tap Restore Here to branch a fresh copy without losing your original.
-- Editable PNGs & Easy Backups: Every exported PNG embeds your full vector strokes and base outlines inside the image file itself. Drop that PNG back in on any device to keep coloring, print in one click, or back up your entire My Book collection to a single ZIP archive.
-- 1,000+ Pages & Your Own Photos: Browse Holidays, Nature, Food, Space, People, Mythical, Vehicles, Shapes, Open Archive, and Pastelki, sketch freely on a Blank Page, or import your own photos and SVGs.
-- Private & Offline: Works in airplane mode with local storage, zero ads, and no account required.
+FEATURES
+- Tap-to-Fill & 15 Brushes: Fill enclosed regions inside the lines, or draw with Pencil, Charcoal, Crayon, Oil Pastel, Ink Pen, Brush Pen, Monoline, Marker, Watercolor, Airbrush, Smudge, Glitter, Neon Glow, Rainbow, Splatter, and Eraser.
+- Inside, Under & Over Line Modes: Clip strokes inside the starting shape (default), paint behind outlines, or draw over black lines.
+- Trace Mode: Turn any coloring page into an adjustable blue guide underneath your strokes, with guide-free PNG export.
+- QuickShape: Draw a rough line, arc, circle, oval, square, rectangle, or triangle, then tap with a second finger (or Shift) to snap it into a clean shape.
+- Stroke Replay & Video Export: Every fill and stroke is stored in order. Scrub the timeline, start a new copy from any step with Restore Here, or export a timelapse MP4/WebM video or animated GIF.
+- Editable PNGs, Folders & Backups: Exported PNG files embed full stroke history in their metadata so you can reopen and keep editing on any device. Choose a folder in Files or iCloud Drive, print pages directly, or back up your entire library to a ZIP file.
+- 1,000+ Pages & Local Imports: Browse built-in categories, draw on a Blank Page, or convert your own photos, SVGs, PDFs, PSDs, Procreate, Krita, OpenRaster, and HEIC files on-device.
+- Offline & Private: Works in airplane mode with local storage. No ads, no accounts, and no trackers.
 
-BUILT FOR TOUCH & APPLE PENCIL
-- Smooth pinch-to-zoom, pan, and two-finger canvas rotation.
+TOUCH & APPLE PENCIL
+- Pinch and rotate with two fingers to zoom, pan, and turn the page.
 - Two-finger tap to Undo and three-finger tap to Redo.
-- Optional Apple Pencil Only mode so your finger always pans while your pencil draws.
-- Customizable per-page quick color palettes, HSV color mixer, and live canvas eyedropper.
+- Apple Pencil pressure, tilt, double-tap (Eraser), squeeze (Color Picker), and optional Pencil Only mode.
+- Color picker with Grid, Disc, HSB Sliders, Harmonies, press-and-drag shade wheel, recent tools wheel, and canvas eyedropper.

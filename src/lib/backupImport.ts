@@ -8,6 +8,7 @@ import {
   saveArtworkPngFile,
   stampArtworkRead,
 } from './storage';
+import { deletePaintSnapshot } from './renderCache';
 import { deleteStoredStudioToolState } from './studioPrefs';
 import { extractZipArchive } from './zipArchive';
 
@@ -132,6 +133,7 @@ export async function persistImportedArtworkEntries(
           await saveArtwork(enriched, { skipWriteStamp: true });
         });
       }
+      await deletePaintSnapshot(enriched.id).catch(() => {});
       deleteStoredStudioToolState(enriched.id);
       saved.push(enriched);
     } catch (err) {

@@ -3602,18 +3602,22 @@ describe('Compact stroke compression, delta packing, and legacy PNG compatibilit
     resetErrorReporterForTests();
   });
 
-  it('ensures SVG markup includes xmlns and explicit pixel dimensions for Firefox image rasterization', () => {
+  it('ensures SVG markup includes xmlns, explicit pixel dimensions, and preserveAspectRatio="none" for Firefox parity', () => {
     const missingXmlns = '<svg viewBox="0 0 100 200" width="100%" height="100%"><circle cx="50" cy="100" r="40"/></svg>';
     const prepared = prepareSvgForImageLoad(missingXmlns, 600, 1200);
     expect(prepared).toContain('xmlns="http://www.w3.org/2000/svg"');
     expect(prepared).toContain('width="600"');
     expect(prepared).toContain('height="1200"');
+    expect(prepared).toContain('preserveAspectRatio="none"');
     expect(prepared).not.toContain('100%');
 
-    const withXmlns = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="10" height="10"/></svg>';
-    const preparedExisting = prepareSvgForImageLoad(withXmlns, 1200, 1200);
+    const withXmlns =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 796" preserveAspectRatio="xMidYMid meet"><rect width="10" height="10"/></svg>';
+    const preparedExisting = prepareSvgForImageLoad(withXmlns, 1200, 796);
     expect((preparedExisting.match(/xmlns=/g) || []).length).toBe(1);
-    expect(preparedExisting).toContain('width="1200" height="1200"');
+    expect((preparedExisting.match(/preserveAspectRatio=/g) || []).length).toBe(1);
+    expect(preparedExisting).toContain('width="1200" height="796" preserveAspectRatio="none"');
+    expect(preparedExisting).not.toContain('xMidYMid');
   });
 
   it('clears localStorage, sessionStorage, IndexedDB, OPFS, and Cache Storage during web reset', async () => {

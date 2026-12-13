@@ -105,7 +105,7 @@
     },
     "crayon": {
       "name": "Pastel cire",
-      "desc": "Cire texturée au grain de papier chaleureux"
+      "desc": "Pastel à la cire avec grain de papier"
     },
     "oilPastel": {
       "name": "Pastel gras",
@@ -133,7 +133,7 @@
     },
     "airbrush": {
       "name": "Aérographe",
-      "desc": "Brume soyeuse pour dégradés et ombres douces"
+      "desc": "Pulvérisation douce pour dégradés et ombres"
     },
     "smudge": {
       "name": "Estompe",
@@ -153,11 +153,11 @@
     },
     "splatter": {
       "name": "Éclaboussures",
-      "desc": "Gouttelettes organiques et fines mouchetures"
+      "desc": "Gouttes de peinture et fines éclaboussures"
     },
     "eraser": {
       "name": "Gomme",
-      "desc": "Efface proprement la peinture jusqu'au papier"
+      "desc": "Efface la peinture jusqu'au papier blanc"
     }
   },
   "colorPicker": {
@@ -611,13 +611,13 @@
     "toolsHeading": "Outils, taille du pinceau et déplacer la barre",
     "toolsP1": "La barre rassemble ton outil actif, le bouton de changement d'outil, la gomme et l'anneau de couleur. Touche le bouton de changement d'outil (ou maintiens et glisse pour accéder aux outils récents) pour choisir Remplir ou l'un des 15 pinceaux. Règle la taille et l'opacité avec les curseurs sur le bord de l'écran ; chaque outil mémorise ses propres réglages.",
     "toolsP2": "Fais glisser la poignée pointillée de la barre pour la placer en haut, en bas, à gauche ou à droite de l'écran. Touche le chevron à l'autre extrémité pour la replier dans un coin.",
-    "toolsPopoverCaption": "Touche à nouveau l'outil actif pour régler sa taille et son opacité. Le point d'aperçu s'adapte en direct.",
+    "toolsPopoverCaption": "Utilise les curseurs sur le bord de l'écran pour régler la taille et l'opacité du pinceau.",
     "dockMoveCaption": "Glisse la poignée pour aimanter la barre d'outils sur n'importe quel bord de l'écran.",
     "colorsHeading": "Choisir des couleurs et utiliser la pipette",
     "colorsP1": "Touche l'anneau de couleur sur la barre pour ouvrir le sélecteur avec les onglets Grille, Disque, Curseurs HSB et Harmonies, ainsi que tes 15 couleurs récentes. Maintiens et glisse directement sur l'anneau de couleur pour choisir une teinte plus claire ou plus foncée.",
     "colorsP2": "Touche la pipette à côté du champ hexadécimal et glisse sur la toile pour prélever une couleur. Tu peux aussi maintenir le doigt sur un point de la toile ou dans l'aperçu d'informations de la page pour activer directement la pipette.",
     "colorPickerCaption": "Passe de la Grille au Disque, aux Curseurs ou aux Harmonies sur la gauche, ou saisis un code hex.",
-    "eyedropperCaption": "La loupe pipette zoome sur le pixel sous ton doigt et envoie la couleur choisie vers la barre.",
+    "eyedropperCaption": "La loupe de la pipette zoome sur le pixel sous le pointeur et met à jour la couleur dans la barre.",
     "modesHeading": "Modes Dessous, Dedans, Dessus et Décalquer",
     "modesLead": "Le bouton de mode en haut (à côté de i) passe de Colorier à Décalquer et règle la manière dont ton pinceau réagit aux contours noirs.",
     "modeUnderTitle": "Dessous",
@@ -636,7 +636,7 @@
     "qsStep1Title": "Dessine la forme sans lever tout de suite.",
     "qsStep1Body": "Trace une ligne, une boucle, un triangle ou un rectangle d'un seul geste, en gardant le doigt (ou le bouton de souris) appuyé.",
     "qsStep2Title": "Touche avec un second doigt (ou appuie sur Shift).",
-    "qsStep2Body": "Le trait irrégulier devient une forme nette et un petit badge apparaît en haut. Continue de glisser pour changer sa taille ou son inclinaison.",
+    "qsStep2Body": "Le trait se redresse en forme nette et un badge s'affiche en haut. Continue de glisser pour ajuster la taille ou l'angle.",
     "qsStep3Title": "Touche une seconde fois avec un doigt (ou Shift) pour verrouiller.",
     "qsStep3Body": "Les ovales deviennent des cercles parfaits, les rectangles des carrés, les triangles deviennent équilatéraux, les arcs deviennent circulaires et les lignes s'alignent par pas de 15 degrés. Relâche pour valider.",
     "qsShapesHeading": "Formes reconnues par QuickShape",
@@ -681,7 +681,7 @@
     "importP1": "Importez vos propres fichiers depuis Pages, Mon livre ou le menu ..., ou glissez-déposez et collez un fichier dans la fenêtre. Tout est converti localement dans le studio d'importation (recadrage, rotation, préréglages de style, épaisseur de trait, nettoyage et PDF multipages) : photos, scans, SVG, PDF, Photoshop .psd, Procreate .procreate, Krita .kra, OpenRaster .ora et images HEIC.",
     "importP2": "Utilise Enregistrer comme modèle dans le menu « ... » pour transformer un dessin sur page blanche en coloriage réutilisable. Les fichiers PNG exportés contiennent tout l'historique des traits dans leurs métadonnées, donc importer un PNG sur un autre appareil permet de reprendre au dernier trait. Maintiens ou fais un clic droit sur Enregistrer pour choisir PNG ou SVG.",
     "moreMenuCaption": "Enregistrer, Imprimer, Importer, Page blanche, Revoir, Enregistrer comme modèle, Réglages (langue, cache de rendu, diagnostic et réinitialisation) et Stylet uniquement se trouvent dans le menu .... Vous pouvez aussi recalculer depuis zéro depuis le panneau d'infos i.",
-    "footerPrompt": "Prêt à essayer une fonction sur la feuille ?",
+    "footerPrompt": "Retour à la toile",
     "footerBack": "Retour au dessin",
     "footerAbout": "À propos & Crédits"
   },
@@ -925,7 +925,7 @@
     "lineArtCache": "Masques de contours",
     "lineArtCacheDesc": "Contours précalculés pour le remplissage et le changement de page",
     "clearCacheTitle": "Vider le cache de rendu",
-    "clearCacheDesc": "Libère les fichiers temporaires sans toucher à vos dessins, modèles ni réglages",
+    "clearCacheDesc": "Efface les aperçus temporaires et les masques. Tes dessins, modèles et réglages ne sont pas modifiés.",
     "clearCacheBtn": "Vider le cache",
     "clearingCache": "Nettoyage...",
     "cacheClearedFreed": "Cache vidé. {size} libérés.",
@@ -933,7 +933,7 @@
     "cacheClearFailed": "Impossible de vider le cache.",
     "diagnosticsHeading": "État du stockage et diagnostic",
     "storageHealthTitle": "État du stockage",
-    "storageHealthOk": "Tous les dessins et enregistrements semblent sains",
+    "storageHealthOk": "Aucun fichier illisible trouvé",
     "storageHealthIssues_one": "{count} fichier illisible ignoré au chargement",
     "storageHealthIssues_other": "{count} fichiers illisibles ignorés au chargement",
     "storageHealthOkBadge": "Sain",
@@ -953,8 +953,8 @@
     "gauntletContinue": "Continuer",
     "gauntletSliderPrompt": "Glissez tout à droite pour armer",
     "gauntletSliderArmed": "Armé et prêt",
-    "gauntletSliderSnapBack": "Revenu à zéro ! Glissez tout à droite pour verrouiller.",
-    "gauntletStage3Title": "Tapez exactement cette phrase pour confirmer :",
+    "gauntletSliderSnapBack": "Glisse tout à droite pour confirmer.",
+    "gauntletStage3Title": "Saisis exactement cette phrase pour confirmer :",
     "erasePhrase": "EFFACER TOUT MON ART"
   },
   "errorBoundary": {

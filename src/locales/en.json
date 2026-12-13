@@ -105,7 +105,7 @@
     },
     "crayon": {
       "name": "Crayon",
-      "desc": "Textured wax stick with warm paper tooth"
+      "desc": "Textured wax crayon with paper grain"
     },
     "oilPastel": {
       "name": "Oil Pastel",
@@ -133,7 +133,7 @@
     },
     "airbrush": {
       "name": "Airbrush",
-      "desc": "Silky soft spray for gradients and blush"
+      "desc": "Soft spray for gradients and shading"
     },
     "smudge": {
       "name": "Smudge",
@@ -153,11 +153,11 @@
     },
     "splatter": {
       "name": "Splatter",
-      "desc": "Organic paint droplets and fine speckles"
+      "desc": "Paint droplets and fine speckles"
     },
     "eraser": {
       "name": "Eraser",
-      "desc": "Cleanly lifts paint back to paper"
+      "desc": "Erases paint back to blank paper"
     }
   },
   "colorPicker": {
@@ -611,13 +611,13 @@
     "toolsHeading": "Tools, brush size, and moving the dock",
     "toolsP1": "The dock holds your active tool, the tool switcher button, the eraser, and the color ring. Tap the tool switcher (or press and drag it for recent tools) to pick Fill or any of the 15 brushes. Adjust size and opacity with the edge sliders on the side of the screen; each tool remembers its own settings.",
     "toolsP2": "Drag the dotted grip handle on the dock to move it to the top, bottom, left, or right edge of the screen. Tap the chevron button on the other end to collapse the bar into a corner button.",
-    "toolsPopoverCaption": "Tap the active tool again to change its size and opacity. A live preview dot scales as you slide.",
+    "toolsPopoverCaption": "Use the edge sliders on the side of the screen to adjust brush size and opacity.",
     "dockMoveCaption": "Drag the grip handle to snap the tool dock onto any edge of the screen.",
     "colorsHeading": "Picking colors and the eyedropper",
     "colorsP1": "Tap the color ring on the dock to open the color picker with Grid, Disc, HSB Sliders, and Harmonies tabs, plus your 15 most recent colors. Press and drag directly on the color ring to pick a lighter or darker shade.",
     "colorsP2": "Tap the eyedropper next to the hex field and drag over the canvas to sample any color. You can also press and hold on one spot on the canvas or inside the sheet info preview to activate the eyedropper directly.",
     "colorPickerCaption": "Switch between Grid, Disc, Sliders, and Harmonies from the left rail, or type a hex code directly.",
-    "eyedropperCaption": "The eyedropper loupe zooms into the pixel under your finger and flies the picked color to the dock.",
+    "eyedropperCaption": "The eyedropper loupe zooms into the pixel under your pointer and updates the dock color.",
     "modesHeading": "Under, Inside, Over, and Trace mode",
     "modesLead": "The mode button up top (next to i) switches between Color and Trace, and sets how your brush interacts with the black lines.",
     "modeUnderTitle": "Under",
@@ -636,7 +636,7 @@
     "qsStep1Title": "Draw the shape and don't lift yet.",
     "qsStep1Body": "Sketch a rough line, loop, triangle, or box in one go, and keep holding down on the screen (or mouse button).",
     "qsStep2Title": "Tap with a second finger (or hit Shift).",
-    "qsStep2Body": "The wobbly stroke snaps into a clean shape and a small badge shows up at the top. Keep dragging with your drawing hand to resize or tilt it.",
+    "qsStep2Body": "The stroke snaps into a clean shape and a badge appears at the top. Keep dragging to resize or rotate it.",
     "qsStep3Title": "Tap a second finger (or Shift) a second time to lock it.",
     "qsStep3Body": "Ovals lock into perfect circles, rectangles into squares, triangles into equilateral triangles, arcs into circular arcs, and lines into 15-degree angles. Lift up to finish.",
     "qsShapesHeading": "Shapes QuickShape recognizes",
@@ -681,7 +681,7 @@
     "importP1": "You can import your own files from Pages, My Book, or the ... menu, or drag and paste a file onto the window. Everything converts locally in the Import Studio (with crop, rotate, style presets, line thickness, cleanup, and multi-page PDF support): photos, scans, SVGs, PDFs, Photoshop .psd, Procreate .procreate, Krita .kra, OpenRaster .ora, and HEIC images.",
     "importP2": "Use Save as Template in the ... menu to turn a Blank Page drawing into a reusable coloring sheet. Exported PNG files include the full stroke history in their metadata, so importing a PNG on another device lets you continue from your last stroke. Hold or right-click Save to choose PNG or SVG.",
     "moreMenuCaption": "Save, Print, Import, Blank Page, Replay, Save as Template, Settings (Language, Render Cache, Diagnostics, and Reset), and Pencil Only all live under the ... menu. You can also Re-render from scratch inside the i sheet info panel.",
-    "footerPrompt": "Ready to try a feature on the canvas?",
+    "footerPrompt": "Back to the canvas",
     "footerBack": "Back to Drawing",
     "footerAbout": "About & Credits"
   },
@@ -925,7 +925,7 @@
     "lineArtCache": "Line-Art Masks",
     "lineArtCacheDesc": "Pre-rasterized outlines for faster flood fill and sheet switching",
     "clearCacheTitle": "Clear Render Cache",
-    "clearCacheDesc": "Frees temporary snapshots and masks without touching your drawings, templates, or settings",
+    "clearCacheDesc": "Clears temporary snapshots and masks. Your drawings, templates, and settings are not affected.",
     "clearCacheBtn": "Clear Cache",
     "clearingCache": "Clearing...",
     "cacheClearedFreed": "Cache cleared. Freed {size}.",
@@ -933,7 +933,7 @@
     "cacheClearFailed": "Could not clear cache.",
     "diagnosticsHeading": "Storage Health & Diagnostics",
     "storageHealthTitle": "Storage Health",
-    "storageHealthOk": "All saved drawings and records look healthy",
+    "storageHealthOk": "No unreadable files found",
     "storageHealthIssues_one": "{count} unreadable file skipped during loading",
     "storageHealthIssues_other": "{count} unreadable files skipped during loading",
     "storageHealthOkBadge": "Healthy",
@@ -953,8 +953,8 @@
     "gauntletContinue": "Continue",
     "gauntletSliderPrompt": "Slide all the way to the right to arm",
     "gauntletSliderArmed": "Armed and ready",
-    "gauntletSliderSnapBack": "Snapped back! Slide all the way to the right to lock it in.",
-    "gauntletStage3Title": "Type this exact phrase to confirm you really mean it:",
+    "gauntletSliderSnapBack": "Slide all the way to the right to confirm.",
+    "gauntletStage3Title": "Type this exact phrase to confirm:",
     "erasePhrase": "ERASE ALL MY ART"
   },
   "errorBoundary": {

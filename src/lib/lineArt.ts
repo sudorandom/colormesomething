@@ -311,9 +311,13 @@ export function prepareSvgForImageLoad(svgText: string, width: number, height: n
   return svgText.replace(/<svg\b([^>]*)>/i, (_m, attrs: string) => {
     const stripped = attrs
       .replace(/\bwidth\s*=\s*["'][^"']*["']/gi, '')
-      .replace(/\bheight\s*=\s*["'][^"']*["']/gi, '');
+      .replace(/\bheight\s*=\s*["'][^"']*["']/gi, '')
+      .replace(/\bpreserveAspectRatio\s*=\s*["'][^"']*["']/gi, '');
     const xmlnsAttr = /\bxmlns\s*=/i.test(stripped) ? '' : ' xmlns="http://www.w3.org/2000/svg"';
-    return `<svg${stripped}${xmlnsAttr} width="${width}" height="${height}">`;
+    // Force preserveAspectRatio="none" so Gecko/Firefox maps the viewBox linearly into the
+    // uniformly-padded drawImage rect (width - 2*pad, height - 2*pad) just like Blink and WebKit,
+    // instead of letterboxing non-square sheets and shifting flood-fill/clip coordinates.
+    return `<svg${stripped}${xmlnsAttr} width="${width}" height="${height}" preserveAspectRatio="none">`;
   });
 }
 

@@ -1,15 +1,17 @@
-Color Me Something es un estudio de colorear y aprender a dibujar creado para niños y familias. Abre una página, dibuja desde cero o convierte tus propias fotos en nuevas páginas para colorear.
+Color Me Something es una app gratuita para colorear y dibujar pensada para niños y familias. Abre una página para colorear, dibuja en una página en blanco o importa tus propias fotos y archivos.
 
-DESTACADOS
-- Relleno al toque y herramientas naturales: Rellena zonas limpiamente sin bordes blancos, o pinta con Lápiz, Pluma, Marcador, Crayón y Borrador mientras los contornos negros siguen nítidos.
-- Modo Calcar (guía de mesa de luz): Convierte cualquier página en una guía azul ajustable debajo de tus trazos, con presión e inclinación de lápiz óptico y exportación PNG sin guía.
-- Reproduce cada trazo: Cada relleno y trazo se guarda en orden como historial compacto. Abre Reproducir para ver tu dibujo paso a paso, recorre la línea de tiempo o toca Restaurar aquí para crear una nueva copia sin perder el original.
-- PNG editables y copias fáciles: Cada PNG exportado guarda dentro del archivo todo tu historial de trazos. Ábrelo en otro dispositivo para seguir coloreando, imprime con un toque o respalda todo Mi libro en un archivo ZIP.
-- Más de 1.000 páginas y tus fotos: Explora Fiestas, Naturaleza, Comida, Espacio, Personas, Fantasía, Formas, Open Archive y Pastelki, dibuja en una Página en blanco o importa tus fotos y SVG.
-- Privada y sin conexión: Funciona en modo avión con almacenamiento local, sin anuncios y sin cuentas.
+FUNCIONES
+- Relleno por toque y 15 pinceles: Rellena zonas cerradas dentro de las líneas o dibuja con Lápiz, Carboncillo, Crayón, Pastel al óleo, Pluma, Pincel caligráfico, Monolínea, Marcador, Acuarela, Aerógrafo, Difuminar, Purpurina, Neón, Arcoíris, Salpicadura y Borrador.
+- Modos de línea (Dentro, Debajo, Encima): Recorta los trazos dentro de la forma inicial (predeterminado), pinta detrás de los contornos o dibuja sobre las líneas negras.
+- Modo Calcar: Convierte cualquier página en una guía azul ajustable debajo de tus trazos, con exportación PNG sin la guía.
+- QuickShape: Traza una línea, arco, círculo, óvalo, cuadrado, rectángulo o triángulo y toca con un segundo dedo (o Shift) para ajustarlo en una forma limpia.
+- Reproducción y exportación de video: Cada relleno y trazo se guarda en orden. Recorre la línea de tiempo, crea una copia nueva desde cualquier paso con Restaurar aquí o exporta un video timelapse (MP4/WebM) o GIF animado.
+- PNG editables, carpetas y copias de seguridad: Los archivos PNG exportados guardan todo el historial de trazos en sus metadatos para seguir editando en cualquier dispositivo. Elige una carpeta local de almacenamiento, imprime páginas o guarda toda tu colección en un ZIP.
+- Más de 1.000 páginas e importación local: Explora categorías integradas, dibuja en una página en blanco o convierte fotos, SVG, PDF, PSD, Procreate, Krita, OpenRaster y HEIC en tu dispositivo.
+- Sin conexión y privado: Funciona en modo avión con almacenamiento local. Sin anuncios, sin cuentas y sin rastreadores.
 
-PENSADA PARA TÁCTIL Y LÁPIZ ÓPTICO
-- Zoom suave al pellizcar, desplazamiento y rotación con dos dedos.
+TÁCTIL Y STYLUS
+- Pellizca y gira con dos dedos para hacer zoom, mover y rotar la página.
 - Toque con dos dedos para Deshacer y con tres dedos para Rehacer.
-- Modo Solo stylus opcional para que el dedo mueva el papel mientras el lápiz óptico dibuja.
-- Colores recientes, selector HSB, armonías y cuentagotas directo en el lienzo.
+- Compatibilidad con presión e inclinación de stylus, además del modo Solo stylus para mover y hacer zoom con los dedos.
+- Selector de color con Cuadrícula, Disco, Controles HSB, Armonías, rueda rápida de tonos y herramientas recientes, y cuentagotas.

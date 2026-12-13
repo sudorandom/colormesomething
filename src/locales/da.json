@@ -105,7 +105,7 @@
     },
     "crayon": {
       "name": "Farvekridt",
-      "desc": "Voksstift med varm papirstruktur"
+      "desc": "Tekstureret farvekridt med papirstruktur"
     },
     "oilPastel": {
       "name": "Oliepastel",
@@ -133,7 +133,7 @@
     },
     "airbrush": {
       "name": "Airbrush",
-      "desc": "Blød spray til overgange og bløde skygger"
+      "desc": "Blød spray til overgange og skygger"
     },
     "smudge": {
       "name": "Udtværing",
@@ -153,11 +153,11 @@
     },
     "splatter": {
       "name": "Stænk",
-      "desc": "Organiske malingsdråber og fine prikker"
+      "desc": "Malingsdråber og fine stænk"
     },
     "eraser": {
       "name": "Viskelæder",
-      "desc": "Fjerner maling rent tilbage til papiret"
+      "desc": "Visker maling tilbage til blankt papir"
     }
   },
   "colorPicker": {
@@ -611,13 +611,13 @@
     "toolsHeading": "Værktøjer, penselstørrelse og flytning af værktøjslinjen",
     "toolsP1": "Værktøjslinjen indeholder dit aktive værktøj, værktøjsskifteren, viskelæderet og farveringen. Tryk på værktøjsskifteren (eller hold og træk for seneste værktøjer) for at vælge Fyld eller en af de 15 pensler. Juster størrelse og gennemsigtighed med skyderne langs skærmens kant; hvert værktøj husker sine egne indstillinger.",
     "toolsP2": "Træk i det prikkede greb på værktøjslinjen for at flytte den til toppen, bunden, venstre eller højre kant af skærmen. Tryk på pilknappen i den anden ende for at folde linjen sammen til en hjørneknap.",
-    "toolsPopoverCaption": "Tryk på det aktive værktøj igen for at ændre størrelse og dækkeevne. Prikken viser størrelsen med det samme.",
+    "toolsPopoverCaption": "Brug skyderne langs skærmens kant til at justere penselstørrelse og gennemsigtighed.",
     "dockMoveCaption": "Træk i grebet for at sætte værktøjslinjen fast på en hvilken som helst kant af skærmen.",
     "colorsHeading": "Valg af farver og pipette",
     "colorsP1": "Tryk på farveringen på værktøjslinjen for at åbne farvevælgeren med fanerne Gitter, Farvehjul, HSB-skydere og Harmonier samt dine 15 seneste farver. Hold og træk direkte på farveringen for at vælge en lysere eller mørkere nuance.",
     "colorsP2": "Tryk på pipetten ved siden af hex-feltet og træk hen over lærredet for at hente en farve. Du kan også trykke og holde på ét punkt på lærredet eller i sideinfo-forhåndsvisningen for at aktivere pipetten direkte.",
     "colorPickerCaption": "Skift mellem Gitter, Farvehjul, Skydere og Harmonier i venstre side, eller skriv en hex-kode direkte.",
-    "eyedropperCaption": "Pipetteluppen zoomer ind på pixelen under din finger og sender den valgte farve ned til værktøjslinjen.",
+    "eyedropperCaption": "Pipetteluppen zoomer ind på pixelen under markøren og opdaterer farven i værktøjslinjen.",
     "modesHeading": "Under, Indeni, Over og Tegn af-tilstand",
     "modesLead": "Tilstandsknappen øverst (ved siden af i) skifter mellem Farvelæg og Tegn af, og bestemmer hvordan penslen opfører sig ved de sorte streger.",
     "modeUnderTitle": "Under",
@@ -636,7 +636,7 @@
     "qsStep1Title": "Tegn formen uden at løfte endnu.",
     "qsStep1Body": "Tegn en løs linje, cirkel, trekant eller kasse i ét strøg, og bliv ved med at holde nede på skærmen (eller museknappen).",
     "qsStep2Title": "Tryk med en ekstra finger (eller tryk Shift).",
-    "qsStep2Body": "Den rystede streg klikker på plads som en ren form, og en lille visning dukker op øverst. Bliv ved med at trække med tegnehånden for at ændre størrelse eller vinkel.",
+    "qsStep2Body": "Stregen retter sig til en ren form, og et mærke vises øverst. Bliv ved med at trække for at ændre størrelse eller dreje den.",
     "qsStep3Title": "Tryk med en ekstra finger (eller Shift) én gang til for at låse.",
     "qsStep3Body": "Ovaler bliver til perfekte cirkler, rektangler til kvadrater, trekanter til ligesidede trekanter, buer til cirkelbuer, og linjer låser i 15-graders trin. Løft for at afslutte.",
     "qsShapesHeading": "Former som QuickShape genkender",
@@ -681,7 +681,7 @@
     "importP1": "Du kan importere dine egne filer fra Sider, Min bog eller ...-menuen, eller trække og indsætte en fil i vinduet. Alt konverteres lokalt i importstudiet (med beskæring, rotation, stilforudindstillinger, stregtykkelse, oprydning og flersidede PDF-filer): fotos, scanninger, SVG, PDF, Photoshop .psd, Procreate .procreate, Krita .kra, OpenRaster .ora og HEIC-billeder.",
     "importP2": "Brug Gem som skabelon i ...-menuen for at gøre en tegning fra en blank side til en genbrugelig malebogside. Eksporterede PNG-filer indeholder hele streghistorikken i metadata, så import på en anden enhed lader dig fortsætte fra din sidste streg. Hold eller højreklik på Gem for at vælge PNG eller SVG.",
     "moreMenuCaption": "Gem, Udskriv, Importer, Tom side, Afspil, Gem som skabelon, Indstillinger (sprog, cache, diagnostik og nulstilling) og Kun pen ligger alle i ...-menuen. Du kan også gentegne fra bunden i i-infopanelet.",
-    "footerPrompt": "Klar til at prøve en funktion på lærredet?",
+    "footerPrompt": "Tilbage til lærredet",
     "footerBack": "Tilbage til tegning",
     "footerAbout": "Om & Krediteringer"
   },
@@ -925,7 +925,7 @@
     "lineArtCache": "Stregtegning-masker",
     "lineArtCacheDesc": "Forudbehandlede konturer til hurtigere udfyldning og sideskift",
     "clearCacheTitle": "Ryd gengivelsescache",
-    "clearCacheDesc": "Frigør midlertidige snapshots og masker uden at røre dine tegninger, skabeloner eller indstillinger",
+    "clearCacheDesc": "Sletter midlertidige øjebliksbilleder og masker. Dine tegninger, skabeloner og indstillinger påvirkes ikke.",
     "clearCacheBtn": "Ryd cache",
     "clearingCache": "Rydder...",
     "cacheClearedFreed": "Cache ryddet. Frigjorde {size}.",
@@ -933,7 +933,7 @@
     "cacheClearFailed": "Kunne ikke rydde cachen.",
     "diagnosticsHeading": "Lagertilstand og diagnostik",
     "storageHealthTitle": "Lagertilstand",
-    "storageHealthOk": "Alle gemte tegninger og poster ser sunde ud",
+    "storageHealthOk": "Ingen ulæselige filer fundet",
     "storageHealthIssues_one": "{count} ulæselig fil blev sprunget over ved indlæsning",
     "storageHealthIssues_other": "{count} ulæselige filer blev sprunget over ved indlæsning",
     "storageHealthOkBadge": "Sund",
@@ -953,8 +953,8 @@
     "gauntletContinue": "Fortsæt",
     "gauntletSliderPrompt": "Træk helt til højre for at aktivere",
     "gauntletSliderArmed": "Aktiveret og klar",
-    "gauntletSliderSnapBack": "Sprang tilbage! Træk helt til højre for at låse den fast.",
-    "gauntletStage3Title": "Skriv denne nøjagtige sætning for at bekræfte:",
+    "gauntletSliderSnapBack": "Træk helt til højre for at bekræfte.",
+    "gauntletStage3Title": "Skriv denne præcise sætning for at bekræfte:",
     "erasePhrase": "SLET AL MIN KUNST"
   },
   "errorBoundary": {

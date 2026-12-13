@@ -1709,7 +1709,7 @@ describe('Base paint snapshot (cursor - 50) hydration, tail replay, undo, and pe
     });
     expect(openA.hydratedFromStep).toBe(0);
     expect((fakeIdb.storeMap.get('art-A') as { cursor: number }).cursor).toBe(23);
-    expect((fakeIdb.storeMap.get('art-A') as { fingerprint: string }).fingerprint.startsWith('v3|')).toBe(true);
+    expect((fakeIdb.storeMap.get('art-A') as { fingerprint: string }).fingerprint.startsWith('v4|')).toBe(true);
 
     // 2. Switch to art-B (140 ops) -> persists step 40
     engine.clear();
