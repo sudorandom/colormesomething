@@ -5289,12 +5289,6 @@ export function App() {
             setMenuOpen(false);
             setColorPickerOpen((prev) => !prev);
           }}
-          onStepShadeColor={(hex) => {
-            selectColor(hex, true);
-            instrumentSound.playColorSelectSound(hex);
-          }}
-          quickPaletteColors={activePalette}
-          recentColors={recentColors}
           onQuickSelectColor={(hex) => {
             selectColor(hex, true);
             instrumentSound.playColorSelectSound(hex);

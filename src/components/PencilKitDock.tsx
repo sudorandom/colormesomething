@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   ChevronDown,
   ChevronLeft,
@@ -11,17 +11,16 @@ import {
   Undo2,
 } from 'lucide-react';
 import { StrokeTool } from '../gen/coloring/v1/artwork_pb';
-import { buildShadeRamp } from '../lib/brushes/pigmentMix';
 import type { ConcreteStrokeTool } from '../lib/brushes/runtimeRegistry';
 import { normalizeHex } from '../lib/color';
 import { useI18n } from '../lib/i18n';
 import { instrumentSound } from '../lib/soundEffects';
 import { BrushToolArtwork, getBrushUiMeta, PaintBucketArtwork } from './brushes/uiRegistry';
 import {
-  buildQuickArcColors,
   computeQuickColorArcLayout,
   QuickColorArc,
-  resolveQuickColorArcIndex,
+  resolveQuickColorArcT,
+  sampleQuickShadeColor,
   type QuickColorArcLayout,
 } from './QuickColorArc';
 import {
@@ -68,9 +67,6 @@ interface PencilKitDockProps {
   onTapActiveTool: (tool: DockToolId) => void;
   onOpenBrushPicker: () => void;
   onOpenColorMixer: () => void;
-  onStepShadeColor?: (hex: string) => void;
-  quickPaletteColors?: readonly string[];
-  recentColors?: readonly string[];
   onQuickSelectColor?: (hex: string) => void;
   onToggleCollapsed: () => void;
   onUndo: () => void;
@@ -276,9 +272,6 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
   onTapActiveTool,
   onOpenBrushPicker,
   onOpenColorMixer,
-  onStepShadeColor,
-  quickPaletteColors = [],
-  recentColors = [],
   onQuickSelectColor,
   onToggleCollapsed,
   onUndo,
@@ -286,19 +279,6 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
 }) => {
   const { t } = useI18n();
   const normalizedColor = normalizeHex(color);
-  const { darkerShade, lighterShade } = useMemo(() => {
-    const ramp = buildShadeRamp(normalizedColor);
-    return {
-      darkerShade: ramp[1] ?? normalizedColor,
-      lighterShade: ramp[3] ?? normalizedColor,
-    };
-  }, [normalizedColor]);
-  const canStepDarker = darkerShade !== normalizedColor;
-  const canStepLighter = lighterShade !== normalizedColor;
-  const quickArcColors = useMemo(
-    () => buildQuickArcColors(normalizedColor, recentColors, quickPaletteColors, 9),
-    [normalizedColor, recentColors, quickPaletteColors],
-  );
   const [lastPrimaryIsFill, setLastPrimaryIsFill] = useState<boolean>(activeTool === 'fill');
   const [toolPopSeq, setToolPopSeq] = useState(0);
   const prevToolSigRef = useRef<string>(`${activeTool}:${activeBrush}`);
@@ -316,14 +296,20 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
   }, [activeTool, activeBrush]);
 
   const [quickArcLayout, setQuickArcLayout] = useState<QuickColorArcLayout | null>(null);
-  const [quickArcHoveredIdx, setQuickArcHoveredIdx] = useState<number | null>(null);
+  const [quickArcT, setQuickArcT] = useState<number | null>(null);
   const quickArcHoldTimerRef = useRef<number | null>(null);
   const quickArcPointerIdRef = useRef<number | null>(null);
   const quickArcStartPosRef = useRef<{ x: number; y: number } | null>(null);
   const quickArcOpenedByHoldRef = useRef(false);
-  const quickArcHoveredIdxRef = useRef<number | null>(null);
+  const quickArcOpenedByDragRef = useRef(false);
+  const quickArcSuppressClickUntilRef = useRef(0);
+  const quickArcTRef = useRef<number | null>(null);
+  const quickArcTickBucketRef = useRef<number | null>(null);
   const quickArcLayoutRef = useRef<QuickColorArcLayout | null>(null);
   quickArcLayoutRef.current = quickArcLayout;
+  const wheelListenersCleanupRef = useRef<(() => void) | null>(null);
+  const normalizedColorRef = useRef(normalizedColor);
+  normalizedColorRef.current = normalizedColor;
   const wheelBtnRef = useRef<HTMLButtonElement | null>(null);
 
   const longPressTimerRef = useRef<number | null>(null);
@@ -455,14 +441,24 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
     }
   }, []);
 
+  const detachWheelListeners = useCallback(() => {
+    wheelListenersCleanupRef.current?.();
+    wheelListenersCleanupRef.current = null;
+  }, []);
+
   const closeQuickArc = useCallback(() => {
     clearQuickArcTimer();
+    detachWheelListeners();
     quickArcPointerIdRef.current = null;
     quickArcStartPosRef.current = null;
-    quickArcHoveredIdxRef.current = null;
-    setQuickArcHoveredIdx(null);
+    quickArcOpenedByHoldRef.current = false;
+    quickArcOpenedByDragRef.current = false;
+    quickArcTRef.current = null;
+    quickArcTickBucketRef.current = null;
+    quickArcLayoutRef.current = null;
+    setQuickArcT(null);
     setQuickArcLayout(null);
-  }, [clearQuickArcTimer]);
+  }, [clearQuickArcTimer, detachWheelListeners]);
 
   useEffect(() => {
     if (colorPickerOpen || brushPickerOpen || collapsed) {
@@ -481,22 +477,77 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [quickArcLayout, closeQuickArc]);
 
-  useEffect(() => () => clearQuickArcTimer(), [clearQuickArcTimer]);
+  useEffect(
+    () => () => {
+      clearQuickArcTimer();
+      detachWheelListeners();
+    },
+    [clearQuickArcTimer, detachWheelListeners],
+  );
 
   const handleSelectQuickArcColor = useCallback(
     (hex: string) => {
-      const handler = onQuickSelectColor ?? onStepShadeColor;
-      handler?.(hex);
+      onQuickSelectColor?.(hex);
       closeQuickArc();
     },
-    [onQuickSelectColor, onStepShadeColor, closeQuickArc],
+    [onQuickSelectColor, closeQuickArc],
   );
+  const handleSelectQuickArcColorRef = useRef(handleSelectQuickArcColor);
+  handleSelectQuickArcColorRef.current = handleSelectQuickArcColor;
 
   const isCompactPhone = viewport.width <= 680;
   const resolvedAnchor = isCompactPhone ? DEFAULT_DOCK_ANCHOR : dockAnchor;
   const effectiveEdge = liveDragPos?.edge ?? resolvedAnchor.edge;
   const effectiveOrientation = liveDragPos?.orientation ?? resolvedAnchor.orientation;
   const isVertical = effectiveOrientation === 'vertical';
+
+  const updateQuickArcT = useCallback((nextT: number | null) => {
+    quickArcTRef.current = nextT;
+    setQuickArcT(nextT);
+    const bucket = nextT === null ? null : Math.round(nextT * 10);
+    if (bucket !== quickArcTickBucketRef.current) {
+      quickArcTickBucketRef.current = bucket;
+      if (bucket !== null) {
+        instrumentSound.playQuickColorTickSound(bucket, 11);
+      }
+    }
+  }, []);
+
+  const openQuickArc = useCallback(
+    (
+      anchorBtn: HTMLElement | null,
+      mode: 'hold' | 'drag',
+      clientX?: number,
+      clientY?: number,
+    ) => {
+      if (quickArcLayoutRef.current) return;
+      const rect = (wheelBtnRef.current ?? anchorBtn)?.getBoundingClientRect();
+      if (!rect) return;
+      const vp = readViewportRect();
+      const layout = computeQuickColorArcLayout({
+        anchorX: rect.left + rect.width / 2,
+        anchorY: rect.top + rect.height / 2,
+        edge: effectiveEdge,
+        viewportWidth: vp.width,
+        viewportHeight: vp.height,
+      });
+      quickArcOpenedByHoldRef.current = true;
+      quickArcOpenedByDragRef.current = mode === 'drag';
+      quickArcSuppressClickUntilRef.current = performance.now() + 450;
+      quickArcLayoutRef.current = layout;
+      quickArcTRef.current = null;
+      quickArcTickBucketRef.current = null;
+      setQuickArcLayout(layout);
+      instrumentSound.playMenuClickSound(1.22);
+
+      if (clientX !== undefined && clientY !== undefined) {
+        updateQuickArcT(resolveQuickColorArcT(clientX, clientY, layout, 22));
+      } else {
+        setQuickArcT(null);
+      }
+    },
+    [effectiveEdge, updateQuickArcT],
+  );
 
   const handleWheelPointerDown = useCallback(
     (e: React.PointerEvent<HTMLButtonElement>) => {
@@ -514,9 +565,11 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
       ) {
         return;
       }
-      if (quickArcColors.length === 0) return;
 
+      detachWheelListeners();
       quickArcOpenedByHoldRef.current = false;
+      quickArcOpenedByDragRef.current = false;
+      quickArcSuppressClickUntilRef.current = 0;
       quickArcPointerIdRef.current = e.pointerId;
       quickArcStartPosRef.current = { x: e.clientX, y: e.clientY };
       clearQuickArcTimer();
@@ -528,80 +581,87 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
         // Ignore synthetic pointer capture errors
       }
 
+      const onWindowMove = (moveEvent: PointerEvent) => {
+        if (quickArcPointerIdRef.current !== moveEvent.pointerId) return;
+        const activeLayout = quickArcLayoutRef.current;
+        if (!activeLayout) {
+          const start = quickArcStartPosRef.current;
+          if (start && Math.hypot(moveEvent.clientX - start.x, moveEvent.clientY - start.y) >= 7) {
+            clearQuickArcTimer();
+            openQuickArc(btn, 'drag', moveEvent.clientX, moveEvent.clientY);
+          }
+          return;
+        }
+        const nextT = resolveQuickColorArcT(moveEvent.clientX, moveEvent.clientY, activeLayout, 22);
+        updateQuickArcT(nextT);
+      };
+
+      const finishWheelPointer = (upEvent: PointerEvent, cancelled: boolean) => {
+        if (quickArcPointerIdRef.current !== upEvent.pointerId) return;
+        clearQuickArcTimer();
+        detachWheelListeners();
+        quickArcPointerIdRef.current = null;
+        quickArcStartPosRef.current = null;
+        try {
+          if (btn.hasPointerCapture(upEvent.pointerId)) {
+            btn.releasePointerCapture(upEvent.pointerId);
+          }
+        } catch {
+          // Ignore synthetic pointer capture errors
+        }
+        const activeLayout = quickArcLayoutRef.current;
+        if (!activeLayout) return;
+        quickArcSuppressClickUntilRef.current = performance.now() + 450;
+        if (cancelled) {
+          closeQuickArc();
+          return;
+        }
+        const resolvedAtUp = resolveQuickColorArcT(
+          upEvent.clientX,
+          upEvent.clientY,
+          activeLayout,
+          22,
+        );
+        const finalT = resolvedAtUp !== null ? resolvedAtUp : quickArcTRef.current;
+        if (finalT !== null) {
+          handleSelectQuickArcColorRef.current(
+            sampleQuickShadeColor(normalizedColorRef.current, finalT),
+          );
+          return;
+        }
+        // If dragged open and released back in the cancel deadzone, close cleanly;
+        // if opened via stationary hold without dragging, leave open for tap/drag.
+        if (quickArcOpenedByDragRef.current) {
+          closeQuickArc();
+        }
+      };
+
+      const onWindowUp = (upEvent: PointerEvent) => finishWheelPointer(upEvent, false);
+      const onWindowCancel = (cancelEvent: PointerEvent) => finishWheelPointer(cancelEvent, true);
+
+      window.addEventListener('pointermove', onWindowMove);
+      window.addEventListener('pointerup', onWindowUp);
+      window.addEventListener('pointercancel', onWindowCancel);
+      wheelListenersCleanupRef.current = () => {
+        window.removeEventListener('pointermove', onWindowMove);
+        window.removeEventListener('pointerup', onWindowUp);
+        window.removeEventListener('pointercancel', onWindowCancel);
+      };
+
       quickArcHoldTimerRef.current = window.setTimeout(() => {
         quickArcHoldTimerRef.current = null;
         if (quickArcPointerIdRef.current !== e.pointerId) return;
-        const rect = (wheelBtnRef.current ?? btn).getBoundingClientRect();
-        const vp = readViewportRect();
-        const layout = computeQuickColorArcLayout({
-          anchorX: rect.left + rect.width / 2,
-          anchorY: rect.top + rect.height / 2,
-          edge: effectiveEdge,
-          colors: quickArcColors,
-          viewportWidth: vp.width,
-          viewportHeight: vp.height,
-        });
-        quickArcOpenedByHoldRef.current = true;
-        quickArcHoveredIdxRef.current = null;
-        setQuickArcHoveredIdx(null);
-        setQuickArcLayout(layout);
-        instrumentSound.playMenuClickSound(1.22);
+        openQuickArc(btn, 'hold');
       }, 220);
     },
-    [pencilOnly, quickArcColors, clearQuickArcTimer, effectiveEdge],
-  );
-
-  const handleWheelPointerMove = useCallback(
-    (e: React.PointerEvent<HTMLButtonElement>) => {
-      if (quickArcPointerIdRef.current !== e.pointerId) return;
-      const activeLayout = quickArcLayoutRef.current;
-      if (!activeLayout) {
-        const start = quickArcStartPosRef.current;
-        if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) > 12) {
-          clearQuickArcTimer();
-        }
-        return;
-      }
-      const nextIdx = resolveQuickColorArcIndex(e.clientX, e.clientY, activeLayout);
-      if (nextIdx !== quickArcHoveredIdxRef.current) {
-        quickArcHoveredIdxRef.current = nextIdx;
-        setQuickArcHoveredIdx(nextIdx);
-        if (nextIdx !== null) {
-          instrumentSound.playQuickColorTickSound(nextIdx, activeLayout.swatches.length);
-        }
-      }
-    },
-    [clearQuickArcTimer],
-  );
-
-  const handleWheelPointerUp = useCallback(
-    (e: React.PointerEvent<HTMLButtonElement>, cancelled = false) => {
-      if (quickArcPointerIdRef.current !== e.pointerId) return;
-      clearQuickArcTimer();
-      quickArcPointerIdRef.current = null;
-      quickArcStartPosRef.current = null;
-      try {
-        if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-          e.currentTarget.releasePointerCapture(e.pointerId);
-        }
-      } catch {
-        // Ignore synthetic pointer capture errors
-      }
-      const activeLayout = quickArcLayoutRef.current;
-      if (!activeLayout) return;
-      if (cancelled) {
-        closeQuickArc();
-        return;
-      }
-      const idx =
-        quickArcHoveredIdxRef.current ??
-        resolveQuickColorArcIndex(e.clientX, e.clientY, activeLayout);
-      if (idx !== null && activeLayout.swatches[idx]) {
-        handleSelectQuickArcColor(activeLayout.swatches[idx].hex);
-      }
-      // If lifted inside the center deadzone without choosing a swatch, keep the arc open for tap selection.
-    },
-    [clearQuickArcTimer, closeQuickArc, handleSelectQuickArcColor],
+    [
+      pencilOnly,
+      clearQuickArcTimer,
+      detachWheelListeners,
+      openQuickArc,
+      updateQuickArcT,
+      closeQuickArc,
+    ],
   );
 
   // Measure actual rendered dock dimensions so clamping is always exact
@@ -1244,64 +1304,41 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
 
         <div className="pk-divider" aria-hidden="true" />
 
-        {/* Active Color Wheel with Darker/Lighter Quick Shade Dots + History + Collapse */}
+        {/* Active Color Wheel (tap for full mixer, hold or click-drag for radial shade gradient) + History + Collapse */}
         <div className="pk-colors-group">
           <div className="pk-tail-actions">
-            <div className="pk-color-cluster" role="group" aria-label={t('colorPicker.shadeRampAria')}>
-              <button
-                type="button"
-                className="pk-shade-dot pk-shade-dot-darker"
-                style={{ backgroundColor: darkerShade }}
-                disabled={!canStepDarker}
-                onClick={() => onStepShadeColor?.(darkerShade)}
-                aria-label={t('tools.darkerShadeAria', { color: darkerShade })}
-                title={t('tools.darkerShadeTitle', { color: darkerShade })}
+            <button
+              ref={wheelBtnRef}
+              type="button"
+              className={`pk-wheel-btn ${colorPickerOpen || Boolean(quickArcLayout) ? 'active' : ''}`}
+              onPointerDown={handleWheelPointerDown}
+              onContextMenu={(e) => e.preventDefault()}
+              onClick={() => {
+                if (
+                  quickArcOpenedByHoldRef.current ||
+                  performance.now() < quickArcSuppressClickUntilRef.current
+                ) {
+                  quickArcOpenedByHoldRef.current = false;
+                  return;
+                }
+                if (quickArcLayout) {
+                  closeQuickArc();
+                  return;
+                }
+                onOpenColorMixer();
+              }}
+              aria-label={t('tools.colorsAria', { color })}
+              aria-haspopup="dialog"
+              aria-expanded={colorPickerOpen || Boolean(quickArcLayout)}
+              title={t('tools.colorsTitle', { color })}
+            >
+              <span className="pk-wheel-ring" aria-hidden="true" />
+              <span
+                className="pk-wheel-center"
+                style={{ backgroundColor: color, opacity }}
+                aria-hidden="true"
               />
-
-              {/* Active Color Circle with Spectrum Ring (tap for full mixer, hold for radial half-circle quick picker) */}
-              <button
-                ref={wheelBtnRef}
-                type="button"
-                className={`pk-wheel-btn ${colorPickerOpen || Boolean(quickArcLayout) ? 'active' : ''}`}
-                onPointerDown={handleWheelPointerDown}
-                onPointerMove={handleWheelPointerMove}
-                onPointerUp={(e) => handleWheelPointerUp(e, false)}
-                onPointerCancel={(e) => handleWheelPointerUp(e, true)}
-                onContextMenu={(e) => e.preventDefault()}
-                onClick={() => {
-                  if (quickArcOpenedByHoldRef.current) {
-                    quickArcOpenedByHoldRef.current = false;
-                    return;
-                  }
-                  if (quickArcLayout) {
-                    closeQuickArc();
-                    return;
-                  }
-                  onOpenColorMixer();
-                }}
-                aria-label={t('tools.colorsAria', { color })}
-                aria-haspopup="dialog"
-                aria-expanded={colorPickerOpen || Boolean(quickArcLayout)}
-                title={t('tools.colorsTitle', { color })}
-              >
-                <span className="pk-wheel-ring" aria-hidden="true" />
-                <span
-                  className="pk-wheel-center"
-                  style={{ backgroundColor: color, opacity }}
-                  aria-hidden="true"
-                />
-              </button>
-
-              <button
-                type="button"
-                className="pk-shade-dot pk-shade-dot-lighter"
-                style={{ backgroundColor: lighterShade }}
-                disabled={!canStepLighter}
-                onClick={() => onStepShadeColor?.(lighterShade)}
-                aria-label={t('tools.lighterShadeAria', { color: lighterShade })}
-                title={t('tools.lighterShadeTitle', { color: lighterShade })}
-              />
-            </div>
+            </button>
 
             <div className="pk-divider pk-tail-divider" aria-hidden="true" />
 
@@ -1387,17 +1424,9 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
       {quickArcLayout && (
         <QuickColorArc
           layout={quickArcLayout}
-          activeColor={normalizedColor}
-          hoveredIndex={quickArcHoveredIdx}
-          onHoverIndex={(idx) => {
-            if (idx !== quickArcHoveredIdxRef.current) {
-              quickArcHoveredIdxRef.current = idx;
-              setQuickArcHoveredIdx(idx);
-              if (idx !== null) {
-                instrumentSound.playQuickColorTickSound(idx, quickArcLayout.swatches.length);
-              }
-            }
-          }}
+          baseColor={normalizedColor}
+          activeT={quickArcT}
+          onChangeT={updateQuickArcT}
           onSelectColor={handleSelectQuickArcColor}
           onClose={closeQuickArc}
         />

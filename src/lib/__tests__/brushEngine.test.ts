@@ -14,11 +14,13 @@ import {
 } from '../../components/CanvasEdgeSliders';
 import { PencilKitDock } from '../../components/PencilKitDock';
 import {
-  buildQuickArcColors,
   computeQuickColorArcLayout,
-  resolveQuickColorArcIndex,
+  getQuickShadeBasePosition,
+  resolveQuickColorArcT,
+  sampleQuickShadeColor,
 } from '../../components/QuickColorArc';
 import { TOOL_SELECT_SOUND_PROFILES } from '../soundEffects';
+import { hexToRgb } from '../color';
 import { BRUSH_UI_META, getPickableBrushMetas } from '../../components/brushes/uiRegistry';
 import { packWorkerOperations, unpackWorkerStrokePoints, WORKER_POINT_STRIDE } from '../artworkRenderWorkerProtocol';
 import {
@@ -399,34 +401,33 @@ describe('Extensible enum-versioned brush engine, direct blending, and studio co
     expect(seededRecents).not.toContain(StrokeTool.WATERCOLOR);
     expect(getPickableBrushMetas().length).toBe(15);
 
-    // Quick half-circle color arc layout, clamping, and pointer hit-testing
-    const arcColors = buildQuickArcColors(
-      '#2563EB',
-      ['#EF4444', '#F59E0B'],
-      ['#EF4444', '#10B981', '#8B5CF6', '#EC4899'],
-      6,
-    );
-    expect(arcColors).toEqual(['#EF4444', '#F59E0B', '#10B981', '#8B5CF6', '#EC4899', '#2563EB']);
+    // Continuous half-circle gradient shade sampler: dark -> exact base color -> light
+    const baseT = getQuickShadeBasePosition('#2563EB');
+    expect(baseT).toBeGreaterThan(0.35);
+    expect(baseT).toBeLessThan(0.65);
+    expect(sampleQuickShadeColor('#2563EB', baseT)).toBe('#2563EB');
+
+    const lumOf = (hex: string) => {
+      const { r, g, b } = hexToRgb(hex);
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    expect(lumOf(sampleQuickShadeColor('#2563EB', 0))).toBeLessThan(lumOf('#2563EB'));
+    expect(lumOf(sampleQuickShadeColor('#2563EB', 1))).toBeGreaterThan(lumOf('#2563EB'));
+    expect(sampleQuickShadeColor('#000000', 0)).toBe('#000000');
+    expect(sampleQuickShadeColor('#000000', 1)).toBe('#FFFFFF');
 
     const bottomArc = computeQuickColorArcLayout({
       anchorX: 350,
       anchorY: 740,
       edge: 'bottom',
-      colors: arcColors,
       viewportWidth: 375,
       viewportHeight: 812,
     });
-    expect(bottomArc.swatches).toHaveLength(6);
-    for (const sw of bottomArc.swatches) {
-      expect(sw.x).toBeGreaterThanOrEqual(20);
-      expect(sw.x).toBeLessThanOrEqual(355);
-      expect(sw.y).toBeLessThan(bottomArc.cy);
-    }
-    // Center deadzone returns null; aiming at swatch 2 resolves index 2
-    expect(resolveQuickColorArcIndex(bottomArc.cx, bottomArc.cy, bottomArc)).toBeNull();
-    expect(
-      resolveQuickColorArcIndex(bottomArc.swatches[2].x, bottomArc.swatches[2].y, bottomArc),
-    ).toBe(2);
+    // Center deadzone returns null; left end -> 0, top center -> 0.5, right end -> 1
+    expect(resolveQuickColorArcT(bottomArc.cx, bottomArc.cy, bottomArc)).toBeNull();
+    expect(resolveQuickColorArcT(bottomArc.cx - bottomArc.radius, bottomArc.cy - 12, bottomArc)).toBeCloseTo(0, 1);
+    expect(resolveQuickColorArcT(bottomArc.cx, bottomArc.cy - bottomArc.radius, bottomArc)).toBeCloseTo(0.5, 2);
+    expect(resolveQuickColorArcT(bottomArc.cx + bottomArc.radius, bottomArc.cy - 12, bottomArc)).toBeCloseTo(1, 1);
 
     // Expanded tool-switch sound profiles cover all brush families distinctly
     expect(Object.keys(TOOL_SELECT_SOUND_PROFILES)).toEqual(
@@ -640,14 +641,15 @@ describe('Extensible enum-versioned brush engine, direct blending, and studio co
         onTapActiveTool: () => {},
         onOpenBrushPicker: () => {},
         onOpenColorMixer: () => {},
-        onStepShadeColor: () => {},
+        onQuickSelectColor: () => {},
         onToggleCollapsed: () => {},
         onUndo: () => {},
         onRedo: () => {},
       }),
     );
-    expect(dockHtml).toContain('pk-shade-dot-darker');
-    expect(dockHtml).toContain('pk-shade-dot-lighter');
+    expect(dockHtml).toContain('pk-tools-menu-btn');
+    expect(dockHtml).not.toContain('pk-shade-dot-darker');
+    expect(dockHtml).not.toContain('pk-shade-dot-lighter');
     expect(dockHtml).not.toContain('pk-brush-drawer-chevron');
   });
 

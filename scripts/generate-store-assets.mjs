@@ -787,16 +787,9 @@ async function paintSpacePupBrushShowcase(cdp, name) {
     await clickPoint(cdp, r.x, r.y);
     await sleep(11);
   }
-  // Fill deep cosmic sky background (darken swatch 2 once for rich midnight contrast)
+  // Fill deep cosmic sky background with swatch 2
   await pressKey(cdp, '2');
-  await evalJs(
-    cdp,
-    `(() => {
-      const darkBtn = document.querySelector('.pk-shade-dot-darker');
-      darkBtn?.click();
-    })()`,
-  );
-  await sleep(80);
+  await sleep(60);
   for (const bg of pupTargets.background) {
     await clickPoint(cdp, bg.x, bg.y);
     await sleep(12);

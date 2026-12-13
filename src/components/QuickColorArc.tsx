@@ -1,83 +1,94 @@
-import React, { useMemo } from 'react';
-import { normalizeHex } from '../lib/color';
+import React, { useMemo, useRef } from 'react';
+import { hslToRgb, rgbToHsl } from '../lib/brushes/pigmentMix';
+import { clamp, hexToRgb, normalizeHex, rgbToHex } from '../lib/color';
 import type { DockEdge } from '../lib/dockLayout';
 import { useI18n } from '../lib/i18n';
-
-export interface QuickColorArcSwatch {
-  hex: string;
-  x: number;
-  y: number;
-  angleRad: number;
-  index: number;
-}
 
 export interface QuickColorArcLayout {
   cx: number;
   cy: number;
+  originX: number;
+  originY: number;
   radius: number;
   startAngleRad: number;
   endAngleRad: number;
-  swatches: QuickColorArcSwatch[];
 }
 
+const GRADIENT_SEGMENTS = 36;
+
 /**
- * Deduplicates recent colors and active palette colors into up to `maxCount` quick-switch swatches.
+ * Returns the normalized [0, 1] position where `baseColor` naturally sits along the
+ * dark-to-light gradient arch (0 = deepest dark, 1 = brightest light).
  */
-export function buildQuickArcColors(
-  activeColor: string,
-  recentColors: readonly string[],
-  paletteColors: readonly string[],
-  maxCount = 9,
-): string[] {
-  const out: string[] = [];
-  const seen = new Set<string>();
-  const push = (raw: string) => {
-    if (!raw) return;
-    const norm = normalizeHex(raw);
-    if (!seen.has(norm)) {
-      seen.add(norm);
-      out.push(norm);
-    }
-  };
-
-  for (const hex of recentColors) {
-    if (out.length >= maxCount) break;
-    push(hex);
-  }
-  for (const hex of paletteColors) {
-    if (out.length >= maxCount) break;
-    push(hex);
-  }
-  // Ensure active color is always present if space allows (or replace tail so user sees current choice)
-  const normActive = normalizeHex(activeColor);
-  if (!seen.has(normActive)) {
-    if (out.length < maxCount) {
-      out.push(normActive);
-    } else if (out.length > 0) {
-      out[out.length - 1] = normActive;
-    }
-  }
-  return out.slice(0, maxCount);
+export function getQuickShadeBasePosition(baseColor: string): number {
+  const norm = normalizeHex(baseColor);
+  const rgb = hexToRgb(norm);
+  const { s, l } = rgbToHsl(rgb.r, rgb.g, rgb.b);
+  const isNeutral = s < 0.05;
+  const minL = isNeutral ? 0.0 : 0.1;
+  const maxL = isNeutral ? 1.0 : 0.94;
+  return clamp((l - minL) / Math.max(1e-4, maxL - minL), 0, 1);
 }
 
 /**
- * Computes an edge-aware 180-degree semicircle layout of quick-switch color swatches
- * centered on the color wheel button and safely clamped within the viewport.
+ * Samples a continuous smooth shade of `baseColor` at normalized arc position `t` in [0, 1]
+ * (0 = deep rich shadow, baseT = exact `baseColor`, 1 = luminous airy highlight).
+ */
+export function sampleQuickShadeColor(baseColor: string, t: number): string {
+  const clampedT = clamp(t, 0, 1);
+  const norm = normalizeHex(baseColor);
+  const rgb = hexToRgb(norm);
+  const { h, s, l } = rgbToHsl(rgb.r, rgb.g, rgb.b);
+  const isNeutral = s < 0.05;
+  const minL = isNeutral ? 0.0 : 0.1;
+  const maxL = isNeutral ? 1.0 : 0.94;
+  const baseT = clamp((l - minL) / Math.max(1e-4, maxL - minL), 0, 1);
+
+  if (Math.abs(clampedT - baseT) < 0.012) {
+    return norm;
+  }
+
+  let targetL: number;
+  if (clampedT <= baseT) {
+    const frac = baseT > 1e-4 ? clampedT / baseT : 0;
+    targetL = minL + (l - minL) * frac;
+  } else {
+    const frac = 1 - baseT > 1e-4 ? (clampedT - baseT) / (1 - baseT) : 1;
+    targetL = l + (maxL - l) * frac;
+  }
+
+  if (isNeutral) {
+    const out = hslToRgb(0, 0, targetL);
+    return rgbToHex(out.r, out.g, out.b);
+  }
+
+  const delta = targetL - l;
+  const nextS = clamp(
+    s - delta * 0.16 + (delta < 0 ? Math.min(0.08, -delta * 0.12) : 0),
+    0.12,
+    1,
+  );
+  const nextH = (h + delta * 16 + 360) % 360;
+  const out = hslToRgb(nextH, nextS, targetL);
+  return rgbToHex(out.r, out.g, out.b);
+}
+
+/**
+ * Computes an edge-aware 180-degree semicircle geometry centered on the color wheel button
+ * and safely clamped within viewport bounds.
  */
 export function computeQuickColorArcLayout(params: {
   anchorX: number;
   anchorY: number;
   edge: DockEdge;
-  colors: readonly string[];
   viewportWidth: number;
   viewportHeight: number;
   radius?: number;
 }): QuickColorArcLayout {
-  const { anchorX, anchorY, edge, colors, viewportWidth, viewportHeight } = params;
+  const { anchorX, anchorY, edge, viewportWidth, viewportHeight } = params;
   const isCompact = viewportWidth <= 680;
   const radius = params.radius ?? (isCompact ? 78 : 86);
-  const swatchHalf = isCompact ? 19 : 18;
-  const margin = swatchHalf + 10;
+  const margin = 30;
 
   let startDeg = -170;
   let endDeg = -10;
@@ -115,146 +126,260 @@ export function computeQuickColorArcLayout(params: {
     }
   }
 
-  const startAngleRad = (startDeg * Math.PI) / 180;
-  const endAngleRad = (endDeg * Math.PI) / 180;
-  const count = colors.length;
-  const swatches: QuickColorArcSwatch[] = colors.map((hex, index) => {
-    const t = count <= 1 ? 0.5 : index / (count - 1);
-    const angleRad = startAngleRad + (endAngleRad - startAngleRad) * t;
-    return {
-      hex,
-      x: cx + Math.cos(angleRad) * radius,
-      y: cy + Math.sin(angleRad) * radius,
-      angleRad,
-      index,
-    };
-  });
-
-  return { cx, cy, radius, startAngleRad, endAngleRad, swatches };
+  return {
+    cx,
+    cy,
+    originX: anchorX,
+    originY: anchorY,
+    radius,
+    startAngleRad: (startDeg * Math.PI) / 180,
+    endAngleRad: (endDeg * Math.PI) / 180,
+  };
 }
 
 /**
- * Resolves which swatch in the half-circle arc the pointer is aiming at during hold-drag.
- * Returns `null` when inside the center cancel deadzone or pulled far outside the arc.
+ * Resolves the continuous normalized [0, 1] position along the half-circle gradient arc
+ * from a pointer position, or `null` when inside the center cancel zone or far outside.
  */
-export function resolveQuickColorArcIndex(
+export function resolveQuickColorArcT(
   clientX: number,
   clientY: number,
   layout: QuickColorArcLayout,
-  deadzonePx = 28,
+  deadzonePx = 26,
 ): number | null {
-  if (layout.swatches.length === 0) return null;
   const dx = clientX - layout.cx;
   const dy = clientY - layout.cy;
   const dist = Math.hypot(dx, dy);
-  if (dist < deadzonePx || dist > layout.radius + 78) {
+  if (dist < deadzonePx || dist > layout.radius + 88) {
     return null;
   }
 
-  let bestIdx: number | null = null;
-  let bestDist = Infinity;
-  for (const sw of layout.swatches) {
-    const d = Math.hypot(clientX - sw.x, clientY - sw.y);
-    if (d < bestDist) {
-      bestDist = d;
-      bestIdx = sw.index;
-    }
+  const midAngle = (layout.startAngleRad + layout.endAngleRad) * 0.5;
+  const halfSpan = Math.abs(layout.endAngleRad - layout.startAngleRad) * 0.5;
+  if (halfSpan < 1e-4) return 0.5;
+
+  let delta = Math.atan2(dy, dx) - midAngle;
+  while (delta > Math.PI) delta -= Math.PI * 2;
+  while (delta < -Math.PI) delta += Math.PI * 2;
+
+  // Reject pointers pulled way past the opposite side of the dock
+  if (Math.abs(delta) > halfSpan + 0.42) {
+    return null;
   }
-  return bestDist <= 56 ? bestIdx : null;
+
+  const dir = layout.endAngleRad >= layout.startAngleRad ? 1 : -1;
+  return clamp((delta * dir + halfSpan) / (2 * halfSpan), 0, 1);
+}
+
+function pointOnArc(layout: QuickColorArcLayout, t: number): { x: number; y: number } {
+  const angle = layout.startAngleRad + (layout.endAngleRad - layout.startAngleRad) * clamp(t, 0, 1);
+  return {
+    x: layout.cx + Math.cos(angle) * layout.radius,
+    y: layout.cy + Math.sin(angle) * layout.radius,
+  };
+}
+
+function buildArcPath(
+  cx: number,
+  cy: number,
+  r: number,
+  a0: number,
+  a1: number,
+): string {
+  const x0 = cx + Math.cos(a0) * r;
+  const y0 = cy + Math.sin(a0) * r;
+  const x1 = cx + Math.cos(a1) * r;
+  const y1 = cy + Math.sin(a1) * r;
+  const largeArc = Math.abs(a1 - a0) > Math.PI ? 1 : 0;
+  const sweep = a1 >= a0 ? 1 : 0;
+  return `M ${x0.toFixed(2)} ${y0.toFixed(2)} A ${r} ${r} 0 ${largeArc} ${sweep} ${x1.toFixed(2)} ${y1.toFixed(2)}`;
 }
 
 interface QuickColorArcProps {
   layout: QuickColorArcLayout;
-  activeColor: string;
-  hoveredIndex: number | null;
-  onHoverIndex: (index: number | null) => void;
+  baseColor: string;
+  activeT: number | null;
+  onChangeT: (t: number | null) => void;
   onSelectColor: (hex: string) => void;
   onClose: () => void;
 }
 
 export const QuickColorArc: React.FC<QuickColorArcProps> = ({
   layout,
-  activeColor,
-  hoveredIndex,
-  onHoverIndex,
+  baseColor,
+  activeT,
+  onChangeT,
   onSelectColor,
   onClose,
 }) => {
   const { t } = useI18n();
-  const normActive = normalizeHex(activeColor);
+  const dragPointerIdRef = useRef<number | null>(null);
+  const normBase = normalizeHex(baseColor);
+  const baseT = useMemo(() => getQuickShadeBasePosition(normBase), [normBase]);
 
-  const arcSvgPath = useMemo(() => {
-    const padAngle = 0.16;
-    const a0 = layout.startAngleRad - padAngle;
-    const a1 = layout.endAngleRad + padAngle;
-    const r = layout.radius;
-    const x0 = layout.cx + Math.cos(a0) * r;
-    const y0 = layout.cy + Math.sin(a0) * r;
-    const x1 = layout.cx + Math.cos(a1) * r;
-    const y1 = layout.cy + Math.sin(a1) * r;
-    const largeArc = Math.abs(a1 - a0) > Math.PI ? 1 : 0;
-    return `M ${x0.toFixed(1)} ${y0.toFixed(1)} A ${r} ${r} 0 ${largeArc} 1 ${x1.toFixed(1)} ${y1.toFixed(1)}`;
+  const outerTrackPath = useMemo(() => {
+    const pad = 0.04;
+    return buildArcPath(
+      layout.cx,
+      layout.cy,
+      layout.radius,
+      layout.startAngleRad - pad,
+      layout.endAngleRad + pad,
+    );
   }, [layout]);
 
-  const hoveredSwatch = hoveredIndex !== null ? layout.swatches[hoveredIndex] ?? null : null;
+  const segments = useMemo(() => {
+    const span = layout.endAngleRad - layout.startAngleRad;
+    const overlap = (span / GRADIENT_SEGMENTS) * 0.14;
+    const list: Array<{ d: string; color: string; isEdge: boolean }> = [];
+    for (let i = 0; i < GRADIENT_SEGMENTS; i++) {
+      const t0 = i / GRADIENT_SEGMENTS;
+      const t1 = (i + 1) / GRADIENT_SEGMENTS;
+      const a0 = layout.startAngleRad + span * t0 - (i > 0 ? overlap : 0);
+      const a1 = layout.startAngleRad + span * t1 + (i < GRADIENT_SEGMENTS - 1 ? overlap : 0);
+      list.push({
+        d: buildArcPath(layout.cx, layout.cy, layout.radius, a0, a1),
+        color: sampleQuickShadeColor(normBase, (t0 + t1) * 0.5),
+        isEdge: i === 0 || i === GRADIENT_SEGMENTS - 1,
+      });
+    }
+    return list;
+  }, [layout, normBase]);
+
+  const startCapPos = pointOnArc(layout, 0);
+  const endCapPos = pointOnArc(layout, 1);
+  const startCapColor = useMemo(() => sampleQuickShadeColor(normBase, 0), [normBase]);
+  const endCapColor = useMemo(() => sampleQuickShadeColor(normBase, 1), [normBase]);
+  const baseMarkerPos = pointOnArc(layout, baseT);
+
+  const thumbT = activeT ?? baseT;
+  const thumbPos = pointOnArc(layout, thumbT);
+  const liveHex = useMemo(() => sampleQuickShadeColor(normBase, thumbT), [normBase, thumbT]);
+
+  const handleLayerPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.stopPropagation();
+    const resolved = resolveQuickColorArcT(e.clientX, e.clientY, layout, 22);
+    if (resolved === null) {
+      onClose();
+      return;
+    }
+    dragPointerIdRef.current = e.pointerId;
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore synthetic pointer capture errors
+    }
+    onChangeT(resolved);
+  };
+
+  const handleLayerPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (dragPointerIdRef.current !== e.pointerId) return;
+    const resolved = resolveQuickColorArcT(e.clientX, e.clientY, layout, 22);
+    onChangeT(resolved);
+  };
+
+  const handleLayerPointerUp = (e: React.PointerEvent<HTMLDivElement>, cancelled = false) => {
+    if (dragPointerIdRef.current !== e.pointerId) return;
+    dragPointerIdRef.current = null;
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // Ignore synthetic pointer capture errors
+    }
+    if (cancelled) {
+      onClose();
+      return;
+    }
+    const resolved = resolveQuickColorArcT(e.clientX, e.clientY, layout, 22) ?? activeT;
+    if (resolved !== null) {
+      onSelectColor(sampleQuickShadeColor(normBase, resolved));
+    } else {
+      onClose();
+    }
+  };
 
   return (
     <div
       className="quick-color-arc-layer"
       role="dialog"
       aria-label={t('colorPicker.quickArcAria')}
-      onPointerDown={(e) => {
-        e.stopPropagation();
-        if (e.target === e.currentTarget) {
-          onClose();
-        }
-      }}
+      onPointerDown={handleLayerPointerDown}
+      onPointerMove={handleLayerPointerMove}
+      onPointerUp={(e) => handleLayerPointerUp(e, false)}
+      onPointerCancel={(e) => handleLayerPointerUp(e, true)}
     >
-      {/* Frosted semicircle rail behind the radial swatches */}
-      <svg className="quick-color-arc-svg" aria-hidden="true">
-        <path className="quick-color-arc-track-shadow" d={arcSvgPath} />
-        <path className="quick-color-arc-track" d={arcSvgPath} />
-      </svg>
+      {/* Expanding ripple anchored directly on the Color Wheel button */}
+      <div
+        className="quick-color-arc-origin-ripple"
+        style={{
+          left: layout.originX,
+          top: layout.originY,
+          borderColor: normBase,
+        }}
+        aria-hidden="true"
+      />
 
-      {/* Live center preview badge when dragging across colors */}
-      {hoveredSwatch && (
+      {/* Bloom container anchored at the exact button center so the arch expands out of the button */}
+      <div
+        className="quick-color-arc-bloom"
+        style={{
+          transformOrigin: `${layout.originX.toFixed(1)}px ${layout.originY.toFixed(1)}px`,
+        }}
+      >
+        {/* Frosted glass half-circle housing + continuous smooth dark-to-light shade gradient */}
+        <svg className="quick-color-arc-svg" aria-hidden="true">
+          <path className="quick-color-arc-track-shadow" d={outerTrackPath} />
+          <path className="quick-color-arc-track" d={outerTrackPath} />
+          {/* Rounded gradient end-caps so both ends of the arch are silky smooth */}
+          <circle cx={startCapPos.x} cy={startCapPos.y} r="15" fill={startCapColor} />
+          <circle cx={endCapPos.x} cy={endCapPos.y} r="15" fill={endCapColor} />
+          {segments.map((seg, i) => (
+            <path
+              key={i}
+              d={seg.d}
+              fill="none"
+              stroke={seg.color}
+              strokeWidth="30"
+              strokeLinecap="butt"
+            />
+          ))}
+          {/* Subtle inner & outer contrast rim along the gradient band */}
+          <path className="quick-color-arc-rim" d={outerTrackPath} />
+          {/* Subtle anchor dot marking where the starting color sits */}
+          <circle
+            className="quick-color-arc-base-dot"
+            cx={baseMarkerPos.x}
+            cy={baseMarkerPos.y}
+            r="3.2"
+          />
+        </svg>
+
+        {/* Tactile sliding gradient thumb */}
+        <div
+          className={`quick-color-arc-thumb ${activeT !== null ? 'is-active' : ''}`}
+          style={{
+            left: thumbPos.x,
+            top: thumbPos.y,
+            backgroundColor: liveHex,
+          }}
+          aria-hidden="true"
+        />
+      </div>
+
+      {/* Live center preview disc while actively scrubbing */}
+      {activeT !== null && (
         <div
           className="quick-color-arc-preview"
           style={{
             left: layout.cx,
             top: layout.cy,
-            backgroundColor: hoveredSwatch.hex,
+            backgroundColor: liveHex,
           }}
           aria-hidden="true"
         />
       )}
-
-      {/* Radial semicircle color swatches */}
-      {layout.swatches.map((sw) => {
-        const isCurrent = normalizeHex(sw.hex) === normActive;
-        const isHovered = hoveredIndex === sw.index;
-        return (
-          <button
-            key={`${sw.hex}-${sw.index}`}
-            type="button"
-            className={`quick-color-arc-swatch ${isCurrent ? 'is-current' : ''} ${isHovered ? 'is-hovered' : ''}`}
-            style={{
-              left: sw.x,
-              top: sw.y,
-              backgroundColor: sw.hex,
-              animationDelay: `${sw.index * 14}ms`,
-            }}
-            aria-label={t('colorPicker.selectColor', { hex: sw.hex })}
-            aria-pressed={isCurrent}
-            onPointerEnter={() => onHoverIndex(sw.index)}
-            onPointerLeave={() => onHoverIndex(null)}
-            onClick={(e) => {
-              e.stopPropagation();
-              onSelectColor(sw.hex);
-            }}
-          />
-        );
-      })}
     </div>
   );
 };
