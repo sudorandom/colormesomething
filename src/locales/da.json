@@ -368,12 +368,12 @@
     "justNow": "Lige nu",
     "markCompleted": "Marker som færdig",
     "archivedTemplateNote": "Original skabelon er fjernet fra kataloget",
-    "saveOutlineToMyPages": "Gem skitse i Mine sider"
+    "saveOutlineToMyPages": "Gem skitse i Mine skabeloner"
   },
   "categories": {
     "all": "Alle",
     "daily": "Daglig",
-    "myPages": "Mine sider",
+    "myPages": "Mine skabeloner",
     "animals": "Dyr",
     "nature": "Natur",
     "vehicles": "Køretøjer",
@@ -483,6 +483,7 @@
     "dailyPageLabel": "Dagens side",
     "dailyTodayBadge": "I dag",
     "dailyStartCta": "Farvelæg dagens side",
+    "dailyDismissBanner": "Skjul dagens farvelægningsbanner",
     "dailyContinueCta": "Fortsæt",
     "statusInProgress": "I gang",
     "badgeCompletedCount": "Færdig ({count} versioner)",
@@ -535,7 +536,7 @@
     "pickedColor": "Valgte {hex}",
     "pageCleared": "Side ryddet",
     "drawingDeleted": "Tegning slettet",
-    "savedTemplate": "Gemt i Mine sider",
+    "savedTemplate": "Gemt i Mine skabeloner",
     "copiedFromStep": "Gemte kopi fra trin {step}",
     "rerendering": "Gentegner fra bunden...",
     "storageFull": "Lagerpladsen er fuld. Frigør plads eller ryd cachen i Indstillinger.",
@@ -620,8 +621,8 @@
     "markedCompleted": "Markeret som færdig",
     "markedInProgress": "Markeret som i gang",
     "couldNotUpdateStatus": "Kunne ikke opdatere status.",
-    "outlineAlreadyInMyPages": "\"{title}\" findes allerede i Mine sider",
-    "savedOutlineToMyPages": "Gemte skitsen \"{title}\" i Mine sider"
+    "outlineAlreadyInMyPages": "\"{title}\" findes allerede i Mine skabeloner",
+    "savedOutlineToMyPages": "Gemte skitsen \"{title}\" i Mine skabeloner"
   },
   "guide": {
     "regionAria": "Visuel guide til Color Me Something",
@@ -642,9 +643,9 @@
     "heroTitle": "Sådan virker det hele",
     "heroLead": "Hovedskærmen viser kun de vigtigste tegneværktøjer. Denne guide gennemgår valg af sider, Min bog, værktøjer, farver, linjetilstande, QuickShape, bevægelser, afspilning og import.",
     "pagesHeading": "Vælg en malebogside og brug Min bog",
-    "pagesP1": "Åbn Sider øverst til venstre for at vælge en malebogside. Filtrer efter kategori til venstre, sortér efter Senest tilføjet, Blandet (tryk igen for at blande) eller Senest brugt, eller søg med et nøgleord. Brug Blank side til at tegne frit, eller åbn Mine sider for skabeloner, du selv har importeret eller gemt.",
+    "pagesP1": "Åbn Sider øverst til venstre for at vælge en malebogside eller åbne Min bog. Filtrer efter kategori til venstre, sortér efter Senest tilføjet, Blandet (tryk igen for at blande) eller Senest brugt, eller søg med et nøgleord. Brug Blank side til at tegne frit, eller åbn Mine skabeloner for skabeloner, du selv har importeret eller gemt.",
     "pagesP2": "Tegninger gemmes automatisk i Min bog, mens du arbejder (eller i en mappe i Filer / iCloud Drive i appen). Skift mellem Gitter- og Collagevisning, sortér efter Sidst åbnet eller Sidst ændret, og omdøb, eksportér eller slet enhver tegning fra kortet. Brug Sikkerhedskopi (.zip) til at eksportere alle dine tegninger og egne skabeloner samlet.",
-    "pagesBrowseCaption": "Gennemse kategorier, søg efter emne, start en Tom side, eller find dine egne skabeloner i Mine sider.",
+    "pagesBrowseCaption": "Gennemse kategorier, åbn Min bog, søg efter emne, start en Tom side, eller find dine egne skabeloner i Mine skabeloner.",
     "pagesBookCaption": "Min bog gemmer automatisk alle tegninger på din enhed, sorteret efter Sidst åbnet eller Sidst ændret.",
     "toolsHeading": "Værktøjer, penselstørrelse og flytning af værktøjslinjen",
     "toolsP1": "Værktøjslinjen indeholder dit aktive værktøj, viskelæderet, farveringen samt knapper til størrelse og gennemsigtighed. Tryk på det aktive værktøj (eller hold og træk for seneste værktøjer) for at vælge Fyld eller en af de 15 pensler. Tryk eller træk i knapperne til størrelse og gennemsigtighed for at justere dem i en bue; hvert værktøj husker sine egne indstillinger.",

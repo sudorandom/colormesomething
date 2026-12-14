@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { create } from '@bufbuild/protobuf';
 import {
+  CompletionStatus,
   PackedStrokePointsSchema,
   SavedArtworkSchema,
   SaveMetadataSchema,
@@ -58,7 +59,7 @@ import {
   suggestComplementaryColors,
   svToDisc,
 } from '../color';
-import { formatAppRouteUrl, parseAppRoute } from '../appRoutes';
+import { formatAppRouteUrl, parseAppRoute, resolveNativeBackAction } from '../appRoutes';
 import {
   ANDROID_BETA_URL,
   detectVisitorMobilePlatform,
@@ -232,6 +233,7 @@ import {
   computeTrimmedArtworkRect,
   computeVirtualGridWindow,
   GalleryModal,
+  isTouchPeekMoveCancelled,
 } from '../../components/GalleryModal';
 import { SheetInfoPopover } from '../../components/SheetInfoPopover';
 import {
@@ -1179,7 +1181,7 @@ describe('Color and deterministic RNG helpers', () => {
 
   it('parses and formats browser history routes for pages, sheets, and saved drawings', () => {
     expect(formatAppRouteUrl({ view: 'pages', tab: 'sheets' })).toBe('/pages');
-    expect(formatAppRouteUrl({ view: 'pages', tab: 'saved' })).toBe('/saved');
+    expect(formatAppRouteUrl({ view: 'pages', tab: 'saved' })).toBe('/pages?tab=saved');
     expect(formatAppRouteUrl({ view: 'credits' })).toBe('/credits');
     expect(formatAppRouteUrl({ view: 'about' })).toBe('/about');
     expect(formatAppRouteUrl({ view: 'sheet', sheetId: 'christmas-hot-cocoa' })).toBe(
@@ -1208,6 +1210,36 @@ describe('Color and deterministic RNG helpers', () => {
     });
     expect(parseAppRoute('/drawing/art-123')).toEqual({ view: 'drawing', artworkId: 'art-123' });
     expect(parseAppRoute('/')).toEqual({ view: 'home' });
+
+    const rootBackState = {
+      hasPendingConfirm: false,
+      hasImportStudio: false,
+      devLabOpen: false,
+      settingsOpen: false,
+      betaOpen: false,
+      aboutOpen: false,
+      guideOpen: false,
+      galleryOpen: false,
+      isReplaying: false,
+      hasOpenPopoverOrPanel: false,
+    };
+    expect(resolveNativeBackAction(rootBackState)).toBe('exit-app');
+    expect(resolveNativeBackAction({ ...rootBackState, galleryOpen: true })).toBe('close-gallery');
+    expect(resolveNativeBackAction({ ...rootBackState, settingsOpen: true, galleryOpen: true })).toBe(
+      'close-settings',
+    );
+    expect(resolveNativeBackAction({ ...rootBackState, guideOpen: true })).toBe('close-guide');
+    expect(resolveNativeBackAction({ ...rootBackState, isReplaying: true })).toBe('stop-replay');
+    expect(resolveNativeBackAction({ ...rootBackState, hasOpenPopoverOrPanel: true })).toBe(
+      'close-popovers',
+    );
+    expect(
+      resolveNativeBackAction({
+        ...rootBackState,
+        galleryOpen: true,
+        hasPendingConfirm: true,
+      }),
+    ).toBe('dismiss-confirm');
   });
 
   it('computes evenly spaced replay filmstrip sample steps from 0 to total', () => {
@@ -5302,19 +5334,74 @@ describe('Compact stroke compression, delta packing, and legacy PNG compatibilit
 
     // 1. Web: no storageLocation -> standard text, no native folder pill or banners, consistent header actions
     const webHtml = renderToStaticMarkup(React.createElement(GalleryModal, baseProps));
-    expect(webHtml).toContain('Saved on this device.');
+    expect(webHtml).toContain('category-pill-my-book');
+    expect(webHtml).toContain('sidebar-my-book-card');
+    expect(webHtml).toContain('my-book-header-emblem');
+    expect(webHtml).toContain('my-book-empty-emblem');
+    expect(webHtml.indexOf('sidebar-my-book-card')).toBeLessThan(
+      webHtml.indexOf('category-pill-my-pages'),
+    );
+    expect(webHtml.indexOf('category-pill-my-pages')).toBeLessThan(
+      webHtml.indexOf('gallery-sidebar-divider'),
+    );
+    expect(webHtml.indexOf('gallery-sidebar-divider')).toBeLessThan(
+      webHtml.indexOf('<span class="category-pill-label">All</span>'),
+    );
+    expect(webHtml).toContain('My Templates');
+    expect(webHtml).not.toContain('Saved on this device.');
     expect(webHtml).toContain('gallery-blank-btn');
     expect(webHtml).toContain('gallery-import-btn');
+    expect(webHtml).toContain('multiple=""');
+    expect(webHtml).toContain('.pdf');
+    expect(webHtml).toContain('.zip');
     expect(webHtml.indexOf('gallery-blank-btn')).toBeLessThan(
       webHtml.indexOf('gallery-import-btn'),
     );
     expect(webHtml).toContain('gallery-count-pill');
     expect(webHtml).toContain('gallery-menu-trigger');
     expect(webHtml).toContain('aria-label="Sort drawings: Last Opened"');
-    expect(webHtml).toContain('aria-label="My Book layout: Grid"');
-    expect(webHtml).not.toContain('saved-layout-toggle');
+    expect(webHtml).not.toContain('gallery-reshuffle-btn');
+    expect(webHtml).toContain('saved-layout-toggle');
+    expect(webHtml).toContain('aria-label="Grid"');
+    expect(webHtml).toContain('aria-label="Collage"');
     expect(webHtml).not.toContain('storage-folder-pill');
     expect(webHtml).not.toContain('storage-banner');
+
+    // Populated My Book renders fanned recent thumbnails in sidebar and completed count badge in header
+    const populatedBookHtml = renderToStaticMarkup(
+      React.createElement(GalleryModal, {
+        ...baseProps,
+        savedCountHint: 2,
+        savedArtworks: [
+          {
+            artwork: create(SavedArtworkSchema, {
+              id: 'art-1',
+              sheetId: 'animals-cat',
+              sheetTitle: 'Cat',
+              completionStatus: CompletionStatus.COMPLETED,
+              updatedAtMs: 2000n,
+            }),
+            thumbnailDataUrl: 'data:image/png;base64,AAA',
+            byteSize: 1024,
+          },
+          {
+            artwork: create(SavedArtworkSchema, {
+              id: 'art-2',
+              sheetId: 'animals-dog',
+              sheetTitle: 'Dog',
+              updatedAtMs: 1000n,
+            }),
+            thumbnailDataUrl: 'data:image/png;base64,BBB',
+            byteSize: 1024,
+          },
+        ],
+      }),
+    );
+    expect(populatedBookHtml).toContain('sidebar-my-book-stack');
+    expect(populatedBookHtml).toContain('sidebar-my-book-thumb-d0');
+    expect(populatedBookHtml).toContain('sidebar-my-book-thumb-d1');
+    expect(populatedBookHtml).toContain('my-book-completed-pill');
+    expect(populatedBookHtml).toContain('1 Completed');
 
     // Compact dropdown pills reflect active sort/layout in both My Book and Pages tabs
     const collageMixedHtml = renderToStaticMarkup(
@@ -5328,7 +5415,8 @@ describe('Compact stroke compression, delta packing, and legacy PNG compatibilit
       }),
     );
     expect(collageMixedHtml).toContain('aria-label="Sort drawings: Mixed"');
-    expect(collageMixedHtml).toContain('aria-label="My Book layout: Collage"');
+    expect(collageMixedHtml).toContain('gallery-reshuffle-btn');
+    expect(collageMixedHtml).toContain('saved-layout-btn active" aria-pressed="true" aria-label="Collage"');
 
     const sheetsSortHtml = renderToStaticMarkup(
       React.createElement(GalleryModal, {
@@ -5343,7 +5431,19 @@ describe('Compact stroke compression, delta packing, and legacy PNG compatibilit
     expect(sheetsSortHtml).toContain('gallery-count-pill');
     expect(sheetsSortHtml).toContain('gallery-menu-trigger');
     expect(sheetsSortHtml).toContain('aria-label="Sort coloring pages: Recently Used"');
+    expect(sheetsSortHtml).toContain('.zip');
+    expect(sheetsSortHtml).not.toContain('gallery-preview-toggle');
+    expect(sheetsSortHtml).not.toContain('class="category-pill-count"');
+    expect(sheetsSortHtml).toContain('is-reveal-bw');
+    expect(sheetsSortHtml).not.toContain('is-reveal-color');
+    expect(sheetsSortHtml).toContain('data-sheet-peek-id=');
     expect(sheetsSortHtml).not.toContain('saved-layout-toggle');
+
+    // Touch press-and-hold peek cancels immediately when the user scrolls beyond slop threshold
+    expect(isTouchPeekMoveCancelled(0, 0)).toBe(false);
+    expect(isTouchPeekMoveCancelled(6, 6)).toBe(false);
+    expect(isTouchPeekMoveCancelled(0, 10)).toBe(true);
+    expect(isTouchPeekMoveCancelled(7, 7)).toBe(true);
 
     // 2. Native default folder: shows pill with label, no refresh button or banners
     const defaultNativeHtml = renderToStaticMarkup(
@@ -5794,10 +5894,10 @@ describe('Compact stroke compression, delta packing, and legacy PNG compatibilit
     expect(byName.get('render-plush-dinosaur')?.route).toBe('perceptual-lab-edges');
     expect(byName.get('photo-portrait-artist')?.route).toBe('perceptual-lab-edges');
 
-    // 6. Drag/drop in the Pages tab routes image files to coloring book templates
+    // 6. Drag/drop routes image files to coloring book templates consistently regardless of tab/view
     expect(shouldDropCreateTemplate(true, 'sheets')).toBe(true);
-    expect(shouldDropCreateTemplate(true, 'saved')).toBe(false);
-    expect(shouldDropCreateTemplate(false, 'sheets')).toBe(false);
+    expect(shouldDropCreateTemplate(true, 'saved')).toBe(true);
+    expect(shouldDropCreateTemplate(false, 'sheets')).toBe(true);
 
     expect(isImportableTemplateImageFile({ name: 'photo.jpg', type: 'image/jpeg' })).toBe(true);
     expect(isImportableTemplateImageFile({ name: 'sketch.svg', type: '' })).toBe(true);

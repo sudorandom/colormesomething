@@ -129,10 +129,13 @@ export function resolveBaseSnapshotPlan(params: {
   sheetKey: string;
   operations: readonly DrawingOperation[];
   cursor: number;
+  includeExact?: boolean;
 }): PersistedSnapshotPlan | null {
   if (!params.artworkId) return null;
   const wantsBase = computePersistedSnapshotTargetStep(params.cursor, params.operations) > 0;
-  const wantsExact = shouldPersistExactCursorSnapshot(params.cursor, params.operations);
+  const wantsExact =
+    Boolean(params.includeExact && params.cursor > 0) ||
+    shouldPersistExactCursorSnapshot(params.cursor, params.operations);
   if (!wantsBase && !wantsExact) {
     return null;
   }
@@ -194,6 +197,7 @@ export async function persistEngineBaseSnapshot(params: {
   sheetKey: string;
   operations: readonly DrawingOperation[];
   cursor: number;
+  includeExact?: boolean;
   getLastSavedKey: () => string;
   setLastSavedKey: (key: string) => void;
   deps?: PaintSnapshotFlowDeps;
@@ -207,6 +211,7 @@ export async function persistEngineBaseSnapshot(params: {
     sheetKey: params.sheetKey,
     operations: params.operations,
     cursor: params.cursor,
+    includeExact: params.includeExact,
   });
   if (!plan) {
     return { saved: false, step: 0, savedSnapshotKey: '' };

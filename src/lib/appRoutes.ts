@@ -16,7 +16,7 @@ export type AppRoute =
 
 export function formatAppRouteUrl(route: AppRoute): string {
   if (route.view === 'pages') {
-    return route.tab === 'saved' ? '/saved' : '/pages';
+    return route.tab === 'saved' ? '/pages?tab=saved' : '/pages';
   }
   if (route.view === 'credits') {
     return '/credits';
@@ -176,6 +176,44 @@ export function syncDocumentCanonical(route: AppRoute): void {
   setMetaContent('meta[property="og:url"]', canonicalUrl);
   setMetaContent('meta[name="twitter:url"]', canonicalUrl);
   setMetaContent('meta[name="robots"]', robotsValue);
+}
+
+export type NativeBackAction =
+  | 'dismiss-confirm'
+  | 'dismiss-import-studio'
+  | 'close-dev-lab'
+  | 'close-settings'
+  | 'close-beta'
+  | 'close-about'
+  | 'close-guide'
+  | 'close-gallery'
+  | 'stop-replay'
+  | 'close-popovers'
+  | 'exit-app';
+
+export function resolveNativeBackAction(state: {
+  hasPendingConfirm: boolean;
+  hasImportStudio: boolean;
+  devLabOpen: boolean;
+  settingsOpen: boolean;
+  betaOpen: boolean;
+  aboutOpen: boolean;
+  guideOpen: boolean;
+  galleryOpen: boolean;
+  isReplaying: boolean;
+  hasOpenPopoverOrPanel: boolean;
+}): NativeBackAction {
+  if (state.hasPendingConfirm) return 'dismiss-confirm';
+  if (state.hasImportStudio) return 'dismiss-import-studio';
+  if (state.devLabOpen) return 'close-dev-lab';
+  if (state.settingsOpen) return 'close-settings';
+  if (state.betaOpen) return 'close-beta';
+  if (state.aboutOpen) return 'close-about';
+  if (state.guideOpen) return 'close-guide';
+  if (state.galleryOpen) return 'close-gallery';
+  if (state.isReplaying) return 'stop-replay';
+  if (state.hasOpenPopoverOrPanel) return 'close-popovers';
+  return 'exit-app';
 }
 
 export function pushAppRoute(route: AppRoute, mode: 'push' | 'replace' = 'push'): void {

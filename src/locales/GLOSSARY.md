@@ -9,7 +9,7 @@ Canonical terms kept consistent across UI chrome, tooltips, Guide, About, Beta p
 | Color Me Something | Color Me Something | Color Me Something | Color Me Something | Color Me Something | Brand name, never translate |
 | Pages | Sider | Páginas | Seiten | Pages | Top-bar sheet browser tab |
 | My Book | Min bog | Mi libro | Mein Buch | Mon livre | Saved drawings library |
-| My Pages | Mine sider | Mis páginas | Meine Seiten | Mes pages | Custom templates category |
+| My Templates | Mine skabeloner | Mis plantillas | Meine Vorlagen | Mes modèles | Custom templates category |
 | Blank Page | Tom side | Página en blanco | Leere Seite | Page blanche | Free-draw blank sheet |
 | Free Draw | Fri tegning | Dibujo libre | Frei zeichnen | Dessin libre | Badge on Blank Page |
 | Fill | Fyld | Relleno | Füllen | Remplir | Paint bucket tool |

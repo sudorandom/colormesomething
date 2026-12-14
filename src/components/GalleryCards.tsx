@@ -223,8 +223,6 @@ export const SheetThumbImg: React.FC<{
   skipAutoColorize?: boolean;
   overrideColoredUrl?: string | null;
   showColoredPreviews?: boolean;
-  previewToggleCount?: number;
-  staggerIndex?: number;
   isInViewport?: boolean;
   observeVisibility: (el: Element, cb: VisibilitySubscriber) => () => void;
   scheduler: ThumbLoadScheduler;
@@ -237,9 +235,7 @@ export const SheetThumbImg: React.FC<{
     isColoredSourceFallback = false,
     skipAutoColorize = false,
     overrideColoredUrl = null,
-    showColoredPreviews = true,
-    previewToggleCount = 0,
-    staggerIndex = 0,
+    showColoredPreviews = false,
     isInViewport = true,
     observeVisibility,
     scheduler,
@@ -279,7 +275,7 @@ export const SheetThumbImg: React.FC<{
     const [failed, setFailed] = useState(false);
     const [failedOverrideUrl, setFailedOverrideUrl] = useState<string | null>(null);
     const [offscreenPrefetchReady, setOffscreenPrefetchReady] = useState<boolean>(isInViewport);
-    const mountedToggleCountRef = useRef(previewToggleCount);
+    const prevShowColoredRef = useRef(showColoredPreviews);
 
     // Keep off-screen overscan cards from firing <img> requests ahead of visible cards.
     // Visible cards mount immediately; off-screen cards wait briefly so visible cards finish first.
@@ -333,11 +329,11 @@ export const SheetThumbImg: React.FC<{
       }
     }, [effectivePair?.bwUrl, resolvedColorSrc, syncFitFromImg]);
 
-    // Interruptible mid-flight Web Animation: rapid spam-clicking smoothly reverses
-    // the organic watercolor wave in mid-air from its exact current frame without snapping.
+    // Interruptible mid-flight Web Animation: hovering and unhovering smoothly blooms or
+    // reverses the organic watercolor wave in mid-air from its exact current frame without snapping.
     useLayoutEffect(() => {
-      if (previewToggleCount === mountedToggleCountRef.current) return;
-      mountedToggleCountRef.current = previewToggleCount;
+      if (showColoredPreviews === prevShowColoredRef.current) return;
+      prevShowColoredRef.current = showColoredPreviews;
 
       const layer = colorLayerRef.current;
       if (!layer || typeof layer.animate !== 'function') return;
@@ -353,13 +349,6 @@ export const SheetThumbImg: React.FC<{
       const active = activeAnimRef.current;
       if (active && active.anim.playState === 'running') {
         const desiredRate = showColoredPreviews === active.forwardTarget ? 1 : -1;
-        const curTime = typeof active.anim.currentTime === 'number' ? active.anim.currentTime : 0;
-        // If still inside initial stagger delay and reversing back to origin, cancel cleanly
-        if (desiredRate < 0 && curTime <= active.delayMs) {
-          active.anim.cancel();
-          activeAnimRef.current = null;
-          return;
-        }
         if (Math.sign(active.anim.playbackRate) !== desiredRate) {
           active.anim.playbackRate = desiredRate;
         }
@@ -367,36 +356,30 @@ export const SheetThumbImg: React.FC<{
       }
 
       active?.anim.cancel();
-      const delayMs = (staggerIndex % 6) * 16;
       const anim = layer.animate(
         showColoredPreviews ? ORGANIC_BLOOM_KEYFRAMES : ORGANIC_RECEDE_KEYFRAMES,
         {
-          duration: showColoredPreviews ? 440 : 400,
-          delay: delayMs,
+          duration: showColoredPreviews ? 340 : 280,
+          delay: 0,
           easing: 'cubic-bezier(0.25, 0.8, 0.3, 1)',
           fill: 'both',
         },
       );
-      activeAnimRef.current = { anim, forwardTarget: showColoredPreviews, delayMs };
+      activeAnimRef.current = { anim, forwardTarget: showColoredPreviews, delayMs: 0 };
       anim.onfinish = () => {
         if (activeAnimRef.current?.anim === anim) {
           activeAnimRef.current = null;
           anim.cancel();
         }
       };
-    }, [previewToggleCount, showColoredPreviews, staggerIndex]);
+    }, [showColoredPreviews]);
 
-    const deferRemoteColoredDecode = Boolean(
-      !directPrecomputedPair &&
-        isColoredSourceFallback &&
-        showColoredPreviews &&
-        previewToggleCount === 0,
-    );
+    const deferRemoteColoredDecode = false;
 
     useEffect(() => {
       setFailed(false);
       setFitMode(null);
-      mountedToggleCountRef.current = previewToggleCount;
+      prevShowColoredRef.current = showColoredPreviews;
       activeAnimRef.current?.anim.cancel();
       activeAnimRef.current = null;
       return () => {
@@ -514,13 +497,13 @@ export const SheetThumbImg: React.FC<{
     const allowImgMount =
       isInViewport || offscreenPrefetchReady || isThumbUrlLoaded(primaryUrl);
 
-    // Decode the active visible layer first; mount the hidden opposite layer as soon as the
-    // visible layer finishes painting (or once toggled) so fast scrolling never wastes decodes
-    // on hidden layers while keeping the Colored/Outlines toggle instant on settled cards.
+    // Decode the B&W outline layer first; mount the colored hover layer as soon as the
+    // outline finishes painting (or immediately on hover) so scrolling stays fast while
+    // hovering a settled card blooms instantly.
     const shouldMountColor = Boolean(
       allowImgMount &&
         resolvedColorSrc &&
-        (showColoredPreviews || bwLoaded || previewToggleCount > 0 || colorLoaded),
+        (showColoredPreviews || bwLoaded || colorLoaded),
     );
     const shouldMountBw = Boolean(
       allowImgMount &&
@@ -528,7 +511,6 @@ export const SheetThumbImg: React.FC<{
         (!showColoredPreviews ||
           !resolvedColorSrc ||
           colorLoaded ||
-          previewToggleCount > 0 ||
           bwLoaded),
     );
     const imgFetchPriority = isInViewport ? 'high' : 'low';
@@ -624,10 +606,8 @@ interface SheetCardItemProps {
   canEditSheet: boolean;
   isDownloading: boolean;
   isSheetInfoOpen: boolean;
-  showColoredPreviews: boolean;
-  previewToggleCount: number;
-  staggerIndex: number;
   isInViewport: boolean;
+  isTouchPeeking?: boolean;
   userMatch?: TemplateMatchSummary;
   dailyDateLabel?: string;
   isTodayDaily?: boolean;
@@ -647,10 +627,8 @@ export const SheetCardItem: React.FC<SheetCardItemProps> = React.memo(
     canEditSheet,
     isDownloading,
     isSheetInfoOpen,
-    showColoredPreviews,
-    previewToggleCount,
-    staggerIndex,
     isInViewport,
+    isTouchPeeking = false,
     userMatch,
     dailyDateLabel,
     isTodayDaily,
@@ -665,6 +643,8 @@ export const SheetCardItem: React.FC<SheetCardItemProps> = React.memo(
   }) => {
     const { t } = useI18n();
     const thumbBoxRef = useRef<HTMLDivElement>(null);
+    const [isHovered, setIsHovered] = useState(false);
+    const isColorRevealed = isHovered || isTouchPeeking;
     const isPublicCatalogSheet = !canEditSheet && !sheet.inlineSvg;
     const completedThumbUrl = userMatch?.bestCompletedItem?.thumbnailDataUrl ?? null;
 
@@ -687,7 +667,7 @@ export const SheetCardItem: React.FC<SheetCardItemProps> = React.memo(
         bwImg?.src ??
         sheet.svgUrl ??
         null;
-      const visibleColorUrl = showColoredPreviews
+      const visibleColorUrl = isColorRevealed
         ? completedThumbUrl ??
           precomputedColor ??
           cachedPair?.coloredUrl ??
@@ -723,9 +703,7 @@ export const SheetCardItem: React.FC<SheetCardItemProps> = React.memo(
             isColoredSourceFallback={sheet.category === 'pokemon'}
             skipAutoColorize={!isPublicCatalogSheet}
             overrideColoredUrl={completedThumbUrl}
-            showColoredPreviews={showColoredPreviews}
-            previewToggleCount={previewToggleCount}
-            staggerIndex={staggerIndex}
+            showColoredPreviews={isColorRevealed}
             isInViewport={isInViewport}
             observeVisibility={observeVisibility}
             scheduler={scheduler}
@@ -772,7 +750,24 @@ export const SheetCardItem: React.FC<SheetCardItemProps> = React.memo(
       </>
     );
     return (
-    <div className={`sheet-card-wrap${isTodayDaily ? ' is-today-daily' : ''}`}>
+    <div
+      data-sheet-peek-id={sheet.id}
+      className={`sheet-card-wrap${isTodayDaily ? ' is-today-daily' : ''}${
+        isTouchPeeking ? ' is-touch-peeking' : ''
+      }`}
+      onPointerEnter={(e) => {
+        if (e.pointerType !== 'touch') setIsHovered(true);
+      }}
+      onPointerLeave={() => setIsHovered(false)}
+      onFocus={(e) => {
+        if (e.target.matches(':focus-visible')) setIsHovered(true);
+      }}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+          setIsHovered(false);
+        }
+      }}
+    >
       {isPublicCatalogSheet ? (
         <a
           href={`/sheet/${encodeURIComponent(sheet.id)}`}

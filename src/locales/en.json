@@ -368,12 +368,12 @@
     "justNow": "Just now",
     "markCompleted": "Mark Completed",
     "archivedTemplateNote": "Original template removed from catalog",
-    "saveOutlineToMyPages": "Save Outline to My Pages"
+    "saveOutlineToMyPages": "Save Outline to My Templates"
   },
   "categories": {
     "all": "All",
     "daily": "Daily",
-    "myPages": "My Pages",
+    "myPages": "My Templates",
     "animals": "Animals",
     "nature": "Nature",
     "vehicles": "Vehicles",
@@ -483,6 +483,7 @@
     "dailyPageLabel": "Daily Page",
     "dailyTodayBadge": "Today",
     "dailyStartCta": "Color Today's Page",
+    "dailyDismissBanner": "Hide today's daily page banner",
     "dailyContinueCta": "Continue",
     "statusInProgress": "In progress",
     "badgeCompletedCount": "Completed ({count} versions)",
@@ -535,7 +536,7 @@
     "pickedColor": "Picked {hex}",
     "pageCleared": "Page cleared",
     "drawingDeleted": "Drawing deleted",
-    "savedTemplate": "Saved to My Pages",
+    "savedTemplate": "Saved to My Templates",
     "copiedFromStep": "Saved copy from step {step}",
     "rerendering": "Re-rendering from scratch...",
     "storageFull": "Storage is full. Free up space or clear the Render Cache in Settings.",
@@ -620,8 +621,8 @@
     "markedCompleted": "Marked as completed",
     "markedInProgress": "Marked as in progress",
     "couldNotUpdateStatus": "Could not update completion status.",
-    "outlineAlreadyInMyPages": "\"{title}\" is already in My Pages",
-    "savedOutlineToMyPages": "Saved \"{title}\" outline to My Pages"
+    "outlineAlreadyInMyPages": "\"{title}\" is already in My Templates",
+    "savedOutlineToMyPages": "Saved \"{title}\" outline to My Templates"
   },
   "guide": {
     "regionAria": "Color Me Something Visual Guide",
@@ -642,9 +643,9 @@
     "heroTitle": "How everything works",
     "heroLead": "The main screen keeps only the core drawing controls in view. This guide covers choosing pages, My Book, tools, colors, line modes, QuickShape, gestures, replay, and imports.",
     "pagesHeading": "Choosing a coloring sheet and using My Book",
-    "pagesP1": "Open Pages in the top-left corner to choose a coloring sheet. Filter by category on the left, sort by Recently Added, Mixed (tap again to shuffle), or Recently Used, or search by keyword. Use Blank Page to draw from scratch, or open My Pages for templates you imported or saved.",
+    "pagesP1": "Open Pages in the top-left corner to choose a coloring sheet or open My Book. Filter by category on the left, sort by Recently Added, Mixed (tap again to shuffle), or Recently Used, or search by keyword. Use Blank Page to draw from scratch, or open My Templates for templates you imported or saved.",
     "pagesP2": "Drawings save to My Book automatically as you work (or to a Files / iCloud Drive folder in the native app). Switch between Grid and Collage views, sort by Last Opened or Last Modified, and rename, export, or delete any drawing from its card. Use Backup (.zip) to export an archive of all your drawings and custom templates.",
-    "pagesBrowseCaption": "Browse by category, search by keyword, start a Blank Page, or check My Pages for custom templates.",
+    "pagesBrowseCaption": "Browse by category, open My Book, search by keyword, start a Blank Page, or check My Templates for custom templates.",
     "pagesBookCaption": "My Book saves every drawing automatically on your device, sorted by Last Opened or Last Modified.",
     "toolsHeading": "Tools, brush size, and moving the dock",
     "toolsP1": "The dock holds your active tool, the eraser, the color ring, and live size and opacity buttons. Tap the active tool (or press and drag it for recent tools) to pick Fill or any of the 15 brushes. Tap or drag the size and opacity buttons to adjust them along a radial arc; each tool remembers its own settings.",

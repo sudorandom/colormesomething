@@ -368,12 +368,12 @@
     "justNow": "À l'instant",
     "markCompleted": "Marquer comme terminée",
     "archivedTemplateNote": "Modèle d’origine retiré du catalogue",
-    "saveOutlineToMyPages": "Enregistrer le contour dans Mes pages"
+    "saveOutlineToMyPages": "Enregistrer le contour dans Mes modèles"
   },
   "categories": {
     "all": "Toutes",
     "daily": "Du jour",
-    "myPages": "Mes pages",
+    "myPages": "Mes modèles",
     "animals": "Animaux",
     "nature": "Nature",
     "vehicles": "Véhicules",
@@ -483,6 +483,7 @@
     "dailyPageLabel": "Page du jour",
     "dailyTodayBadge": "Aujourd'hui",
     "dailyStartCta": "Colorier aujourd'hui",
+    "dailyDismissBanner": "Masquer la bannière de la page du jour",
     "dailyContinueCta": "Continuer",
     "statusInProgress": "En cours",
     "badgeCompletedCount": "Terminée ({count} versions)",
@@ -535,7 +536,7 @@
     "pickedColor": "Couleur {hex} sélectionnée",
     "pageCleared": "Page effacée",
     "drawingDeleted": "Dessin supprimé",
-    "savedTemplate": "Enregistré dans Mes pages",
+    "savedTemplate": "Enregistré dans Mes modèles",
     "copiedFromStep": "Copie enregistrée depuis l'étape {step}",
     "rerendering": "Recalcul depuis zéro...",
     "storageFull": "Stockage plein. Libérez de l'espace ou videz le cache de rendu dans Réglages.",
@@ -620,8 +621,8 @@
     "markedCompleted": "Marqué comme terminé",
     "markedInProgress": "Marqué comme en cours",
     "couldNotUpdateStatus": "Impossible de mettre à jour le statut.",
-    "outlineAlreadyInMyPages": "\"{title}\" est déjà dans Mes pages",
-    "savedOutlineToMyPages": "Contour de \"{title}\" enregistré dans Mes pages"
+    "outlineAlreadyInMyPages": "\"{title}\" est déjà dans Mes modèles",
+    "savedOutlineToMyPages": "Contour de \"{title}\" enregistré dans Mes modèles"
   },
   "guide": {
     "regionAria": "Guide visuel de Color Me Something",
@@ -642,9 +643,9 @@
     "heroTitle": "Comment tout fonctionne",
     "heroLead": "L'écran principal n'affiche que les commandes essentielles de dessin. Ce guide présente le choix des pages, Mon livre, les outils, les couleurs, les modes de tracé, QuickShape, les gestes, la lecture et l'importation.",
     "pagesHeading": "Choisir un coloriage et utiliser Mon livre",
-    "pagesP1": "Ouvre Pages en haut à gauche pour choisir un coloriage. Filtre par catégorie à gauche, trie par Récents, Mélangé (touche à nouveau pour mélanger) ou Récemment utilisés, ou recherche par mot-clé. Utilise Page blanche pour dessiner librement, ou ouvre Mes pages pour retrouver les modèles que tu as importés ou enregistrés.",
+    "pagesP1": "Ouvre Pages en haut à gauche pour choisir un coloriage ou ouvrir Mon livre. Filtre par catégorie à gauche, trie par Récents, Mélangé (touche à nouveau pour mélanger) ou Récemment utilisés, ou recherche par mot-clé. Utilise Page blanche pour dessiner librement, ou ouvre Mes modèles pour retrouver les modèles que tu as importés ou enregistrés.",
     "pagesP2": "Tes dessins s'enregistrent automatiquement dans Mon livre pendant que tu travailles (ou dans un dossier Fichiers / iCloud Drive dans l'app native). Bascule entre les vues Grille et Collage, trie par Dernière ouverture ou Dernière modification, puis renomme, exporte ou supprime un dessin depuis sa carte. Utilise Sauvegarde (.zip) pour exporter une archive de tous tes dessins et modèles.",
-    "pagesBrowseCaption": "Parcours les catégories, cherche par mot-clé, ouvre une Page blanche ou retrouve tes modèles dans Mes pages.",
+    "pagesBrowseCaption": "Parcours les catégories, ouvre Mon livre, cherche par mot-clé, ouvre une Page blanche ou retrouve tes modèles dans Mes modèles.",
     "pagesBookCaption": "Mon livre enregistre chaque dessin automatiquement sur ton appareil, trié par Ouvert récemment ou Modifié récemment.",
     "toolsHeading": "Outils, taille du pinceau et déplacer la barre",
     "toolsP1": "La barre rassemble ton outil actif, la gomme, l’anneau de couleur et les boutons de taille et d’opacité. Touche l’outil actif (ou maintiens et glisse pour accéder aux outils récents) pour choisir Remplir ou l’un des 15 pinceaux. Touche ou glisse sur les boutons de taille et d’opacité pour les régler sur un arc ; chaque outil mémorise ses propres réglages.",

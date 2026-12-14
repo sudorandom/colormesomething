@@ -93,6 +93,18 @@ export function getAndroidNativeStoragePlugin(): ColorMeStorageCapacitorPlugin |
   return null;
 }
 
+export function exitNativeAndroidApp(): boolean {
+  if (typeof window === 'undefined') return false;
+  const inbound = (
+    window as Window & { colorMeAndroidInbound?: { exitApp?: () => void } }
+  ).colorMeAndroidInbound;
+  if (inbound && typeof inbound.exitApp === 'function') {
+    inbound.exitApp();
+    return true;
+  }
+  return false;
+}
+
 interface WebKitMessageHandler {
   postMessage: (body: unknown) => void;
 }

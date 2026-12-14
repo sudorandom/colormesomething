@@ -4,6 +4,8 @@ import { create } from '@bufbuild/protobuf';
 import { describe, expect, it } from 'vitest';
 import { CategoryProgressBar } from '../../components/CategoryProgressBar';
 import { computeCanvasPaperTargetRect } from '../../components/SheetOpenFlight';
+import { TemplateChoiceDialog } from '../../components/TemplateChoiceDialog';
+import { ThumbLoadScheduler } from '../sheetThumbCache';
 import {
   CompletionStatus,
   SavedArtworkSchema,
@@ -374,5 +376,50 @@ describe('Template progress, coverage, and orphan handling', () => {
     expect(landscape.height).toBeCloseTo(186, 2);
     expect(landscape.left).toBeCloseTo(14, 2);
     expect(landscape.top).toBeCloseTo(68 + (596 - 186) * 0.5, 2);
+  });
+
+  it('renders a scrollable preview strip with Start Fresh Copy and every saved drawing preview', () => {
+    const sheet: ColoringSheet = {
+      ...makeSheet('shapes-4d-tesseract', 'shapes'),
+      title: '4D Tesseract Hypercube',
+      difficulty: 'detailed',
+    };
+    const items = Array.from({ length: 6 }, (_, i) =>
+      makeSavedItem(
+        create(SavedArtworkSchema, {
+          ...withFillOps(
+            createNewArtwork({ sheetId: sheet.id, sheetTitle: `Version ${i + 1}` }),
+            i + 2,
+            BigInt(1000 * (6 - i)),
+          ),
+          completionStatus: i % 2 === 0 ? CompletionStatus.COMPLETED : CompletionStatus.IN_PROGRESS,
+        }),
+      ),
+    );
+    const index = buildTemplateProgressIndex(items, [sheet]);
+    const match = index.bySheetId.get(sheet.id)!;
+    const scheduler = new ThumbLoadScheduler();
+
+    const html = renderToStaticMarkup(
+      React.createElement(TemplateChoiceDialog, {
+        sheet,
+        match,
+        sheetLookup: new Map([[sheet.id, sheet]]),
+        observeVisibility: () => () => {},
+        scheduler,
+        onCacheThumbnail: () => {},
+        onContinue: () => {},
+        onStartFresh: () => {},
+        onCancel: () => {},
+      }),
+    );
+
+    expect(html).toContain('template-choice-strip');
+    expect(html).toContain('template-choice-option is-fresh');
+    expect(html).toContain('Start Fresh Copy');
+    expect(html).not.toContain('template-choice-version-chip');
+    expect((html.match(/template-choice-option is-saved/g) ?? []).length).toBe(6);
+    expect(html).toContain('Version 1');
+    expect(html).toContain('Version 6');
   });
 });

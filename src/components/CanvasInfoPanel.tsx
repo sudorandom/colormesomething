@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Archive, Check, Circle, FilePlus2, FolderPlus, Pencil, X } from 'lucide-react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Archive, Check, Circle, FilePlus2, FolderPlus, GripVertical, Pencil, X } from 'lucide-react';
 import type { SavedArtwork } from '../gen/coloring/v1/artwork_pb';
 import { rgbToHex } from '../lib/color';
 import { formatLocalizedNumber, useI18n } from '../lib/i18n';
@@ -32,6 +32,7 @@ export interface CanvasInfoPanelProps {
   isBlankPage: boolean;
   isOrphanedTemplate?: boolean;
   eyedropperActive: boolean;
+  anchorRect?: { left: number; top: number; width: number; height: number } | null;
   onRenameArtwork: (artworkId: string, rawTitle: string) => void | Promise<void>;
   onToggleCompleted?: (artworkId: string) => void | Promise<void>;
   onSaveOrphanedOutline?: (artwork: SavedArtwork) => void | Promise<void>;
@@ -49,6 +50,7 @@ export const CanvasInfoPanel: React.FC<CanvasInfoPanelProps> = ({
   isBlankPage,
   isOrphanedTemplate = false,
   eyedropperActive,
+  anchorRect = null,
   onRenameArtwork,
   onToggleCompleted,
   onSaveOrphanedOutline,
@@ -71,7 +73,128 @@ export const CanvasInfoPanel: React.FC<CanvasInfoPanelProps> = ({
   const [coloredImgFailedSrc, setColoredImgFailedSrc] = useState<string | null>(null);
   const [loupe, setLoupe] = useState<CanvasLoupeState | null>(null);
   const [holdEyedropperActive, setHoldEyedropperActive] = useState(false);
+  const panelRef = useRef<HTMLElement | null>(null);
+  const [panelPos, setPanelPos] = useState<{ left: number; top: number } | null>(null);
+  const [isDraggingPanel, setIsDraggingPanel] = useState(false);
+  const hasUserDraggedRef = useRef(false);
+  const dragSessionRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    originLeft: number;
+    originTop: number;
+    dragging: boolean;
+  } | null>(null);
   const previewBoxRef = useRef<HTMLDivElement | null>(null);
+
+  const clampPanelPosition = useCallback((left: number, top: number) => {
+    if (typeof window === 'undefined') return { left, top };
+    const el = panelRef.current;
+    const panelW = el?.offsetWidth || 276;
+    const panelH = el?.offsetHeight || 220;
+    const margin = 10;
+    const minLeft = margin;
+    const maxLeft = Math.max(minLeft, window.innerWidth - panelW - margin);
+    const minTop = margin;
+    const maxTop = Math.max(minTop, window.innerHeight - Math.min(panelH, 96) - margin);
+    return {
+      left: Math.round(Math.min(Math.max(left, minLeft), maxLeft)),
+      top: Math.round(Math.min(Math.max(top, minTop), maxTop)),
+    };
+  }, []);
+
+  useLayoutEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (hasUserDraggedRef.current) {
+      setPanelPos((prev) => (prev ? clampPanelPosition(prev.left, prev.top) : prev));
+      return;
+    }
+    const el = panelRef.current;
+    const panelW = el?.offsetWidth || 276;
+    if (anchorRect) {
+      const idealLeft = anchorRect.left + anchorRect.width / 2 - panelW / 2;
+      const idealTop = anchorRect.top + anchorRect.height + 8;
+      setPanelPos(clampPanelPosition(idealLeft, idealTop));
+    } else {
+      setPanelPos(clampPanelPosition((window.innerWidth - panelW) / 2, 58));
+    }
+  }, [anchorRect, detailsExpanded, clampPanelPosition]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onResize = () => {
+      setPanelPos((prev) => (prev ? clampPanelPosition(prev.left, prev.top) : prev));
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, [clampPanelPosition]);
+
+  const handlePanelPointerDown = useCallback((e: React.PointerEvent<HTMLElement>) => {
+    e.stopPropagation();
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    const target = e.target as Element | null;
+    if (!target) return;
+    if (
+      target.closest(
+        'button, a, input, textarea, select, form, [role="button"], [role="switch"], .canvas-info-preview, .artwork-info-label, .artwork-info-value, .artwork-info-legend, .artwork-info-time-val, .artwork-info-date, .artwork-info-rel, .artwork-info-mode-pill, .artwork-info-stat-chip, .orphan-template-note, .canvas-info-title',
+      )
+    ) {
+      return;
+    }
+    const el = panelRef.current;
+    if (!el) return;
+    // If expanded details overflow vertically on touch, keep scrolling inside details natural
+    if (
+      e.pointerType === 'touch' &&
+      el.scrollHeight > el.clientHeight + 2 &&
+      target.closest('.canvas-info-details-inner')
+    ) {
+      return;
+    }
+    const rect = el.getBoundingClientRect();
+    dragSessionRef.current = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      originLeft: rect.left,
+      originTop: rect.top,
+      dragging: true,
+    };
+    hasUserDraggedRef.current = true;
+    setIsDraggingPanel(true);
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore if capture is unsupported
+    }
+    e.preventDefault();
+  }, []);
+
+  const handlePanelPointerMove = useCallback(
+    (e: React.PointerEvent<HTMLElement>) => {
+      const drag = dragSessionRef.current;
+      if (!drag || drag.pointerId !== e.pointerId) return;
+      const dx = e.clientX - drag.startX;
+      const dy = e.clientY - drag.startY;
+      e.preventDefault();
+      setPanelPos(clampPanelPosition(drag.originLeft + dx, drag.originTop + dy));
+    },
+    [clampPanelPosition],
+  );
+
+  const handlePanelPointerEnd = useCallback((e: React.PointerEvent<HTMLElement>) => {
+    const drag = dragSessionRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    dragSessionRef.current = null;
+    setIsDraggingPanel(false);
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // Ignore release errors
+    }
+  }, []);
   const previewImgRef = useRef<HTMLImageElement | null>(null);
   const sampleCacheRef = useRef<{
     src: string;
@@ -312,11 +435,22 @@ export const CanvasInfoPanel: React.FC<CanvasInfoPanelProps> = ({
   return (
     <>
       <aside
-        className={`canvas-info-panel ${detailsExpanded ? 'is-expanded' : ''}`}
+        ref={panelRef}
+        className={`canvas-info-panel ${detailsExpanded ? 'is-expanded' : ''} ${
+          isDraggingPanel ? 'is-dragging' : ''
+        }`}
+        style={
+          panelPos
+            ? { left: panelPos.left, top: panelPos.top, right: 'auto', bottom: 'auto' }
+            : undefined
+        }
         aria-label={t('info.templatePreviewAria')}
-        onPointerDown={(e) => e.stopPropagation()}
+        onPointerDown={handlePanelPointerDown}
+        onPointerMove={handlePanelPointerMove}
+        onPointerUp={handlePanelPointerEnd}
+        onPointerCancel={handlePanelPointerEnd}
       >
-        <div className="canvas-info-header">
+        <div className={`canvas-info-header ${isDraggingPanel ? 'is-dragging' : ''}`}>
           {titleEditing ? (
             <form
               className="artwork-title-edit-form"
@@ -359,6 +493,9 @@ export const CanvasInfoPanel: React.FC<CanvasInfoPanelProps> = ({
             </form>
           ) : (
             <>
+              <span className="canvas-info-drag-grip" aria-hidden="true">
+                <GripVertical size={14} strokeWidth={2} />
+              </span>
               <div className="canvas-info-title-group">
                 <button
                   type="button"

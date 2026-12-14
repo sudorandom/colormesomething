@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Check, Clock, FilePlus2, Play, X } from 'lucide-react';
+import React, { useCallback, useEffect, useRef } from 'react';
+import { Check, Clock, FilePlus2, X } from 'lucide-react';
 import type { SavedArtwork } from '../gen/coloring/v1/artwork_pb';
 import { formatLocalizedNumber, useI18n } from '../lib/i18n';
 import {
@@ -41,11 +41,8 @@ export const TemplateChoiceDialog: React.FC<TemplateChoiceDialogProps> = ({
   onCancel,
 }) => {
   const { t, tPlural, locale } = useI18n();
-  const [selectedIdx, setSelectedIdx] = useState(0);
-  const [previewIntent, setPreviewIntent] = useState<'continue' | 'fresh'>('continue');
-  const continueBtnRef = useRef<HTMLButtonElement | null>(null);
-  const previewBoxRef = useRef<HTMLDivElement | null>(null);
-  const freshImgRef = useRef<HTMLImageElement | null>(null);
+  const latestCardRef = useRef<HTMLButtonElement | null>(null);
+
   // The modal backdrop is mounted outside the gallery scroll container, so a
   // scroll-rooted IntersectionObserver never fires for it; treat as immediately visible.
   const observeModalPreview = useCallback((_el: Element, cb: VisibilitySubscriber) => {
@@ -53,52 +50,51 @@ export const TemplateChoiceDialog: React.FC<TemplateChoiceDialogProps> = ({
     return () => {};
   }, []);
 
-  const selectedItem: SavedArtworkListItem = match.items[selectedIdx] ?? match.latestItem;
-  const selectedState = resolveArtworkCompletionState(selectedItem.artwork);
-  const { strokes, fills } = countArtworkOps(selectedItem.artwork);
-  const updatedMs = selectedItem.artwork.updatedAtMs || selectedItem.artwork.createdAtMs;
-
   const precomputedBwUrl = resolvePrecomputedSheetThumbUrl(sheet.svgUrl, sheet.id);
   const cachedPair = getCachedSheetThumbPair(sheet.svgUrl);
   const freshLineworkUrl = precomputedBwUrl ?? cachedPair?.bwUrl ?? sheet.svgUrl;
   const freshUsesBwFilter =
     !precomputedBwUrl && !cachedPair?.bwUrl && sheet.category === 'pokemon';
 
-  const capturePreviewOrigin = (mode: 'continue' | 'fresh'): SheetOpenOrigin | undefined => {
-    const box = previewBoxRef.current;
+  const captureFreshOrigin = (cardEl: HTMLButtonElement): SheetOpenOrigin | undefined => {
+    const box = cardEl.querySelector<HTMLElement>('.template-choice-option-thumb');
     if (!box) return undefined;
     const r = box.getBoundingClientRect();
     if (r.width <= 0 || r.height <= 0) return undefined;
+    const im = box.querySelector<HTMLImageElement>('img');
+    const aspectRatio =
+      im && im.naturalWidth > 0 && im.naturalHeight > 0
+        ? im.naturalWidth / im.naturalHeight
+        : undefined;
+    return {
+      rect: { left: r.left, top: r.top, width: r.width, height: r.height },
+      imageUrl: freshLineworkUrl || null,
+      aspectRatio,
+      borderRadius: 12,
+      isBwFallback: freshUsesBwFilter,
+    };
+  };
 
-    if (mode === 'fresh') {
-      const im = freshImgRef.current;
-      const aspectRatio =
-        im && im.naturalWidth > 0 && im.naturalHeight > 0
-          ? im.naturalWidth / im.naturalHeight
-          : undefined;
-      return {
-        rect: { left: r.left, top: r.top, width: r.width, height: r.height },
-        imageUrl: freshLineworkUrl || null,
-        aspectRatio,
-        borderRadius: 12,
-        isBwFallback: freshUsesBwFilter,
-      };
-    }
-
-    const renderedSavedImg = box.querySelector<HTMLImageElement>(
-      '.template-choice-preview-layer.is-saved img',
-    );
+  const captureSavedOrigin = (
+    cardEl: HTMLButtonElement,
+    item: SavedArtworkListItem,
+  ): SheetOpenOrigin | undefined => {
+    const box = cardEl.querySelector<HTMLElement>('.template-choice-option-thumb');
+    if (!box) return undefined;
+    const r = box.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0) return undefined;
+    const renderedImg = box.querySelector<HTMLImageElement>('img');
     const savedImageUrl =
-      selectedItem.pngPreviewUrl ||
-      selectedItem.thumbnailDataUrl ||
-      renderedSavedImg?.currentSrc ||
-      renderedSavedImg?.src ||
+      item.pngPreviewUrl ||
+      item.thumbnailDataUrl ||
+      renderedImg?.currentSrc ||
+      renderedImg?.src ||
       null;
     const aspectRatio =
-      selectedItem.imageWidth && selectedItem.imageHeight
-        ? selectedItem.imageWidth / selectedItem.imageHeight
-        : renderedSavedImg && renderedSavedImg.naturalWidth > 0 && renderedSavedImg.naturalHeight > 0
-          ? renderedSavedImg.naturalWidth / renderedSavedImg.naturalHeight
+      item.imageWidth && item.imageHeight
+        ? item.imageWidth / item.imageHeight
+        : renderedImg && renderedImg.naturalWidth > 0 && renderedImg.naturalHeight > 0
+          ? renderedImg.naturalWidth / renderedImg.naturalHeight
           : undefined;
     return {
       rect: { left: r.left, top: r.top, width: r.width, height: r.height },
@@ -109,13 +105,8 @@ export const TemplateChoiceDialog: React.FC<TemplateChoiceDialogProps> = ({
   };
 
   useEffect(() => {
-    setSelectedIdx(0);
-    setPreviewIntent('continue');
+    latestCardRef.current?.focus();
   }, [sheet.id]);
-
-  useEffect(() => {
-    continueBtnRef.current?.focus();
-  }, []);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -155,127 +146,111 @@ export const TemplateChoiceDialog: React.FC<TemplateChoiceDialogProps> = ({
           </button>
         </div>
 
-        <div className="template-choice-body">
-          <div ref={previewBoxRef} className="template-choice-preview">
-            <div
-              className={`template-choice-preview-layer is-saved${
-                previewIntent === 'continue' ? ' is-active' : ''
-              }`}
-            >
-              <SavedArtworkThumb
-                artwork={selectedItem.artwork}
-                thumbnailDataUrl={selectedItem.thumbnailDataUrl}
-                sheetLookup={sheetLookup}
-                observeVisibility={observeModalPreview}
-                scheduler={scheduler}
-                onCacheThumbnail={onCacheThumbnail}
-                trimWhitespace
-              />
-            </div>
-            {freshLineworkUrl && (
-              <div
-                className={`template-choice-preview-layer is-fresh${
-                  previewIntent === 'fresh' ? ' is-active' : ''
-                }`}
-                aria-hidden={previewIntent !== 'fresh'}
-              >
+        <div
+          className="template-choice-strip"
+          role="list"
+          aria-label={t('gallery.templateChoiceVersionsAria')}
+        >
+          <button
+            type="button"
+            role="listitem"
+            className="template-choice-option is-fresh"
+            onClick={(e) => onStartFresh(captureFreshOrigin(e.currentTarget))}
+          >
+            <div className="template-choice-option-thumb">
+              {freshLineworkUrl && (
                 <img
-                  ref={freshImgRef}
                   src={freshLineworkUrl}
                   alt={sheet.title}
                   className={freshUsesBwFilter ? 'thumb-img-bw-fallback' : undefined}
                   draggable={false}
                 />
-              </div>
-            )}
-          </div>
-
-          <div className="template-choice-meta">
-            <div className="template-choice-status-row">
-              <span
-                className={`template-choice-status-pill ${
-                  selectedState === 'completed' ? 'is-completed' : 'is-in-progress'
-                }`}
-              >
-                {selectedState === 'completed' ? (
-                  <Check size={12} strokeWidth={2.8} aria-hidden="true" />
-                ) : (
-                  <Clock size={12} strokeWidth={2.4} aria-hidden="true" />
-                )}
-                <span>
-                  {selectedState === 'completed'
-                    ? t('gallery.statusCompleted')
-                    : t('gallery.statusInProgress')}
-                </span>
+              )}
+              <span className="template-choice-option-badge is-fresh" aria-hidden="true">
+                <FilePlus2 size={12} strokeWidth={2.4} />
               </span>
-              <span className="template-choice-updated">{formatRelativeTime(updatedMs)}</span>
             </div>
+            <div className="template-choice-option-copy">
+              <span className="template-choice-option-label">{t('gallery.startFreshCopy')}</span>
+            </div>
+          </button>
 
-            <p className="template-choice-summary">
-              {t('gallery.templateChoiceBody', {
-                strokes: formatLocalizedNumber(strokes, locale),
-                strokesLabel: tPlural('info.stroke', strokes),
-                fills: formatLocalizedNumber(fills, locale),
-                fillsLabel: tPlural('info.fill', fills),
-              })}
-            </p>
-
-            {match.items.length > 1 && (
-              <div
-                className="template-choice-versions"
-                role="radiogroup"
-                aria-label={t('gallery.templateChoiceVersionsAria')}
+          {match.items.map((item, idx) => {
+            const st = resolveArtworkCompletionState(item.artwork);
+            const { strokes, fills } = countArtworkOps(item.artwork);
+            const updatedMs = item.artwork.updatedAtMs || item.artwork.createdAtMs;
+            const customTitle =
+              item.artwork.sheetTitle &&
+              item.artwork.sheetTitle.trim() !== sheet.title.trim()
+                ? item.artwork.sheetTitle.trim()
+                : null;
+            return (
+              <button
+                key={item.artwork.id}
+                ref={idx === 0 ? latestCardRef : undefined}
+                type="button"
+                role="listitem"
+                className="template-choice-option is-saved"
+                onClick={(e) =>
+                  onContinue(item.artwork, captureSavedOrigin(e.currentTarget, item))
+                }
               >
-                {match.items.slice(0, 5).map((item, idx) => {
-                  const st = resolveArtworkCompletionState(item.artwork);
-                  const active = idx === selectedIdx;
-                  return (
-                    <button
-                      key={item.artwork.id}
-                      type="button"
-                      role="radio"
-                      aria-checked={active}
-                      className={`template-choice-version-chip ${active ? 'active' : ''}`}
-                      onClick={() => setSelectedIdx(idx)}
-                    >
-                      {st === 'completed' ? (
-                        <Check size={11} strokeWidth={2.8} aria-hidden="true" />
-                      ) : (
-                        <Clock size={11} strokeWidth={2.3} aria-hidden="true" />
-                      )}
-                      <span>{item.artwork.sheetTitle || sheet.title}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        </div>
-
-        <div className="template-choice-actions">
-          <button
-            type="button"
-            className="confirm-dialog-cancel-btn template-choice-fresh-btn"
-            onPointerEnter={() => setPreviewIntent('fresh')}
-            onPointerLeave={() => setPreviewIntent('continue')}
-            onFocus={() => setPreviewIntent('fresh')}
-            onBlur={() => setPreviewIntent('continue')}
-            onClick={() => onStartFresh(capturePreviewOrigin('fresh'))}
-          >
-            <FilePlus2 size={15} aria-hidden="true" />
-            <span>{t('gallery.startFreshCopy')}</span>
-          </button>
-          <button
-            ref={continueBtnRef}
-            type="button"
-            className="confirm-dialog-confirm-btn template-choice-continue-btn"
-            onPointerEnter={() => setPreviewIntent('continue')}
-            onFocus={() => setPreviewIntent('continue')}
-            onClick={() => onContinue(selectedItem.artwork, capturePreviewOrigin('continue'))}
-          >
-            <Play size={14} fill="currentColor" aria-hidden="true" />
-            <span>{t('gallery.continueDrawing')}</span>
-          </button>
+                <div className="template-choice-option-thumb">
+                  <SavedArtworkThumb
+                    artwork={item.artwork}
+                    thumbnailDataUrl={item.thumbnailDataUrl}
+                    sheetLookup={sheetLookup}
+                    observeVisibility={observeModalPreview}
+                    scheduler={scheduler}
+                    onCacheThumbnail={onCacheThumbnail}
+                    trimWhitespace
+                  />
+                  <span
+                    className={`template-choice-option-badge ${
+                      st === 'completed' ? 'is-completed' : 'is-in-progress'
+                    }`}
+                    title={
+                      st === 'completed'
+                        ? t('gallery.statusCompleted')
+                        : t('gallery.statusInProgress')
+                    }
+                    aria-label={
+                      st === 'completed'
+                        ? t('gallery.statusCompleted')
+                        : t('gallery.statusInProgress')
+                    }
+                  >
+                    {st === 'completed' ? (
+                      <Check size={12} strokeWidth={2.9} aria-hidden="true" />
+                    ) : (
+                      <Clock size={12} strokeWidth={2.4} aria-hidden="true" />
+                    )}
+                  </span>
+                </div>
+                <div className="template-choice-option-copy">
+                  <div className="template-choice-option-top">
+                    <span className="template-choice-option-label">
+                      {customTitle ??
+                        (st === 'completed'
+                          ? t('gallery.statusCompleted')
+                          : t('gallery.statusInProgress'))}
+                    </span>
+                    <span className="template-choice-updated">
+                      {formatRelativeTime(updatedMs)}
+                    </span>
+                  </div>
+                  <span className="template-choice-option-sub">
+                    {t('gallery.templateChoiceBody', {
+                      strokes: formatLocalizedNumber(strokes, locale),
+                      strokesLabel: tPlural('info.stroke', strokes),
+                      fills: formatLocalizedNumber(fills, locale),
+                      fillsLabel: tPlural('info.fill', fills),
+                    })}
+                  </span>
+                </div>
+              </button>
+            );
+          })}
         </div>
       </div>
     </div>

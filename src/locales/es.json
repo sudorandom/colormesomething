@@ -368,12 +368,12 @@
     "justNow": "Ahora mismo",
     "markCompleted": "Marcar como completada",
     "archivedTemplateNote": "Plantilla original eliminada del catálogo",
-    "saveOutlineToMyPages": "Guardar contorno en Mis páginas"
+    "saveOutlineToMyPages": "Guardar contorno en Mis plantillas"
   },
   "categories": {
     "all": "Todas",
     "daily": "Diario",
-    "myPages": "Mis páginas",
+    "myPages": "Mis plantillas",
     "animals": "Animales",
     "nature": "Naturaleza",
     "vehicles": "Vehículos",
@@ -483,6 +483,7 @@
     "dailyPageLabel": "Página del día",
     "dailyTodayBadge": "Hoy",
     "dailyStartCta": "Colorear hoy",
+    "dailyDismissBanner": "Ocultar el aviso de la página diaria de hoy",
     "dailyContinueCta": "Continuar",
     "statusInProgress": "En progreso",
     "badgeCompletedCount": "Completada ({count} versiones)",
@@ -535,7 +536,7 @@
     "pickedColor": "Color {hex} seleccionado",
     "pageCleared": "Página borrada",
     "drawingDeleted": "Dibujo eliminado",
-    "savedTemplate": "Guardado en Mis páginas",
+    "savedTemplate": "Guardado en Mis plantillas",
     "copiedFromStep": "Copia guardada desde el paso {step}",
     "rerendering": "Regenerando desde cero...",
     "storageFull": "Almacenamiento lleno. Libera espacio o vacía la caché de renderizado en Ajustes.",
@@ -620,8 +621,8 @@
     "markedCompleted": "Marcado como completado",
     "markedInProgress": "Marcado como en progreso",
     "couldNotUpdateStatus": "No se pudo actualizar el estado.",
-    "outlineAlreadyInMyPages": "\"{title}\" ya está en Mis páginas",
-    "savedOutlineToMyPages": "Contorno de \"{title}\" guardado en Mis páginas"
+    "outlineAlreadyInMyPages": "\"{title}\" ya está en Mis plantillas",
+    "savedOutlineToMyPages": "Contorno de \"{title}\" guardado en Mis plantillas"
   },
   "guide": {
     "regionAria": "Guía visual de Color Me Something",
@@ -642,9 +643,9 @@
     "heroTitle": "Cómo funciona todo",
     "heroLead": "La pantalla principal muestra solo los controles básicos de dibujo. Esta guía explica cómo elegir páginas, Mi libro, herramientas, colores, modos de línea, QuickShape, gestos, reproducción e importación.",
     "pagesHeading": "Elegir una página para colorear y usar Mi libro",
-    "pagesP1": "Abre Páginas en la esquina superior izquierda para elegir un dibujo. Filtra por categoría a la izquierda, ordena por Recientes, Mezclado (toca de nuevo para mezclar) o Usados recientemente, o busca por palabra clave. Usa Página en blanco para dibujar libremente, o abre Mis páginas para ver las plantillas que importaste o guardaste.",
+    "pagesP1": "Abre Páginas en la esquina superior izquierda para elegir un dibujo o abrir Mi libro. Filtra por categoría a la izquierda, ordena por Recientes, Mezclado (toca de nuevo para mezclar) o Usados recientemente, o busca por palabra clave. Usa Página en blanco para dibujar libremente, o abre Mis plantillas para ver las plantillas que importaste o guardaste.",
     "pagesP2": "Los dibujos se guardan automáticamente en Mi libro mientras trabajas (o en una carpeta de Archivos / iCloud Drive en la app nativa). Cambia entre las vistas Cuadrícula y Collage, ordena por Última apertura o Última modificación, y renombra, exporta o elimina cualquier dibujo desde su tarjeta. Usa Copia de seguridad (.zip) para exportar un archivo con todos tus dibujos y plantillas.",
-    "pagesBrowseCaption": "Explora por categoría, busca por palabra, abre una Página en blanco o revisa Mis páginas para ver tus plantillas.",
+    "pagesBrowseCaption": "Explora por categoría, abre Mi libro, busca por palabra, abre una Página en blanco o revisa Mis plantillas para ver tus plantillas.",
     "pagesBookCaption": "Mi libro guarda cada dibujo automáticamente en tu dispositivo, ordenado por Abierto recientemente o Modificado recientemente.",
     "toolsHeading": "Herramientas, grosor del pincel y mover la barra",
     "toolsP1": "La barra incluye tu herramienta activa, el borrador, el anillo de color y botones de tamaño y opacidad. Toca la herramienta activa (o mantén pulsado y arrastra para ver las herramientas recientes) para elegir Relleno o cualquiera de los 15 pinceles. Toca o arrastra los botones de tamaño y opacidad para ajustarlos en un arco; cada herramienta recuerda sus propios ajustes.",

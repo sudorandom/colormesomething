@@ -8,9 +8,9 @@ const LINE_ART_CACHE_STORE = 'lineArtCache';
 
 const RENDER_CACHE_SCHEMA_VERSION = 'v2';
 const PAINT_SNAPSHOT_SCHEMA_VERSION = 'v4';
-const MAX_PAINT_SNAPSHOTS = 40;
+const MAX_PAINT_SNAPSHOTS = 80;
 const MAX_LINE_ART_ENTRIES = 10;
-const MAX_IN_MEMORY_PAINT_SNAPSHOTS = 6;
+const MAX_IN_MEMORY_PAINT_SNAPSHOTS = 12;
 
 export interface PaintSnapshotRecord {
   artworkId: string;
@@ -795,7 +795,9 @@ export async function inspectRenderCacheStats(): Promise<RenderCacheStats> {
           for (const rec of paintRows) {
             paintSnapshotBytes +=
               measureBinaryPayloadBytes(rec.pngBytes ?? rec.pngBlob) +
-              measureBinaryPayloadBytes(rec.overPngBytes ?? rec.overPngBlob);
+              measureBinaryPayloadBytes(rec.overPngBytes ?? rec.overPngBlob) +
+              measureBinaryPayloadBytes(rec.exactPngBytes) +
+              measureBinaryPayloadBytes(rec.exactOverPngBytes);
           }
           let lineArtBytes = 0;
           for (const rec of lineRows) {
@@ -925,6 +927,43 @@ export async function decodePngBlobToDrawable(
       URL.revokeObjectURL(url);
       resolve(null);
     };
+    img.src = url;
+  });
+}
+
+/**
+ * Decodes a local blob:/data: image URL (such as a saved artwork PNG) into a GPU-drawable source
+ * so an artwork can be displayed and drawn on immediately while authoritative history rebuilds offscreen.
+ */
+export async function decodeImageUrlToDrawable(
+  url: string,
+): Promise<{ source: CanvasImageSource; close: () => void } | null> {
+  if (!url) return null;
+  if (typeof fetch === 'function' && (url.startsWith('blob:') || url.startsWith('data:'))) {
+    try {
+      const resp = await fetch(url);
+      if (resp.ok) {
+        const blob = await resp.blob();
+        if (blob.size > 0) {
+          const decoded = await decodePngBlobToDrawable(blob);
+          if (decoded) return decoded;
+        }
+      }
+    } catch {
+      // Fall through to HTMLImageElement fallback
+    }
+  }
+  if (typeof Image === 'undefined') return null;
+  return new Promise<{ source: CanvasImageSource; close: () => void } | null>((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+        resolve({ source: img, close: () => {} });
+      } else {
+        resolve(null);
+      }
+    };
+    img.onerror = () => resolve(null);
     img.src = url;
   });
 }

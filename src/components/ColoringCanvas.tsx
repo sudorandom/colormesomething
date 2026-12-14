@@ -81,15 +81,17 @@ import {
 } from '../lib/lineArt';
 import {
   computeLineArtSourceFingerprint,
+  decodeImageUrlToDrawable,
+  decodePngBlobToDrawable,
   deletePaintSnapshot,
+  readBasePaintSnapshot,
 } from '../lib/renderCache';
+import { readStoredPngById } from '../lib/pngStore';
 import {
   analyzeOperationDiff,
   computeCanvasRenderSignature,
-  hydrateAndRenderWithBaseSnapshot,
   persistEngineBaseSnapshot,
   resolveBaseSnapshotPlan,
-  shouldHydrateBaseSnapshot,
 } from '../lib/paintSnapshotFlow';
 import { reportAppError } from '../lib/errorReporter';
 import { exportArtworkToSvg } from '../lib/svgExport';
@@ -153,6 +155,8 @@ interface ColoringCanvasProps {
   artwork: SavedArtwork;
   sheetSvgUrl?: string;
   sheetCropPreset?: CardCropPreset;
+  /** Optional last-saved composite PNG URL for instant provisional display + drawing while history rebuilds in the background. */
+  savedPreviewUrl?: string;
   traceMode: boolean;
   isFillTool: boolean;
   freehandTool: StrokeTool;
@@ -235,6 +239,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       artwork,
       sheetSvgUrl,
       sheetCropPreset,
+      savedPreviewUrl,
       traceMode,
       isFillTool,
       freehandTool,
@@ -305,6 +310,37 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
     const paintSnapshotTimerRef = useRef<number | null>(null);
     const pendingSnapshotSaveRef = useRef<(() => void) | null>(null);
     const lastSavedPaintFingerprintRef = useRef('');
+    const savedPreviewUrlRef = useRef(savedPreviewUrl);
+    savedPreviewUrlRef.current = savedPreviewUrl;
+    const latestArtworkRef = useRef<{
+      id: string;
+      operations: typeof artwork.operations;
+      cursor: number;
+    }>({
+      id: artwork.id,
+      operations: artwork.operations,
+      cursor: Math.max(0, Math.min(artwork.cursor, artwork.operations.length)),
+    });
+    latestArtworkRef.current = {
+      id: artwork.id,
+      operations: artwork.operations,
+      cursor: Math.max(0, Math.min(artwork.cursor, artwork.operations.length)),
+    };
+    const backgroundCatchupRef = useRef<{
+      mode: 'checkpoint-warmup' | 'cold-rebuild';
+      token: number;
+      artworkId: string;
+      floorCursor: number;
+      startIdx: number;
+      targetCursor: number;
+      completedOps: number;
+      totalOps: number;
+      promotedForUndo: boolean;
+      readyToSwap: boolean;
+      shadowEngine: ArtworkEngine;
+      handle: AsyncRenderHandle<boolean> | null;
+    } | null>(null);
+    const tryFlushPendingBackgroundSwapRef = useRef<(() => void) | null>(null);
     const [renderProgress, setRenderProgress] = useState<{
       active: boolean;
       visible: boolean;
@@ -341,12 +377,25 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       }
     }, []);
 
+    const cancelBackgroundCatchup = useCallback((hard = false) => {
+      const bg = backgroundCatchupRef.current;
+      if (!bg) return;
+      backgroundCatchupRef.current = null;
+      if (bg.handle) {
+        const job = bg.handle;
+        bg.handle = null;
+        job.cancel(hard);
+      }
+      bg.shadowEngine.dispose();
+    }, []);
+
     const cancelPendingRender = useCallback(
       (hard = false, options?: { preserveHydrationToken?: boolean }) => {
         if (!options?.preserveHydrationToken) {
           paintHydrationTokenRef.current += 1;
           hydratingSnapshotRef.current = false;
         }
+        cancelBackgroundCatchup(hard);
         if (renderShowTimerRef.current !== null) {
           window.clearTimeout(renderShowTimerRef.current);
           renderShowTimerRef.current = null;
@@ -363,7 +412,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
             : prev,
         );
       },
-      [],
+      [cancelBackgroundCatchup],
     );
 
     // Keep cache keys unified across canvas, gallery, and export, and stable even after background
@@ -383,6 +432,8 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
     const snapshotSheetKey = artwork.sheetId
       ? `sheet:${artwork.sheetId}`
       : sheetCacheKey;
+    const snapshotSheetKeyRef = useRef(snapshotSheetKey);
+    snapshotSheetKeyRef.current = snapshotSheetKey;
     const lineArt =
       loadedLineArt && loadedLineArt.key === sheetCacheKey ? loadedLineArt.art : null;
 
@@ -974,6 +1025,9 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         // Hard-terminate the worker so even a massive single stroke stops in <1ms
         job.cancel(true);
       }
+      if (backgroundCatchupRef.current) {
+        cancelBackgroundCatchup(true);
+      }
       if (kind === 'filmstrip') {
         renderActiveRef.current = false;
         setRenderProgress((prev) => ({
@@ -993,7 +1047,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           label: translate('canvas.renderingCancelled'),
         }));
       }
-    }, []);
+    }, [cancelBackgroundCatchup]);
 
     const schedulePaintSnapshotSave = useCallback(
       (
@@ -1003,14 +1057,21 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         operations: typeof artwork.operations,
         cursor: number,
         delayMs = 950,
+        includeExact?: boolean,
       ) => {
         clearPaintSnapshotTimer();
+        // Only persist exact separated layers when reopening from 0 would be asynchronous;
+        // tiny <=2-fill / <=24-stroke sheets already replay synchronously in <5ms and should not
+        // evict heavier artworks from the 80-slot renderCache.
+        const resolvedIncludeExact =
+          includeExact ?? (cursor > 0 && shouldUseAsyncRender(operations, 0, cursor));
         const initialPlan = resolveBaseSnapshotPlan({
           engine,
           artworkId,
           sheetKey,
           operations,
           cursor,
+          includeExact: resolvedIncludeExact,
         });
         if (!initialPlan || lastSavedPaintFingerprintRef.current === initialPlan.savedSnapshotKey) {
           return;
@@ -1020,6 +1081,8 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           paintSnapshotTimerRef.current = null;
           pendingSnapshotSaveRef.current = null;
           if (engineRef.current !== engine) return;
+          // Never persist a read-only flattened cold-rebuild backdrop into renderCache
+          if (backgroundCatchupRef.current?.mode === 'cold-rebuild') return;
           if (activeStrokeRef.current !== null || renderActiveRef.current) {
             pendingSnapshotSaveRef.current = runSave;
             paintSnapshotTimerRef.current = window.setTimeout(runSave, 500);
@@ -1031,6 +1094,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
             sheetKey,
             operations,
             cursor,
+            includeExact: resolvedIncludeExact,
             getLastSavedKey: () => lastSavedPaintFingerprintRef.current,
             setLastSavedKey: (key) => {
               lastSavedPaintFingerprintRef.current = key;
@@ -1076,6 +1140,156 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       snapshotSheetKey,
     ]);
 
+    const driveBackgroundCatchup = useCallback(
+      (bg: NonNullable<typeof backgroundCatchupRef.current>) => {
+        if (backgroundCatchupRef.current !== bg) return;
+        const liveEngine = engineRef.current;
+        const latest = latestArtworkRef.current;
+        if (!liveEngine || latest.id !== bg.artworkId) {
+          cancelBackgroundCatchup(false);
+          return;
+        }
+
+        const desiredCursor = Math.max(0, Math.min(latest.cursor, latest.operations.length));
+
+        if (bg.shadowEngine.renderedCount === desiredCursor && !bg.shadowEngine.isPartialPreview) {
+          if (activeStrokeRef.current !== null) {
+            // Wait until the user lifts their pen/finger before swapping so live strokes never flicker
+            bg.readyToSwap = true;
+            return;
+          }
+          bg.readyToSwap = false;
+          bg.handle = null;
+          backgroundCatchupRef.current = null;
+          liveEngine.adoptAuthoritativeStateFrom(bg.shadowEngine);
+          if (bg.promotedForUndo || bg.mode === 'cold-rebuild') {
+            if (renderShowTimerRef.current !== null) {
+              window.clearTimeout(renderShowTimerRef.current);
+              renderShowTimerRef.current = null;
+            }
+            renderActiveRef.current = false;
+            setRenderProgress((prev) =>
+              prev.active || prev.visible || prev.cancelled
+                ? { ...prev, active: false, visible: false, cancelled: false }
+                : prev,
+            );
+          }
+          activeRenderSignatureRef.current = computeCanvasRenderSignature({
+            engineId: engineIdRef.current,
+            artworkId: latest.id,
+            operations: latest.operations,
+            clampedCursor: desiredCursor,
+          });
+          if (desiredCursor >= 1) {
+            schedulePaintSnapshotSave(
+              liveEngine,
+              latest.id,
+              snapshotSheetKeyRef.current,
+              latest.operations,
+              desiredCursor,
+              0,
+            );
+          }
+          return;
+        }
+
+        bg.readyToSwap = false;
+        bg.targetCursor = desiredCursor;
+        bg.totalOps = desiredCursor;
+        const showProgress = bg.promotedForUndo || bg.mode === 'cold-rebuild';
+        let handle: AsyncRenderHandle<boolean> | null = null;
+        handle = bg.shadowEngine.renderUpToAsync(latest.operations, desiredCursor, {
+          forceFull: false,
+          captureCheckpoints: true,
+          allowPreviews: false,
+          maskKey: sheetCacheKey,
+          onProgress: (completed, total) => {
+            if (backgroundCatchupRef.current !== bg || !handle || bg.handle !== handle) return;
+            bg.completedOps = completed;
+            bg.totalOps = total;
+            if (bg.promotedForUndo || bg.mode === 'cold-rebuild') {
+              setRenderProgress((prev) => ({
+                ...prev,
+                completed,
+                total,
+              }));
+            }
+          },
+        });
+        bg.handle = handle;
+        bg.startIdx = handle.startIdx ?? bg.shadowEngine.renderedCount;
+        bg.completedOps = bg.startIdx;
+        if (showProgress) {
+          setRenderProgress((prev) => ({
+            ...prev,
+            active: true,
+            completed: bg.completedOps,
+            total: desiredCursor,
+            label: bg.promotedForUndo
+              ? translate('canvas.updatingCanvas')
+              : translate('canvas.renderingArtwork'),
+          }));
+        }
+
+        void handle.promise.then((completed) => {
+          if (backgroundCatchupRef.current !== bg || bg.handle !== handle) return;
+          bg.handle = null;
+          if (!completed) return;
+          driveBackgroundCatchup(bg);
+        });
+      },
+      [cancelBackgroundCatchup, schedulePaintSnapshotSave, sheetCacheKey],
+    );
+
+    const tryFlushPendingBackgroundSwap = useCallback(() => {
+      const bg = backgroundCatchupRef.current;
+      if (!bg || !bg.readyToSwap || activeStrokeRef.current !== null) return;
+      driveBackgroundCatchup(bg);
+    }, [driveBackgroundCatchup]);
+    tryFlushPendingBackgroundSwapRef.current = tryFlushPendingBackgroundSwap;
+
+    const promoteBackgroundCatchupForUndo = useCallback(
+      (bg: NonNullable<typeof backgroundCatchupRef.current>, desiredCursor: number) => {
+        if (backgroundCatchupRef.current !== bg) return;
+        const wasPromoted = bg.promotedForUndo;
+        bg.promotedForUndo = true;
+        renderJobKindRef.current = 'render';
+        renderActiveRef.current = true;
+        setRenderProgress({
+          active: true,
+          visible: wasPromoted,
+          cancelled: false,
+          completed: bg.completedOps,
+          total: Math.max(bg.totalOps, desiredCursor),
+          label: translate('canvas.updatingCanvas'),
+        });
+        if (!wasPromoted) {
+          if (renderShowTimerRef.current !== null) {
+            window.clearTimeout(renderShowTimerRef.current);
+          }
+          renderShowTimerRef.current = window.setTimeout(() => {
+            renderShowTimerRef.current = null;
+            if (backgroundCatchupRef.current === bg && bg.promotedForUndo) {
+              setRenderProgress((prev) => (prev.active ? { ...prev, visible: true } : prev));
+            }
+          }, 140);
+        }
+
+        // If the in-flight background build started AFTER the desired undo step (e.g. from a
+        // cached base snapshot at step 350 while the user undid to step 300), restart shadowEngine
+        // cleanly for desiredCursor; otherwise let the already-running pass finish so zero work is lost!
+        if (bg.handle && bg.startIdx > desiredCursor) {
+          const oldHandle = bg.handle;
+          bg.handle = null;
+          oldHandle.cancel(false);
+          driveBackgroundCatchup(bg);
+        } else if (!bg.handle) {
+          driveBackgroundCatchup(bg);
+        }
+      },
+      [driveBackgroundCatchup],
+    );
+
     useEffect(() => {
       const engine = engineRef.current;
       if (!engine || !lineArt || loading || replayProgress.active) return;
@@ -1103,18 +1317,84 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       });
 
       // Skip redundant render restarts when only non-canvas metadata (e.g. toolState) changed,
-      // including while a fast IndexedDB snapshot hydration is already in flight.
+      // including while a fast IndexedDB snapshot hydration or background catch-up is already in flight.
       if (
         !switchedArtwork &&
         !opsTruncatedOrReplaced &&
         activeRenderSignatureRef.current === renderSignature &&
         (Boolean(renderJobRef.current) ||
           hydratingSnapshotRef.current ||
+          Boolean(backgroundCatchupRef.current) ||
           (!renderActiveRef.current && engine.renderedCount === clampedCursor))
       ) {
         lastOpsRef.current = artwork.operations;
         lastCursorRef.current = clampedCursor;
         return;
+      }
+
+      // While silent background authoritative catch-up is active on the current artwork:
+      // - Keep letting the user draw, fill, erase, and undo/redo their newly added strokes (>= floorCursor)
+      //   without interrupting the offscreen shadow engine or showing any progress pill.
+      // - Only promote to visible foreground loading if the user tries to Undo past `floorCursor`.
+      const activeBg = backgroundCatchupRef.current;
+      if (activeBg && !switchedArtwork && activeBg.artworkId === artwork.id) {
+        const externalPrefixChanged = firstDiffIdx !== -1 && firstDiffIdx < activeBg.floorCursor;
+        if (!externalPrefixChanged) {
+          if (renderedPrefixDiverged) {
+            engine.invalidateRenderedPrefixFrom(firstDiffIdx);
+            activeBg.shadowEngine.invalidateRenderedPrefixFrom(firstDiffIdx);
+          } else if (opsTruncatedOrReplaced && firstDiffIdx !== -1) {
+            engine.invalidateCheckpointsFrom(Math.max(activeBg.floorCursor, firstDiffIdx));
+            activeBg.shadowEngine.invalidateCheckpointsFrom(Math.max(activeBg.floorCursor, firstDiffIdx));
+          }
+
+          lastArtworkIdRef.current = artwork.id;
+          lastOpsRef.current = artwork.operations;
+          lastCursorRef.current = clampedCursor;
+          activeRenderSignatureRef.current = renderSignature;
+
+          if (clampedCursor < activeBg.floorCursor) {
+            promoteBackgroundCatchupForUndo(activeBg, clampedCursor);
+            return;
+          }
+
+          // If the user undid past floorCursor and immediately redid back to >= floorCursor during
+          // checkpoint-warmup, liveEngine already holds the authoritative pixels: de-promote cleanly!
+          if (activeBg.mode === 'checkpoint-warmup') {
+            if (activeBg.promotedForUndo) {
+              activeBg.promotedForUndo = false;
+              if (renderShowTimerRef.current !== null) {
+                window.clearTimeout(renderShowTimerRef.current);
+                renderShowTimerRef.current = null;
+              }
+              renderActiveRef.current = false;
+              setRenderProgress((prev) =>
+                prev.active || prev.visible || prev.cancelled
+                  ? { ...prev, active: false, visible: false, cancelled: false }
+                  : prev,
+              );
+            }
+            // Undo/Redo within newly drawn ops (>= floorCursor) restores instantly from live authoritative snapshots
+            if (clampedCursor !== engine.renderedCount) {
+              engine.renderUpTo(artwork.operations, clampedCursor, false);
+            }
+            if (clampedCursor >= 1) {
+              schedulePaintSnapshotSave(
+                engine,
+                artwork.id,
+                snapshotSheetKey,
+                artwork.operations,
+                clampedCursor,
+                950,
+              );
+            }
+          }
+          if (activeBg.readyToSwap && activeStrokeRef.current === null) {
+            driveBackgroundCatchup(activeBg);
+          }
+          return;
+        }
+        cancelBackgroundCatchup(false);
       }
 
       if (switchedArtwork) {
@@ -1144,19 +1424,24 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       lastCursorRef.current = clampedCursor;
       activeRenderSignatureRef.current = renderSignature;
 
-      // Fast path on artwork open (or whenever an engine starts empty at renderedCount === 0):
-      // hydrate paintCanvas from the cached base snapshot (stored ~50 ops behind cursor) and
-      // replay only the final tail operations so both opening AND immediate Undo stay fast.
-      if (
-        shouldHydrateBaseSnapshot({
-          clampedCursor,
-          operations: artwork.operations,
-          switchedArtwork,
-          renderedCount: engine.renderedCount,
-          hydratingSnapshot: hydratingSnapshotRef.current,
-          hasActiveRenderJob: Boolean(renderJobRef.current),
-        })
-      ) {
+      // Fast separated-layer open path (whenever switching artworks or starting from an empty engine at cursor > 0):
+      // 1. Exact-cursor separated layer snapshot in renderCache (`exactPngBlob` + `exactOverPngBlob`) ->
+      //    hydrate true paintCanvas & overPaintCanvas in ~10ms, UNLOCK DRAWING immediately for ALL tools
+      //    (under lines, over lines, smudge, watercolor, flood fill, eraser), and warm up undo checkpoints
+      //    silently in an offscreen shadow engine (promoting to foreground only if user hits Undo early).
+      // 2. Tiny synchronous replay -> instant authoritative render (<5ms).
+      // 3. True cold-cache miss (imported PNG or cleared render cache) -> show the saved PNG visually as a
+      //    read-only backdrop (zero blank flash) while the shadow engine builds true separated layers once,
+      //    then cache the separated layers so every future open hits Path 1.
+      const isInitialOpen =
+        clampedCursor > 0 &&
+        (switchedArtwork ||
+          (engine.renderedCount === 0 &&
+            !hydratingSnapshotRef.current &&
+            !renderJobRef.current &&
+            !backgroundCatchupRef.current));
+
+      if (isInitialOpen) {
         cancelPendingRender();
         engine.clear();
         const token = ++paintHydrationTokenRef.current;
@@ -1164,51 +1449,327 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         hydratingSnapshotRef.current = true;
 
         const openStartedAt = import.meta.env.DEV ? performance.now() : 0;
-        void hydrateAndRenderWithBaseSnapshot({
-          engine,
-          artworkId: artwork.id,
-          sheetKey: snapshotSheetKey,
-          operations: artwork.operations,
-          clampedCursor,
-          isStale: () =>
-            token !== paintHydrationTokenRef.current ||
-            engineRef.current !== engine ||
-            activeRenderSignatureRef.current !== renderSignature,
-          onHydrationEnd: () => {
-            if (token === paintHydrationTokenRef.current) {
-              hydratingSnapshotRef.current = false;
-              if (!renderJobRef.current) {
-                renderActiveRef.current = false;
+        const isStale = () =>
+          token !== paintHydrationTokenRef.current ||
+          engineRef.current !== engine ||
+          latestArtworkRef.current.id !== artwork.id;
+
+        void (async () => {
+          try {
+            const cached = await readBasePaintSnapshot({
+              artworkId: artwork.id,
+              sheetKey: snapshotSheetKey,
+              width: lineArt.width,
+              height: lineArt.height,
+              operations: artwork.operations,
+              cursor: clampedCursor,
+            });
+            if (isStale()) return;
+
+            // Case 1: Exact-cursor separated-layer snapshot hit -> immediate authoritative hydration +
+            // immediate unlocked drawing on real separated layers, plus silent background checkpoint warm-up
+            if (cached && cached.cursor === clampedCursor) {
+              const [decoded, decodedOver, decodedBase, decodedBaseOver] = await Promise.all([
+                decodePngBlobToDrawable(cached.pngBlob),
+                cached.overPngBlob
+                  ? decodePngBlobToDrawable(cached.overPngBlob)
+                  : Promise.resolve(null),
+                cached.basePngBlob
+                  ? decodePngBlobToDrawable(cached.basePngBlob)
+                  : Promise.resolve(null),
+                cached.baseOverPngBlob
+                  ? decodePngBlobToDrawable(cached.baseOverPngBlob)
+                  : Promise.resolve(null),
+              ]);
+              try {
+                if (isStale()) return;
+                if (decoded && (!cached.overPngBlob || decodedOver)) {
+                  const baseSeed =
+                    cached.baseCursor &&
+                    cached.baseCursor > 0 &&
+                    cached.baseCursor < cached.cursor &&
+                    decodedBase &&
+                    (!cached.baseOverPngBlob || decodedBaseOver)
+                      ? {
+                          source: decodedBase.source,
+                          step: cached.baseCursor,
+                          overSource: decodedBaseOver?.source ?? null,
+                        }
+                      : null;
+                  engine.hydrateFromPaintSnapshot(
+                    decoded.source,
+                    cached.cursor,
+                    artwork.operations,
+                    decodedOver?.source ?? null,
+                    baseSeed,
+                  );
+                  lastSavedPaintFingerprintRef.current = `${artwork.id}|${cached.baseFingerprint ?? ''}|exact:${cached.fingerprint}`;
+                  hydratingSnapshotRef.current = false;
+                  renderActiveRef.current = false;
+
+                  // Silently warm up undo checkpoints in the background if undoing from baseSeed would be async
+                  const warmupStart = baseSeed ? baseSeed.step : 0;
+                  if (shouldUseAsyncRender(artwork.operations, warmupStart, clampedCursor)) {
+                    const shadowEngine = new ArtworkEngine(lineArt);
+                    if (baseSeed) {
+                      shadowEngine.hydrateFromPaintSnapshot(
+                        baseSeed.source,
+                        baseSeed.step,
+                        artwork.operations,
+                        baseSeed.overSource ?? null,
+                        null,
+                      );
+                    }
+                    const bgState = {
+                      mode: 'checkpoint-warmup' as const,
+                      token,
+                      artworkId: artwork.id,
+                      floorCursor: clampedCursor,
+                      startIdx: shadowEngine.renderedCount,
+                      targetCursor: clampedCursor,
+                      completedOps: shadowEngine.renderedCount,
+                      totalOps: clampedCursor,
+                      promotedForUndo: false,
+                      readyToSwap: false,
+                      shadowEngine,
+                      handle: null as AsyncRenderHandle<boolean> | null,
+                    };
+                    backgroundCatchupRef.current = bgState;
+                    if (import.meta.env.DEV) {
+                      console.debug(
+                        `[Perf] open exact-hit artwork=${artwork.id} readyIn=${Math.round(performance.now() - openStartedAt)}ms bgWarmup=${bgState.startIdx}..${clampedCursor}`,
+                      );
+                    }
+                    driveBackgroundCatchup(bgState);
+                  } else if (import.meta.env.DEV) {
+                    console.debug(
+                      `[Perf] open exact-hit artwork=${artwork.id} total=${Math.round(performance.now() - openStartedAt)}ms step=${clampedCursor}`,
+                    );
+                  }
+                  return;
+                }
+              } finally {
+                decoded?.close();
+                decodedOver?.close();
+                decodedBase?.close();
+                decodedBaseOver?.close();
               }
             }
-          },
-          onHydratedSavedKey: (savedKey) => {
-            lastSavedPaintFingerprintRef.current = savedKey;
-          },
-          runRender: (forceFull) =>
-            runCanvasRender(engine, artwork.operations, clampedCursor, {
-              forceFull,
+
+            const baseStep = cached && cached.cursor < clampedCursor ? cached.cursor : 0;
+            const needsAsyncRebuild = shouldUseAsyncRender(
+              artwork.operations,
+              baseStep,
+              clampedCursor,
+            );
+
+            // Case 2: Tiny/synchronous replay -> finish authoritatively right now in <5ms
+            if (!needsAsyncRebuild) {
+              let hydratedStep = 0;
+              if (cached && baseStep > 0) {
+                const [decoded, decodedOver] = await Promise.all([
+                  decodePngBlobToDrawable(cached.pngBlob),
+                  cached.overPngBlob
+                    ? decodePngBlobToDrawable(cached.overPngBlob)
+                    : Promise.resolve(null),
+                ]);
+                try {
+                  if (isStale()) return;
+                  if (decoded && (!cached.overPngBlob || decodedOver)) {
+                    engine.hydrateFromPaintSnapshot(
+                      decoded.source,
+                      cached.cursor,
+                      artwork.operations,
+                      decodedOver?.source ?? null,
+                      null,
+                    );
+                    lastSavedPaintFingerprintRef.current = `${artwork.id}|${cached.fingerprint}`;
+                    hydratedStep = cached.cursor;
+                  }
+                } finally {
+                  decoded?.close();
+                  decodedOver?.close();
+                }
+              }
+              if (isStale()) return;
+              engine.renderUpTo(artwork.operations, clampedCursor, hydratedStep === 0);
+              hydratingSnapshotRef.current = false;
+              renderActiveRef.current = false;
+              schedulePaintSnapshotSave(
+                engine,
+                artwork.id,
+                snapshotSheetKey,
+                artwork.operations,
+                clampedCursor,
+                0,
+              );
+              return;
+            }
+
+            // Case 3: True cold-cache miss (no separated exact snapshot in renderCache yet) ->
+            // display the last saved PNG as a read-only visual backdrop (zero blank white flash)
+            // while an offscreen shadow engine rebuilds the true separated paint + over-paint layers
+            // cleanly once, then caches them so every subsequent open is instant.
+            let backdrop: { source: CanvasImageSource; close: () => void } | null = null;
+            let backdropOver: { source: CanvasImageSource; close: () => void } | null = null;
+
+            const previewUrl = savedPreviewUrlRef.current;
+            if (previewUrl) {
+              backdrop = await decodeImageUrlToDrawable(previewUrl);
+              if (isStale()) {
+                backdrop?.close();
+                return;
+              }
+            }
+            if (!backdrop) {
+              const storedPng = await readStoredPngById(artwork.id).catch(() => null);
+              if (isStale()) return;
+              if (storedPng && storedPng.bytes.byteLength > 0) {
+                const copy = new Uint8Array(storedPng.bytes.byteLength);
+                copy.set(storedPng.bytes);
+                backdrop = await decodePngBlobToDrawable(new Blob([copy], { type: 'image/png' }));
+                if (isStale()) {
+                  backdrop?.close();
+                  return;
+                }
+              }
+            }
+            if (!backdrop && cached) {
+              const [decBase, decBaseOver] = await Promise.all([
+                decodePngBlobToDrawable(cached.pngBlob),
+                cached.overPngBlob
+                  ? decodePngBlobToDrawable(cached.overPngBlob)
+                  : Promise.resolve(null),
+              ]);
+              if (isStale()) {
+                decBase?.close();
+                decBaseOver?.close();
+                return;
+              }
+              if (decBase && (!cached.overPngBlob || decBaseOver)) {
+                backdrop = decBase;
+                backdropOver = decBaseOver;
+              } else {
+                decBase?.close();
+                decBaseOver?.close();
+              }
+            }
+
+            if (backdrop) {
+              try {
+                engine.seedProvisionalSnapshot(
+                  backdrop.source,
+                  clampedCursor,
+                  artwork.operations,
+                  backdropOver?.source ?? null,
+                );
+              } finally {
+                backdrop.close();
+                backdropOver?.close();
+              }
+
+              // Keep drawing paused during cold-rebuild so tools never interact with flattened PNG layers
+              hydratingSnapshotRef.current = false;
+              renderActiveRef.current = true;
+              renderJobKindRef.current = 'render';
+
+              const shadowEngine = new ArtworkEngine(lineArt);
+              if (cached && baseStep > 0) {
+                const [decBase, decBaseOver] = await Promise.all([
+                  decodePngBlobToDrawable(cached.pngBlob),
+                  cached.overPngBlob
+                    ? decodePngBlobToDrawable(cached.overPngBlob)
+                    : Promise.resolve(null),
+                ]);
+                try {
+                  if (isStale()) {
+                    shadowEngine.dispose();
+                    return;
+                  }
+                  if (decBase && (!cached.overPngBlob || decBaseOver)) {
+                    shadowEngine.hydrateFromPaintSnapshot(
+                      decBase.source,
+                      cached.cursor,
+                      artwork.operations,
+                      decBaseOver?.source ?? null,
+                      null,
+                    );
+                  }
+                } finally {
+                  decBase?.close();
+                  decBaseOver?.close();
+                }
+              }
+              if (isStale()) {
+                shadowEngine.dispose();
+                return;
+              }
+
+              const bgState = {
+                mode: 'cold-rebuild' as const,
+                token,
+                artworkId: artwork.id,
+                floorCursor: clampedCursor,
+                startIdx: shadowEngine.renderedCount,
+                targetCursor: clampedCursor,
+                completedOps: shadowEngine.renderedCount,
+                totalOps: clampedCursor,
+                promotedForUndo: false,
+                readyToSwap: false,
+                shadowEngine,
+                handle: null as AsyncRenderHandle<boolean> | null,
+              };
+              backgroundCatchupRef.current = bgState;
+              setRenderProgress({
+                active: true,
+                visible: false,
+                cancelled: false,
+                completed: bgState.startIdx,
+                total: clampedCursor,
+                label: translate('canvas.renderingArtwork'),
+              });
+              if (renderShowTimerRef.current !== null) {
+                window.clearTimeout(renderShowTimerRef.current);
+              }
+              renderShowTimerRef.current = window.setTimeout(() => {
+                renderShowTimerRef.current = null;
+                if (backgroundCatchupRef.current === bgState) {
+                  setRenderProgress((prev) => (prev.active ? { ...prev, visible: true } : prev));
+                }
+              }, 260);
+              if (import.meta.env.DEV) {
+                console.debug(
+                  `[Perf] open cold-rebuild artwork=${artwork.id} backdropIn=${Math.round(performance.now() - openStartedAt)}ms rebuild=${bgState.startIdx}..${clampedCursor}`,
+                );
+              }
+              driveBackgroundCatchup(bgState);
+              return;
+            }
+
+            // Case 4: No saved PNG and no cached snapshot at all -> standard foreground render
+            hydratingSnapshotRef.current = false;
+            const completed = await runCanvasRender(engine, artwork.operations, clampedCursor, {
+              forceFull: true,
               label: translate('canvas.renderingArtwork'),
               preserveHydrationToken: true,
-            }),
-          onCompleted: () => {
-            schedulePaintSnapshotSave(
-              engine,
-              artwork.id,
-              snapshotSheetKey,
-              artwork.operations,
-              clampedCursor,
-              0,
-            );
-          },
-        }).then((res) => {
-          if (import.meta.env.DEV && res.completed) {
-            const elapsedMs = Math.round(performance.now() - openStartedAt);
-            console.debug(
-              `[Perf] open artwork=${artwork.id} total=${elapsedMs}ms hydratedStep=${res.hydratedFromStep}/${clampedCursor} replayedOps=${engine.lastRenderStats.replayedOps}`,
-            );
+            });
+            if (completed && !isStale() && clampedCursor >= 1) {
+              schedulePaintSnapshotSave(
+                engine,
+                artwork.id,
+                snapshotSheetKey,
+                artwork.operations,
+                clampedCursor,
+                0,
+              );
+            }
+          } catch {
+            if (!isStale()) {
+              hydratingSnapshotRef.current = false;
+              renderActiveRef.current = false;
+            }
           }
-        });
+        })();
         return;
       }
 
@@ -1255,6 +1816,9 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       fitToStage,
       runCanvasRender,
       cancelPendingRender,
+      cancelBackgroundCatchup,
+      driveBackgroundCatchup,
+      promoteBackgroundCatchupForUndo,
       clearPaintSnapshotTimer,
       flushPendingPaintSnapshot,
       schedulePaintSnapshotSave,
@@ -2457,7 +3021,15 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         },
         measurePaintCoveragePct: (expectedArtworkId) => {
           const engine = engineRef.current;
-          if (!engine || loading || replayProgress.active || renderActiveRef.current) return null;
+          if (
+            !engine ||
+            loading ||
+            replayProgress.active ||
+            renderActiveRef.current ||
+            backgroundCatchupRef.current?.mode === 'cold-rebuild'
+          ) {
+            return null;
+          }
           if (artwork.id !== expectedArtworkId) return null;
           if (isTraceMode) return null;
           const expectedCursor = Math.min(artwork.cursor, artwork.operations.length);
@@ -3052,6 +3624,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         } else {
           engine.scratchCtx.clearRect(0, 0, engine.lineArt.width, engine.lineArt.height);
         }
+        tryFlushPendingBackgroundSwapRef.current?.();
       }
     }, []);
 
@@ -4635,6 +5208,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           } else {
             engine.scratchCtx.clearRect(0, 0, engine.lineArt.width, engine.lineArt.height);
           }
+          tryFlushPendingBackgroundSwapRef.current?.();
           return;
         }
 

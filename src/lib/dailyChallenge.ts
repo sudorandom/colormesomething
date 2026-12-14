@@ -23,6 +23,7 @@ export {
 
 export const DAILY_CATEGORY_ID = 'daily';
 export const DAILY_COMPLETIONS_STORAGE_KEY = 'colormesomething:daily-completions:v1';
+export const DAILY_BANNER_DISMISSED_STORAGE_KEY = 'colormesomething:daily-banner-dismissed:v1';
 
 /**
  * Feature flag gating the public Daily Challenge UI (spotlight card + Daily sidebar tab).
@@ -164,6 +165,47 @@ export function writeDailyCompletions(map: DailyCompletionMap): void {
   } catch {
     // Ignore storage quota or private-mode errors
   }
+}
+
+export function readDismissedDailyBannerDate(): string | null {
+  if (typeof localStorage === 'undefined') return null;
+  try {
+    const raw = localStorage.getItem(DAILY_BANNER_DISMISSED_STORAGE_KEY);
+    return raw && isValidIsoDate(raw) ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+export function writeDismissedDailyBannerDate(dateIso: string): void {
+  if (typeof localStorage === 'undefined' || !isValidIsoDate(dateIso)) return;
+  try {
+    localStorage.setItem(DAILY_BANNER_DISMISSED_STORAGE_KEY, dateIso);
+  } catch {
+    // Ignore storage quota or private-mode errors
+  }
+}
+
+export function isDailyBannerDismissedForDate(
+  dismissedDate: string | null,
+  todayIso: string = getLocalDateIso(),
+): boolean {
+  return Boolean(dismissedDate && isValidIsoDate(dismissedDate) && dismissedDate === todayIso);
+}
+
+export function shouldShowDailyBanner(params: {
+  enabled: boolean;
+  hasTodaySheet: boolean;
+  todayCompleted: boolean;
+  dismissedDate: string | null;
+  todayIso: string;
+}): boolean {
+  return (
+    params.enabled &&
+    params.hasTodaySheet &&
+    !params.todayCompleted &&
+    !isDailyBannerDismissedForDate(params.dismissedDate, params.todayIso)
+  );
 }
 
 function resolveArtworkTimestampMs(artwork: SavedArtwork, fallbackNowMs: number): number {

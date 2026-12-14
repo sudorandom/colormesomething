@@ -13,9 +13,11 @@ import {
   getDailySheetForDate,
   getLocalDateIso,
   getReleasedDailySheets,
+  isDailyBannerDismissedForDate,
   isSheetAvailableOnDate,
   isValidIsoDate,
   reconcileDailyCompletions,
+  shouldShowDailyBanner,
 } from '../dailyChallenge';
 
 function makeDailySheet(id: string, dailyDate?: string, category: ColoringSheet['category'] = 'holidays'): ColoringSheet {
@@ -182,5 +184,52 @@ describe('dailyChallenge', () => {
       '2026-12-15',
     );
     expect(nextMorningStats.currentStreak).toBe(2);
+  });
+
+  it('hides the daily banner when today is completed or dismissed for today only, and restores it next day', () => {
+    expect(
+      shouldShowDailyBanner({
+        enabled: true,
+        hasTodaySheet: true,
+        todayCompleted: false,
+        dismissedDate: null,
+        todayIso: '2026-12-14',
+      }),
+    ).toBe(true);
+
+    // Hidden when today's daily page is already completed
+    expect(
+      shouldShowDailyBanner({
+        enabled: true,
+        hasTodaySheet: true,
+        todayCompleted: true,
+        dismissedDate: null,
+        todayIso: '2026-12-14',
+      }),
+    ).toBe(false);
+
+    // Hidden when dismissed on today's date
+    expect(isDailyBannerDismissedForDate('2026-12-14', '2026-12-14')).toBe(true);
+    expect(
+      shouldShowDailyBanner({
+        enabled: true,
+        hasTodaySheet: true,
+        todayCompleted: false,
+        dismissedDate: '2026-12-14',
+        todayIso: '2026-12-14',
+      }),
+    ).toBe(false);
+
+    // Automatically reappears the next day
+    expect(isDailyBannerDismissedForDate('2026-12-14', '2026-12-15')).toBe(false);
+    expect(
+      shouldShowDailyBanner({
+        enabled: true,
+        hasTodaySheet: true,
+        todayCompleted: false,
+        dismissedDate: '2026-12-14',
+        todayIso: '2026-12-15',
+      }),
+    ).toBe(true);
   });
 });

@@ -2638,4 +2638,161 @@ describe('Base paint snapshot (cursor - 50) hydration, tail replay, undo, and pe
 
     engine.dispose();
   });
+
+  it('persists separated exact paint/overPaint layers for instant drawing while a shadow engine warms up undo checkpoints offscreen and swaps atomically', async () => {
+    const lineArt = makeLineArt();
+    const ops = buildMixedOperations(84, 7171);
+    // Include an over-line stroke before openCursor so both paintCanvas and overPaintCanvas are exercised
+    ops[40] = createStrokeOp({
+      tool: StrokeTool.MARKER,
+      color: '#F59E0B',
+      size: 0.045,
+      opacity: 0.9,
+      seed: 4040,
+      paintOverLines: true,
+      points: [
+        { x: 0.2, y: 0.25, pressure: 0.8, tilt: 0, dtMs: 0, twist: 0 },
+        { x: 0.75, y: 0.7, pressure: 0.8, tilt: 0, dtMs: 12, twist: 0 },
+      ],
+    });
+    const openCursor = 80;
+    const preOpenOps = ops.slice(0, openCursor);
+    const codec = harness.createCodec();
+    const deps: PaintSnapshotFlowDeps = {
+      encodeCanvas: codec.encodeCanvas,
+      decodeBlob: codec.decodeBlob,
+    };
+
+    // 1. Initial session renders 0..80 and persists exact separated paint + overPaint layers (includeExact: true)
+    const initialEngine = makeEngine(lineArt);
+    initialEngine.renderUpTo(preOpenOps, openCursor, true);
+    let savedKey = '';
+    const persisted = await persistEngineBaseSnapshot({
+      engine: initialEngine,
+      artworkId: 'art-separated-layers',
+      sheetKey: 'sheet:separated',
+      operations: preOpenOps,
+      cursor: openCursor,
+      includeExact: true,
+      getLastSavedKey: () => savedKey,
+      setLastSavedKey: (k) => {
+        savedKey = k;
+      },
+      deps,
+    });
+    expect(persisted.saved).toBe(true);
+    initialEngine.dispose();
+
+    // 2. Cold reopen reads exact separated layers from renderCache and hydrates liveEngine immediately
+    clearRenderCacheMemoryForTests();
+    const cached = await readBasePaintSnapshot({
+      artworkId: 'art-separated-layers',
+      sheetKey: 'sheet:separated',
+      width: lineArt.width,
+      height: lineArt.height,
+      operations: preOpenOps,
+      cursor: openCursor,
+    });
+    expect(cached).not.toBeNull();
+    expect(cached!.cursor).toBe(openCursor);
+    expect(cached!.overPngBlob).toBeDefined();
+
+    const liveEngine = makeEngine(lineArt);
+    const decodedPaint = await codec.decodeBlob(cached!.pngBlob);
+    const decodedOver = await codec.decodeBlob(cached!.overPngBlob!);
+    liveEngine.hydrateFromPaintSnapshot(
+      decodedPaint!.source,
+      openCursor,
+      preOpenOps,
+      decodedOver!.source,
+      null,
+    );
+    decodedPaint!.close();
+    decodedOver!.close();
+    expect(liveEngine.renderedCount).toBe(openCursor);
+    expect(liveEngine.hasOverPaint).toBe(true);
+
+    // 3. Start silent background shadow checkpoint warm-up of 0..80 while user continues drawing live
+    const shadowEngine = makeEngine(lineArt);
+    const bgHandle = shadowEngine.renderUpToAsync(preOpenOps, openCursor, {
+      forceFull: true,
+      captureCheckpoints: true,
+      allowPreviews: false,
+    });
+
+    // User draws op[80] (under lines) and op[81] directly on liveEngine while shadowEngine warms up checkpoints
+    liveEngine.applyOperation(ops[80], true);
+    liveEngine.applyOperation(ops[81], true);
+    expect(liveEngine.renderedCount).toBe(82);
+
+    // Instant undo of user's own new stroke (82 -> 81) works synchronously without interrupting shadowEngine
+    liveEngine.renderUpTo(ops.slice(0, 82), 81, false);
+    expect(liveEngine.renderedCount).toBe(81);
+
+    // 4. Shadow engine finishes 0..80, catches up user's surviving op[80] offscreen, then swaps atomically
+    expect(await bgHandle.promise).toBe(true);
+    expect(shadowEngine.renderedCount).toBe(openCursor);
+    const catchupHandle = shadowEngine.renderUpToAsync(ops.slice(0, 81), 81, {
+      forceFull: false,
+      captureCheckpoints: true,
+      allowPreviews: false,
+    });
+    expect(await catchupHandle.promise).toBe(true);
+    expect(shadowEngine.renderedCount).toBe(81);
+
+    liveEngine.adoptAuthoritativeStateFrom(shadowEngine);
+    expect(liveEngine.renderedCount).toBe(81);
+    expect(liveEngine.hasOverPaint).toBe(true);
+    expect(liveEngine.getCheckpointState().deep.length).toBeGreaterThan(0);
+
+    // 5. Both paintCanvas and overPaintCanvas match a clean from-scratch reference render of 0..81 pixel-for-pixel
+    const refAt81 = makeEngine(lineArt);
+    refAt81.renderUpTo(ops.slice(0, 81), 81, true, false);
+    assertBuffersEqual(
+      harness.getBuffer(liveEngine.paintCanvas),
+      harness.getBuffer(refAt81.paintCanvas),
+      'adopted authoritative paintCanvas matches from-scratch render including live ops drawn during warmup',
+    );
+    assertBuffersEqual(
+      harness.getBuffer(liveEngine.overPaintCanvas),
+      harness.getBuffer(refAt81.overPaintCanvas),
+      'adopted authoritative overPaintCanvas matches from-scratch render pixel-exact',
+    );
+
+    // 6. Undo past the open step (81 -> 79) now uses authoritative checkpoints cleanly
+    liveEngine.renderUpTo(ops.slice(0, 81), 79, false);
+    const refAt79 = makeEngine(lineArt);
+    refAt79.renderUpTo(ops.slice(0, 81), 79, true, false);
+    assertBuffersEqual(
+      harness.getBuffer(liveEngine.paintCanvas),
+      harness.getBuffer(refAt79.paintCanvas),
+      'undo past open step uses authoritative checkpoints pixel-exact',
+    );
+    assertBuffersEqual(
+      harness.getBuffer(liveEngine.overPaintCanvas),
+      harness.getBuffer(refAt79.overPaintCanvas),
+      'undo past open step preserves overPaintCanvas pixel-exact',
+    );
+
+    liveEngine.dispose();
+    refAt81.dispose();
+    refAt79.dispose();
+    expect(codec.stats().openDrawables).toBe(0);
+
+    // Cold-rebuild backdrop marks isPartialPreview=true so cancelling and resuming cannot no-op
+    const coldEngine = makeEngine(lineArt);
+    const backdropCanvas = harness.createCanvas(lineArt.width, lineArt.height).canvas;
+    coldEngine.seedProvisionalSnapshot(backdropCanvas, openCursor, preOpenOps);
+    expect(coldEngine.isPartialPreview).toBe(true);
+    coldEngine.dispose();
+
+    const canvasSource = fs.readFileSync(
+      path.resolve(__dirname, '../../components/ColoringCanvas.tsx'),
+      'utf8',
+    );
+    expect(canvasSource).toContain("mode: 'checkpoint-warmup'");
+    expect(canvasSource).toContain("mode: 'cold-rebuild'");
+    expect(canvasSource).toContain('adoptAuthoritativeStateFrom');
+    expect(canvasSource).toContain('promoteBackgroundCatchupForUndo');
+  });
 });

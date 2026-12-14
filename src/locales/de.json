@@ -368,12 +368,12 @@
     "justNow": "Gerade eben",
     "markCompleted": "Als fertig markieren",
     "archivedTemplateNote": "Ursprüngliche Vorlage aus dem Katalog entfernt",
-    "saveOutlineToMyPages": "Vorlage in Meine Seiten speichern"
+    "saveOutlineToMyPages": "Vorlage in Meine Vorlagen speichern"
   },
   "categories": {
     "all": "Alle",
     "daily": "Täglich",
-    "myPages": "Meine Seiten",
+    "myPages": "Meine Vorlagen",
     "animals": "Tiere",
     "nature": "Natur",
     "vehicles": "Fahrzeuge",
@@ -483,6 +483,7 @@
     "dailyPageLabel": "Seite des Tages",
     "dailyTodayBadge": "Heute",
     "dailyStartCta": "Heutige Seite ausmalen",
+    "dailyDismissBanner": "Heutiges Tagesseiten-Banner ausblenden",
     "dailyContinueCta": "Fortsetzen",
     "statusInProgress": "In Arbeit",
     "badgeCompletedCount": "Fertig ({count} Versionen)",
@@ -535,7 +536,7 @@
     "pickedColor": "Farbe {hex} aufgenommen",
     "pageCleared": "Seite geleert",
     "drawingDeleted": "Zeichnung gelöscht",
-    "savedTemplate": "In Meine Seiten gespeichert",
+    "savedTemplate": "In Meine Vorlagen gespeichert",
     "copiedFromStep": "Kopie ab Schritt {step} gespeichert",
     "rerendering": "Wird von Grund auf neu gezeichnet...",
     "storageFull": "Speicher ist voll. Gib Speicherplatz frei oder leere den Render-Cache in den Einstellungen.",
@@ -620,8 +621,8 @@
     "markedCompleted": "Als fertig markiert",
     "markedInProgress": "Als in Arbeit markiert",
     "couldNotUpdateStatus": "Status konnte nicht aktualisiert werden.",
-    "outlineAlreadyInMyPages": "\"{title}\" ist bereits in Meine Seiten",
-    "savedOutlineToMyPages": "Vorlage \"{title}\" in Meine Seiten gespeichert"
+    "outlineAlreadyInMyPages": "\"{title}\" ist bereits in Meine Vorlagen",
+    "savedOutlineToMyPages": "Vorlage \"{title}\" in Meine Vorlagen gespeichert"
   },
   "guide": {
     "regionAria": "Visuelle Anleitung für Color Me Something",
@@ -642,9 +643,9 @@
     "heroTitle": "So funktioniert alles",
     "heroLead": "Der Hauptbildschirm zeigt nur die wichtigsten Zeichenwerkzeuge. Diese Anleitung erklärt Seitenauswahl, Mein Buch, Werkzeuge, Farben, Linienmodi, QuickShape, Gesten, Wiedergabe und Import.",
     "pagesHeading": "Ausmalbilder wählen und Mein Buch nutzen",
-    "pagesP1": "Öffne Seiten oben links, um eine Malvorlage auszuwählen. Filtere links nach Kategorie, sortiere nach Neu hinzugefügt, Gemischt (erneut tippen zum Mischen) oder Zuletzt verwendet oder suche nach einem Stichwort. Nutze Leere Seite zum freien Zeichnen oder öffne Meine Seiten für selbst importierte oder gespeicherte Vorlagen.",
+    "pagesP1": "Öffne Seiten oben links, um eine Malvorlage auszuwählen oder Mein Buch zu öffnen. Filtere links nach Kategorie, sortiere nach Neu hinzugefügt, Gemischt (erneut tippen zum Mischen) oder Zuletzt verwendet oder suche nach einem Stichwort. Nutze Leere Seite zum freien Zeichnen oder öffne Meine Vorlagen für selbst importierte oder gespeicherte Vorlagen.",
     "pagesP2": "Zeichnungen werden beim Malen automatisch in Mein Buch gespeichert (oder in der nativen App in einem Ordner in Dateien / iCloud Drive). Wechsle zwischen Raster- und Collagenansicht, sortiere nach Zuletzt geöffnet oder Zuletzt geändert und benenne Zeichnungen direkt auf ihrer Karte um, exportiere oder lösche sie. Mit Backup (.zip) exportierst du alle Zeichnungen und eigenen Vorlagen als ein Archiv.",
-    "pagesBrowseCaption": "Stöbere nach Kategorien, suche nach Begriffen, starte eine Leere Seite oder öffne Meine Seiten für eigene Vorlagen.",
+    "pagesBrowseCaption": "Stöbere nach Kategorien, öffne Mein Buch, suche nach Begriffen, starte eine Leere Seite oder öffne Meine Vorlagen für eigene Vorlagen.",
     "pagesBookCaption": "Mein Buch speichert jede Zeichnung automatisch auf deinem Gerät, sortiert nach Zuletzt geöffnet oder Zuletzt geändert.",
     "toolsHeading": "Werkzeuge, Pinselgröße und die Leiste verschieben",
     "toolsP1": "Die Werkzeugleiste enthält dein aktives Werkzeug, den Radierer, den Farbring sowie Schaltflächen für Größe und Deckkraft. Tippe auf das aktive Werkzeug (oder halte und ziehe für zuletzt genutzte Werkzeuge), um Füllen oder einen der 15 Pinsel auszuwählen. Tippe oder ziehe an Größe und Deckkraft, um sie über den Bogen einzustellen; jedes Werkzeug merkt sich seine eigenen Einstellungen.",

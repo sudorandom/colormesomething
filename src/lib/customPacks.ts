@@ -664,7 +664,7 @@ export async function buildSheetsFromFiles(
 }
 
 export const CUSTOM_TEMPLATES_CATEGORY_ID = 'custom-my-pages';
-export const CUSTOM_TEMPLATES_CATEGORY_LABEL = 'My Pages';
+export const CUSTOM_TEMPLATES_CATEGORY_LABEL = 'My Templates';
 
 /**
  * Returns true when an incoming file is an image, art file, or PDF suitable for creating a coloring page template.
@@ -674,14 +674,15 @@ export function isImportableTemplateImageFile(file: Pick<File, 'name' | 'type'>)
 }
 
 /**
- * Dropping images while the Pages tab is open creates reusable coloring book templates
- * instead of opening or batch-saving drawings into My Book.
+ * Dropping image, art, or PDF files always creates reusable coloring page templates
+ * through Import Studio regardless of which tab or view is currently active
+ * (while editable PNGs and backup archives always restore into My Book).
  */
 export function shouldDropCreateTemplate(
-  galleryOpen: boolean,
-  galleryTab: 'sheets' | 'saved',
+  _galleryOpen?: boolean,
+  _galleryTab?: 'sheets' | 'saved',
 ): boolean {
-  return galleryOpen && galleryTab === 'sheets';
+  return true;
 }
 
 /**

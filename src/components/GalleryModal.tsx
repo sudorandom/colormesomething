@@ -13,7 +13,6 @@ import {
   FolderOpen,
   LayoutGrid,
   Loader2,
-  Palette,
   Pencil,
   Plus,
   RefreshCw,
@@ -39,7 +38,7 @@ import {
   type NativeStorageLocation,
   type PopoverAnchor,
 } from '../lib/nativeBridge';
-import { TEMPLATE_IMPORT_ACCEPT } from '../lib/importFormats';
+import { ALL_APP_IMPORT_ACCEPT, TEMPLATE_IMPORT_ACCEPT } from '../lib/importFormats';
 import {
   buildTemplateSheetsFromStudioItems,
   CUSTOM_TEMPLATES_CATEGORY_ID,
@@ -75,6 +74,9 @@ import {
   getDailySheetForDate,
   getLocalDateIso,
   getReleasedDailySheets,
+  readDismissedDailyBannerDate,
+  shouldShowDailyBanner,
+  writeDismissedDailyBannerDate,
 } from '../lib/dailyChallenge';
 import {
   readRecentCategoryUsage,
@@ -141,6 +143,7 @@ import {
   buildTemplateProgressIndex,
   isOrphanedTemplateArtwork,
   normalizeSheetProgressFilter,
+  resolveArtworkCompletionState,
   type SheetProgressFilter,
   type TemplateMatchSummary,
 } from '../lib/templateProgress';
@@ -166,21 +169,16 @@ export {
   type TrimRect,
 };
 
-const GALLERY_COLORED_PREVIEWS_KEY = 'cms-gallery-colored-previews';
-
-function readStoredColoredPreviews(): boolean {
-  try {
-    const raw = window.localStorage.getItem(GALLERY_COLORED_PREVIEWS_KEY);
-    if (raw === '0' || raw === 'false') return false;
-    if (raw === '1' || raw === 'true') return true;
-  } catch {
-    // Ignore storage access failures in private/restricted modes
-  }
-  return true;
-}
-
 export type GalleryTab = 'sheets' | 'saved';
 export type SavedBookLayout = 'grid' | 'collage';
+
+export const TOUCH_PEEK_HOLD_MS = 240;
+export const TOUCH_PEEK_MOVE_CANCEL_PX = 9;
+const DAILY_SPOTLIGHT_PEEK_ID = '__daily-spotlight__';
+
+export function isTouchPeekMoveCancelled(dx: number, dy: number): boolean {
+  return Math.hypot(dx, dy) > TOUCH_PEEK_MOVE_CANCEL_PX;
+}
 
 export interface GalleryViewState {
   tab: GalleryTab;
@@ -224,7 +222,8 @@ interface GalleryModalProps {
   onSaveCustomCategory: (category: CustomCategory, toastMessage?: string | null) => Promise<void>;
   onDeleteCustomCategory: (id: string) => Promise<void>;
   onExportArchive: (anchor?: PopoverAnchor) => void;
-  onImportArchive: (file: File) => void;
+  onImportArchive?: (file: File) => void;
+  onImportFiles?: (files: readonly File[]) => void;
   onCacheThumbnail: (id: string, thumbnailKey: string, thumbnailDataUrl: string) => void;
   storageLocation?: NativeStorageLocation | null;
   pendingFolderMigration?: {
@@ -415,6 +414,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
   onDeleteCustomCategory,
   onExportArchive,
   onImportArchive,
+  onImportFiles,
   onCacheThumbnail,
   storageLocation,
   pendingFolderMigration,
@@ -450,23 +450,8 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
   } | null>(null);
   const [mixedSeed, setMixedSeed] = useState<number>(() => createRandomShuffleSeed());
   const [mixedShuffleSpin, setMixedShuffleSpin] = useState(0);
-  const [showColoredPreviews, setShowColoredPreviews] = useState<boolean>(() =>
-    readStoredColoredPreviews(),
-  );
-  const [previewToggleCount, setPreviewToggleCount] = useState(0);
-  const handleToggleColoredPreviews = useCallback(() => {
-    setShowColoredPreviews((prev) => {
-      const next = !prev;
-      try {
-        window.localStorage.setItem(GALLERY_COLORED_PREVIEWS_KEY, next ? '1' : '0');
-      } catch {
-        // Ignore storage write failures
-      }
-      return next;
-    });
-    setPreviewToggleCount((n) => n + 1);
-  }, []);
   const [savedMixedSeed, setSavedMixedSeed] = useState<number>(() => createRandomShuffleSeed());
+  const [savedMixedShuffleSpin, setSavedMixedShuffleSpin] = useState(0);
   const sheetsBodyElRef = useRef<HTMLDivElement | null>(null);
   const savedBodyElRef = useRef<HTMLDivElement | null>(null);
   const scrollContainerToTop = useCallback((el: HTMLDivElement | null, smooth: boolean) => {
@@ -500,8 +485,13 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
     [scrollContainerToTop],
   );
   const setTab = useCallback(
-    (nextTab: GalleryTab) => onChangeViewState({ tab: nextTab }),
-    [onChangeViewState],
+    (nextTab: GalleryTab) => {
+      if (nextTab === 'saved' && tab === 'saved') {
+        scrollSavedToTop(true);
+      }
+      onChangeViewState({ tab: nextTab });
+    },
+    [onChangeViewState, tab, scrollSavedToTop],
   );
   const setSavedLayout = useCallback(
     (nextLayout: SavedBookLayout) => {
@@ -546,12 +536,12 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
   );
   const setCategory = useCallback(
     (nextCategory: SheetCategory) => {
-      if (nextCategory === category) {
+      if (tab === 'sheets' && nextCategory === category) {
         scrollSheetsToTop(true);
       }
-      onChangeViewState({ category: nextCategory, scrollTop: 0 });
+      onChangeViewState({ tab: 'sheets', category: nextCategory, scrollTop: 0 });
     },
-    [onChangeViewState, category, scrollSheetsToTop],
+    [onChangeViewState, tab, category, scrollSheetsToTop],
   );
   const setSearchQuery = useCallback(
     (nextQuery: string) => onChangeViewState({ searchQuery: nextQuery, scrollTop: 0 }),
@@ -623,22 +613,6 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
         label: t('gallery.sortMixed'),
         icon: <Shuffle size={14} />,
         title: t('gallery.sortMixedTitle'),
-      },
-    ],
-    [t],
-  );
-
-  const savedLayoutOptions = useMemo<readonly GallerySelectOption<SavedBookLayout>[]>(
-    () => [
-      {
-        value: 'grid',
-        label: t('gallery.layoutGrid'),
-        icon: <LayoutGrid size={14} />,
-      },
-      {
-        value: 'collage',
-        label: t('gallery.layoutCollage'),
-        icon: <CollageIcon size={14} />,
       },
     ],
     [t],
@@ -1068,8 +1042,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
   const [replacingSheetImage, setReplacingSheetImage] = useState(false);
   const replaceSheetTargetRef = useRef<ColoringSheet | null>(null);
 
-  const sheetFileRef = useRef<HTMLInputElement>(null);
-  const archiveFileRef = useRef<HTMLInputElement>(null);
+  const importFilesRef = useRef<HTMLInputElement>(null);
   const appendCatFilesRef = useRef<HTMLInputElement>(null);
   const editTemplateFileRef = useRef<HTMLInputElement>(null);
 
@@ -1330,9 +1303,22 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
     mixedSeed,
   ]);
 
+  const [dismissedDailyBannerDate, setDismissedDailyBannerDate] = useState<string | null>(() =>
+    readDismissedDailyBannerDate(),
+  );
+  const todayDailyMatch = todayDailySheet
+    ? templateProgress.bySheetId.get(todayDailySheet.id)
+    : undefined;
+  const todayDailyCompleted = todayDailyMatch?.status === 'completed';
+
   const showDailySpotlight = Boolean(
-    DAILY_CHALLENGE_UI_ENABLED &&
-      todayDailySheet &&
+    shouldShowDailyBanner({
+      enabled: DAILY_CHALLENGE_UI_ENABLED,
+      hasTodaySheet: Boolean(todayDailySheet),
+      todayCompleted: todayDailyCompleted,
+      dismissedDate: dismissedDailyBannerDate,
+      todayIso,
+    }) &&
       !normalizedQuery &&
       sheetProgressFilter === 'all' &&
       (category === 'all' || category === DAILY_CATEGORY_ID),
@@ -1354,10 +1340,6 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
     ro.observe(dailySpotlightEl);
     return () => ro.disconnect();
   }, [showDailySpotlight, dailySpotlightEl]);
-
-  const todayDailyMatch = todayDailySheet
-    ? templateProgress.bySheetId.get(todayDailySheet.id)
-    : undefined;
 
   const isViewingImportTarget =
     !activeImportProgress?.targetCategoryId ||
@@ -1400,6 +1382,136 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
     startRow: virtualGrid.startRow,
     endRow: virtualGrid.endRow,
   };
+
+  // Touch Press-and-Hold + Glide to Peek colored previews on iPad/iPhone
+  const [touchPeekId, setTouchPeekId] = useState<string | null>(null);
+  const touchPeekRef = useRef<{
+    timer: number | null;
+    startX: number;
+    startY: number;
+    active: boolean;
+    suppressClickUntil: number;
+  }>({
+    timer: null,
+    startX: 0,
+    startY: 0,
+    active: false,
+    suppressClickUntil: 0,
+  });
+
+  const cancelTouchPeek = useCallback((markSuppressClick: boolean = false) => {
+    const st = touchPeekRef.current;
+    if (st.timer !== null && typeof window !== 'undefined') {
+      window.clearTimeout(st.timer);
+      st.timer = null;
+    }
+    const wasActive = st.active;
+    st.active = false;
+    if (markSuppressClick && wasActive) {
+      st.suppressClickUntil = performance.now() + 450;
+    }
+    if (wasActive) {
+      setTouchPeekId(null);
+    }
+  }, []);
+
+  useEffect(() => {
+    cancelTouchPeek(false);
+    setTouchPeekId(null);
+  }, [tab, category, normalizedQuery, sheetProgressFilter, sheetSort, cancelTouchPeek]);
+
+  useEffect(() => {
+    const el = sheetsBodyEl;
+    if (!el || tab !== 'sheets') return;
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (e.touches.length !== 1) {
+        cancelTouchPeek(false);
+        return;
+      }
+      const target = e.target as Element | null;
+      if (
+        !target ||
+        target.closest('.sheet-card-corner-actions') ||
+        target.closest('.daily-spotlight-dismiss')
+      ) {
+        return;
+      }
+      const peekEl = target.closest<HTMLElement>('[data-sheet-peek-id]');
+      const peekId = peekEl?.getAttribute('data-sheet-peek-id');
+      if (!peekId) return;
+
+      const touch = e.touches[0];
+      const st = touchPeekRef.current;
+      if (st.timer !== null) {
+        window.clearTimeout(st.timer);
+        st.timer = null;
+      }
+      st.startX = touch.clientX;
+      st.startY = touch.clientY;
+      st.active = false;
+      st.timer = window.setTimeout(() => {
+        st.timer = null;
+        st.active = true;
+        setTouchPeekId(peekId);
+      }, TOUCH_PEEK_HOLD_MS);
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      const st = touchPeekRef.current;
+      if (e.touches.length !== 1) {
+        cancelTouchPeek(st.active);
+        return;
+      }
+      const touch = e.touches[0];
+      if (!st.active) {
+        if (
+          st.timer !== null &&
+          isTouchPeekMoveCancelled(touch.clientX - st.startX, touch.clientY - st.startY)
+        ) {
+          window.clearTimeout(st.timer);
+          st.timer = null;
+        }
+        return;
+      }
+
+      // Lock scroll while gliding across templates in active Color Peek mode
+      e.preventDefault();
+      const under = document.elementFromPoint(touch.clientX, touch.clientY);
+      const hitEl = under?.closest<HTMLElement>('[data-sheet-peek-id]');
+      const hitId = hitEl?.getAttribute('data-sheet-peek-id') ?? null;
+      if (hitId) {
+        setTouchPeekId((prev) => (prev === hitId ? prev : hitId));
+      } else if (!under?.closest('.sheets-grid')) {
+        setTouchPeekId(null);
+      }
+    };
+
+    const onTouchEndOrCancel = () => {
+      cancelTouchPeek(true);
+    };
+
+    const onContextMenu = (e: MouseEvent) => {
+      const st = touchPeekRef.current;
+      if (st.active || st.timer !== null || performance.now() < st.suppressClickUntil) {
+        e.preventDefault();
+      }
+    };
+
+    el.addEventListener('touchstart', onTouchStart, { passive: true });
+    el.addEventListener('touchmove', onTouchMove, { passive: false });
+    el.addEventListener('touchend', onTouchEndOrCancel, { passive: true });
+    el.addEventListener('touchcancel', onTouchEndOrCancel, { passive: true });
+    el.addEventListener('contextmenu', onContextMenu);
+    return () => {
+      el.removeEventListener('touchstart', onTouchStart);
+      el.removeEventListener('touchmove', onTouchMove);
+      el.removeEventListener('touchend', onTouchEndOrCancel);
+      el.removeEventListener('touchcancel', onTouchEndOrCancel);
+      el.removeEventListener('contextmenu', onContextMenu);
+      cancelTouchPeek(false);
+    };
+  }, [sheetsBodyEl, tab, cancelTouchPeek]);
 
   // Focus the active scroll body when opening or switching tabs (never steal focus from text inputs)
   useEffect(() => {
@@ -1604,14 +1716,22 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
     [category, handleSelectSheetWithRecency, onSaveCustomCategory, runBatchTemplateImport, setCategory],
   );
 
-  const handleSheetUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleUnifiedHeaderImport = (e: React.ChangeEvent<HTMLInputElement>) => {
     const inputEl = e.currentTarget;
     const picked = Array.from(inputEl.files ?? []);
     inputEl.value = '';
     if (picked.length === 0) return;
+    if (onImportFiles) {
+      onImportFiles(picked);
+      return;
+    }
     const targetCustom = resolveEditableTemplateTargetCategory(customCategories, category);
     setImportError(null);
     onDismissExternalImportError?.();
+    if (tab === 'saved' && picked.length === 1 && onImportArchive) {
+      onImportArchive(picked[0]);
+      return;
+    }
     setStudioSession({ files: picked, targetCategoryId: targetCustom.id });
   };
 
@@ -1826,6 +1946,27 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
       ? savedArtworks.length
       : savedCountHint;
 
+  const recentBookPreviewThumbs = useMemo(() => {
+    const withThumbs = savedArtworks.filter((item) => Boolean(item.thumbnailDataUrl));
+    if (withThumbs.length === 0) return [];
+    const sorted = sortSavedArtworks(withThumbs, 'opened');
+    return sorted.slice(0, 3).map((item) => ({
+      id: item.artwork.id,
+      src: item.thumbnailDataUrl!,
+      title: item.artwork.sheetTitle,
+    }));
+  }, [savedArtworks]);
+
+  const completedSavedCount = useMemo(() => {
+    let count = 0;
+    for (const item of savedArtworks) {
+      if (resolveArtworkCompletionState(item.artwork) === 'completed') {
+        count += 1;
+      }
+    }
+    return count;
+  }, [savedArtworks]);
+
   const [collageContainerEl, setCollageContainerEl] = useState<HTMLDivElement | null>(null);
   const [collageWidth, setCollageWidth] = useState<number>(() =>
     typeof window !== 'undefined' ? Math.min(1120, Math.max(300, window.innerWidth - 36)) : 960,
@@ -1853,10 +1994,13 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
     });
   }, []);
 
-  const sortedSavedArtworks = useMemo(
-    () => sortSavedArtworks(savedArtworks, savedSort, savedMixedSeed),
-    [savedArtworks, savedSort, savedMixedSeed, activeArtworkId],
-  );
+  const sortedSavedArtworks = useMemo(() => {
+    const sorted = sortSavedArtworks(savedArtworks, savedSort, savedMixedSeed);
+    if (!normalizedQuery) return sorted;
+    return sorted.filter((item) =>
+      item.artwork.sheetTitle.toLowerCase().includes(normalizedQuery),
+    );
+  }, [savedArtworks, savedSort, savedMixedSeed, activeArtworkId, normalizedQuery]);
 
   const savedCollageLayout = useMemo(() => {
     if (sortedSavedArtworks.length === 0) return { items: [], totalHeight: 0 };
@@ -1902,54 +2046,39 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
     <div className="gallery-view" role="region" aria-label={t('gallery.libraryAria')}>
       <header className="gallery-header">
         <div className="gallery-header-inner">
-          <div className="gallery-tabs" role="tablist">
+          <div className="gallery-tabs">
             <button
               type="button"
-              role="tab"
-              aria-selected={tab === 'sheets'}
-              className={`gallery-tab ${tab === 'sheets' ? 'active' : ''}`}
-              title={tab === 'sheets' ? t('gallery.backToDrawing') : t('nav.openPages')}
-              onClick={() => (tab === 'sheets' ? onClose() : setTab('sheets'))}
+              className="gallery-tab active"
+              title={t('gallery.backToDrawing')}
+              onClick={onClose}
             >
               <BookOpen size={15} />
               <span>{t('nav.pages')}</span>
             </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === 'saved'}
-              className={`gallery-tab ${tab === 'saved' ? 'active' : ''}`}
-              title={tab === 'saved' ? t('gallery.backToDrawing') : t('nav.openMyBook')}
-              onClick={() => (tab === 'saved' ? onClose() : setTab('saved'))}
-            >
-              <FolderHeart size={15} />
-              <span>{t('nav.myBook')}</span>
-            </button>
           </div>
 
-          {tab === 'sheets' && (
-            <div className="gallery-search-wrap">
-              <Search size={15} className="gallery-search-icon" aria-hidden="true" />
-              <input
-                type="search"
-                className="gallery-search-input"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder={t('gallery.searchPlaceholder')}
-                aria-label={t('gallery.searchAria')}
-              />
-              {searchQuery && (
-                <button
-                  type="button"
-                  className="gallery-search-clear"
-                  onClick={() => setSearchQuery('')}
-                  aria-label={t('gallery.clearSearch')}
-                >
-                  <X size={13} />
-                </button>
-              )}
-            </div>
-          )}
+          <div className="gallery-search-wrap">
+            <Search size={15} className="gallery-search-icon" aria-hidden="true" />
+            <input
+              type="search"
+              className="gallery-search-input"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder={t('gallery.searchPlaceholder')}
+              aria-label={t('gallery.searchAria')}
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                className="gallery-search-clear"
+                onClick={() => setSearchQuery('')}
+                aria-label={t('gallery.clearSearch')}
+              >
+                <X size={13} />
+              </button>
+            )}
+          </div>
 
           <div className="gallery-header-right">
             <button
@@ -1962,59 +2091,31 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
               <FilePlus2 size={15} />
               <span>{t('gallery.blankPage')}</span>
             </button>
-            {tab === 'sheets' ? (
-              <>
-                <input
-                  ref={sheetFileRef}
-                  type="file"
-                  multiple
-                  accept={TEMPLATE_IMPORT_ACCEPT}
-                  style={{ display: 'none' }}
-                  onChange={handleSheetUpload}
-                />
-                <button
-                  type="button"
-                  className="icon-btn gallery-import-btn"
-                  disabled={uploading || Boolean(activeImportProgress)}
-                  onClick={() => sheetFileRef.current?.click()}
-                  title={t('gallery.importTitle')}
-                  aria-label={t('gallery.import')}
-                >
-                  {uploading || activeImportProgress ? (
-                    <Loader2 size={15} className="gallery-btn-spin" />
-                  ) : (
-                    <Upload size={15} />
-                  )}
-                  <span>
-                    {uploading || activeImportProgress ? t('gallery.importing') : t('gallery.import')}
-                  </span>
-                </button>
-              </>
-            ) : (
-              <>
-                <input
-                  ref={archiveFileRef}
-                  type="file"
-                  accept=".zip,application/zip,.png,image/png,.json,.gz,.json.gz,.pb,.bin,application/json,application/gzip,application/x-gzip,application/octet-stream"
-                  style={{ display: 'none' }}
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    e.target.value = '';
-                    if (f) onImportArchive(f);
-                  }}
-                />
-                <button
-                  type="button"
-                  className="icon-btn gallery-import-btn"
-                  onClick={() => archiveFileRef.current?.click()}
-                  title={t('gallery.importTitle')}
-                  aria-label={t('gallery.importBackup')}
-                >
-                  <Upload size={15} />
-                  <span>{t('gallery.importBackup')}</span>
-                </button>
-              </>
-            )}
+            <input
+              ref={importFilesRef}
+              type="file"
+              multiple
+              accept={ALL_APP_IMPORT_ACCEPT}
+              style={{ display: 'none' }}
+              onChange={handleUnifiedHeaderImport}
+            />
+            <button
+              type="button"
+              className="icon-btn gallery-import-btn"
+              disabled={uploading || Boolean(activeImportProgress)}
+              onClick={() => importFilesRef.current?.click()}
+              title={t('gallery.importTitle')}
+              aria-label={t('gallery.import')}
+            >
+              {uploading || activeImportProgress ? (
+                <Loader2 size={15} className="gallery-btn-spin" />
+              ) : (
+                <Upload size={15} />
+              )}
+              <span>
+                {uploading || activeImportProgress ? t('gallery.importing') : t('gallery.import')}
+              </span>
+            </button>
 
             <button
               type="button"
@@ -2028,85 +2129,127 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
         </div>
       </header>
 
-      {tab === 'sheets' && (
-        <div className="gallery-sheets-shell">
-          <aside className="gallery-sidebar" aria-label={t('gallery.categoriesAria')}>
-            <div className="category-pills" role="group" aria-label={t('gallery.categoriesAria')}>
-              {SHEET_CATEGORIES.slice(0, 1).map((cat) => (
-                <button
-                  key={cat.id}
-                  type="button"
-                  className={`category-pill ${category === cat.id ? 'active' : ''}`}
-                  onClick={() => setCategory(cat.id)}
-                >
-                  <CategoryIcon id={cat.id} />
-                  <span className="category-pill-label">{t('categories.all')}</span>
-                  <span className="category-pill-count">
-                    {formatLocalizedNumber(categoryCounts.get('all') ?? 0, locale)}
+      <div className="gallery-sheets-shell">
+        <aside className="gallery-sidebar" aria-label={t('gallery.categoriesAria')}>
+          <div className="category-pills" role="group" aria-label={t('gallery.categoriesAria')}>
+            <button
+              type="button"
+              className={`category-pill category-pill-my-book sidebar-my-book-card ${tab === 'saved' ? 'active' : ''}`}
+              aria-current={tab === 'saved' ? 'page' : undefined}
+              onClick={() => setTab('saved')}
+            >
+              <span className="sidebar-my-book-spine" aria-hidden="true" />
+              <span className="sidebar-my-book-body">
+                <span className="sidebar-my-book-heading">
+                  <span className="sidebar-my-book-badge" aria-hidden="true">
+                    <FolderHeart size={14} strokeWidth={2.1} className="category-pill-icon" />
                   </span>
-                </button>
-              ))}
-
-              {DAILY_CHALLENGE_UI_ENABLED && releasedDailySheets.length > 0 && (
-                <button
-                  type="button"
-                  className={`category-pill category-pill-daily ${
-                    category === DAILY_CATEGORY_ID ? 'active' : ''
-                  }`}
-                  onClick={() => setCategory(DAILY_CATEGORY_ID)}
-                >
-                  <CategoryIcon id={DAILY_CATEGORY_ID} />
-                  <span className="category-pill-label">{t('categories.daily')}</span>
-                  <span className="category-pill-count">
-                    {formatLocalizedNumber(releasedDailySheets.length, locale)}
-                  </span>
-                </button>
-              )}
-
-              <button
-                type="button"
-                className={`category-pill category-pill-my-pages ${
-                  category === CUSTOM_TEMPLATES_CATEGORY_ID ? 'active' : ''
-                }`}
-                onClick={() => setCategory(CUSTOM_TEMPLATES_CATEGORY_ID)}
-              >
-                <CategoryIcon id={CUSTOM_TEMPLATES_CATEGORY_ID} />
-                <span className="category-pill-label">{t('categories.myPages')}</span>
-                {(categoryCounts.get(CUSTOM_TEMPLATES_CATEGORY_ID) ?? 0) > 0 && (
-                  <span className="category-pill-count">
-                    {formatLocalizedNumber(categoryCounts.get(CUSTOM_TEMPLATES_CATEGORY_ID) ?? 0, locale)}
+                  <span className="category-pill-label sidebar-my-book-title">{t('nav.myBook')}</span>
+                </span>
+                {typeof resolvedSavedCount === 'number' && (
+                  <span className="sidebar-my-book-subtitle">
+                    {tPlural('gallery.drawingCount', resolvedSavedCount)}
                   </span>
                 )}
+              </span>
+              {recentBookPreviewThumbs.length > 0 ? (
+                <span className="sidebar-my-book-stack" aria-hidden="true">
+                  {recentBookPreviewThumbs
+                    .slice()
+                    .reverse()
+                    .map((thumb, idx, arr) => {
+                      const depth = arr.length - 1 - idx;
+                      return (
+                        <span
+                          key={thumb.id}
+                          className={`sidebar-my-book-thumb sidebar-my-book-thumb-d${depth}`}
+                        >
+                          <img src={thumb.src} alt="" loading="lazy" decoding="async" />
+                        </span>
+                      );
+                    })}
+                </span>
+              ) : (
+                <span className="sidebar-my-book-empty-emblem" aria-hidden="true">
+                  <span className="sidebar-my-book-empty-sheet back" />
+                  <span className="sidebar-my-book-empty-sheet front">
+                    <Sparkles size={11} strokeWidth={2} />
+                  </span>
+                </span>
+              )}
+              {typeof resolvedSavedCount === 'number' && resolvedSavedCount > 0 && (
+                <span className="category-pill-count sidebar-my-book-mobile-count">
+                  {formatLocalizedNumber(resolvedSavedCount, locale)}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              className={`category-pill category-pill-my-pages ${
+                tab === 'sheets' && category === CUSTOM_TEMPLATES_CATEGORY_ID ? 'active' : ''
+              }`}
+              onClick={() => setCategory(CUSTOM_TEMPLATES_CATEGORY_ID)}
+            >
+              <CategoryIcon id={CUSTOM_TEMPLATES_CATEGORY_ID} />
+              <span className="category-pill-label">{t('categories.myPages')}</span>
+            </button>
+
+            <div className="gallery-sidebar-divider" aria-hidden="true" />
+
+            {SHEET_CATEGORIES.slice(0, 1).map((cat) => (
+              <button
+                key={cat.id}
+                type="button"
+                className={`category-pill ${tab === 'sheets' && category === cat.id ? 'active' : ''}`}
+                onClick={() => setCategory(cat.id)}
+              >
+                <CategoryIcon id={cat.id} />
+                <span className="category-pill-label">{t('categories.all')}</span>
               </button>
+            ))}
 
-              <div className="gallery-sidebar-divider" aria-hidden="true" />
-
-              {orderedSidebarCategories.map((cat) => (
-                <button
-                  key={cat.id}
-                  type="button"
-                  className={`category-pill ${category === cat.id ? 'active' : ''}`}
-                  onClick={() => setCategory(cat.id)}
-                >
-                  <CategoryIcon id={cat.id} isRemoteCustom={cat.isRemoteCustom} />
-                  <span className="category-pill-label">{cat.label}</span>
-                  <span className="category-pill-count">{formatLocalizedNumber(cat.count, locale)}</span>
-                </button>
-              ))}
-
-              <div className="gallery-sidebar-divider" aria-hidden="true" />
-
+            {DAILY_CHALLENGE_UI_ENABLED && releasedDailySheets.length > 0 && (
               <button
                 type="button"
-                className="category-pill category-pill-add"
-                onClick={() => setCreatorOpen(true)}
+                className={`category-pill category-pill-daily ${
+                  tab === 'sheets' && category === DAILY_CATEGORY_ID ? 'active' : ''
+                }`}
+                onClick={() => setCategory(DAILY_CATEGORY_ID)}
               >
-                <Plus size={14} aria-hidden="true" />
-                <span className="category-pill-label">{t('gallery.newCategory')}</span>
+                <CategoryIcon id={DAILY_CATEGORY_ID} />
+                <span className="category-pill-label">{t('categories.daily')}</span>
               </button>
-            </div>
-          </aside>
+            )}
 
+            <div className="gallery-sidebar-divider" aria-hidden="true" />
+
+            {orderedSidebarCategories.map((cat) => (
+              <button
+                key={cat.id}
+                type="button"
+                className={`category-pill ${tab === 'sheets' && category === cat.id ? 'active' : ''}`}
+                onClick={() => setCategory(cat.id)}
+              >
+                <CategoryIcon id={cat.id} isRemoteCustom={cat.isRemoteCustom} />
+                <span className="category-pill-label">{cat.label}</span>
+              </button>
+            ))}
+
+            <div className="gallery-sidebar-divider" aria-hidden="true" />
+
+            <button
+              type="button"
+              className="category-pill category-pill-add"
+              onClick={() => setCreatorOpen(true)}
+            >
+              <Plus size={14} aria-hidden="true" />
+              <span className="category-pill-label">{t('gallery.newCategory')}</span>
+            </button>
+          </div>
+        </aside>
+
+        {tab === 'sheets' ? (
           <div className="gallery-sheets-main">
           <div className="custom-pack-toolbar gallery-sheets-toolbar">
             <div className="gallery-inner custom-pack-toolbar-inner">
@@ -2135,26 +2278,6 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                 )}
               </div>
               <div className="custom-pack-toolbar-actions">
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={showColoredPreviews}
-                  aria-label={t('gallery.togglePreviewStyleAria')}
-                  title={
-                    showColoredPreviews
-                      ? t('gallery.previewColored')
-                      : t('gallery.previewOutlines')
-                  }
-                  className={`gallery-preview-toggle ${showColoredPreviews ? 'is-colored' : ''}`}
-                  onClick={handleToggleColoredPreviews}
-                >
-                  <Palette size={14} strokeWidth={2.1} aria-hidden="true" />
-                  <span>
-                    {showColoredPreviews
-                      ? t('gallery.previewColored')
-                      : t('gallery.previewOutlines')}
-                  </span>
-                </button>
                 <GallerySelectMenu
                   value={sheetProgressFilter}
                   options={sheetProgressFilterOptions}
@@ -2359,6 +2482,12 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
             ref={attachSheetsBody}
             className="gallery-body"
             tabIndex={-1}
+            onClickCapture={(e) => {
+              if (performance.now() < touchPeekRef.current.suppressClickUntil) {
+                e.preventDefault();
+                e.stopPropagation();
+              }
+            }}
             onScroll={(e) => {
               const nextTop = e.currentTarget.scrollTop;
               const ts = e.timeStamp || performance.now();
@@ -2367,6 +2496,9 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
               fastThumbScheduler.notifyScroll(nextTop, ts);
               thumbScheduler.notifyScroll(nextTop, ts);
               scheduleVirtualWindowSync(nextTop);
+              if (!touchPeekRef.current.active && touchPeekRef.current.timer !== null) {
+                cancelTouchPeek(false);
+              }
               if (sheetInfoMenu && !sheetInfoMenu.pinned) {
                 clearInfoTimers();
                 setSheetInfoMenu(null);
@@ -2375,85 +2507,110 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
           >
             <div ref={setSheetsInnerEl} className="gallery-inner">
               {showDailySpotlight && todayDailySheet && (() => {
-                const thumbSrc =
-                  todayDailyMatch?.bestCompletedItem?.thumbnailDataUrl ??
-                  (showColoredPreviews
-                    ? resolvePrecomputedColoredSheetThumbUrl(todayDailySheet.svgUrl, todayDailySheet.id)
-                    : resolvePrecomputedSheetThumbUrl(todayDailySheet.svgUrl, todayDailySheet.id)) ??
+                const bwThumbSrc =
+                  resolvePrecomputedSheetThumbUrl(todayDailySheet.svgUrl, todayDailySheet.id) ??
                   todayDailySheet.svgUrl;
+                const colorThumbSrc =
+                  todayDailyMatch?.bestCompletedItem?.thumbnailDataUrl ??
+                  resolvePrecomputedColoredSheetThumbUrl(
+                    todayDailySheet.svgUrl,
+                    todayDailySheet.id,
+                  );
                 const dateLabel = formatDailyDateLabel(todayIso, locale, 'short');
                 const catLabel =
                   categoryLabelMap.get(todayDailySheet.category) ?? todayDailySheet.category;
-                const isDone = todayDailyMatch?.status === 'completed';
                 const isInProgress = todayDailyMatch?.status === 'in_progress';
                 return (
                   <div ref={setDailySpotlightEl} className="daily-spotlight-wrap">
-                    <button
-                      type="button"
-                      className={`daily-spotlight-card${isDone ? ' is-completed' : ''}`}
-                      onClick={(e) => {
-                        const thumbBox = e.currentTarget.querySelector<HTMLElement>(
-                          '.daily-spotlight-thumb',
-                        );
-                        const img = thumbBox?.querySelector<HTMLImageElement>('img');
-                        const bwUrl =
-                          resolvePrecomputedSheetThumbUrl(
-                            todayDailySheet.svgUrl,
-                            todayDailySheet.id,
-                          ) ?? todayDailySheet.svgUrl;
-                        const rect = thumbBox?.getBoundingClientRect();
-                        const origin: SheetOpenOrigin | undefined =
-                          rect && rect.width > 0 && rect.height > 0
-                            ? {
-                                rect: {
-                                  left: rect.left,
-                                  top: rect.top,
-                                  width: rect.width,
-                                  height: rect.height,
-                                },
-                                imageUrl: bwUrl,
-                                startImageUrl: showColoredPreviews ? thumbSrc : null,
-                                aspectRatio:
-                                  img && img.naturalWidth > 0 && img.naturalHeight > 0
-                                    ? img.naturalWidth / img.naturalHeight
-                                    : 1,
-                                borderRadius: 10,
-                              }
-                            : undefined;
-                        handleCardSelectSheet(todayDailySheet, origin);
-                      }}
-                    >
-                      <div className="daily-spotlight-thumb">
-                        <img src={thumbSrc} alt={todayDailySheet.title} loading="eager" />
-                      </div>
-                      <div className="daily-spotlight-body">
-                        <span className="daily-spotlight-title">{todayDailySheet.title}</span>
-                        <span className="daily-spotlight-meta">
-                          <CalendarDays size={13} aria-hidden="true" />
-                          <span>{t('gallery.dailyPageLabel')}</span>
-                          <span aria-hidden="true">&middot;</span>
-                          <span className="daily-spotlight-date">{dateLabel}</span>
-                          <span aria-hidden="true">&middot;</span>
-                          <span>{catLabel}</span>
-                        </span>
-                      </div>
-                      <span
-                        className={`daily-spotlight-cta${
-                          isDone ? ' is-completed' : isInProgress ? ' is-in-progress' : ''
+                    <div className="daily-spotlight-card">
+                      <button
+                        type="button"
+                        data-sheet-peek-id={DAILY_SPOTLIGHT_PEEK_ID}
+                        className={`daily-spotlight-main${
+                          touchPeekId === DAILY_SPOTLIGHT_PEEK_ID ? ' is-touch-peeking' : ''
                         }`}
+                        onClick={(e) => {
+                          const thumbBox = e.currentTarget.querySelector<HTMLElement>(
+                            '.daily-spotlight-thumb',
+                          );
+                          const img = thumbBox?.querySelector<HTMLImageElement>('img');
+                          const isHoverReveal =
+                            typeof e.currentTarget.matches === 'function' &&
+                            e.currentTarget.matches(':hover');
+                          const rect = thumbBox?.getBoundingClientRect();
+                          const origin: SheetOpenOrigin | undefined =
+                            rect && rect.width > 0 && rect.height > 0
+                              ? {
+                                  rect: {
+                                    left: rect.left,
+                                    top: rect.top,
+                                    width: rect.width,
+                                    height: rect.height,
+                                  },
+                                  imageUrl: bwThumbSrc,
+                                  startImageUrl:
+                                    isHoverReveal && colorThumbSrc ? colorThumbSrc : null,
+                                  aspectRatio:
+                                    img && img.naturalWidth > 0 && img.naturalHeight > 0
+                                      ? img.naturalWidth / img.naturalHeight
+                                      : 1,
+                                  borderRadius: 10,
+                                }
+                              : undefined;
+                          handleCardSelectSheet(todayDailySheet, origin);
+                        }}
                       >
-                        {isDone ? (
-                          <>
-                            <Check size={14} strokeWidth={2.6} aria-hidden="true" />
-                            <span>{t('gallery.statusCompleted')}</span>
-                          </>
-                        ) : isInProgress ? (
-                          <span>{t('gallery.dailyContinueCta')}</span>
-                        ) : (
-                          <span>{t('gallery.dailyStartCta')}</span>
-                        )}
-                      </span>
-                    </button>
+                        <div className="daily-spotlight-thumb">
+                          <img
+                            src={bwThumbSrc}
+                            alt={todayDailySheet.title}
+                            loading="eager"
+                            className="daily-spotlight-thumb-bw"
+                          />
+                          {colorThumbSrc && (
+                            <img
+                              src={colorThumbSrc}
+                              alt=""
+                              aria-hidden="true"
+                              loading="lazy"
+                              className="daily-spotlight-thumb-color"
+                            />
+                          )}
+                        </div>
+                        <div className="daily-spotlight-body">
+                          <span className="daily-spotlight-title">{todayDailySheet.title}</span>
+                          <span className="daily-spotlight-meta">
+                            <CalendarDays size={13} aria-hidden="true" />
+                            <span>{t('gallery.dailyPageLabel')}</span>
+                            <span aria-hidden="true">&middot;</span>
+                            <span className="daily-spotlight-date">{dateLabel}</span>
+                            <span aria-hidden="true">&middot;</span>
+                            <span>{catLabel}</span>
+                          </span>
+                        </div>
+                        <span
+                          className={`daily-spotlight-cta${isInProgress ? ' is-in-progress' : ''}`}
+                        >
+                          {isInProgress ? (
+                            <span>{t('gallery.dailyContinueCta')}</span>
+                          ) : (
+                            <span>{t('gallery.dailyStartCta')}</span>
+                          )}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        className="daily-spotlight-dismiss"
+                        onClick={() => {
+                          setDismissedDailyBannerDate(todayIso);
+                          writeDismissedDailyBannerDate(todayIso);
+                        }}
+                        aria-label={t('gallery.dailyDismissBanner')}
+                        title={t('gallery.dailyDismissBanner')}
+                      >
+                        <X size={15} strokeWidth={2.2} aria-hidden="true" />
+                      </button>
+                    </div>
                   </div>
                 );
               })()}
@@ -2609,12 +2766,10 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                         canEditSheet={deletableCustomCategoryIds.has(sheet.category)}
                         isDownloading={downloadingId === sheet.id}
                         isSheetInfoOpen={sheetInfoMenu?.sheet.id === sheet.id}
-                        showColoredPreviews={showColoredPreviews}
-                        previewToggleCount={previewToggleCount}
-                        staggerIndex={idx - sheetsOffset}
                         isInViewport={
                           idx >= virtualGrid.firstVisibleIndex && idx < virtualGrid.lastVisibleIndex
                         }
+                        isTouchPeeking={touchPeekId === sheet.id}
                         userMatch={templateProgress.bySheetId.get(sheet.id)}
                         isTodayDaily={Boolean(
                           DAILY_CHALLENGE_UI_ENABLED &&
@@ -2665,20 +2820,36 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
             </div>
           </div>
           </div>
-        </div>
-      )}
-
-      {tab === 'saved' && (
-        <>
-          <div className="gallery-filter-bar">
+        ) : (
+          <div className="gallery-sheets-main gallery-saved-main">
+          <div className="gallery-filter-bar gallery-saved-filter-bar">
             <div className="gallery-inner gallery-saved-bar">
               <div className="gallery-saved-meta">
+                <button
+                  type="button"
+                  className="gallery-toolbar-title-btn my-book-title-btn"
+                  onClick={() => scrollSavedToTop(true)}
+                >
+                  <span className="my-book-header-emblem" aria-hidden="true">
+                    <FolderHeart size={16} strokeWidth={2.1} />
+                  </span>
+                  <strong className="my-book-header-title">{t('nav.myBook')}</strong>
+                </button>
                 {typeof resolvedSavedCount === 'number' && (
-                  <span className="gallery-count-pill gallery-saved-count">
-                    {tPlural('gallery.drawingCount', resolvedSavedCount)}
+                  <span className="gallery-count-pill gallery-saved-count my-book-count-pill">
+                    {tPlural('gallery.drawingCount', normalizedQuery ? sortedSavedArtworks.length : resolvedSavedCount)}
                   </span>
                 )}
-                {storageLocation ? (
+                {!normalizedQuery && completedSavedCount > 0 && (
+                  <span className="my-book-completed-pill">
+                    <Check size={12} strokeWidth={2.6} aria-hidden="true" />
+                    <span>
+                      {formatLocalizedNumber(completedSavedCount, locale)}{' '}
+                      {t('gallery.statusCompleted')}
+                    </span>
+                  </span>
+                )}
+                {storageLocation && (
                   <StorageFolderControl
                     storageLocation={storageLocation}
                     storageBusy={storageBusy}
@@ -2686,8 +2857,6 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                     onResetStorageFolder={onResetStorageFolder}
                     onRefreshStorage={onRefreshStorage}
                   />
-                ) : (
-                  <span className="gallery-saved-note">{t('gallery.savedOnDeviceNote')}</span>
                 )}
               </div>
               <div className="gallery-saved-actions">
@@ -2697,12 +2866,55 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                   ariaLabel={t('gallery.sortAria')}
                   onChange={setSavedSort}
                 />
-                <GallerySelectMenu
-                  value={savedLayout}
-                  options={savedLayoutOptions}
-                  ariaLabel={t('gallery.layoutAria')}
-                  onChange={setSavedLayout}
-                />
+                {savedSort === 'mixed' && (
+                  <button
+                    type="button"
+                    className="gallery-reshuffle-btn"
+                    onClick={() => {
+                      setSavedMixedShuffleSpin((n) => n + 1);
+                      setSavedSort('mixed');
+                    }}
+                    aria-label={t('gallery.reshuffleMixed')}
+                    title={t('gallery.reshuffleMixed')}
+                  >
+                    <RefreshCw
+                      key={savedMixedShuffleSpin}
+                      size={14}
+                      strokeWidth={2.2}
+                      className={
+                        savedMixedShuffleSpin > 0
+                          ? 'gallery-reshuffle-icon is-spinning'
+                          : 'gallery-reshuffle-icon'
+                      }
+                    />
+                  </button>
+                )}
+                <div
+                  className="saved-layout-toggle"
+                  role="group"
+                  aria-label={t('gallery.layoutAria')}
+                >
+                  <button
+                    type="button"
+                    className={`saved-layout-btn ${savedLayout === 'grid' ? 'active' : ''}`}
+                    aria-pressed={savedLayout === 'grid'}
+                    aria-label={t('gallery.layoutGrid')}
+                    title={t('gallery.layoutGrid')}
+                    onClick={() => setSavedLayout('grid')}
+                  >
+                    <LayoutGrid size={15} />
+                  </button>
+                  <button
+                    type="button"
+                    className={`saved-layout-btn ${savedLayout === 'collage' ? 'active' : ''}`}
+                    aria-pressed={savedLayout === 'collage'}
+                    aria-label={t('gallery.layoutCollage')}
+                    title={t('gallery.layoutCollage')}
+                    onClick={() => setSavedLayout('collage')}
+                  >
+                    <CollageIcon size={15} />
+                  </button>
+                </div>
                 <button
                   type="button"
                   className="icon-btn"
@@ -2783,7 +2995,9 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
 
           <div
             ref={setSavedBodyEl}
-            className={`gallery-body ${savedLayout === 'collage' ? 'gallery-body-collage' : ''}`}
+            className={`gallery-body ${
+              savedLayout === 'collage' ? 'gallery-body-collage' : 'gallery-body-my-book'
+            }`}
             tabIndex={-1}
             onScroll={(e) => {
               savedThumbScheduler.notifyScroll(
@@ -2857,7 +3071,15 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                   </div>
                 )
               ) : savedArtworks.length === 0 ? (
-                <div className="empty-state">
+                <div className="empty-state empty-state-my-book">
+                  <div className="my-book-empty-emblem" aria-hidden="true">
+                    <span className="my-book-empty-page page-left" />
+                    <span className="my-book-empty-page page-right" />
+                    <span className="my-book-empty-cover">
+                      <span className="my-book-empty-spine" />
+                      <FolderHeart size={26} strokeWidth={1.9} />
+                    </span>
+                  </div>
                   <h3>{t('gallery.emptyBookTitle')}</h3>
                   <p>{t('gallery.emptyBookBody')}</p>
                   <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
@@ -2878,6 +3100,17 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                       <span>{t('gallery.startBlankPage')}</span>
                     </button>
                   </div>
+                </div>
+              ) : sortedSavedArtworks.length === 0 ? (
+                <div className="empty-state">
+                  <h3>{t('gallery.noSearchMatches', { query: searchQuery.trim() })}</h3>
+                  <button
+                    type="button"
+                    className="brand-pages-btn"
+                    onClick={() => setSearchQuery('')}
+                  >
+                    {t('gallery.clearSearch')}
+                  </button>
                 </div>
               ) : savedLayout === 'collage' ? (
                 <div
@@ -3013,8 +3246,9 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
             )}
             </div>
           </div>
-        </>
-      )}
+          </div>
+        )}
+      </div>
 
       {sheetExportMenu && (
         <SheetExportPopover

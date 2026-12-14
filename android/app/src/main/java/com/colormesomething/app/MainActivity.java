@@ -10,6 +10,7 @@ import android.util.Base64;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
 import androidx.activity.EdgeToEdge;
+import androidx.activity.OnBackPressedCallback;
 import com.getcapacitor.BridgeActivity;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
@@ -34,6 +35,11 @@ public class MainActivity extends BridgeActivity {
                 flushPendingPayloads();
             });
         }
+
+        @JavascriptInterface
+        public void exitApp() {
+            runOnUiThread(() -> finish());
+        }
     }
 
     @Override
@@ -42,10 +48,29 @@ public class MainActivity extends BridgeActivity {
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
 
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                dispatchHardwareBack();
+            }
+        });
+
         if (getBridge() != null && getBridge().getWebView() != null) {
             getBridge().getWebView().addJavascriptInterface(new InboundBridge(), "colorMeAndroidInbound");
         }
         handleIncomingIntent(getIntent());
+    }
+
+    private void dispatchHardwareBack() {
+        if (getBridge() == null || getBridge().getWebView() == null) {
+            finish();
+            return;
+        }
+        String js = "(function(){"
+            + "if(typeof window.__colorMeHandleNativeBack==='function'){window.__colorMeHandleNativeBack();return;}"
+            + "if(window.colorMeAndroidInbound&&typeof window.colorMeAndroidInbound.exitApp==='function'){window.colorMeAndroidInbound.exitApp();}"
+            + "})();";
+        getBridge().getWebView().evaluateJavascript(js, null);
     }
 
     @Override

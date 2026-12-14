@@ -4,7 +4,6 @@ import {
   BookOpen,
   ChevronDown,
   FlaskConical,
-  FolderHeart,
   Image as ImageIcon,
   MoreHorizontal,
   Palette,
@@ -27,7 +26,7 @@ import { clearAllWebAppData, isWebBrowserRuntime } from './lib/webDataReset';
 import { clearRenderCache } from './lib/renderCache';
 import { clearLineArtMemoryCache } from './lib/lineArt';
 import { normalizeSheetSortMode } from './lib/sheetOrder';
-import { translate, translateCategoryLabel, translatePlural, useI18n } from './lib/i18n';
+import { translate, translatePlural, useI18n } from './lib/i18n';
 import { trackActiveSheetUsage } from './lib/analytics';
 import { ColoringCanvas, type ColoringCanvasHandle } from './components/ColoringCanvas';
 import { ColorPickerPopover } from './components/ColorPickerPopover';
@@ -79,6 +78,7 @@ import {
   readSoundPreference,
 } from './lib/soundEffects';
 import {
+  exitNativeAndroidApp,
   printImageNatively,
   type NativeStorageLocation,
   type PopoverAnchor,
@@ -111,6 +111,7 @@ import { resolveFallbackCuratedPalette } from './lib/coloringPalettes';
 import {
   parseAppRoute,
   pushAppRoute,
+  resolveNativeBackAction,
   syncDocumentCanonical,
   type AppRoute,
   type DevLabSection,
@@ -156,16 +157,10 @@ import {
 } from './lib/clipboardImport';
 import {
   ALL_APP_IMPORT_ACCEPT,
-  detectImportFormat,
-  forEachRenderedPdfPage,
-  formatPdfPageSheetTitle,
   isArtArchiveFile,
-  isImportableArtOrDocumentFile,
   readBlobBytes,
 } from './lib/importFormats';
 import {
-  convertCanvasToLineArt,
-  convertUploadedFileToSvg,
   fetchRemoteSheetAsLineArt,
   getCachedLineArt,
   prepareLineArt,
@@ -200,7 +195,6 @@ import {
   mergeStreamedBatchIntoCustomCategory,
   resolveEditableTemplateTargetCategory,
   saveCustomCategory,
-  shouldDropCreateTemplate,
   upsertCustomTemplateInCategories,
   type CustomCategory,
   type CustomCategorySheet,
@@ -474,6 +468,7 @@ export function App() {
   const [sheetModeOpen, setSheetModeOpen] = useState(false);
   const [dockArcDismissSeq, setDockArcDismissSeq] = useState(0);
   const sheetModeBtnRef = useRef<HTMLButtonElement | null>(null);
+  const infoPanelBtnRef = useRef<HTMLButtonElement | null>(null);
   const [dockCollapsed, setDockCollapsed] = useState(false);
   const [dockAnchor, setDockAnchor] = useState<DockAnchor>(() => readStoredDockAnchor());
   const [dockRect, setDockRect] = useState<ClampedDockRect | null>(null);
@@ -487,6 +482,12 @@ export function App() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [exportMenuAnchor, setExportMenuAnchor] = useState<PopoverAnchor | null>(null);
   const [infoPanelOpen, setInfoPanelOpen] = useState(false);
+  const [infoPanelAnchorRect, setInfoPanelAnchorRect] = useState<{
+    left: number;
+    top: number;
+    width: number;
+    height: number;
+  } | null>(null);
 
   const handleChangeDockAnchor = useCallback((next: DockAnchor) => {
     setDockAnchor(next);
@@ -3128,12 +3129,47 @@ export function App() {
         }
         return;
       }
+      if (mod && !e.altKey && !e.shiftKey && (e.key === '[' || e.key === 'ArrowLeft')) {
+        if (devLabOpenRef.current) {
+          e.preventDefault();
+          closeDevLab();
+          return;
+        }
+        if (settingsOpenRef.current) {
+          e.preventDefault();
+          closeSettings();
+          return;
+        }
+        if (betaOpenRef.current) {
+          e.preventDefault();
+          closeBeta();
+          return;
+        }
+        if (aboutOpenRef.current) {
+          e.preventDefault();
+          closeAbout();
+          return;
+        }
+        if (guideOpenRef.current) {
+          e.preventDefault();
+          closeGuide();
+          return;
+        }
+        if (galleryOpenRef.current) {
+          e.preventDefault();
+          closeGallery();
+          return;
+        }
+      }
       if (!mod && !e.altKey) {
         const k = e.key.toLowerCase();
         if (k === 'escape') {
+          if (handlingNativeBackRef.current) return;
           closeAllPopovers();
           setEyedropperActive(false);
-          if (settingsOpenRef.current) {
+          if (devLabOpenRef.current) {
+            closeDevLab();
+          } else if (settingsOpenRef.current) {
             closeSettings();
           } else if (betaOpenRef.current) {
             closeBeta();
@@ -4428,103 +4464,6 @@ export function App() {
   const menuImportRef = useRef<HTMLInputElement>(null);
   const lastImportedDropRef = useRef<{ signature: string; at: number } | null>(null);
 
-  const importBatchFileToMyBook = useCallback(
-    async (file: File, source: 'drop' | 'paste', index: number): Promise<SavedArtwork[]> => {
-      const bytes = await readBlobBytes(file);
-      if (isZipBytes(bytes) && !isArtArchiveFile(file)) {
-        const bundle = await extractBackupBundleFromZip(bytes);
-        if (bundle.customCategories.length > 0) {
-          const merged = await mergeImportedCustomCategories(
-            customCategoriesRef.current,
-            bundle.customCategories,
-          );
-          setCustomCategories(merged.nextCategories);
-        }
-        return bundle.artworks.length > 0
-          ? persistImportedArtworkEntries(bundle.artworks, attachBaseSvgForPersistence)
-          : [];
-      }
-
-      if (isPngBytes(bytes)) {
-        const embedded = await extractArtworkFromPng(bytes);
-        if (embedded) {
-          return persistImportedArtworkEntries(
-            [{ artwork: embedded, pngBytes: bytes }],
-            attachBaseSvgForPersistence,
-          );
-        }
-      }
-
-      const lower = file.name.toLowerCase();
-      if (
-        lower.endsWith('.json') ||
-        lower.endsWith('.gz') ||
-        lower.endsWith('.pb') ||
-        lower.endsWith('.bin')
-      ) {
-        const decoded = await decodeBackupBytes(bytes);
-        return persistImportedArtworkEntries(
-          decoded.map((artwork) => ({ artwork })),
-          attachBaseSvgForPersistence,
-        );
-      }
-
-      if (isImportableArtOrDocumentFile(file)) {
-        const cleanName = resolveImportedSheetTitle(file.name, source);
-        const customPalette = getDefaultPaletteForSheet('custom');
-        const format = detectImportFormat(file, bytes);
-
-        if (format === 'pdf') {
-          const savedPages: SavedArtwork[] = [];
-          await forEachRenderedPdfPage(bytes, async ({ pageNumber, totalPages, canvas }) => {
-            const { svg } = await convertCanvasToLineArt(canvas);
-            const pageTitle = formatPdfPageSheetTitle(cleanName, pageNumber, totalPages);
-            const fresh = stampArtworkWrite(
-              createNewArtwork({
-                sheetId: `custom-${Date.now()}-${index}-p${pageNumber}`,
-                sheetTitle: pageTitle,
-                customSheetSvg: svg,
-                traceMode,
-                paletteColors: customPalette,
-              }),
-            );
-            try {
-              const { artwork: enriched, pngBytes } = await renderArtworkToEmbeddedPngBytes(fresh);
-              await saveArtworkPngFile(enriched, pngBytes);
-              savedPages.push(enriched);
-            } catch {
-              await saveArtwork(fresh, { skipWriteStamp: true });
-              savedPages.push(fresh);
-            }
-          });
-          return savedPages;
-        }
-
-        const svg = await convertUploadedFileToSvg(file);
-        const fresh = stampArtworkWrite(
-          createNewArtwork({
-            sheetId: `custom-${Date.now()}-${index}`,
-            sheetTitle: cleanName,
-            customSheetSvg: svg,
-            traceMode,
-            paletteColors: customPalette,
-          }),
-        );
-        try {
-          const { artwork: enriched, pngBytes } = await renderArtworkToEmbeddedPngBytes(fresh);
-          await saveArtworkPngFile(enriched, pngBytes);
-          return [enriched];
-        } catch {
-          await saveArtwork(fresh, { skipWriteStamp: true });
-          return [fresh];
-        }
-      }
-
-      return [];
-    },
-    [attachBaseSvgForPersistence, renderArtworkToEmbeddedPngBytes, traceMode],
-  );
-
   const runTemplateImportBatch = useCallback(
     async (
       items: readonly StudioBatchImportItem[],
@@ -4545,13 +4484,21 @@ export function App() {
       setAboutOpen(false);
       closeAllPopovers();
       setTemplateImportError(null);
-      if (galleryViewRef.current.category !== targetCategory.id) {
-        updateGalleryView({
-          tab: 'sheets',
-          category: targetCategory.id,
-          searchQuery: '',
-          scrollTop: 0,
-        });
+      if (!openImmediately || items.length > 1) {
+        if (!galleryOpenRef.current) {
+          openGallery('sheets');
+        }
+        if (
+          galleryViewRef.current.tab !== 'sheets' ||
+          galleryViewRef.current.category !== targetCategory.id
+        ) {
+          updateGalleryView({
+            tab: 'sheets',
+            category: targetCategory.id,
+            searchQuery: '',
+            scrollTop: 0,
+          });
+        }
       }
       setTemplateImportProgress({
         completed: 0,
@@ -4633,38 +4580,7 @@ export function App() {
       }
       return true;
     },
-    [closeAllPopovers, handleSaveCustomCategory, handleSelectSheet, showToast, updateGalleryView],
-  );
-
-  const handleDropTemplatesOnPages = useCallback(
-    async (files: readonly File[], source: 'drop' | 'paste' = 'drop') => {
-      const imageFiles = files.filter(isImportableTemplateImageFile);
-      if (imageFiles.length === 0) return false;
-
-      const now = performance.now();
-      const signature = `tpl:${imageFiles.length}:${imageFiles.map((f) => `${f.name}:${f.size}`).join('|')}`;
-      const prev = lastImportedDropRef.current;
-      if (source === 'drop' && prev && prev.signature === signature && now - prev.at < 450) {
-        return true;
-      }
-      lastImportedDropRef.current = { signature, at: now };
-
-      const targetCategory = resolveEditableTemplateTargetCategory(
-        customCategoriesRef.current,
-        galleryViewRef.current.category,
-      );
-      setGuideOpen(false);
-      setAboutOpen(false);
-      closeAllPopovers();
-      setTemplateImportError(null);
-      setImportStudioSession({
-        files: imageFiles,
-        mode: 'gallery',
-        targetCategoryId: targetCategory.id,
-      });
-      return true;
-    },
-    [closeAllPopovers],
+    [closeAllPopovers, handleSaveCustomCategory, handleSelectSheet, openGallery, showToast, updateGalleryView],
   );
 
   const handleConfirmImportStudio = useCallback(
@@ -4706,13 +4622,21 @@ export function App() {
           targetCategory,
           [sheet],
         );
-        if (galleryViewRef.current.category !== updated.id) {
-          updateGalleryView({
-            tab: 'sheets',
-            category: updated.id,
-            searchQuery: '',
-            scrollTop: 0,
-          });
+        if (!result.openImmediately) {
+          if (!galleryOpenRef.current) {
+            openGallery('sheets');
+          }
+          if (
+            galleryViewRef.current.tab !== 'sheets' ||
+            galleryViewRef.current.category !== updated.id
+          ) {
+            updateGalleryView({
+              tab: 'sheets',
+              category: updated.id,
+              searchQuery: '',
+              scrollTop: 0,
+            });
+          }
         }
         await handleSaveCustomCategory(
           updated,
@@ -4727,145 +4651,16 @@ export function App() {
       importStudioSession,
       handleUploadCustomSheet,
       runTemplateImportBatch,
+      openGallery,
       updateGalleryView,
       handleSaveCustomCategory,
       handleSelectSheet,
     ],
   );
 
-  const handleFileDrop = useCallback(
-    async (file: File, source: 'drop' | 'paste' = 'drop') => {
-      if (
-        shouldDropCreateTemplate(galleryOpenRef.current, galleryViewRef.current.tab) &&
-        isImportableTemplateImageFile(file)
-      ) {
-        await handleDropTemplatesOnPages([file], source);
-        return;
-      }
-
-      const now = performance.now();
-      const signature = `1:${file.name}:${file.size}`;
-      const prev = lastImportedDropRef.current;
-      if (source === 'drop' && prev && prev.signature === signature && now - prev.at < 450) {
-        return;
-      }
-      lastImportedDropRef.current = { signature, at: now };
-
-      try {
-        const bytes = await readBlobBytes(file);
-        if (isZipBytes(bytes) && !isArtArchiveFile(file)) {
-          setGuideOpen(false);
-          setAboutOpen(false);
-          closeAllPopovers();
-          await handleImportArchive(file);
-          return;
-        }
-        if (isPngBytes(bytes)) {
-          const embedded = await extractArtworkFromPng(bytes);
-          if (embedded) {
-            const [stamped] = await persistImportedArtworkEntries(
-              [{ artwork: embedded, pngBytes: bytes }],
-              attachBaseSvgForPersistence,
-            );
-            setGuideOpen(false);
-            setAboutOpen(false);
-            closeAllPopovers();
-            handleSelectSaved(stamped);
-            void refreshSavedList();
-            showToast(
-              translate('toasts.openedFromPng', {
-                title: stamped.sheetTitle || translate('toasts.untitledDrawing'),
-              }),
-            );
-            return;
-          }
-        }
-
-        const lower = file.name.toLowerCase();
-        if (
-          lower.endsWith('.zip') ||
-          lower.endsWith('.json') ||
-          lower.endsWith('.gz') ||
-          lower.endsWith('.pb') ||
-          lower.endsWith('.bin')
-        ) {
-          setGuideOpen(false);
-          setAboutOpen(false);
-          closeAllPopovers();
-          await handleImportArchive(file);
-          return;
-        }
-
-        if (isImportableArtOrDocumentFile(file)) {
-          const format = detectImportFormat(file, bytes);
-          if (format === 'pdf' && galleryOpenRef.current && galleryViewRef.current.tab === 'saved') {
-            showToast(translate('toasts.importingPdfToBook'));
-            const savedPages = await importBatchFileToMyBook(file, source, 0);
-            if (savedPages.length > 0) {
-              await refreshSavedList();
-              setGuideOpen(false);
-              setAboutOpen(false);
-              closeAllPopovers();
-              if (savedPages.length === 1) {
-                handleSelectSaved(savedPages[0]);
-                showToast(translate('toasts.openedTitle', { title: savedPages[0].sheetTitle }));
-              } else {
-                openGallery('saved');
-                showToast(translatePlural('toasts.savedPdfPagesToBook', savedPages.length));
-              }
-              return;
-            }
-          }
-          setGuideOpen(false);
-          setAboutOpen(false);
-          closeAllPopovers();
-          setImportStudioSession({
-            files: [file],
-            mode: 'canvas',
-            targetCategoryId: CUSTOM_TEMPLATES_CATEGORY_ID,
-          });
-          return;
-        }
-
-        showToast(
-          source === 'paste' ? translate('toasts.pasteHint') : translate('toasts.dropHint'),
-        );
-      } catch {
-        showToast(
-          source === 'paste'
-            ? translate('toasts.couldNotOpenPaste')
-            : translate('toasts.couldNotOpenDrop'),
-        );
-      }
-    },
-    [
-      handleDropTemplatesOnPages,
-      importBatchFileToMyBook,
-      refreshSavedList,
-      handleSelectSaved,
-      handleImportArchive,
-      handleUploadCustomSheet,
-      openGallery,
-      attachBaseSvgForPersistence,
-      closeAllPopovers,
-      showToast,
-    ],
-  );
-
   const handleFilesDrop = useCallback(
     async (files: readonly File[], source: 'drop' | 'paste' = 'drop') => {
       if (files.length === 0) return;
-      if (
-        shouldDropCreateTemplate(galleryOpenRef.current, galleryViewRef.current.tab) &&
-        files.some(isImportableTemplateImageFile)
-      ) {
-        await handleDropTemplatesOnPages(files, source);
-        return;
-      }
-      if (files.length === 1) {
-        await handleFileDrop(files[0], source);
-        return;
-      }
 
       const now = performance.now();
       const signature = `${files.length}:${files.map((f) => `${f.name}:${f.size}`).join('|')}`;
@@ -4875,61 +4670,134 @@ export function App() {
       }
       lastImportedDropRef.current = { signature, at: now };
 
-      setGuideOpen(false);
-      setAboutOpen(false);
-      closeAllPopovers();
-      showToast(translate('toasts.savingFilesToBook', { count: files.length }));
+      const archiveFiles: File[] = [];
+      const editablePngEntries: { artwork: SavedArtwork; pngBytes: Uint8Array }[] = [];
+      const templateFiles: File[] = [];
 
-      const savedAll: SavedArtwork[] = [];
-      let skippedCount = 0;
-      for (let i = 0; i < files.length; i++) {
-        try {
-          const items = await importBatchFileToMyBook(files[i], source, i);
-          if (items.length > 0) {
-            savedAll.push(...items);
-          } else {
-            skippedCount++;
+      try {
+        for (const file of files) {
+          const lower = file.name.toLowerCase();
+          const typeLower = (file.type || '').toLowerCase();
+          const isArtZip = isArtArchiveFile(file);
+          const isBackupExt =
+            !isArtZip &&
+            (lower.endsWith('.zip') ||
+              lower.endsWith('.json') ||
+              lower.endsWith('.gz') ||
+              lower.endsWith('.pb') ||
+              lower.endsWith('.bin'));
+          const maybePngOrUnknown =
+            typeLower === 'image/png' ||
+            lower.endsWith('.png') ||
+            (!isArtZip && !isBackupExt && (!lower.includes('.') || typeLower === ''));
+
+          if (isBackupExt) {
+            archiveFiles.push(file);
+            continue;
           }
-        } catch {
-          skippedCount++;
+
+          if (maybePngOrUnknown) {
+            const bytes = await readBlobBytes(file);
+            if (isZipBytes(bytes) && !isArtZip) {
+              archiveFiles.push(file);
+              continue;
+            }
+            if (isPngBytes(bytes)) {
+              const embedded = await extractArtworkFromPng(bytes);
+              if (embedded) {
+                editablePngEntries.push({ artwork: embedded, pngBytes: bytes });
+                continue;
+              }
+              templateFiles.push(file);
+              continue;
+            }
+          }
+
+          if (isImportableTemplateImageFile(file)) {
+            templateFiles.push(file);
+          }
         }
-      }
 
-      if (savedAll.length === 0) {
-        showToast(translate('toasts.couldNotImportDropped'));
-        return;
-      }
+        if (
+          archiveFiles.length === 0 &&
+          editablePngEntries.length === 0 &&
+          templateFiles.length === 0
+        ) {
+          showToast(
+            source === 'paste' ? translate('toasts.pasteHint') : translate('toasts.dropHint'),
+          );
+          return;
+        }
 
-      await refreshSavedList();
-      if (savedAll.length === 1 && skippedCount === 0) {
-        handleSelectSaved(savedAll[0]);
+        setGuideOpen(false);
+        setAboutOpen(false);
+        closeAllPopovers();
+
+        if (editablePngEntries.length > 0) {
+          const savedPngs = await persistImportedArtworkEntries(
+            editablePngEntries,
+            attachBaseSvgForPersistence,
+          );
+          void refreshSavedList();
+          if (templateFiles.length === 0 && archiveFiles.length === 0) {
+            if (savedPngs.length === 1) {
+              handleSelectSaved(savedPngs[0]);
+              showToast(
+                translate('toasts.openedFromPng', {
+                  title: savedPngs[0].sheetTitle || translate('toasts.untitledDrawing'),
+                }),
+              );
+            } else if (savedPngs.length > 1) {
+              openGallery('saved');
+              showToast(translatePlural('toasts.savedPagesToBook', savedPngs.length));
+            }
+          } else if (savedPngs.length > 0) {
+            showToast(translatePlural('toasts.savedPagesToBook', savedPngs.length));
+          }
+        }
+
+        for (const archiveFile of archiveFiles) {
+          await handleImportArchive(archiveFile);
+        }
+
+        if (templateFiles.length > 0) {
+          const targetCategory = resolveEditableTemplateTargetCategory(
+            customCategoriesRef.current,
+            galleryOpenRef.current && galleryViewRef.current.tab === 'sheets'
+              ? galleryViewRef.current.category
+              : CUSTOM_TEMPLATES_CATEGORY_ID,
+          );
+          setTemplateImportError(null);
+          setImportStudioSession({
+            files: templateFiles,
+            mode: 'gallery',
+            targetCategoryId: targetCategory.id,
+          });
+        }
+      } catch {
         showToast(
-          translate('toasts.openedTitle', {
-            title: savedAll[0].sheetTitle || translate('toasts.untitledDrawing'),
-          }),
+          source === 'paste'
+            ? translate('toasts.couldNotOpenPaste')
+            : translate('toasts.couldNotOpenDrop'),
         );
-        return;
       }
-
-      openGallery('saved');
-      showToast(
-        skippedCount > 0
-          ? translatePlural('toasts.savedPagesToBookSkipped', savedAll.length, {
-              skipped: skippedCount,
-            })
-          : translatePlural('toasts.savedPagesToBook', savedAll.length),
-      );
     },
     [
-      handleDropTemplatesOnPages,
-      handleFileDrop,
-      importBatchFileToMyBook,
-      refreshSavedList,
+      attachBaseSvgForPersistence,
+      closeAllPopovers,
+      handleImportArchive,
       handleSelectSaved,
       openGallery,
-      closeAllPopovers,
+      refreshSavedList,
       showToast,
     ],
+  );
+
+  const handleFileDrop = useCallback(
+    async (file: File, source: 'drop' | 'paste' = 'drop') => {
+      await handleFilesDrop([file], source);
+    },
+    [handleFilesDrop],
   );
 
   const handleRemoteImageUrlDrop = useCallback(
@@ -4947,27 +4815,31 @@ export function App() {
         setGuideOpen(false);
         setAboutOpen(false);
         closeAllPopovers();
-        if (shouldDropCreateTemplate(galleryOpenRef.current, galleryViewRef.current.tab)) {
-          const targetCategory = resolveEditableTemplateTargetCategory(
-            customCategoriesRef.current,
-            galleryViewRef.current.category,
-          );
-          const newSheet: CustomCategorySheet = {
-            id: `${targetCategory.id}:tpl-${Date.now().toString(36)}`,
-            title,
-            difficulty: 'medium',
-            svgUrl: '',
-            inlineSvg: svg,
-            suggestedColors: suggestedColors.length >= 2 ? suggestedColors : undefined,
-          };
-          const updated = appendTemplatesToCustomCategory(targetCategory, [newSheet]);
-          await handleSaveCustomCategory(updated, `Added "${title}" to ${updated.label}`);
-          if (galleryViewRef.current.category !== updated.id) {
-            updateGalleryView({ tab: 'sheets', category: updated.id, searchQuery: '', scrollTop: 0 });
-          }
-          return;
+        const targetCategory = resolveEditableTemplateTargetCategory(
+          customCategoriesRef.current,
+          galleryOpenRef.current && galleryViewRef.current.tab === 'sheets'
+            ? galleryViewRef.current.category
+            : CUSTOM_TEMPLATES_CATEGORY_ID,
+        );
+        const newSheet: CustomCategorySheet = {
+          id: `${targetCategory.id}:tpl-${Date.now().toString(36)}`,
+          title,
+          difficulty: 'medium',
+          svgUrl: '',
+          inlineSvg: svg,
+          suggestedColors: suggestedColors.length >= 2 ? suggestedColors : undefined,
+        };
+        const updated = appendTemplatesToCustomCategory(targetCategory, [newSheet]);
+        await handleSaveCustomCategory(updated, `Added "${title}" to ${updated.label}`);
+        if (!galleryOpenRef.current) {
+          openGallery('sheets');
         }
-        handleUploadCustomSheet(title, svg);
+        if (
+          galleryViewRef.current.tab !== 'sheets' ||
+          galleryViewRef.current.category !== updated.id
+        ) {
+          updateGalleryView({ tab: 'sheets', category: updated.id, searchQuery: '', scrollTop: 0 });
+        }
       } catch {
         showToast(translate('toasts.couldNotLoadWebImage'));
       }
@@ -4975,7 +4847,7 @@ export function App() {
     [
       closeAllPopovers,
       handleSaveCustomCategory,
-      handleUploadCustomSheet,
+      openGallery,
       showToast,
       updateGalleryView,
     ],
@@ -5406,13 +5278,125 @@ export function App() {
     };
   };
 
+  const handlingNativeBackRef = useRef(false);
+  const nativeBackStateRef = useRef({
+    hasPendingConfirm: false,
+    hasImportStudio: false,
+    isReplaying: false,
+    hasOpenPopoverOrPanel: false,
+  });
+  nativeBackStateRef.current = {
+    hasPendingConfirm: Boolean(pendingConfirm),
+    hasImportStudio: Boolean(importStudioSession),
+    isReplaying,
+    hasOpenPopoverOrPanel:
+      colorPickerOpen ||
+      brushPickerOpen ||
+      sheetModeOpen ||
+      menuOpen ||
+      infoPanelOpen ||
+      Boolean(exportMenuAnchor) ||
+      eyedropperActive,
+  };
+
+  useEffect(() => {
+    const win = window as Window & { __colorMeHandleNativeBack?: () => void };
+    win.__colorMeHandleNativeBack = () => {
+      // Let any nested capture-phase dialog/popover (TemplateChoiceDialog, ConfirmDialog,
+      // CategoryCreatorModal, ImportStudioModal, info popovers, select menus) close itself first.
+      handlingNativeBackRef.current = true;
+      let handledByNested = false;
+      try {
+        const ev = new KeyboardEvent('keydown', {
+          key: 'Escape',
+          bubbles: true,
+          cancelable: true,
+        });
+        window.dispatchEvent(ev);
+        handledByNested = ev.defaultPrevented;
+      } finally {
+        handlingNativeBackRef.current = false;
+      }
+      if (handledByNested) return;
+
+      const s = nativeBackStateRef.current;
+      const action = resolveNativeBackAction({
+        hasPendingConfirm: s.hasPendingConfirm,
+        hasImportStudio: s.hasImportStudio,
+        devLabOpen: devLabOpenRef.current,
+        settingsOpen: settingsOpenRef.current,
+        betaOpen: betaOpenRef.current,
+        aboutOpen: aboutOpenRef.current,
+        guideOpen: guideOpenRef.current,
+        galleryOpen: galleryOpenRef.current,
+        isReplaying: s.isReplaying,
+        hasOpenPopoverOrPanel: s.hasOpenPopoverOrPanel,
+      });
+
+      switch (action) {
+        case 'dismiss-confirm':
+          setPendingConfirm(null);
+          return;
+        case 'dismiss-import-studio':
+          setImportStudioSession(null);
+          return;
+        case 'close-dev-lab':
+          closeDevLab();
+          return;
+        case 'close-settings':
+          closeSettings();
+          return;
+        case 'close-beta':
+          closeBeta();
+          return;
+        case 'close-about':
+          closeAbout();
+          return;
+        case 'close-guide':
+          closeGuide();
+          return;
+        case 'close-gallery':
+          closeGallery();
+          return;
+        case 'stop-replay':
+          canvasRef.current?.stopReplay();
+          return;
+        case 'close-popovers':
+          closeAllPopovers();
+          setInfoPanelOpen(false);
+          setEyedropperActive(false);
+          return;
+        case 'exit-app': {
+          let exited = false;
+          const finishExit = () => {
+            if (exited) return;
+            exited = true;
+            exitNativeAndroidApp();
+          };
+          window.setTimeout(finishExit, 350);
+          void flushPendingSave({ includePng: true }).finally(finishExit);
+          return;
+        }
+      }
+    };
+    return () => {
+      delete win.__colorMeHandleNativeBack;
+    };
+  }, [
+    closeAbout,
+    closeAllPopovers,
+    closeBeta,
+    closeDevLab,
+    closeGallery,
+    closeGuide,
+    closeSettings,
+    flushPendingSave,
+  ]);
+
   const makeSheetModePopoverStyle = (): React.CSSProperties | undefined => {
     const btn = sheetModeBtnRef.current;
     if (!btn) return undefined;
     const btnRect = btn.getBoundingClientRect();
-    // Compensate for `:active { transform: scale(0.95) }` during the opening click so the
-    // popover anchors at the button's resting coordinates and never shifts left on interaction.
-    const untransformedLeft = btnRect.left - (btn.offsetWidth - btnRect.width) / 2;
     const untransformedBottom = btnRect.bottom + (btn.offsetHeight - btnRect.height) / 2;
     const width = Math.min(304, Math.max(240, popoverViewport.width - 24));
     const minLeft = 12 + (popoverViewport.safeLeft ?? 0);
@@ -5420,7 +5404,8 @@ export function App() {
       minLeft,
       popoverViewport.width - width - 12 - (popoverViewport.safeRight ?? 0),
     );
-    const left = Math.round(Math.min(Math.max(untransformedLeft, minLeft), maxLeft));
+    const centeredLeft = (popoverViewport.width - width) / 2;
+    const left = Math.round(Math.min(Math.max(centeredLeft, minLeft), maxLeft));
     const top = Math.round(untransformedBottom + 8);
     return {
       left,
@@ -5587,7 +5572,7 @@ export function App() {
           <div
             className="gallery-tabs notes-nav-tabs"
             role="navigation"
-            aria-label={`${t('nav.pages')} & ${t('nav.myBook')}`}
+            aria-label={t('nav.pages')}
           >
             <a
               href="/pages"
@@ -5595,39 +5580,41 @@ export function App() {
               onClick={(e) => {
                 if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
                 e.preventDefault();
-                openGallery('sheets');
+                openGallery();
               }}
               aria-label={t('nav.openPages')}
               aria-haspopup="dialog"
-              aria-expanded={galleryOpen && galleryView.tab === 'sheets'}
+              aria-expanded={galleryOpen}
             >
               <BookOpen size={15} />
               <span>{t('nav.pages')}</span>
             </a>
-            <a
-              href="/saved"
-              className="gallery-tab"
-              onClick={(e) => {
-                if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
-                e.preventDefault();
-                openGallery('saved');
-              }}
-              aria-label={t('nav.openMyBook')}
-              aria-haspopup="dialog"
-              aria-expanded={galleryOpen && galleryView.tab === 'saved'}
-            >
-              <FolderHeart size={15} />
-              <span>{t('nav.myBook')}</span>
-            </a>
           </div>
+        </div>
 
+        <div className="notes-nav-center">
           <button
+            ref={infoPanelBtnRef}
             type="button"
             className={`notes-circle-btn ${infoPanelOpen ? 'active' : ''}`}
             onPointerDown={(e) => e.stopPropagation()}
             onClick={() => {
               if (!infoPanelOpen) {
                 closeAllPopovers();
+                const btn = infoPanelBtnRef.current;
+                if (btn) {
+                  const r = btn.getBoundingClientRect();
+                  const dx = (btn.offsetWidth - r.width) / 2;
+                  const dy = (btn.offsetHeight - r.height) / 2;
+                  setInfoPanelAnchorRect({
+                    left: r.left - dx,
+                    top: r.top - dy,
+                    width: btn.offsetWidth || r.width,
+                    height: btn.offsetHeight || r.height,
+                  });
+                } else {
+                  setInfoPanelAnchorRect(null);
+                }
               }
               setInfoPanelOpen((prev) => !prev);
             }}
@@ -5673,10 +5660,7 @@ export function App() {
               />
             </button>
           )}
-        </div>
 
-        {/* Native iOS Notes Right Action Cluster */}
-        <div className="notes-nav-right">
           <div className="notes-undo-pill">
             <button
               type="button"
@@ -5700,6 +5684,10 @@ export function App() {
               <Redo2 size={18} strokeWidth={2.1} />
             </button>
           </div>
+        </div>
+
+        {/* Native iOS Notes Right Action Cluster */}
+        <div className="notes-nav-right">
 
           {isWeb && (
             <a
@@ -5757,6 +5745,7 @@ export function App() {
           artwork={artwork}
           sheetSvgUrl={currentSheet?.svgUrl}
           sheetCropPreset={currentSheet?.cropPreset}
+          savedPreviewUrl={activeSavedItem?.thumbnailDataUrl}
           traceMode={traceMode}
           isFillTool={activeDockTool === 'fill'}
           freehandTool={freehandTool}
@@ -5818,6 +5807,7 @@ export function App() {
           isBlankPage={isBlankPage}
           isOrphanedTemplate={isOrphanedTemplate}
           eyedropperActive={eyedropperActive}
+          anchorRect={infoPanelAnchorRect}
           onRenameArtwork={handleRenameArtwork}
           onToggleCompleted={handleToggleArtworkCompleted}
           onSaveOrphanedOutline={handleSaveOrphanedOutlineToMyPages}
@@ -6074,6 +6064,7 @@ export function App() {
             onDeleteCustomCategory={handleDeleteCustomCategory}
             onExportArchive={handleExportArchive}
             onImportArchive={handleImportArchive}
+            onImportFiles={(files) => void handleFilesDrop(files, 'drop')}
             onCacheThumbnail={handleCacheThumbnail}
             storageLocation={storageLocation}
             pendingFolderMigration={pendingFolderMigration}
@@ -6217,27 +6208,8 @@ export function App() {
       {isDraggingFile && (
         <div className="file-drop-overlay" aria-hidden="true">
           <div className="file-drop-card">
-            {shouldDropCreateTemplate(galleryOpen, galleryView.tab) ? (
-              <>
-                <strong>{t('canvas.dropTemplateTitle')}</strong>
-                <span>
-                  {t('canvas.dropTemplateSub', {
-                    category: (() => {
-                      const target = resolveEditableTemplateTargetCategory(
-                        customCategories,
-                        galleryView.category,
-                      );
-                      return translateCategoryLabel(target.id, target.label);
-                    })(),
-                  })}
-                </span>
-              </>
-            ) : (
-              <>
-                <strong>{t('canvas.dropCanvasTitle')}</strong>
-                <span>{t('canvas.dropCanvasSub')}</span>
-              </>
-            )}
+            <strong>{t('canvas.dropCanvasTitle')}</strong>
+            <span>{t('canvas.dropCanvasSub')}</span>
           </div>
         </div>
       )}

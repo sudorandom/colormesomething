@@ -393,6 +393,14 @@ class CanvasSnapshotCache {
     }
     this.entriesMap.clear();
   }
+
+  adoptFrom(other: CanvasSnapshotCache): void {
+    this.releaseAll();
+    for (const [key, entry] of other.entriesMap.entries()) {
+      this.entriesMap.set(key, entry);
+    }
+    other.entriesMap.clear();
+  }
 }
 
 /**
@@ -538,6 +546,10 @@ export class ArtworkEngine {
 
   get overPaintCtx(): CanvasRenderingContext2D {
     return this.ensureOverPaintLayer().ctx;
+  }
+
+  get isPartialPreview(): boolean {
+    return this.hasPartialPreview;
   }
 
   clear(): void {
@@ -1560,6 +1572,78 @@ export class ArtworkEngine {
     };
   }
 
+  /**
+   * Displays a provisional last-saved snapshot image (e.g. the saved PNG file or cached snapshot)
+   * at `cursor` so the user can view and continue drawing immediately while an offscreen shadow
+   * engine reconstructs the authoritative layers and undo checkpoints in the background.
+   * Deliberately leaves `baseSnapshot` empty so provisional pixels are never persisted to renderCache.
+   */
+  seedProvisionalSnapshot(
+    source: CanvasImageSource,
+    cursor: number,
+    operations: readonly DrawingOperation[],
+    overSource?: CanvasImageSource | null,
+  ): void {
+    this.releaseCheckpoints();
+    this.paintCtx.save();
+    this.paintCtx.globalCompositeOperation = 'copy';
+    this.paintCtx.globalAlpha = 1;
+    this.paintCtx.drawImage(source, 0, 0, this.lineArt.width, this.lineArt.height);
+    this.paintCtx.restore();
+    if (overSource) {
+      const { ctx: oCtx } = this.ensureOverPaintLayer();
+      oCtx.save();
+      oCtx.globalCompositeOperation = 'copy';
+      oCtx.globalAlpha = 1;
+      oCtx.drawImage(overSource, 0, 0, this.lineArt.width, this.lineArt.height);
+      oCtx.restore();
+      this.hasOverPaint = true;
+    } else {
+      if (this._overPaintCtx) {
+        this._overPaintCtx.clearRect(0, 0, this.lineArt.width, this.lineArt.height);
+      }
+      this.hasOverPaint = false;
+    }
+    this.renderedCount = cursor;
+    this.hasPartialPreview = true;
+    this.hasNonPureMaskPaint = hasNonPureMaskOps(operations, cursor);
+    this.lastRenderStats = {
+      startIdx: cursor,
+      target: cursor,
+      replayedOps: 0,
+      restoredFrom: 'paint',
+    };
+  }
+
+  /**
+   * Atomically swaps the visible paint layers and all checkpoint/base caches from a finished
+   * offscreen shadow `ArtworkEngine`, then disposes the shadow engine's remaining shell canvases.
+   */
+  adoptAuthoritativeStateFrom(shadow: ArtworkEngine): void {
+    blitCopy(this.paintCtx, shadow.paintCanvas);
+    if (shadow.hasOverPaint && shadow._overPaintCanvas) {
+      const { ctx: oCtx } = this.ensureOverPaintLayer();
+      blitCopy(oCtx, shadow._overPaintCanvas);
+      this.hasOverPaint = true;
+    } else {
+      if (this._overPaintCtx) {
+        this._overPaintCtx.clearRect(0, 0, this.lineArt.width, this.lineArt.height);
+      }
+      this.hasOverPaint = false;
+    }
+    this.checkpoints.adoptFrom(shadow.checkpoints);
+    this.nearCheckpoints.adoptFrom(shadow.nearCheckpoints);
+    this.recentSnapshots.adoptFrom(shadow.recentSnapshots);
+    this.releaseBaseSnapshot();
+    this.baseSnapshot = shadow.baseSnapshot;
+    shadow.baseSnapshot = null;
+    this.renderedCount = shadow.renderedCount;
+    this.hasPartialPreview = shadow.hasPartialPreview;
+    this.hasNonPureMaskPaint = shadow.hasNonPureMaskPaint;
+    this.lastRenderStats = { ...shadow.lastRenderStats };
+    shadow.dispose();
+  }
+
   private planRenderStart(
     operationsLength: number,
     cursor: number,
@@ -1817,12 +1901,14 @@ export class ArtworkEngine {
     options?: {
       forceFull?: boolean;
       captureCheckpoints?: boolean;
+      allowPreviews?: boolean;
       maskKey?: string;
       onProgress?: (completed: number, total: number) => void;
     },
   ): AsyncRenderHandle<boolean> {
     const forceFull = options?.forceFull ?? false;
     const captureCheckpoints = options?.captureCheckpoints ?? true;
+    const allowPreviews = options?.allowPreviews ?? captureCheckpoints;
     const plan = this.planRenderStart(operations.length, cursor, forceFull, captureCheckpoints);
     if (plan.isNoOp) {
       return {
@@ -2016,7 +2102,7 @@ export class ArtworkEngine {
           maxNearCheckpoints: captureCheckpoints ? MAX_NEAR_CHECKPOINTS : 0,
           tailSnapshotCount: plannedTailSnapshots,
           pinnedBaseStep,
-          allowPreviews: captureCheckpoints,
+          allowPreviews,
           initialHasNonPureMaskPaint: hasNonPureMaskOps(operations, plan.startIdx),
           skipMask,
           initialCanvas: plan.initialCanvas,
