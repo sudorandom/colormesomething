@@ -1,0 +1,1199 @@
+{
+  "generatedAt": "2026-12-14T06:04:51.824Z",
+  "benchmark": {
+    "sheetId": "vehicles-storybook-cable-car",
+    "title": "Hillside Cable Car",
+    "pathCmds": 14306,
+    "regCount": 120,
+    "svgKb": 98.6,
+    "recommendedRule": "Use image-generator AI raster when enclosedAreaPct < 8%, OR when non-geometric illustration has pathCmds >= 3500 (or hits the 120-region flood-fill cap with complex open/layered scenery)."
+  },
+  "completedAiRasters": 169,
+  "manualOverrides": 8,
+  "batches": [
+    {
+      "name": "Batch 1: Remaining Pass 2 (already staged)",
+      "count": 25,
+      "sheets": [
+        {
+          "id": "vehicles-fineline-orient-express",
+          "title": "Alpine Express Train",
+          "category": "vehicles",
+          "pathCmds": 22264,
+          "regCount": 120,
+          "svgKb": 169.3,
+          "enclosedAreaPct": 12.9,
+          "isGeometric": false
+        },
+        {
+          "id": "vehicles-nordic-fjord-ferry",
+          "title": "Scandinavian Fjord Ferry",
+          "category": "vehicles",
+          "pathCmds": 18563,
+          "regCount": 120,
+          "svgKb": 134.4,
+          "enclosedAreaPct": 70.4,
+          "isGeometric": false
+        },
+        {
+          "id": "vehicles-fineline-vintage-tram",
+          "title": "Old Town Vintage Tram",
+          "category": "vehicles",
+          "pathCmds": 18500,
+          "regCount": 120,
+          "svgKb": 133.1,
+          "enclosedAreaPct": 18.2,
+          "isGeometric": false
+        },
+        {
+          "id": "vehicles-fineline-vintage-biplane",
+          "title": "Vintage Biplane Over Cliffs",
+          "category": "vehicles",
+          "pathCmds": 15378,
+          "regCount": 120,
+          "svgKb": 120.4,
+          "enclosedAreaPct": 79.5,
+          "isGeometric": false
+        },
+        {
+          "id": "vehicles-storybook-cable-car",
+          "title": "Hillside Cable Car",
+          "category": "vehicles",
+          "pathCmds": 14306,
+          "regCount": 120,
+          "svgKb": 98.6,
+          "enclosedAreaPct": 71.7,
+          "isGeometric": false
+        },
+        {
+          "id": "space-nordic-cosmic-whale",
+          "title": "Nordic Celestial Star Whale",
+          "category": "space",
+          "pathCmds": 13905,
+          "regCount": 120,
+          "svgKb": 108.6,
+          "enclosedAreaPct": 81.2,
+          "isGeometric": false
+        },
+        {
+          "id": "vehicles-fineline-tall-ship",
+          "title": "Historic Three-Masted Tall Ship",
+          "category": "vehicles",
+          "pathCmds": 13367,
+          "regCount": 120,
+          "svgKb": 99.2,
+          "enclosedAreaPct": 79.8,
+          "isGeometric": false
+        },
+        {
+          "id": "vehicles-cozy-scooter-picnic",
+          "title": "Vintage Picnic Scooter",
+          "category": "vehicles",
+          "pathCmds": 12381,
+          "regCount": 96,
+          "svgKb": 96.7,
+          "enclosedAreaPct": 84,
+          "isGeometric": false
+        },
+        {
+          "id": "vehicles-nordic-viking-longship",
+          "title": "Nordic Viking Longship",
+          "category": "vehicles",
+          "pathCmds": 12204,
+          "regCount": 120,
+          "svgKb": 101.9,
+          "enclosedAreaPct": 20.2,
+          "isGeometric": false
+        },
+        {
+          "id": "space-fineline-space-station",
+          "title": "Orbital Wheel Space Station",
+          "category": "space",
+          "pathCmds": 11945,
+          "regCount": 120,
+          "svgKb": 93.3,
+          "enclosedAreaPct": 82.5,
+          "isGeometric": false
+        },
+        {
+          "id": "vehicles-cozy-bookmobile-van",
+          "title": "Cozy Bookmobile Van",
+          "category": "vehicles",
+          "pathCmds": 11202,
+          "regCount": 120,
+          "svgKb": 82.5,
+          "enclosedAreaPct": 20.8,
+          "isGeometric": false
+        },
+        {
+          "id": "vehicles-storybook-mountain-train",
+          "title": "Alpine Steam Train Viaduct",
+          "category": "vehicles",
+          "pathCmds": 10513,
+          "regCount": 120,
+          "svgKb": 82.1,
+          "enclosedAreaPct": 13.7,
+          "isGeometric": false
+        },
+        {
+          "id": "vehicles-storybook-zephyr-airship",
+          "title": "Cloud Explorer Airship",
+          "category": "vehicles",
+          "pathCmds": 10140,
+          "regCount": 120,
+          "svgKb": 74.1,
+          "enclosedAreaPct": 17.1,
+          "isGeometric": false
+        },
+        {
+          "id": "space-nordic-aurora-observatory",
+          "title": "Nordic Aurora Observatory",
+          "category": "space",
+          "pathCmds": 10129,
+          "regCount": 96,
+          "svgKb": 82.4,
+          "enclosedAreaPct": 10.5,
+          "isGeometric": false
+        },
+        {
+          "id": "vehicles-storybook-fireboat",
+          "title": "Harbor Rescue Fireboat",
+          "category": "vehicles",
+          "pathCmds": 8292,
+          "regCount": 113,
+          "svgKb": 63.6,
+          "enclosedAreaPct": 87.2,
+          "isGeometric": false
+        },
+        {
+          "id": "space-storybook-jupiter-balloon",
+          "title": "Cloud-Ship Over Jupiter",
+          "category": "space",
+          "pathCmds": 8186,
+          "regCount": 120,
+          "svgKb": 64.8,
+          "enclosedAreaPct": 16.9,
+          "isGeometric": false
+        },
+        {
+          "id": "vehicles-storybook-reef-submarine",
+          "title": "Coral Reef Explorer Submarine",
+          "category": "vehicles",
+          "pathCmds": 5909,
+          "regCount": 120,
+          "svgKb": 50.4,
+          "enclosedAreaPct": 20.3,
+          "isGeometric": false
+        },
+        {
+          "id": "vehicles-cozy-flower-truck",
+          "title": "Vintage Flower Delivery Truck",
+          "category": "vehicles",
+          "pathCmds": 5825,
+          "regCount": 120,
+          "svgKb": 45.7,
+          "enclosedAreaPct": 42.5,
+          "isGeometric": false
+        },
+        {
+          "id": "vehicles-storybook-icebreaker-ship",
+          "title": "Polar Icebreaker Ship",
+          "category": "vehicles",
+          "pathCmds": 5590,
+          "regCount": 89,
+          "svgKb": 41.8,
+          "enclosedAreaPct": 90.3,
+          "isGeometric": false
+        },
+        {
+          "id": "nasa-artemis-crew-launch",
+          "title": "Artemis Astronaut Crew",
+          "category": "space",
+          "pathCmds": 4850,
+          "regCount": 120,
+          "svgKb": 40,
+          "enclosedAreaPct": 18.3,
+          "isGeometric": false
+        },
+        {
+          "id": "vehicles-cozy-coffee-van",
+          "title": "Morning Espresso Mini-Van",
+          "category": "vehicles",
+          "pathCmds": 4613,
+          "regCount": 120,
+          "svgKb": 34.8,
+          "enclosedAreaPct": 21.6,
+          "isGeometric": false
+        },
+        {
+          "id": "space-storybook-crystal-planet",
+          "title": "Crystal Moon Discovery",
+          "category": "space",
+          "pathCmds": 4446,
+          "regCount": 120,
+          "svgKb": 36.6,
+          "enclosedAreaPct": 88.5,
+          "isGeometric": false
+        },
+        {
+          "id": "shapes-fineline-origami-garden",
+          "title": "Origami Crane Garden",
+          "category": "shapes",
+          "pathCmds": 3858,
+          "regCount": 120,
+          "svgKb": 32,
+          "enclosedAreaPct": 14,
+          "isGeometric": false
+        },
+        {
+          "id": "space-storybook-asteroid-explorer",
+          "title": "Asteroid Belt Explorer",
+          "category": "space",
+          "pathCmds": 3253,
+          "regCount": 102,
+          "svgKb": 29.3,
+          "enclosedAreaPct": 91.9,
+          "isGeometric": false
+        },
+        {
+          "id": "space-sun-mandala",
+          "title": "Radiant Sun Mandala",
+          "category": "space",
+          "pathCmds": 682,
+          "regCount": 92,
+          "svgKb": 208.2,
+          "enclosedAreaPct": 33.2,
+          "isGeometric": false
+        }
+      ]
+    },
+    {
+      "name": "Batch 2: High complexity (>= 5,000 SVG path commands)",
+      "count": 37,
+      "sheets": [
+        {
+          "id": "nature-coral-reef-turtle-octopus",
+          "title": "Sea Turtle & Octopus Reef",
+          "category": "animals",
+          "pathCmds": 12704,
+          "regCount": 120,
+          "svgKb": 106.3,
+          "enclosedAreaPct": 84.4,
+          "isGeometric": false
+        },
+        {
+          "id": "mythical-forest-dragon",
+          "title": "Moss & Leaf Woodland Dragon",
+          "category": "mythical",
+          "pathCmds": 10193,
+          "regCount": 120,
+          "svgKb": 82.7,
+          "enclosedAreaPct": 22.4,
+          "isGeometric": false
+        },
+        {
+          "id": "mythical-cozy-mushroom-bakery",
+          "title": "Fairy Mushroom Bakery",
+          "category": "mythical",
+          "pathCmds": 9050,
+          "regCount": 120,
+          "svgKb": 66.3,
+          "enclosedAreaPct": 87.8,
+          "isGeometric": false
+        },
+        {
+          "id": "people-apple-orchard-harvest",
+          "title": "Apple Orchard Harvest",
+          "category": "people",
+          "pathCmds": 9014,
+          "regCount": 120,
+          "svgKb": 71.7,
+          "enclosedAreaPct": 79.2,
+          "isGeometric": false
+        },
+        {
+          "id": "people-street-violinist",
+          "title": "Violinist in the Park",
+          "category": "people",
+          "pathCmds": 8404,
+          "regCount": 120,
+          "svgKb": 72.6,
+          "enclosedAreaPct": 17.8,
+          "isGeometric": false
+        },
+        {
+          "id": "space-cozy-star-greenhouse",
+          "title": "Orbital Glasshouse & Cat",
+          "category": "space",
+          "pathCmds": 8362,
+          "regCount": 120,
+          "svgKb": 62.6,
+          "enclosedAreaPct": 16.8,
+          "isGeometric": false
+        },
+        {
+          "id": "food-giant-sundae",
+          "title": "Giant Strawberry Ice Cream Sundae",
+          "category": "food",
+          "pathCmds": 8212,
+          "regCount": 120,
+          "svgKb": 68.2,
+          "enclosedAreaPct": 38.5,
+          "isGeometric": false
+        },
+        {
+          "id": "holidays-nordic-midsummer-wreath",
+          "title": "Nordic Midsummer Wreath",
+          "category": "holidays",
+          "pathCmds": 8143,
+          "regCount": 120,
+          "svgKb": 65.2,
+          "enclosedAreaPct": 22.8,
+          "isGeometric": false
+        },
+        {
+          "id": "animals-storybook-coral-octopus",
+          "title": "Octopus Seashell Band",
+          "category": "animals",
+          "pathCmds": 8036,
+          "regCount": 120,
+          "svgKb": 66.9,
+          "enclosedAreaPct": 88,
+          "isGeometric": false
+        },
+        {
+          "id": "everyday-steam-train-bridge",
+          "title": "Steam Train Over Stone Bridge",
+          "category": "vehicles",
+          "pathCmds": 8020,
+          "regCount": 120,
+          "svgKb": 64.1,
+          "enclosedAreaPct": 27,
+          "isGeometric": false
+        },
+        {
+          "id": "nature-sleepy-owl-lanterns",
+          "title": "Sleepy Owl & Moon Lanterns",
+          "category": "animals",
+          "pathCmds": 7893,
+          "regCount": 120,
+          "svgKb": 65.7,
+          "enclosedAreaPct": 18.3,
+          "isGeometric": false
+        },
+        {
+          "id": "mythical-cozy-dragon-teahouse",
+          "title": "Baby Dragon's Teahouse",
+          "category": "mythical",
+          "pathCmds": 7853,
+          "regCount": 120,
+          "svgKb": 57.7,
+          "enclosedAreaPct": 46,
+          "isGeometric": false
+        },
+        {
+          "id": "mythical-storybook-kitsune-shrine",
+          "title": "Nine-Tailed Fox at Torii Gate",
+          "category": "mythical",
+          "pathCmds": 7577,
+          "regCount": 120,
+          "svgKb": 60.3,
+          "enclosedAreaPct": 50.4,
+          "isGeometric": false
+        },
+        {
+          "id": "people-treehouse-club-friends",
+          "title": "Treehouse Club Friends",
+          "category": "people",
+          "pathCmds": 7419,
+          "regCount": 120,
+          "svgKb": 58.4,
+          "enclosedAreaPct": 31.9,
+          "isGeometric": false
+        },
+        {
+          "id": "everyday-garden-robot",
+          "title": "Garden Robot Watering Flowers",
+          "category": "everyday",
+          "pathCmds": 7321,
+          "regCount": 120,
+          "svgKb": 60.4,
+          "enclosedAreaPct": 25.2,
+          "isGeometric": false
+        },
+        {
+          "id": "people-picnic-feast",
+          "title": "Friends Picnic Feast",
+          "category": "people",
+          "pathCmds": 7196,
+          "regCount": 120,
+          "svgKb": 60.9,
+          "enclosedAreaPct": 20.1,
+          "isGeometric": false
+        },
+        {
+          "id": "everyday-cozy-plant-shelf",
+          "title": "Sunny Plant & Cat Shelf",
+          "category": "everyday",
+          "pathCmds": 7166,
+          "regCount": 120,
+          "svgKb": 53.2,
+          "enclosedAreaPct": 46.5,
+          "isGeometric": false
+        },
+        {
+          "id": "holidays-lunar-new-year-dragon",
+          "title": "Lunar New Year Lantern Dragon",
+          "category": "holidays",
+          "pathCmds": 6986,
+          "regCount": 120,
+          "svgKb": 57.4,
+          "enclosedAreaPct": 20.8,
+          "isGeometric": false
+        },
+        {
+          "id": "people-sunny-park-playground",
+          "title": "Sunny Park Playground",
+          "category": "people",
+          "pathCmds": 6797,
+          "regCount": 120,
+          "svgKb": 54.9,
+          "enclosedAreaPct": 83.3,
+          "isGeometric": false
+        },
+        {
+          "id": "space-astronaut-sloth",
+          "title": "Astronaut Sloth & Space Donuts",
+          "category": "space",
+          "pathCmds": 6680,
+          "regCount": 120,
+          "svgKb": 57.9,
+          "enclosedAreaPct": 18.6,
+          "isGeometric": false
+        },
+        {
+          "id": "food-cozy-bento-picnic",
+          "title": "Cute Animal Bento Picnic",
+          "category": "food",
+          "pathCmds": 6653,
+          "regCount": 120,
+          "svgKb": 55.3,
+          "enclosedAreaPct": 81.3,
+          "isGeometric": false
+        },
+        {
+          "id": "food-cozy-ramen-stall",
+          "title": "Late-Night Ramen Stall",
+          "category": "food",
+          "pathCmds": 6381,
+          "regCount": 120,
+          "svgKb": 47.1,
+          "enclosedAreaPct": 47.9,
+          "isGeometric": false
+        },
+        {
+          "id": "people-kids-bug-explorers",
+          "title": "Kids Bug Exploring",
+          "category": "people",
+          "pathCmds": 6327,
+          "regCount": 120,
+          "svgKb": 55.9,
+          "enclosedAreaPct": 20.3,
+          "isGeometric": false
+        },
+        {
+          "id": "food-cozy-tiny-bakery",
+          "title": "Cozy Corner Bakery",
+          "category": "food",
+          "pathCmds": 6293,
+          "regCount": 120,
+          "svgKb": 47.3,
+          "enclosedAreaPct": 46.6,
+          "isGeometric": false
+        },
+        {
+          "id": "everyday-hot-air-balloon",
+          "title": "Bear in Hot Air Balloon",
+          "category": "vehicles",
+          "pathCmds": 6283,
+          "regCount": 101,
+          "svgKb": 51.3,
+          "enclosedAreaPct": 31.5,
+          "isGeometric": false
+        },
+        {
+          "id": "space-astronaut-moon-mission",
+          "title": "Astronaut & Moon Rover Mission",
+          "category": "space",
+          "pathCmds": 6122,
+          "regCount": 102,
+          "svgKb": 54.3,
+          "enclosedAreaPct": 13,
+          "isGeometric": false
+        },
+        {
+          "id": "everyday-monster-truck",
+          "title": "Jumping Monster Truck",
+          "category": "vehicles",
+          "pathCmds": 6064,
+          "regCount": 120,
+          "svgKb": 49.1,
+          "enclosedAreaPct": 83.9,
+          "isGeometric": false
+        },
+        {
+          "id": "nature-botanical-plants",
+          "title": "Sunny Botanical Plants",
+          "category": "nature",
+          "pathCmds": 5869,
+          "regCount": 120,
+          "svgKb": 50.5,
+          "enclosedAreaPct": 32.5,
+          "isGeometric": false
+        },
+        {
+          "id": "everyday-cozy-craft-desk",
+          "title": "Cozy Art & Sewing Desk",
+          "category": "everyday",
+          "pathCmds": 5824,
+          "regCount": 120,
+          "svgKb": 45.3,
+          "enclosedAreaPct": 49.1,
+          "isGeometric": false
+        },
+        {
+          "id": "mythical-ice-dragon",
+          "title": "Frost Crystal Dragon",
+          "category": "mythical",
+          "pathCmds": 5714,
+          "regCount": 120,
+          "svgKb": 45.1,
+          "enclosedAreaPct": 13.4,
+          "isGeometric": false
+        },
+        {
+          "id": "space-cozy-planet-camp",
+          "title": "Cozy Asteroid Campsite",
+          "category": "space",
+          "pathCmds": 5592,
+          "regCount": 120,
+          "svgKb": 46.1,
+          "enclosedAreaPct": 15.7,
+          "isGeometric": false
+        },
+        {
+          "id": "food-fineline-patisserie-display",
+          "title": "Parisian Patisserie Stand",
+          "category": "food",
+          "pathCmds": 5509,
+          "regCount": 120,
+          "svgKb": 46.2,
+          "enclosedAreaPct": 20.2,
+          "isGeometric": false
+        },
+        {
+          "id": "people-ramen-shop-chef",
+          "title": "Ramen Shop Chef",
+          "category": "people",
+          "pathCmds": 5447,
+          "regCount": 120,
+          "svgKb": 47.3,
+          "enclosedAreaPct": 86.9,
+          "isGeometric": false
+        },
+        {
+          "id": "nature-pirate-puppy",
+          "title": "Pirate Puppy & Treasure Chest",
+          "category": "animals",
+          "pathCmds": 5281,
+          "regCount": 120,
+          "svgKb": 44.7,
+          "enclosedAreaPct": 30.1,
+          "isGeometric": false
+        },
+        {
+          "id": "space-nordic-mars-poster",
+          "title": "Nordic Mars Exploration Poster",
+          "category": "space",
+          "pathCmds": 5185,
+          "regCount": 120,
+          "svgKb": 41.5,
+          "enclosedAreaPct": 79,
+          "isGeometric": false
+        },
+        {
+          "id": "everyday-cozy-laundry-balcony",
+          "title": "Sunny Flower Balcony",
+          "category": "everyday",
+          "pathCmds": 5168,
+          "regCount": 120,
+          "svgKb": 39.2,
+          "enclosedAreaPct": 47.8,
+          "isGeometric": false
+        },
+        {
+          "id": "opendoodles-plant",
+          "title": "Potted Plant Care",
+          "category": "nature",
+          "pathCmds": 5041,
+          "regCount": 25,
+          "svgKb": 91,
+          "enclosedAreaPct": 13,
+          "isGeometric": false
+        }
+      ]
+    },
+    {
+      "name": "Batch 3: Medium-high complexity (3,500 to 4,999 path commands)",
+      "count": 33,
+      "sheets": [
+        {
+          "id": "mythical-eastern-dragon",
+          "title": "Celestial Eastern Dragon",
+          "category": "mythical",
+          "pathCmds": 4850,
+          "regCount": 103,
+          "svgKb": 43.5,
+          "enclosedAreaPct": 25.8,
+          "isGeometric": false
+        },
+        {
+          "id": "food-cozy-danish-bakery",
+          "title": "Scandinavian Pastry Counter",
+          "category": "food",
+          "pathCmds": 4836,
+          "regCount": 120,
+          "svgKb": 38.4,
+          "enclosedAreaPct": 47.2,
+          "isGeometric": false
+        },
+        {
+          "id": "nature-cozy-bear-mushroom",
+          "title": "Cozy Bear & Mushroom House",
+          "category": "animals",
+          "pathCmds": 4793,
+          "regCount": 112,
+          "svgKb": 42.2,
+          "enclosedAreaPct": 34.3,
+          "isGeometric": false
+        },
+        {
+          "id": "people-hammock-reading",
+          "title": "Relaxing in a Hammock",
+          "category": "people",
+          "pathCmds": 4724,
+          "regCount": 120,
+          "svgKb": 46.7,
+          "enclosedAreaPct": 40.9,
+          "isGeometric": false
+        },
+        {
+          "id": "space-storybook-alien-garden",
+          "title": "Alien Flower Garden Planet",
+          "category": "space",
+          "pathCmds": 4669,
+          "regCount": 120,
+          "svgKb": 40.6,
+          "enclosedAreaPct": 13.7,
+          "isGeometric": false
+        },
+        {
+          "id": "vehicles-cozy-pine-camper",
+          "title": "Cozy Camper Van in the Pines",
+          "category": "vehicles",
+          "pathCmds": 4656,
+          "regCount": 120,
+          "svgKb": 37.1,
+          "enclosedAreaPct": 52.5,
+          "isGeometric": false
+        },
+        {
+          "id": "nature-cozy-terrarium-jar",
+          "title": "Moss & Mushroom Terrarium",
+          "category": "nature",
+          "pathCmds": 4618,
+          "regCount": 97,
+          "svgKb": 38.2,
+          "enclosedAreaPct": 26.7,
+          "isGeometric": false
+        },
+        {
+          "id": "people-cozy-artist-loft",
+          "title": "Rainy Window Artist Desk",
+          "category": "people",
+          "pathCmds": 4394,
+          "regCount": 120,
+          "svgKb": 35,
+          "enclosedAreaPct": 48.6,
+          "isGeometric": false
+        },
+        {
+          "id": "nps-ancient-stromatolite-reef",
+          "title": "Ancient Stromatolite Reef",
+          "category": "nature",
+          "pathCmds": 4341,
+          "regCount": 37,
+          "svgKb": 32.7,
+          "enclosedAreaPct": 19.2,
+          "isGeometric": false
+        },
+        {
+          "id": "bnf-vintage-doll-and-toy-duck",
+          "title": "Vintage Doll & Toy Duck",
+          "category": "everyday",
+          "pathCmds": 4268,
+          "regCount": 31,
+          "svgKb": 34.7,
+          "enclosedAreaPct": 15.9,
+          "isGeometric": false
+        },
+        {
+          "id": "everyday-cozy-bookshop-cat",
+          "title": "Cozy Corner Bookshop & Cat",
+          "category": "everyday",
+          "pathCmds": 4241,
+          "regCount": 120,
+          "svgKb": 30.1,
+          "enclosedAreaPct": 79.8,
+          "isGeometric": false
+        },
+        {
+          "id": "nps-prehistoric-fish",
+          "title": "Prehistoric Lake Fish",
+          "category": "animals",
+          "pathCmds": 4227,
+          "regCount": 17,
+          "svgKb": 31.6,
+          "enclosedAreaPct": 28.5,
+          "isGeometric": false
+        },
+        {
+          "id": "people-kids-planting-garden",
+          "title": "Kids Planting a Garden",
+          "category": "people",
+          "pathCmds": 4220,
+          "regCount": 120,
+          "svgKb": 39.1,
+          "enclosedAreaPct": 22.1,
+          "isGeometric": false
+        },
+        {
+          "id": "mythical-wizard-cat",
+          "title": "Wizard Kitten & Spellbooks",
+          "category": "mythical",
+          "pathCmds": 4195,
+          "regCount": 117,
+          "svgKb": 36.7,
+          "enclosedAreaPct": 32.7,
+          "isGeometric": false
+        },
+        {
+          "id": "food-nordic-fika-table",
+          "title": "Swedish Fika Table",
+          "category": "food",
+          "pathCmds": 4156,
+          "regCount": 120,
+          "svgKb": 40.9,
+          "enclosedAreaPct": 78.4,
+          "isGeometric": false
+        },
+        {
+          "id": "animals-cozy-red-panda",
+          "title": "Red Panda in a Bamboo Hammock",
+          "category": "animals",
+          "pathCmds": 4077,
+          "regCount": 96,
+          "svgKb": 36.2,
+          "enclosedAreaPct": 19.2,
+          "isGeometric": false
+        },
+        {
+          "id": "nps-ice-age-condor",
+          "title": "Ice Age California Condor",
+          "category": "animals",
+          "pathCmds": 4053,
+          "regCount": 32,
+          "svgKb": 33,
+          "enclosedAreaPct": 10.6,
+          "isGeometric": false
+        },
+        {
+          "id": "holiday-fireworks-celebration",
+          "title": "Fireworks & Party Cake",
+          "category": "holidays",
+          "pathCmds": 4053,
+          "regCount": 120,
+          "svgKb": 41,
+          "enclosedAreaPct": 23.5,
+          "isGeometric": false
+        },
+        {
+          "id": "space-cardboard-box-spaceship",
+          "title": "Cardboard Box Spaceship",
+          "category": "space",
+          "pathCmds": 3959,
+          "regCount": 84,
+          "svgKb": 33.1,
+          "enclosedAreaPct": 29.4,
+          "isGeometric": false
+        },
+        {
+          "id": "holidays-cozy-valentine-bakery",
+          "title": "Heart Cookie Kitchen",
+          "category": "holidays",
+          "pathCmds": 3884,
+          "regCount": 120,
+          "svgKb": 30.8,
+          "enclosedAreaPct": 48.7,
+          "isGeometric": false
+        },
+        {
+          "id": "everyday-sunny-farm-tractor",
+          "title": "Farm Tractor & Barn Friends",
+          "category": "vehicles",
+          "pathCmds": 3845,
+          "regCount": 120,
+          "svgKb": 32.7,
+          "enclosedAreaPct": 85.2,
+          "isGeometric": false
+        },
+        {
+          "id": "people-kids-feeding-ducks",
+          "title": "Feeding Ducks at the Pond",
+          "category": "people",
+          "pathCmds": 3827,
+          "regCount": 89,
+          "svgKb": 35.8,
+          "enclosedAreaPct": 87.9,
+          "isGeometric": false
+        },
+        {
+          "id": "mythical-water-dragon",
+          "title": "Ocean Coral Dragon",
+          "category": "mythical",
+          "pathCmds": 3793,
+          "regCount": 120,
+          "svgKb": 38.9,
+          "enclosedAreaPct": 17.4,
+          "isGeometric": false
+        },
+        {
+          "id": "food-cozy-pie-windowsill",
+          "title": "Apple Pie Windowsill",
+          "category": "food",
+          "pathCmds": 3767,
+          "regCount": 120,
+          "svgKb": 28.1,
+          "enclosedAreaPct": 46.1,
+          "isGeometric": false
+        },
+        {
+          "id": "space-cozy-comet-diner",
+          "title": "Retro Space Diner",
+          "category": "space",
+          "pathCmds": 3765,
+          "regCount": 120,
+          "svgKb": 31.5,
+          "enclosedAreaPct": 90.7,
+          "isGeometric": false
+        },
+        {
+          "id": "bnf-vintage-bunny-bird-plane",
+          "title": "Bunny Flying a Bird Plane",
+          "category": "vehicles",
+          "pathCmds": 3751,
+          "regCount": 54,
+          "svgKb": 32.3,
+          "enclosedAreaPct": 14.2,
+          "isGeometric": false
+        },
+        {
+          "id": "everyday-sunny-treehouse",
+          "title": "Sunny Treehouse & Swing",
+          "category": "everyday",
+          "pathCmds": 3743,
+          "regCount": 94,
+          "svgKb": 30.6,
+          "enclosedAreaPct": 26.5,
+          "isGeometric": false
+        },
+        {
+          "id": "bnf-vintage-circus-lion-tamer",
+          "title": "Vintage Circus Lion & Ringmaster (1920s)",
+          "category": "people",
+          "pathCmds": 3623,
+          "regCount": 83,
+          "svgKb": 29.5,
+          "enclosedAreaPct": 22.8,
+          "isGeometric": false
+        },
+        {
+          "id": "everyday-happy-steam-train",
+          "title": "Happy Steam Train",
+          "category": "vehicles",
+          "pathCmds": 3570,
+          "regCount": 120,
+          "svgKb": 31.9,
+          "enclosedAreaPct": 23.3,
+          "isGeometric": false
+        },
+        {
+          "id": "space-rocket-moon",
+          "title": "Rocket Ship & Smiling Moon",
+          "category": "space",
+          "pathCmds": 3561,
+          "regCount": 85,
+          "svgKb": 34.8,
+          "enclosedAreaPct": 23.7,
+          "isGeometric": false
+        },
+        {
+          "id": "christmas-penguin-carolers",
+          "title": "Christmas Penguin Carolers",
+          "category": "holidays",
+          "pathCmds": 3536,
+          "regCount": 120,
+          "svgKb": 33.8,
+          "enclosedAreaPct": 24.8,
+          "isGeometric": false
+        },
+        {
+          "id": "everyday-cozy-reading-corner",
+          "title": "Hyggelig Reading Armchair",
+          "category": "everyday",
+          "pathCmds": 3512,
+          "regCount": 101,
+          "svgKb": 26.2,
+          "enclosedAreaPct": 37,
+          "isGeometric": false
+        },
+        {
+          "id": "everyday-cozy-campsite-tent",
+          "title": "Cozy Pine Campsite",
+          "category": "everyday",
+          "pathCmds": 3509,
+          "regCount": 92,
+          "svgKb": 30.3,
+          "enclosedAreaPct": 50.7,
+          "isGeometric": false
+        }
+      ]
+    },
+    {
+      "name": "Batch 4: Dense scenes (2,500 to 3,499 path commands, >= 90 regions)",
+      "count": 21,
+      "sheets": [
+        {
+          "id": "food-storybook-picnic-blanket",
+          "title": "Park Picnic Feast",
+          "category": "food",
+          "pathCmds": 3456,
+          "regCount": 120,
+          "svgKb": 28.8,
+          "enclosedAreaPct": 89,
+          "isGeometric": false
+        },
+        {
+          "id": "food-storybook-pizza-oven",
+          "title": "Fox Chef's Pizza Oven",
+          "category": "food",
+          "pathCmds": 3444,
+          "regCount": 120,
+          "svgKb": 27.9,
+          "enclosedAreaPct": 25,
+          "isGeometric": false
+        },
+        {
+          "id": "holiday-easter-basket",
+          "title": "Spring Easter Basket",
+          "category": "holidays",
+          "pathCmds": 3432,
+          "regCount": 120,
+          "svgKb": 35.9,
+          "enclosedAreaPct": 34.1,
+          "isGeometric": false
+        },
+        {
+          "id": "space-cozy-saturn-cafe",
+          "title": "Saturn Ring Coffee Shop",
+          "category": "space",
+          "pathCmds": 3430,
+          "regCount": 95,
+          "svgKb": 27.2,
+          "enclosedAreaPct": 12,
+          "isGeometric": false
+        },
+        {
+          "id": "everyday-cozy-attic-studio",
+          "title": "Sunlit Attic Painting Loft",
+          "category": "everyday",
+          "pathCmds": 3396,
+          "regCount": 120,
+          "svgKb": 27.5,
+          "enclosedAreaPct": 50.3,
+          "isGeometric": false
+        },
+        {
+          "id": "people-cake-decorating-chef",
+          "title": "Pastry Chef Decorating a Cake",
+          "category": "people",
+          "pathCmds": 3392,
+          "regCount": 113,
+          "svgKb": 31.5,
+          "enclosedAreaPct": 24.4,
+          "isGeometric": false
+        },
+        {
+          "id": "people-blanket-fort-storytime",
+          "title": "Blanket Fort Storytime",
+          "category": "people",
+          "pathCmds": 3323,
+          "regCount": 107,
+          "svgKb": 29.4,
+          "enclosedAreaPct": 36,
+          "isGeometric": false
+        },
+        {
+          "id": "people-playing-park",
+          "title": "Playing at the Park",
+          "category": "people",
+          "pathCmds": 3293,
+          "regCount": 96,
+          "svgKb": 32.1,
+          "enclosedAreaPct": 20.5,
+          "isGeometric": false
+        },
+        {
+          "id": "space-cozy-moon-cottage",
+          "title": "Little Crater Moon Cottage",
+          "category": "space",
+          "pathCmds": 3167,
+          "regCount": 102,
+          "svgKb": 26.3,
+          "enclosedAreaPct": 26.5,
+          "isGeometric": false
+        },
+        {
+          "id": "vehicles-classic-bicycle",
+          "title": "Sunny Bicycle",
+          "category": "vehicles",
+          "pathCmds": 3150,
+          "regCount": 119,
+          "svgKb": 26.1,
+          "enclosedAreaPct": 18,
+          "isGeometric": false
+        },
+        {
+          "id": "everyday-cozy-rainy-window",
+          "title": "Rainy Day Window Nook",
+          "category": "everyday",
+          "pathCmds": 3085,
+          "regCount": 119,
+          "svgKb": 24.6,
+          "enclosedAreaPct": 50.2,
+          "isGeometric": false
+        },
+        {
+          "id": "archive-ornate-sailboat-waves",
+          "title": "Ornamental Sailboat on Waves",
+          "category": "vehicles",
+          "pathCmds": 3054,
+          "regCount": 98,
+          "svgKb": 23.4,
+          "enclosedAreaPct": 45.1,
+          "isGeometric": false
+        },
+        {
+          "id": "archive-palm-beach-holiday",
+          "title": "Palm Tree Beach Holiday",
+          "category": "nature",
+          "pathCmds": 3022,
+          "regCount": 118,
+          "svgKb": 22.2,
+          "enclosedAreaPct": 84.3,
+          "isGeometric": false
+        },
+        {
+          "id": "food-taco-fiesta",
+          "title": "Crunchy Taco & Avocado",
+          "category": "food",
+          "pathCmds": 2991,
+          "regCount": 96,
+          "svgKb": 31,
+          "enclosedAreaPct": 30.7,
+          "isGeometric": false
+        },
+        {
+          "id": "holiday-mosaic-heart",
+          "title": "Stained-Glass Mosaic Heart",
+          "category": "holidays",
+          "pathCmds": 2974,
+          "regCount": 120,
+          "svgKb": 102.4,
+          "enclosedAreaPct": 18.3,
+          "isGeometric": false
+        },
+        {
+          "id": "mythical-origami-dragon",
+          "title": "Origami Paper Dragon",
+          "category": "mythical",
+          "pathCmds": 2890,
+          "regCount": 120,
+          "svgKb": 21.7,
+          "enclosedAreaPct": 21.7,
+          "isGeometric": false
+        },
+        {
+          "id": "moon-rover",
+          "title": "Moon Rover",
+          "category": "space",
+          "pathCmds": 2833,
+          "regCount": 120,
+          "svgKb": 23.2,
+          "enclosedAreaPct": 10.3,
+          "isGeometric": false
+        },
+        {
+          "id": "holiday-valentine-envelope",
+          "title": "Valentine Love Letter",
+          "category": "holidays",
+          "pathCmds": 2824,
+          "regCount": 120,
+          "svgKb": 29.6,
+          "enclosedAreaPct": 34.5,
+          "isGeometric": false
+        },
+        {
+          "id": "food-cozy-pretzel-stand",
+          "title": "Warm Pretzel Cart",
+          "category": "food",
+          "pathCmds": 2759,
+          "regCount": 120,
+          "svgKb": 24.2,
+          "enclosedAreaPct": 31.1,
+          "isGeometric": false
+        },
+        {
+          "id": "nps-trilobite-fossil",
+          "title": "Prehistoric Trilobite",
+          "category": "animals",
+          "pathCmds": 2721,
+          "regCount": 94,
+          "svgKb": 27,
+          "enclosedAreaPct": 29.6,
+          "isGeometric": false
+        },
+        {
+          "id": "mythical-cheeky-goblin",
+          "title": "Cheeky Treasure Goblin",
+          "category": "mythical",
+          "pathCmds": 2632,
+          "regCount": 120,
+          "svgKb": 30.1,
+          "enclosedAreaPct": 36.4,
+          "isGeometric": false
+        }
+      ]
+    }
+  ]
+}

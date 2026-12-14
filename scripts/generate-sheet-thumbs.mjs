@@ -1297,7 +1297,13 @@ function colorizeFromRegionPlan(rgba, width, height, regionFills, fallbackHexes)
     }
     if (aiPalette.length > 0) {
       const minArea = Math.max(6, Math.floor(n * 0.00004));
-      const tinyHighlight = Math.max(10, Math.floor(n * 0.00025));
+      // Keep small compact pockets (eyes, sclera, glasses lenses, teeth, stars) clean white
+      // instead of filling them with mismatched palette colors that look like an eyepatch.
+      const tinyHighlight = Math.max(16, Math.floor(n * 0.0012));
+      const smallRegionThreshold = Math.floor(n * 0.006);
+      const softPalette = aiPalette.filter(
+        (rgb) => 0.299 * rgb.r + 0.587 * rgb.g + 0.114 * rgb.b >= 115,
+      );
       const adj = Array.from({ length: regionCount + 1 }, () => new Set());
       const probeStep = Math.max(2, Math.min(4, Math.round(Math.max(width, height) / 140)));
       for (let y = probeStep; y < height - probeStep; y++) {
@@ -1314,21 +1320,28 @@ function colorizeFromRegionPlan(rgba, width, height, regionFills, fallbackHexes)
       const usage = new Int32Array(aiPalette.length);
       for (const r of regions) {
         if (r.touchesEdge || r.area < minArea || regionRgb[r.id] !== null) continue;
-        if (r.area <= tinyHighlight && Math.max(r.w, r.h) / Math.max(1, Math.min(r.w, r.h)) < 2.2) continue;
+        if (r.area <= tinyHighlight && Math.max(r.w, r.h) / Math.max(1, Math.min(r.w, r.h)) < 2.4) continue;
         const nbColors = new Set();
         for (const nb of adj[r.id]) {
           const c = regionRgb[nb];
           if (c) nbColors.add((c.r << 16) | (c.g << 8) | c.b);
         }
-        let chosen = -1, bestU = Infinity;
-        for (let c = 0; c < aiPalette.length; c++) {
-          const rgb = aiPalette[c];
+        const candidates =
+          r.area < smallRegionThreshold && softPalette.length >= 2 ? softPalette : aiPalette;
+        let chosenRgb = null, chosenIdx = -1, bestU = Infinity;
+        for (let c = 0; c < candidates.length; c++) {
+          const rgb = candidates[c];
+          const palIdx = aiPalette.indexOf(rgb);
+          const u = palIdx >= 0 ? usage[palIdx] : c;
           const key = (rgb.r << 16) | (rgb.g << 8) | rgb.b;
-          if (!nbColors.has(key) && usage[c] < bestU) { bestU = usage[c]; chosen = c; }
+          if (!nbColors.has(key) && u < bestU) { bestU = u; chosenRgb = rgb; chosenIdx = palIdx; }
         }
-        if (chosen < 0) chosen = r.id % aiPalette.length;
-        regionRgb[r.id] = aiPalette[chosen];
-        usage[chosen]++;
+        if (!chosenRgb) {
+          chosenRgb = candidates[r.id % candidates.length];
+          chosenIdx = aiPalette.indexOf(chosenRgb);
+        }
+        regionRgb[r.id] = chosenRgb;
+        if (chosenIdx >= 0) usage[chosenIdx]++;
       }
     }
   }
