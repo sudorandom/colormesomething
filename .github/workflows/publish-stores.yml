@@ -57,7 +57,7 @@ jobs:
       - uses: pnpm/action-setup@v4
         if: inputs.ios_release
         with:
-          version: 9
+          version: 11
       - uses: actions/setup-node@v4
         if: inputs.ios_release
         with:
@@ -141,7 +141,7 @@ jobs:
       - uses: pnpm/action-setup@v4
         if: inputs.android_internal
         with:
-          version: 9
+          version: 11
       - uses: actions/setup-node@v4
         if: inputs.android_internal
         with:
