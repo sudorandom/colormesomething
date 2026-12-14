@@ -44,6 +44,7 @@ import { ConfirmDialog } from './components/ConfirmDialog';
 import { PencilKitDock, type DockToolId } from './components/PencilKitDock';
 import { quickToolItemsEqual, type QuickToolItem } from './components/QuickToolArc';
 import { BrushPickerPopover } from './components/BrushPickerPopover';
+import { CanvasEdgeSliders } from './components/CanvasEdgeSliders';
 import { SheetModeGlyph, SheetModePopover } from './components/SheetModePopover';
 import {
   ExportFormatPopover,
@@ -271,15 +272,18 @@ import {
   resolveRestoredActiveBrush,
   pickFreshestToolState,
   pickFreshestTraceMode,
+  readStoredEdgeSliderSide,
   readStoredRecentBrushes,
   readStoredRecentTools,
   readStoredStudioToolState,
   resolveRestoredToolAndColor,
   strokeToolToLegacyDockTool,
+  writeStoredEdgeSliderSide,
   writeStoredRecentBrushes,
   writeStoredRecentTools,
   writeStoredStudioToolState,
   type BrushSizeOpacity,
+  type EdgeSliderSide,
   type StoredStudioToolState,
 } from './lib/studioPrefs';
 import { syncDailyCompletionsFromArtworks } from './lib/dailyChallenge';
@@ -377,6 +381,13 @@ export function App() {
   const [fillOpacity, setFillOpacity] = useState<number>(
     () => initialStartup.storedToolState?.toolOpacities.fill ?? DEFAULT_TOOL_OPACITIES.fill,
   );
+  const [edgeSliderSide, setEdgeSliderSide] = useState<EdgeSliderSide>(() =>
+    readStoredEdgeSliderSide(),
+  );
+  const handleChangeEdgeSliderSide = useCallback((side: EdgeSliderSide) => {
+    setEdgeSliderSide(side);
+    writeStoredEdgeSliderSide(side);
+  }, []);
   const toolSizes = useMemo<Record<Exclude<DockToolId, 'fill'>, number>>(
     () => ({
       pencil: brushSettings[StrokeTool.PENCIL].size,
@@ -461,6 +472,7 @@ export function App() {
   const [colorPickerOpen, setColorPickerOpen] = useState(false);
   const [brushPickerOpen, setBrushPickerOpen] = useState(false);
   const [sheetModeOpen, setSheetModeOpen] = useState(false);
+  const [dockArcDismissSeq, setDockArcDismissSeq] = useState(0);
   const sheetModeBtnRef = useRef<HTMLButtonElement | null>(null);
   const [dockCollapsed, setDockCollapsed] = useState(false);
   const [dockAnchor, setDockAnchor] = useState<DockAnchor>(() => readStoredDockAnchor());
@@ -2123,7 +2135,7 @@ export function App() {
     [activeDockTool, activeBrush],
   );
 
-  const closeAllPopovers = useCallback(() => {
+  const dismissPopoversOnly = useCallback(() => {
     setColorPickerOpen(false);
     setBrushPickerOpen(false);
     setSheetModeOpen(false);
@@ -2131,6 +2143,11 @@ export function App() {
     setExportMenuAnchor(null);
     setPopoverAnchorPoint(null);
   }, []);
+
+  const closeAllPopovers = useCallback(() => {
+    dismissPopoversOnly();
+    setDockArcDismissSeq((seq) => seq + 1);
+  }, [dismissPopoversOnly]);
 
   const isBlankPage = !artwork.customSheetSvg && isBlankSheetId(artwork.sheetId);
 
@@ -2144,6 +2161,8 @@ export function App() {
         setColorPickerOpen(false);
         setBrushPickerOpen(false);
         setMenuOpen(false);
+        setExportMenuAnchor(null);
+        setDockArcDismissSeq((seq) => seq + 1);
       } else {
         closeAllPopovers();
       }
@@ -2293,10 +2312,7 @@ export function App() {
       });
     }
     setEyedropperActive(false);
-    setBrushPickerOpen(false);
-    setColorPickerOpen(false);
-    setSheetModeOpen(false);
-    setMenuOpen(false);
+    closeAllPopovers();
     setActiveDockTool(legacyDock);
     const strokeToolToSound = (tool: ConcreteStrokeTool) => {
       switch (tool) {
@@ -2348,10 +2364,7 @@ export function App() {
       previousNonEraserToolRef.current = tool;
     }
     setEyedropperActive(false);
-    setBrushPickerOpen(false);
-    setColorPickerOpen(false);
-    setSheetModeOpen(false);
-    setMenuOpen(false);
+    closeAllPopovers();
     const resolvedDockTool: DockToolId =
       tool === 'marker' ? strokeToolToLegacyDockTool(activeBrushRef.current) : tool;
     setActiveDockTool(resolvedDockTool);
@@ -2413,6 +2426,8 @@ export function App() {
     setColorPickerOpen(false);
     setSheetModeOpen(false);
     setMenuOpen(false);
+    setExportMenuAnchor(null);
+    setDockArcDismissSeq((seq) => seq + 1);
     setBrushPickerOpen((prev) => {
       const next = !prev;
       instrumentSound.playMenuClickSound(next ? 1.1 : 0.92);
@@ -2427,6 +2442,8 @@ export function App() {
     setColorPickerOpen(false);
     setSheetModeOpen(false);
     setMenuOpen(false);
+    setExportMenuAnchor(null);
+    setDockArcDismissSeq((seq) => seq + 1);
     setBrushPickerOpen((prev) => {
       const next = !prev;
       instrumentSound.playMenuClickSound(next ? 1.1 : 0.92);
@@ -3740,6 +3757,7 @@ export function App() {
       setBrushPickerOpen(false);
       setSheetModeOpen(false);
       setMenuOpen(false);
+      setDockArcDismissSeq((seq) => seq + 1);
       setExportMenuAnchor(anchor);
     },
   });
@@ -5131,6 +5149,8 @@ export function App() {
           setBrushPickerOpen(false);
           setSheetModeOpen(false);
           setMenuOpen(false);
+          setExportMenuAnchor(null);
+          setDockArcDismissSeq((seq) => seq + 1);
           setColorPickerOpen((prev) => {
             const next = !prev;
             setPopoverAnchorPoint(next ? hoverPoint : null);
@@ -5141,6 +5161,8 @@ export function App() {
           setColorPickerOpen(false);
           setSheetModeOpen(false);
           setMenuOpen(false);
+          setExportMenuAnchor(null);
+          setDockArcDismissSeq((seq) => seq + 1);
           setBrushPickerOpen((prev) => {
             const next = !prev;
             setPopoverAnchorPoint(next ? hoverPoint : null);
@@ -5155,6 +5177,8 @@ export function App() {
           setBrushPickerOpen(false);
           setSheetModeOpen(false);
           setMenuOpen(false);
+          setExportMenuAnchor(null);
+          setDockArcDismissSeq((seq) => seq + 1);
           setPopoverAnchorPoint(hoverPoint);
           setColorPickerOpen(true);
           break;
@@ -5511,7 +5535,7 @@ export function App() {
           setIsDraggingFile(false);
         }
         if (
-          (colorPickerOpen || brushPickerOpen || sheetModeOpen || menuOpen) &&
+          (colorPickerOpen || brushPickerOpen || sheetModeOpen || menuOpen || Boolean(exportMenuAnchor)) &&
           shouldDismissPopoversOnOutsidePointerDown({
             pencilOnly,
             pointerType: e.pointerType,
@@ -5601,7 +5625,12 @@ export function App() {
             type="button"
             className={`notes-circle-btn ${infoPanelOpen ? 'active' : ''}`}
             onPointerDown={(e) => e.stopPropagation()}
-            onClick={() => setInfoPanelOpen((prev) => !prev)}
+            onClick={() => {
+              if (!infoPanelOpen) {
+                closeAllPopovers();
+              }
+              setInfoPanelOpen((prev) => !prev);
+            }}
             aria-label={t('nav.templateInfo')}
             aria-expanded={infoPanelOpen}
             title={t('nav.templateInfo')}
@@ -5619,6 +5648,8 @@ export function App() {
                 setColorPickerOpen(false);
                 setBrushPickerOpen(false);
                 setMenuOpen(false);
+                setExportMenuAnchor(null);
+                setDockArcDismissSeq((seq) => seq + 1);
                 setSheetModeOpen((prev) => !prev);
               }}
               aria-label={t('nav.sheetMode', {
@@ -5707,6 +5738,8 @@ export function App() {
               setColorPickerOpen(false);
               setBrushPickerOpen(false);
               setSheetModeOpen(false);
+              setExportMenuAnchor(null);
+              setDockArcDismissSeq((seq) => seq + 1);
               setMenuOpen((prev) => !prev);
             }}
             aria-label={t('nav.moreOptions')}
@@ -5797,16 +5830,30 @@ export function App() {
         />
       )}
 
+      {/* Procreate-Style Slim Vertical Size & Opacity Edge Sliders */}
+      {startupReady && !isReplaying && !dockCollapsed && (
+        <CanvasEdgeSliders
+          side={edgeSliderSide}
+          isFillTool={activeDockTool === 'fill'}
+          activeTool={freehandTool}
+          color={color}
+          size={activeBrushSize}
+          opacity={activeOpacity}
+          canvasWidth={canvasDisplayMetrics.width}
+          canvasScale={canvasDisplayMetrics.scale}
+          pencilOnly={pencilOnly}
+          onChangeSize={handleChangeCurrentToolSize}
+          onChangeOpacity={handleChangeCurrentToolOpacity}
+        />
+      )}
+
       {/* Floating Movable Apple Notes / PencilKit Palette Dock (hidden during Replay playback or before startup settles) */}
       {startupReady && !isReplaying && (
         <PencilKitDock
           activeTool={activeDockTool}
           activeBrush={activeBrush}
           color={color}
-          brushSize={activeBrushSize}
           opacity={activeOpacity}
-          canvasWidth={canvasDisplayMetrics.width}
-          canvasScale={canvasDisplayMetrics.scale}
           colorPickerOpen={colorPickerOpen}
           brushPickerOpen={brushPickerOpen}
           eyedropperActive={eyedropperActive}
@@ -5816,6 +5863,8 @@ export function App() {
           canRedo={canRedo}
           canClearPage={artwork.cursor > 0}
           pencilOnly={pencilOnly}
+          dismissArcsSeq={dockArcDismissSeq}
+          onDismissPopovers={dismissPopoversOnly}
           onChangeDockAnchor={handleChangeDockAnchor}
           onDockRectChange={setDockRect}
           onSelectTool={handleSelectDockTool}
@@ -5826,14 +5875,14 @@ export function App() {
             setBrushPickerOpen(false);
             setSheetModeOpen(false);
             setMenuOpen(false);
+            setExportMenuAnchor(null);
+            setDockArcDismissSeq((seq) => seq + 1);
             setColorPickerOpen((prev) => !prev);
           }}
           onQuickSelectColor={(hex) => {
             selectColor(hex, true);
             instrumentSound.playColorSelectSound(hex);
           }}
-          onChangeSize={handleChangeCurrentToolSize}
-          onChangeOpacity={handleChangeCurrentToolOpacity}
           onSelectEraserPreset={(nextSize) => {
             setBrushSettings((prev) => ({
               ...prev,
@@ -6078,10 +6127,12 @@ export function App() {
             themePreference={themePreference}
             soundEnabled={soundEnabled}
             pencilOnly={pencilOnly}
+            edgeSliderSide={edgeSliderSide}
             storageLocation={storageLocation}
             onChangeTheme={handleChangeTheme}
             onToggleSound={toggleSoundEnabled}
             onTogglePencilOnly={togglePencilOnly}
+            onChangeEdgeSliderSide={handleChangeEdgeSliderSide}
             onExportArchive={handleExportArchive}
             onAfterClearCache={() => canvasRef.current?.notifyRenderCacheCleared()}
             onEraseEverything={handleEraseEverything}

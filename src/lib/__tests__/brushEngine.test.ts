@@ -707,8 +707,8 @@ describe('Extensible enum-versioned brush engine, direct blending, and studio co
       }),
     );
     expect(dockHtml).toContain('pk-tool-primary');
-    expect(dockHtml).toContain('pk-size-btn');
-    expect(dockHtml).toContain('pk-opacity-btn');
+    expect(dockHtml).not.toContain('pk-size-btn');
+    expect(dockHtml).not.toContain('pk-opacity-btn');
     expect(dockHtml).not.toContain('pk-tools-menu-btn');
     expect(dockHtml).not.toContain('pk-shade-dot-darker');
     expect(dockHtml).not.toContain('pk-shade-dot-lighter');

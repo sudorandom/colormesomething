@@ -11,7 +11,7 @@ import {
   Undo2,
 } from 'lucide-react';
 import { StrokeTool } from '../gen/coloring/v1/artwork_pb';
-import { getBrushRuntimeSpec, type ConcreteStrokeTool } from '../lib/brushes/runtimeRegistry';
+import type { ConcreteStrokeTool } from '../lib/brushes/runtimeRegistry';
 import { normalizeHex } from '../lib/color';
 import { useI18n } from '../lib/i18n';
 import { instrumentSound } from '../lib/soundEffects';
@@ -36,15 +36,6 @@ import {
   QuickEraserArc,
   type QuickEraserAction,
 } from './QuickEraserArc';
-import {
-  mapArcTToOpacity,
-  mapArcTToSize,
-  mapOpacityToArcT,
-  mapSizeToArcT,
-  QUICK_SIZE_STEP,
-  QuickValueArc,
-  type QuickValueArcKind,
-} from './QuickValueArc';
 import {
   penInteraction,
   shouldIgnoreControlTouch,
@@ -75,10 +66,7 @@ interface PencilKitDockProps {
   activeTool: DockToolId;
   activeBrush: ConcreteStrokeTool;
   color: string;
-  brushSize?: number;
   opacity: number;
-  canvasWidth?: number;
-  canvasScale?: number;
   colorPickerOpen: boolean;
   brushPickerOpen: boolean;
   eyedropperActive: boolean;
@@ -88,6 +76,8 @@ interface PencilKitDockProps {
   canRedo: boolean;
   canClearPage?: boolean;
   pencilOnly?: boolean;
+  dismissArcsSeq?: number;
+  onDismissPopovers?: () => void;
   onChangeDockAnchor: (next: DockAnchor) => void;
   onDockRectChange?: (rect: ClampedDockRect) => void;
   onSelectTool: (tool: DockToolId) => void;
@@ -95,8 +85,6 @@ interface PencilKitDockProps {
   onOpenBrushPicker: () => void;
   onOpenColorMixer: () => void;
   onQuickSelectColor?: (hex: string) => void;
-  onChangeSize?: (nextSize: number) => void;
-  onChangeOpacity?: (nextOpacity: number) => void;
   onSelectEraserPreset?: (size: number) => void;
   onClearPage?: () => void;
   recentTools?: readonly QuickToolItem[];
@@ -265,10 +253,7 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
   activeTool,
   activeBrush,
   color,
-  brushSize,
   opacity,
-  canvasWidth = 1000,
-  canvasScale = 1,
   colorPickerOpen,
   brushPickerOpen,
   eyedropperActive,
@@ -278,6 +263,8 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
   canRedo,
   canClearPage = false,
   pencilOnly = false,
+  dismissArcsSeq = 0,
+  onDismissPopovers,
   onChangeDockAnchor,
   onDockRectChange,
   onSelectTool,
@@ -285,8 +272,6 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
   onOpenBrushPicker,
   onOpenColorMixer,
   onQuickSelectColor,
-  onChangeSize,
-  onChangeOpacity,
   onSelectEraserPreset,
   onClearPage,
   recentTools,
@@ -343,40 +328,8 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
   quickToolLayoutRef.current = quickToolArcLayout;
   const toolArcListenersCleanupRef = useRef<(() => void) | null>(null);
 
-  const effectiveStrokeTool: StrokeTool =
-    activeTool === 'eraser' ? StrokeTool.ERASER : activeBrush;
-  const activeBrushSpec = getBrushRuntimeSpec(effectiveStrokeTool);
-  const resolvedBrushSize = brushSize ?? activeBrushSpec.defaultSize;
-  const isFillTool = activeTool === 'fill';
-
-  const [quickValueArc, setQuickValueArc] = useState<{
-    kind: QuickValueArcKind;
-    layout: QuickColorArcLayout;
-    initialT: number;
-    initialValue: number;
-  } | null>(null);
-  const [quickValueT, setQuickValueT] = useState<number | null>(null);
-  const quickValueArcRef = useRef(quickValueArc);
-  quickValueArcRef.current = quickValueArc;
-  const quickValueTRef = useRef<number | null>(null);
-  const quickValueTickBucketRef = useRef<number | null>(null);
-  const quickValueHoldTimerRef = useRef<number | null>(null);
-  const quickValuePointerIdRef = useRef<number | null>(null);
-  const quickValueStartPosRef = useRef<{ x: number; y: number } | null>(null);
-  const quickValueOpenedByHoldRef = useRef(false);
-  const quickValueOpenedByDragRef = useRef(false);
-  const quickValueSuppressClickUntilRef = useRef(0);
-  const valueArcListenersCleanupRef = useRef<(() => void) | null>(null);
-  const onChangeSizeRef = useRef(onChangeSize);
-  onChangeSizeRef.current = onChangeSize;
-  const onChangeOpacityRef = useRef(onChangeOpacity);
-  onChangeOpacityRef.current = onChangeOpacity;
-  const activeBrushSpecRef = useRef(activeBrushSpec);
-  activeBrushSpecRef.current = activeBrushSpec;
-  const resolvedBrushSizeRef = useRef(resolvedBrushSize);
-  resolvedBrushSizeRef.current = resolvedBrushSize;
-  const opacityRef = useRef(opacity);
-  opacityRef.current = opacity;
+  const onDismissPopoversRef = useRef(onDismissPopovers);
+  onDismissPopoversRef.current = onDismissPopovers;
 
   const quickEraserActions = useMemo(() => buildQuickEraserActions(), []);
   const quickEraserActionsRef = useRef(quickEraserActions);
@@ -524,40 +477,6 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
     setQuickArcLayout(null);
   }, [clearQuickArcTimer, detachWheelListeners]);
 
-  const clearQuickValueTimer = useCallback(() => {
-    if (quickValueHoldTimerRef.current !== null) {
-      window.clearTimeout(quickValueHoldTimerRef.current);
-      quickValueHoldTimerRef.current = null;
-    }
-  }, []);
-
-  const detachValueArcListeners = useCallback(() => {
-    valueArcListenersCleanupRef.current?.();
-    valueArcListenersCleanupRef.current = null;
-  }, []);
-
-  const closeQuickValueArc = useCallback(() => {
-    clearQuickValueTimer();
-    detachValueArcListeners();
-    quickValuePointerIdRef.current = null;
-    quickValueStartPosRef.current = null;
-    quickValueOpenedByHoldRef.current = false;
-    quickValueOpenedByDragRef.current = false;
-    quickValueTRef.current = null;
-    quickValueTickBucketRef.current = null;
-    quickValueArcRef.current = null;
-    setQuickValueT(null);
-    setQuickValueArc(null);
-  }, [clearQuickValueTimer, detachValueArcListeners]);
-
-  useEffect(
-    () => () => {
-      clearQuickValueTimer();
-      detachValueArcListeners();
-    },
-    [clearQuickValueTimer, detachValueArcListeners],
-  );
-
   const clearQuickEraserTimer = useCallback(() => {
     if (quickEraserHoldTimerRef.current !== null) {
       window.clearTimeout(quickEraserHoldTimerRef.current);
@@ -595,7 +514,6 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
     if (colorPickerOpen || brushPickerOpen || collapsed) {
       closeQuickArc();
       closeQuickToolArc();
-      closeQuickValueArc();
       closeQuickEraserArc();
     }
   }, [
@@ -604,23 +522,25 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
     collapsed,
     closeQuickArc,
     closeQuickToolArc,
-    closeQuickValueArc,
     closeQuickEraserArc,
   ]);
 
+  const prevDismissArcsSeqRef = useRef(dismissArcsSeq);
   useEffect(() => {
-    if (isFillTool && quickValueArc?.kind === 'size') {
-      closeQuickValueArc();
+    if (dismissArcsSeq !== prevDismissArcsSeqRef.current) {
+      prevDismissArcsSeqRef.current = dismissArcsSeq;
+      closeQuickArc();
+      closeQuickToolArc();
+      closeQuickEraserArc();
     }
-  }, [isFillTool, quickValueArc?.kind, closeQuickValueArc]);
+  }, [dismissArcsSeq, closeQuickArc, closeQuickToolArc, closeQuickEraserArc]);
 
   useEffect(() => {
-    if (!quickArcLayout && !quickToolArcLayout && !quickValueArc && !quickEraserArcLayout) return;
+    if (!quickArcLayout && !quickToolArcLayout && !quickEraserArcLayout) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         closeQuickArc();
         closeQuickToolArc();
-        closeQuickValueArc();
         closeQuickEraserArc();
       }
     };
@@ -629,11 +549,9 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
   }, [
     quickArcLayout,
     quickToolArcLayout,
-    quickValueArc,
     quickEraserArcLayout,
     closeQuickArc,
     closeQuickToolArc,
-    closeQuickValueArc,
     closeQuickEraserArc,
   ]);
 
@@ -700,8 +618,8 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
       clientY?: number,
     ) => {
       if (quickToolLayoutRef.current) return;
+      onDismissPopoversRef.current?.();
       closeQuickArc();
-      closeQuickValueArc();
       closeQuickEraserArc();
       const rect = anchorBtn?.getBoundingClientRect();
       if (!rect) return;
@@ -858,8 +776,8 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
       clientY?: number,
     ) => {
       if (quickArcLayoutRef.current) return;
+      onDismissPopoversRef.current?.();
       closeQuickToolArc();
-      closeQuickValueArc();
       closeQuickEraserArc();
       const rect = (wheelBtnRef.current ?? anchorBtn)?.getBoundingClientRect();
       if (!rect) return;
@@ -1004,223 +922,6 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
     ],
   );
 
-  const applyQuickValueT = useCallback((kind: QuickValueArcKind, tVal: number) => {
-    if (kind === 'size') {
-      const spec = activeBrushSpecRef.current;
-      const nextSize = mapArcTToSize(tVal, spec.minSize, spec.maxSize, QUICK_SIZE_STEP);
-      onChangeSizeRef.current?.(nextSize);
-    } else {
-      const nextOpacity = mapArcTToOpacity(tVal);
-      onChangeOpacityRef.current?.(nextOpacity);
-    }
-  }, []);
-
-  const updateQuickValueT = useCallback(
-    (nextT: number | null) => {
-      quickValueTRef.current = nextT;
-      setQuickValueT(nextT);
-      const active = quickValueArcRef.current;
-      if (active && nextT !== null) {
-        applyQuickValueT(active.kind, nextT);
-      }
-      const bucket = nextT === null ? null : Math.round(nextT * 10);
-      if (bucket !== quickValueTickBucketRef.current) {
-        quickValueTickBucketRef.current = bucket;
-        if (bucket !== null) {
-          instrumentSound.playQuickColorTickSound(bucket, 11);
-        }
-      }
-    },
-    [applyQuickValueT],
-  );
-
-  const commitQuickValueT = useCallback(
-    (tVal: number) => {
-      const active = quickValueArcRef.current;
-      if (active) {
-        applyQuickValueT(active.kind, tVal);
-      }
-      closeQuickValueArc();
-    },
-    [applyQuickValueT, closeQuickValueArc],
-  );
-
-  const openQuickValueArc = useCallback(
-    (
-      kind: QuickValueArcKind,
-      anchorBtn: HTMLElement | null,
-      mode: 'tap' | 'hold' | 'drag',
-      clientX?: number,
-      clientY?: number,
-    ) => {
-      closeQuickArc();
-      closeQuickToolArc();
-      closeQuickEraserArc();
-      const rect = anchorBtn?.getBoundingClientRect();
-      if (!rect) return;
-      const vp = readViewportRect();
-      const layout = computeQuickColorArcLayout({
-        anchorX: rect.left + rect.width / 2,
-        anchorY: rect.top + rect.height / 2,
-        edge: effectiveEdge,
-        viewportWidth: vp.width,
-        viewportHeight: vp.height,
-      });
-      const spec = activeBrushSpecRef.current;
-      const initialValue = kind === 'size' ? resolvedBrushSizeRef.current : opacityRef.current;
-      const initialT =
-        kind === 'size'
-          ? mapSizeToArcT(initialValue, spec.minSize, spec.maxSize)
-          : mapOpacityToArcT(initialValue);
-
-      const nextState = { kind, layout, initialT, initialValue };
-      quickValueOpenedByHoldRef.current = mode !== 'tap';
-      quickValueOpenedByDragRef.current = mode === 'drag';
-      if (mode !== 'tap') {
-        quickValueSuppressClickUntilRef.current = performance.now() + 450;
-      }
-      quickValueArcRef.current = nextState;
-      quickValueTRef.current = null;
-      quickValueTickBucketRef.current = null;
-      setQuickValueArc(nextState);
-      instrumentSound.playMenuClickSound(1.22);
-
-      if (clientX !== undefined && clientY !== undefined) {
-        updateQuickValueT(resolveQuickColorArcT(clientX, clientY, layout, 22));
-      } else {
-        setQuickValueT(null);
-      }
-    },
-    [closeQuickArc, closeQuickToolArc, effectiveEdge, updateQuickValueT],
-  );
-
-  const handleValueButtonPointerDown = useCallback(
-    (kind: QuickValueArcKind, e: React.PointerEvent<HTMLButtonElement>) => {
-      if (kind === 'size' && isFillTool) return;
-      if (e.pointerType === 'mouse' && e.button !== 0) return;
-      if (
-        shouldIgnoreControlTouch({
-          pencilOnly,
-          pointerType: e.pointerType,
-          width: e.width,
-          height: e.height,
-          penActive: penInteraction.isPenActive(),
-          lastPenUpAt: penInteraction.getLastPenUpAt(),
-          now: performance.now(),
-        })
-      ) {
-        return;
-      }
-
-      detachValueArcListeners();
-      quickValueOpenedByHoldRef.current = false;
-      quickValueOpenedByDragRef.current = false;
-      quickValueSuppressClickUntilRef.current = 0;
-      quickValuePointerIdRef.current = e.pointerId;
-      quickValueStartPosRef.current = { x: e.clientX, y: e.clientY };
-      clearQuickValueTimer();
-
-      const btn = e.currentTarget;
-      const alreadyOpenSameKind = quickValueArcRef.current?.kind === kind;
-      try {
-        btn.setPointerCapture(e.pointerId);
-      } catch {
-        // Ignore synthetic pointer capture errors
-      }
-
-      const onWindowMove = (moveEvent: PointerEvent) => {
-        if (quickValuePointerIdRef.current !== moveEvent.pointerId) return;
-        const active = quickValueArcRef.current;
-        if (!active || active.kind !== kind) {
-          const start = quickValueStartPosRef.current;
-          if (start && Math.hypot(moveEvent.clientX - start.x, moveEvent.clientY - start.y) >= 7) {
-            clearQuickValueTimer();
-            openQuickValueArc(kind, btn, 'drag', moveEvent.clientX, moveEvent.clientY);
-          }
-          return;
-        }
-        const nextT = resolveQuickColorArcT(moveEvent.clientX, moveEvent.clientY, active.layout, 22);
-        updateQuickValueT(nextT);
-      };
-
-      const finishValuePointer = (upEvent: PointerEvent, cancelled: boolean) => {
-        if (quickValuePointerIdRef.current !== upEvent.pointerId) return;
-        clearQuickValueTimer();
-        detachValueArcListeners();
-        quickValuePointerIdRef.current = null;
-        quickValueStartPosRef.current = null;
-        try {
-          if (btn.hasPointerCapture(upEvent.pointerId)) {
-            btn.releasePointerCapture(upEvent.pointerId);
-          }
-        } catch {
-          // Ignore synthetic pointer capture errors
-        }
-        const active = quickValueArcRef.current;
-        if (!active || active.kind !== kind || alreadyOpenSameKind) return;
-        quickValueSuppressClickUntilRef.current = performance.now() + 450;
-        if (cancelled) {
-          if (active.kind === 'size') {
-            onChangeSizeRef.current?.(active.initialValue);
-          } else {
-            onChangeOpacityRef.current?.(active.initialValue);
-          }
-          closeQuickValueArc();
-          return;
-        }
-        const resolvedAtUp = resolveQuickColorArcT(
-          upEvent.clientX,
-          upEvent.clientY,
-          active.layout,
-          22,
-        );
-        const finalT = resolvedAtUp !== null ? resolvedAtUp : quickValueTRef.current;
-        if (finalT !== null) {
-          commitQuickValueT(finalT);
-          return;
-        }
-        if (quickValueOpenedByDragRef.current) {
-          if (active.kind === 'size') {
-            onChangeSizeRef.current?.(active.initialValue);
-          } else {
-            onChangeOpacityRef.current?.(active.initialValue);
-          }
-          closeQuickValueArc();
-        }
-      };
-
-      const onWindowUp = (upEvent: PointerEvent) => finishValuePointer(upEvent, false);
-      const onWindowCancel = (cancelEvent: PointerEvent) => finishValuePointer(cancelEvent, true);
-
-      window.addEventListener('pointermove', onWindowMove);
-      window.addEventListener('pointerup', onWindowUp);
-      window.addEventListener('pointercancel', onWindowCancel);
-      valueArcListenersCleanupRef.current = () => {
-        window.removeEventListener('pointermove', onWindowMove);
-        window.removeEventListener('pointerup', onWindowUp);
-        window.removeEventListener('pointercancel', onWindowCancel);
-      };
-
-      if (!alreadyOpenSameKind) {
-        quickValueHoldTimerRef.current = window.setTimeout(() => {
-          quickValueHoldTimerRef.current = null;
-          if (quickValuePointerIdRef.current !== e.pointerId) return;
-          openQuickValueArc(kind, btn, 'hold');
-        }, 220);
-      }
-    },
-    [
-      isFillTool,
-      pencilOnly,
-      clearQuickValueTimer,
-      detachValueArcListeners,
-      openQuickValueArc,
-      updateQuickValueT,
-      commitQuickValueT,
-      closeQuickValueArc,
-    ],
-  );
-
   const handleSelectQuickEraserAction = useCallback(
     (action: QuickEraserAction) => {
       closeQuickEraserArc();
@@ -1234,7 +935,6 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
         onSelectEraserPreset(action.size);
       } else {
         onSelectTool('eraser');
-        onChangeSizeRef.current?.(action.size);
       }
     },
     [closeQuickEraserArc, onClearPage, onSelectEraserPreset, onSelectTool],
@@ -1262,9 +962,9 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
       clientY?: number,
     ) => {
       if (quickEraserLayoutRef.current) return;
+      onDismissPopoversRef.current?.();
       closeQuickArc();
       closeQuickToolArc();
-      closeQuickValueArc();
       const rect = anchorBtn?.getBoundingClientRect();
       if (!rect) return;
       const vp = readViewportRect();
@@ -1297,7 +997,7 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
         setQuickEraserArcIdx(null);
       }
     },
-    [closeQuickArc, closeQuickToolArc, closeQuickValueArc, effectiveEdge, updateQuickEraserArcIdx],
+    [closeQuickArc, closeQuickToolArc, effectiveEdge, updateQuickEraserArcIdx],
   );
 
   const handleEraserPointerDown = useCallback(
@@ -2147,131 +1847,6 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
               />
             </button>
 
-            {/* Live Brush Size button (scaled dot in ring; tap or click-drag for radial tapered size arc) */}
-            {(() => {
-              const sizeT = mapSizeToArcT(
-                resolvedBrushSize,
-                activeBrushSpec.minSize,
-                activeBrushSpec.maxSize,
-              );
-              const sizeDotPx = Math.round(5 + sizeT * 15);
-              const sizePct = Math.round(sizeT * 100);
-              const dotTint = activeTool === 'eraser' ? '#E87996' : normalizedColor;
-              const isSizeOpen = quickValueArc?.kind === 'size';
-              return (
-                <button
-                  type="button"
-                  disabled={isFillTool}
-                  className={`pk-value-btn pk-size-btn ${isSizeOpen ? 'active' : ''} ${isFillTool ? 'is-disabled' : ''}`}
-                  onPointerDown={(e) => handleValueButtonPointerDown('size', e)}
-                  onContextMenu={(e) => e.preventDefault()}
-                  onClick={(e) => {
-                    if (isFillTool) return;
-                    if (
-                      quickValueOpenedByHoldRef.current ||
-                      performance.now() < quickValueSuppressClickUntilRef.current
-                    ) {
-                      quickValueOpenedByHoldRef.current = false;
-                      return;
-                    }
-                    if (quickValueArc?.kind === 'size') {
-                      closeQuickValueArc();
-                      return;
-                    }
-                    openQuickValueArc('size', e.currentTarget, 'tap');
-                  }}
-                  onKeyDown={(e) => {
-                    if (isFillTool) return;
-                    if (e.key === 'ArrowRight' || e.key === 'ArrowUp') {
-                      e.preventDefault();
-                      const nextT = Math.min(1, sizeT + 0.05);
-                      applyQuickValueT('size', nextT);
-                    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') {
-                      e.preventDefault();
-                      const nextT = Math.max(0, sizeT - 0.05);
-                      applyQuickValueT('size', nextT);
-                    }
-                  }}
-                  aria-label={t('tools.size')}
-                  aria-haspopup="dialog"
-                  aria-expanded={isSizeOpen}
-                  title={`${t('tools.size')} (${sizePct}%)`}
-                >
-                  <span className="pk-size-ring" aria-hidden="true">
-                    <span
-                      className="pk-size-dot"
-                      style={{
-                        width: sizeDotPx,
-                        height: sizeDotPx,
-                        backgroundColor: dotTint,
-                        opacity: activeTool === 'eraser' ? 0.95 : Math.max(0.32, opacity),
-                      }}
-                    />
-                  </span>
-                </button>
-              );
-            })()}
-
-            {/* Live Opacity button (checkerboard ring + translucent fill; tap or click-drag for radial opacity arc) */}
-            {(() => {
-              const opacityPct = Math.round(opacity * 100);
-              const fillTint = activeTool === 'eraser' ? '#E87996' : normalizedColor;
-              const isOpacityOpen = quickValueArc?.kind === 'opacity';
-              return (
-                <button
-                  type="button"
-                  className={`pk-value-btn pk-opacity-btn ${isOpacityOpen ? 'active' : ''}`}
-                  onPointerDown={(e) => handleValueButtonPointerDown('opacity', e)}
-                  onContextMenu={(e) => e.preventDefault()}
-                  onClick={(e) => {
-                    if (
-                      quickValueOpenedByHoldRef.current ||
-                      performance.now() < quickValueSuppressClickUntilRef.current
-                    ) {
-                      quickValueOpenedByHoldRef.current = false;
-                      return;
-                    }
-                    if (quickValueArc?.kind === 'opacity') {
-                      closeQuickValueArc();
-                      return;
-                    }
-                    openQuickValueArc('opacity', e.currentTarget, 'tap');
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'ArrowRight' || e.key === 'ArrowUp') {
-                      e.preventDefault();
-                      const nextT = Math.min(1, mapOpacityToArcT(opacity) + 0.05);
-                      applyQuickValueT('opacity', nextT);
-                    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') {
-                      e.preventDefault();
-                      const nextT = Math.max(0, mapOpacityToArcT(opacity) - 0.05);
-                      applyQuickValueT('opacity', nextT);
-                    }
-                  }}
-                  aria-label={
-                    !isFillTool && effectiveStrokeTool === StrokeTool.SMUDGE
-                      ? t('tools.intensity')
-                      : t('tools.opacity')
-                  }
-                  aria-haspopup="dialog"
-                  aria-expanded={isOpacityOpen}
-                  title={`${
-                    !isFillTool && effectiveStrokeTool === StrokeTool.SMUDGE
-                      ? t('tools.intensity')
-                      : t('tools.opacity')
-                  } (${opacityPct}%)`}
-                >
-                  <span className="pk-opacity-ring" aria-hidden="true" />
-                  <span className="pk-opacity-center" aria-hidden="true">
-                    <span
-                      className="pk-opacity-center-fill"
-                      style={{ backgroundColor: fillTint, opacity }}
-                    />
-                  </span>
-                </button>
-              );
-            })()}
-
             <div className="pk-divider pk-tail-divider" aria-hidden="true" />
 
             {/* Undo / Redo on the far right (or bottom in vertical mode) */}
@@ -2373,24 +1948,6 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
           onChangeIndex={updateQuickToolArcIdx}
           onSelectItem={handleSelectQuickToolItem}
           onClose={closeQuickToolArc}
-        />
-      )}
-      {quickValueArc && (
-        <QuickValueArc
-          kind={quickValueArc.kind}
-          layout={quickValueArc.layout}
-          activeTool={effectiveStrokeTool}
-          isEraser={activeTool === 'eraser'}
-          color={normalizedColor}
-          size={resolvedBrushSize}
-          opacity={opacity}
-          canvasWidth={canvasWidth}
-          canvasScale={canvasScale}
-          initialT={quickValueArc.initialT}
-          activeT={quickValueT}
-          onChangeT={updateQuickValueT}
-          onCommitT={commitQuickValueT}
-          onClose={closeQuickValueArc}
         />
       )}
       {quickEraserArcLayout && (

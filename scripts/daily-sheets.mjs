@@ -93,7 +93,7 @@ function loadStems(dir) {
  * via a 2D summed-area table. Clean coloring sheets stay well below 85% max local density
  * and < 120 dense windows; clumped pine needles / solid black patches spike above 88% / 200+.
  */
-export function measureInkBlobMetrics(svgPath) {
+export function measureInkBlobMetrics(svgPath, threshold = 140) {
   try {
     const dim = 512;
     const raw = execFileSync(
@@ -130,7 +130,7 @@ export function measureInkBlobMetrics(svgPath) {
       const dstRow = (y + 1) * stride;
       const prevRow = y * stride;
       for (let x = 0; x < dim; x++) {
-        const isDark = raw[srcRow + x] < 140 ? 1 : 0;
+        const isDark = raw[srcRow + x] < threshold ? 1 : 0;
         darkPixels += isDark;
         rowSum += isDark;
         sat[dstRow + x + 1] = sat[prevRow + x + 1] + rowSum;
@@ -226,10 +226,19 @@ function runCheck() {
     }
   }
 
-  // Check date continuity between first and last daily sheet
-  if (daily.length >= 2) {
-    const first = daily[0].dailyDate;
-    const last = daily[daily.length - 1].dailyDate;
+  // Check date continuity between first and last daily sheet (allowing an evergreen leap-day 02-29 entry)
+  const hasStandaloneLeapDay =
+    daily.length >= 2 &&
+    daily[daily.length - 1].dailyDate.endsWith('-02-29') &&
+    !seenDates.has(
+      new Date(Date.parse(`${daily[daily.length - 1].dailyDate}T00:00:00Z`) - 86400000)
+        .toISOString()
+        .slice(0, 10),
+    );
+  const continuityDaily = hasStandaloneLeapDay ? daily.slice(0, -1) : daily;
+  if (continuityDaily.length >= 2) {
+    const first = continuityDaily[0].dailyDate;
+    const last = continuityDaily[continuityDaily.length - 1].dailyDate;
     const cursor = new Date(`${first}T00:00:00Z`);
     const end = new Date(`${last}T00:00:00Z`);
     while (cursor <= end) {

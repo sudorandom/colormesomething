@@ -100,6 +100,11 @@ opts = args if isinstance(args, dict) else {}
 WAVE_SIZE = max(1, int(opts.get("wave_size", 6)))
 SKIP_IMPORT = bool(opts.get("skip_import", False))
 SKIP_PREVIEWS = bool(opts.get("skip_previews", False))
+SKIP_THUMBS = bool(opts.get("skip_thumbs", False))
+PREVIEW_MODE = str(opts.get("preview_mode", "auto"))
+MAX_LINEART = int(opts.get("max_lineart", 0))
+STOP_ON_QUOTA = bool(opts.get("stop_on_quota", True))
+QUOTA_RE = re.compile(r"(429|RESOURCE_EXHAUSTED|quota|resets after)", re.I)
 
 
 def resolve_date_range():
@@ -264,7 +269,8 @@ log(f"Line-art generation: {len(pending_lineart)} pending / {len(plan)} total")
 def check_lineart_ink_density(img_path: Path):
     """
     Checks a generated line-art image for clumped dark foliage or solid black blobs
-    using the exact same 512px 2D summed-area density gate as daily-sheets.mjs.
+    using the exact same 512px 2D summed-area density gate as daily-sheets.mjs,
+    thresholded at lum < 190 to match vectorizeLineArt / import-sheets.ts.
     Returns (passed: bool, summary: str).
     """
     try:
@@ -274,7 +280,7 @@ def check_lineart_ink_density(img_path: Path):
                 "-e",
                 (
                     "import('./scripts/daily-sheets.mjs').then(m => {"
-                    "  const r = m.measureInkBlobMetrics(process.argv[1]);"
+                    "  const r = m.measureInkBlobMetrics(process.argv[1], 190);"
                     "  console.log(JSON.stringify(r));"
                     "})"
                 ),
@@ -291,7 +297,7 @@ def check_lineart_ink_density(img_path: Path):
         ink_pct = data.get("inkPct", 0)
         max_dense = data.get("maxDensePct", 0)
         dense_wins = data.get("denseWindows", 0)
-        passed = ink_pct < 26 and max_dense < 86 and dense_wins < 120
+        passed = ink_pct < 24 and max_dense < 82 and dense_wins < 95
         return passed, f"ink={ink_pct}%, maxLocalDensity={max_dense}%, denseWindows={dense_wins}"
     except Exception as exc:
         return True, f"check-error:{exc}"
@@ -311,7 +317,7 @@ Visual scene: {entry['prompt']}
 Art Style: {style_anchor}
 {UNIVERSAL_LINEART_RULES}
 {rejection_feedback}
-Save the generated image in your output directory, then call `finish` with `{{"saved_path": "<actual path of the saved image>", "ok": true}}` (or `ok: false` with `error` if generation fails).
+Save the generated image in your output directory, then call `finish` with `{{"saved_path": "<actual path of the saved image>", "ok": true}}` (or `ok: false` with the exact verbatim error message in `error` if generation fails, including any reset duration).
 """
         try:
             res = await asyncio.wait_for(
@@ -323,6 +329,9 @@ Save the generated image in your output directory, then call `finish` with `{{"s
                 ),
                 timeout=180,
             )
+            err_text = str(res.get("error", "") or "")
+            if err_text and QUOTA_RE.search(err_text):
+                return (sid, None, f"QUOTA_EXCEEDED: {err_text}")
             found = find_existing_image(lineart_dir, sid)
             if not found and res.get("saved_path"):
                 reported = Path(res["saved_path"])
@@ -343,32 +352,48 @@ Save the generated image in your output directory, then call `finish` with `{{"s
                     f"and formed solid black blobs. Redraw with MUCH cleaner, wider, hollow open outlines, "
                     f"larger distinct leaves/petals/shapes, and ZERO solid black areas or clustered needles/hatching!\n"
                 )
+            elif err_text:
+                last_err = err_text
         except Exception as exc:
             last_err = str(exc)
+            if QUOTA_RE.search(last_err):
+                return (sid, None, f"QUOTA_EXCEEDED: {last_err}")
     return (sid, None, last_err)
 
 
-if pending_lineart:
-    total_waves = (len(pending_lineart) + WAVE_SIZE - 1) // WAVE_SIZE
-    failed_lineart = []
+quota_hit_lineart = False
+quota_error_msg = None
+failed_lineart = []
+
+run_pending_lineart = pending_lineart[:MAX_LINEART] if MAX_LINEART > 0 else pending_lineart
+
+if run_pending_lineart:
+    total_waves = (len(run_pending_lineart) + WAVE_SIZE - 1) // WAVE_SIZE
     for w in range(total_waves):
-        wave = pending_lineart[w * WAVE_SIZE : (w + 1) * WAVE_SIZE]
+        if quota_hit_lineart and STOP_ON_QUOTA:
+            break
+        wave = run_pending_lineart[w * WAVE_SIZE : (w + 1) * WAVE_SIZE]
         phase(f"Generate line art wave {w + 1}/{total_waves} ({len(wave)} sheets)")
         results = await parallel(wave, generate_lineart_one)
         for sid, pth, err in results:
             if not pth:
                 failed_lineart.append((sid, err))
-        log(f"Wave {w + 1}/{total_waves} done (failed so far: {len(failed_lineart)})")
-    if failed_lineart:
-        raise RuntimeError(f"Line-art generation failed for: {failed_lineart}")
+                if err and "QUOTA_EXCEEDED" in str(err):
+                    quota_hit_lineart = True
+                    if not quota_error_msg:
+                        quota_error_msg = str(err)
+        log(f"Wave {w + 1}/{total_waves} done (failed so far: {len(failed_lineart)}, quota_hit={quota_hit_lineart})")
 
-
-# Step 3: Vectorize & import into sheets.json via import-sheets.ts
+# Step 3: Vectorize & import available line-art sheets into sheets.json via import-sheets.ts
 manifest_entries = []
+ready_plan = []
+missing_lineart_ids = []
 for entry in plan:
     src = find_existing_image(lineart_dir, entry["id"])
     if not src:
-        raise RuntimeError(f"Missing line-art source for {entry['id']}")
+        missing_lineart_ids.append(entry["id"])
+        continue
+    ready_plan.append(entry)
     manifest_entries.append(
         {
             "source": str(src),
@@ -385,7 +410,7 @@ for entry in plan:
 manifest_path = stage_dir / "import-manifest.json"
 manifest_path.write_text(json.dumps(manifest_entries, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
-if not SKIP_IMPORT:
+if not SKIP_IMPORT and manifest_entries:
     phase(f"Vectorize & import {len(manifest_entries)} daily SVGs")
     proc = subprocess.run(
         ["pnpm", "run", "import:sheets", "--", str(manifest_path), "--overwrite"],
@@ -401,16 +426,16 @@ if not SKIP_IMPORT:
 
 
 # Step 4: Generate colored previews (AI raster coloring for complex scenes, region plans for stained glass)
-if not SKIP_PREVIEWS:
+if not SKIP_PREVIEWS and ready_plan:
     ai_raster_entries = []
     region_plan_entries = []
     existing_plans = (
         json.loads(PLANS_JSON.read_text(encoding="utf-8")) if PLANS_JSON.exists() else {}
     )
 
-    for entry in plan:
+    for entry in ready_plan:
         sid = entry["id"]
-        method = entry.get("previewMethod", "ai-raster")
+        method = "region-plan" if (PREVIEW_MODE == "region-plan" or quota_hit_lineart) else entry.get("previewMethod", "ai-raster")
         if method == "region-plan":
             if sid not in existing_plans or not existing_plans[sid]:
                 region_plan_entries.append(entry)
@@ -576,25 +601,39 @@ Instructions:
             tmp.replace(PLANS_JSON)
             log(f"Saved {updated} new region plans to {PLANS_JSON}")
 
-    phase("Rebuild WebP thumbnails & validate daily catalog")
-    t_proc = subprocess.run(
-        ["pnpm", "run", "generate:thumbs"],
-        cwd=str(ROOT),
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    log(t_proc.stdout[-2000:] if t_proc.stdout else "")
-    c_proc = subprocess.run(
-        ["node", str(ROOT / "scripts" / "daily-sheets.mjs"), "--check"],
-        cwd=str(ROOT),
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    log(c_proc.stdout[-2000:] if c_proc.stdout else "")
-    if c_proc.returncode != 0:
-        log(c_proc.stderr[-1000:] if c_proc.stderr else "")
+    if not SKIP_THUMBS:
+        phase("Rebuild WebP thumbnails & validate daily catalog")
+        t_proc = subprocess.run(
+            ["pnpm", "run", "generate:thumbs"],
+            cwd=str(ROOT),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        log(t_proc.stdout[-2000:] if t_proc.stdout else "")
+        c_proc = subprocess.run(
+            ["node", str(ROOT / "scripts" / "daily-sheets.mjs"), "--check"],
+            cwd=str(ROOT),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        log(c_proc.stdout[-2000:] if c_proc.stdout else "")
+        if c_proc.returncode != 0:
+            log(c_proc.stderr[-1000:] if c_proc.stderr else "")
 
+status_payload = {
+    "range_tag": range_tag,
+    "total_planned": len(plan),
+    "ready_lineart": len(ready_plan),
+    "missing_lineart": missing_lineart_ids,
+    "quota_hit": quota_hit_lineart,
+    "quota_error": quota_error_msg,
+    "failed_lineart": failed_lineart,
+}
+(stage_dir / "last-run-status.json").write_text(
+    json.dumps(status_payload, indent=2, ensure_ascii=False) + "\n",
+    encoding="utf-8",
+)
 phase("Done")
-log(f"Completed daily coloring pipeline for {len(plan)} sheets ({range_tag}).")
+log(json.dumps(status_payload, ensure_ascii=False))
