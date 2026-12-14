@@ -1,4 +1,4 @@
-import type { RenderCanvas2D } from '../../artworkOpPrimitives';
+import type { DirtyRect, RenderCanvas2D } from '../../artworkOpPrimitives';
 import { clamp } from '../../color';
 import type { Render2DContext, StrokePointLike } from '../../strokePrimitives';
 import { mixPigmentRgb } from '../pigmentMix';
@@ -21,13 +21,23 @@ const WC_TILE_SIZE = 256;
 const WC_SAMPLE_STRIDE = 7; // x, y, r, p, rgbR, rgbG, rgbB
 const IS_LITTLE_ENDIAN = new Uint8Array(new Uint32Array([0x12345678]).buffer)[0] === 0x78;
 
-// Reusable offscreen surfaces for exact merged-puddle silhouette & true outer capillary edge extraction
+// Reusable offscreen surfaces:
+// - `mask` lives in world coordinates and accumulates capsules incrementally (O(1) per frame)
+// - `scratch` holds the composited puddle for the active stroke bounding box
+// - `halfMask`, `erode1`, `erode2`, `edge` run capillary rim extraction at downsampled resolution
 let sharedWcScratchCanvas: RenderCanvas2D | null = null;
 let sharedWcScratchCtx: Render2DContext | null = null;
 let sharedWcMaskCanvas: RenderCanvas2D | null = null;
 let sharedWcMaskCtx: Render2DContext | null = null;
-let sharedWcErodeCanvas: RenderCanvas2D | null = null;
-let sharedWcErodeCtx: Render2DContext | null = null;
+let sharedWcMaskGen = 0;
+let sharedWcMaskDirty: DirtyRect | null = null;
+
+let sharedWcHalfMaskCanvas: RenderCanvas2D | null = null;
+let sharedWcHalfMaskCtx: Render2DContext | null = null;
+let sharedWcErode1Canvas: RenderCanvas2D | null = null;
+let sharedWcErode1Ctx: Render2DContext | null = null;
+let sharedWcErode2Canvas: RenderCanvas2D | null = null;
+let sharedWcErode2Ctx: Render2DContext | null = null;
 let sharedWcEdgeCanvas: RenderCanvas2D | null = null;
 let sharedWcEdgeCtx: Render2DContext | null = null;
 
@@ -102,54 +112,78 @@ function ensureSizedSurface(
   existingCtx: Render2DContext | null,
   reqW: number,
   reqH: number,
-): { canvas: RenderCanvas2D; ctx: Render2DContext } | null {
+): { canvas: RenderCanvas2D; ctx: Render2DContext; resized: boolean } | null {
   if (!existing || !existingCtx) {
     const c = createOffscreenSurface(reqW, reqH);
     if (!c) return null;
     const ctx = c.getContext('2d') as Render2DContext | null;
     if (!ctx) return null;
-    return { canvas: c, ctx };
+    return { canvas: c, ctx, resized: true };
   }
   if (existing.width < reqW || existing.height < reqH) {
     existing.width = Math.max(existing.width, reqW);
     existing.height = Math.max(existing.height, reqH);
+    return { canvas: existing, ctx: existingCtx, resized: true };
   }
-  return { canvas: existing, ctx: existingCtx };
+  return { canvas: existing, ctx: existingCtx, resized: false };
 }
 
 function getWcSurfaces(
-  minW: number,
-  minH: number,
+  canvasW: number,
+  canvasH: number,
+  boxW: number,
+  boxH: number,
+  edgeW: number,
+  edgeH: number,
 ): {
   scratch: RenderCanvas2D;
   scratchCtx: Render2DContext;
   mask: RenderCanvas2D;
   maskCtx: Render2DContext;
-  erode: RenderCanvas2D;
-  erodeCtx: Render2DContext;
+  maskResized: boolean;
+  halfMask: RenderCanvas2D;
+  halfMaskCtx: Render2DContext;
+  erode1: RenderCanvas2D;
+  erode1Ctx: Render2DContext;
+  erode2: RenderCanvas2D;
+  erode2Ctx: Render2DContext;
   edge: RenderCanvas2D;
   edgeCtx: Render2DContext;
   pattern: CanvasPattern;
 } | null {
-  const reqW = Math.max(64, Math.ceil(minW / 64) * 64);
-  const reqH = Math.max(64, Math.ceil(minH / 64) * 64);
+  const reqMaskW = Math.max(64, Math.ceil(canvasW / 64) * 64);
+  const reqMaskH = Math.max(64, Math.ceil(canvasH / 64) * 64);
+  const reqScratchW = Math.max(64, Math.ceil(boxW / 64) * 64);
+  const reqScratchH = Math.max(64, Math.ceil(boxH / 64) * 64);
+  const reqEdgeW = Math.max(32, Math.ceil(edgeW / 32) * 32);
+  const reqEdgeH = Math.max(32, Math.ceil(edgeH / 32) * 32);
 
-  const s = ensureSizedSurface(sharedWcScratchCanvas, sharedWcScratchCtx, reqW, reqH);
+  const s = ensureSizedSurface(sharedWcScratchCanvas, sharedWcScratchCtx, reqScratchW, reqScratchH);
   if (!s) return null;
   sharedWcScratchCanvas = s.canvas;
   sharedWcScratchCtx = s.ctx;
 
-  const m = ensureSizedSurface(sharedWcMaskCanvas, sharedWcMaskCtx, reqW, reqH);
+  const m = ensureSizedSurface(sharedWcMaskCanvas, sharedWcMaskCtx, reqMaskW, reqMaskH);
   if (!m) return null;
   sharedWcMaskCanvas = m.canvas;
   sharedWcMaskCtx = m.ctx;
 
-  const e = ensureSizedSurface(sharedWcErodeCanvas, sharedWcErodeCtx, reqW, reqH);
-  if (!e) return null;
-  sharedWcErodeCanvas = e.canvas;
-  sharedWcErodeCtx = e.ctx;
+  const hm = ensureSizedSurface(sharedWcHalfMaskCanvas, sharedWcHalfMaskCtx, reqEdgeW, reqEdgeH);
+  if (!hm) return null;
+  sharedWcHalfMaskCanvas = hm.canvas;
+  sharedWcHalfMaskCtx = hm.ctx;
 
-  const g = ensureSizedSurface(sharedWcEdgeCanvas, sharedWcEdgeCtx, reqW, reqH);
+  const e1 = ensureSizedSurface(sharedWcErode1Canvas, sharedWcErode1Ctx, reqEdgeW, reqEdgeH);
+  if (!e1) return null;
+  sharedWcErode1Canvas = e1.canvas;
+  sharedWcErode1Ctx = e1.ctx;
+
+  const e2 = ensureSizedSurface(sharedWcErode2Canvas, sharedWcErode2Ctx, reqEdgeW, reqEdgeH);
+  if (!e2) return null;
+  sharedWcErode2Canvas = e2.canvas;
+  sharedWcErode2Ctx = e2.ctx;
+
+  const g = ensureSizedSurface(sharedWcEdgeCanvas, sharedWcEdgeCtx, reqEdgeW, reqEdgeH);
   if (!g) return null;
   sharedWcEdgeCanvas = g.canvas;
   sharedWcEdgeCtx = g.ctx;
@@ -169,8 +203,13 @@ function getWcSurfaces(
     scratchCtx: s.ctx,
     mask: m.canvas,
     maskCtx: m.ctx,
-    erode: e.canvas,
-    erodeCtx: e.ctx,
+    maskResized: m.resized,
+    halfMask: hm.canvas,
+    halfMaskCtx: hm.ctx,
+    erode1: e1.canvas,
+    erode1Ctx: e1.ctx,
+    erode2: e2.canvas,
+    erode2Ctx: e2.ctx,
     edge: g.canvas,
     edgeCtx: g.ctx,
     pattern: cachedWcGranulationPattern,
@@ -185,11 +224,24 @@ function ensureWcState(state: BrushStrokeState): WatercolorStrokeState {
     phaseR: state.rng() * TWO_PI,
     freqL: 0.02 + state.rng() * 0.022,
     freqR: 0.022 + state.rng() * 0.025,
+    minX: Infinity,
+    minY: Infinity,
+    maxX: -Infinity,
+    maxY: -Infinity,
+    rSum: 0,
+    gSum: 0,
+    bSum: 0,
+    pSum: 0,
+    radSum: 0,
+    maskGen: 0,
+    drawnSamples: 0,
+    cumDist: 0,
+    lastBlitRect: null,
   };
   return state.wcState;
 }
 
-const ERODE_DIRS: ReadonlyArray<readonly [number, number]> = [
+const ERODE_DIRS_8: ReadonlyArray<readonly [number, number]> = [
   [1, 0],
   [-1, 0],
   [0, 1],
@@ -200,47 +252,129 @@ const ERODE_DIRS: ReadonlyArray<readonly [number, number]> = [
   [-0.707, -0.707],
 ];
 
+const ERODE_DIRS_4: ReadonlyArray<readonly [number, number]> = [
+  [1, 0],
+  [-1, 0],
+  [0, 1],
+  [0, -1],
+];
+
 /**
- * Extracts a true outer-boundary-only capillary rim (`M \ erode(M, dist)`) from an arbitrary
- * merged puddle silhouette `mask` so self-intersections, loops, and hairpin turns merge into
- * one seamless wet pool with zero interior crossing lines.
+ * Computes both capillary rim tiers (`outerRim` + `softRim`) on a compact downsampled surface
+ * using chained erosion (`erode2 = erode(erode1, soft - outer)`) and merges both disjoint bands
+ * into `edge` so the caller composites them onto `scratch` in one single upscaled drawImage.
  */
-function buildErodedCapillaryBand(
+function buildTwoTierCapillaryOverlay(
   mask: RenderCanvas2D,
-  erode: RenderCanvas2D,
-  erodeCtx: Render2DContext,
-  edgeCtx: Render2DContext,
+  boxX: number,
+  boxY: number,
   boxW: number,
   boxH: number,
-  erodeDistPx: number,
-  edgeColor: string,
+  halfMask: RenderCanvas2D,
+  halfMaskCtx: Render2DContext,
+  erode1: RenderCanvas2D,
+  erode1Ctx: Render2DContext,
+  erode2: RenderCanvas2D,
+  erode2Ctx: Render2DContext,
+  edgeCtx: Render2DContext,
+  ew: number,
+  eh: number,
+  outerRimScaled: number,
+  deltaRimScaled: number,
+  dr: number,
+  dg: number,
+  db: number,
+  alphaSoft: number,
+  alphaOuter: number,
 ): void {
-  // 1. Erode mask inward by `erodeDistPx` using 8-directional destination-in intersection
-  erodeCtx.save();
-  erodeCtx.globalCompositeOperation = 'source-over';
-  erodeCtx.globalAlpha = 1;
-  erodeCtx.clearRect(0, 0, boxW, boxH);
-  erodeCtx.drawImage(mask as CanvasImageSource, 0, 0, boxW, boxH, 0, 0, boxW, boxH);
-  erodeCtx.globalCompositeOperation = 'destination-in';
-  for (let i = 0; i < ERODE_DIRS.length; i++) {
-    const ox = ERODE_DIRS[i][0] * erodeDistPx;
-    const oy = ERODE_DIRS[i][1] * erodeDistPx;
-    erodeCtx.drawImage(mask as CanvasImageSource, 0, 0, boxW, boxH, ox, oy, boxW, boxH);
-  }
-  erodeCtx.restore();
+  // 1. Downscale world-space mask sub-rect into compact halfMask
+  halfMaskCtx.save();
+  halfMaskCtx.globalCompositeOperation = 'source-over';
+  halfMaskCtx.globalAlpha = 1;
+  halfMaskCtx.clearRect(0, 0, ew, eh);
+  halfMaskCtx.drawImage(mask as CanvasImageSource, boxX, boxY, boxW, boxH, 0, 0, ew, eh);
+  halfMaskCtx.restore();
 
-  // 2. Subtract eroded interior from full mask and tint to capillary pigment color
+  // 2. Erode halfMask inward by outerRimScaled (8-directional for crisp uniform outer rim)
+  erode1Ctx.save();
+  erode1Ctx.globalCompositeOperation = 'source-over';
+  erode1Ctx.globalAlpha = 1;
+  erode1Ctx.clearRect(0, 0, ew, eh);
+  erode1Ctx.drawImage(halfMask as CanvasImageSource, 0, 0, ew, eh, 0, 0, ew, eh);
+  erode1Ctx.globalCompositeOperation = 'destination-in';
+  for (let i = 0; i < ERODE_DIRS_8.length; i++) {
+    const ox = ERODE_DIRS_8[i][0] * outerRimScaled;
+    const oy = ERODE_DIRS_8[i][1] * outerRimScaled;
+    erode1Ctx.drawImage(halfMask as CanvasImageSource, 0, 0, ew, eh, ox, oy, ew, eh);
+  }
+  erode1Ctx.restore();
+
+  // 3. Chain second erosion from erode1 by deltaRimScaled for the softer inner halo
+  erode2Ctx.save();
+  erode2Ctx.globalCompositeOperation = 'source-over';
+  erode2Ctx.globalAlpha = 1;
+  erode2Ctx.clearRect(0, 0, ew, eh);
+  erode2Ctx.drawImage(erode1 as CanvasImageSource, 0, 0, ew, eh, 0, 0, ew, eh);
+  erode2Ctx.globalCompositeOperation = 'destination-in';
+  for (let i = 0; i < ERODE_DIRS_4.length; i++) {
+    const ox = ERODE_DIRS_4[i][0] * deltaRimScaled;
+    const oy = ERODE_DIRS_4[i][1] * deltaRimScaled;
+    erode2Ctx.drawImage(erode1 as CanvasImageSource, 0, 0, ew, eh, ox, oy, ew, eh);
+  }
+  erode2Ctx.restore();
+
+  // 4. Build disjoint outer band (M \ erode1) with combined overlap opacity in `edge`
+  const alphaOuterCombined = alphaOuter + alphaSoft * (1 - alphaOuter);
   edgeCtx.save();
   edgeCtx.globalCompositeOperation = 'source-over';
   edgeCtx.globalAlpha = 1;
-  edgeCtx.clearRect(0, 0, boxW, boxH);
-  edgeCtx.drawImage(mask as CanvasImageSource, 0, 0, boxW, boxH, 0, 0, boxW, boxH);
+  edgeCtx.clearRect(0, 0, ew, eh);
+  edgeCtx.drawImage(halfMask as CanvasImageSource, 0, 0, ew, eh, 0, 0, ew, eh);
   edgeCtx.globalCompositeOperation = 'destination-out';
-  edgeCtx.drawImage(erode as CanvasImageSource, 0, 0, boxW, boxH, 0, 0, boxW, boxH);
+  edgeCtx.drawImage(erode1 as CanvasImageSource, 0, 0, ew, eh, 0, 0, ew, eh);
   edgeCtx.globalCompositeOperation = 'source-in';
-  edgeCtx.fillStyle = edgeColor;
-  edgeCtx.fillRect(0, 0, boxW, boxH);
+  edgeCtx.fillStyle = `rgba(${dr},${dg},${db},${alphaOuterCombined.toFixed(3)})`;
+  edgeCtx.fillRect(0, 0, ew, eh);
+
+  // 5. Build disjoint inner soft halo (erode1 \ erode2) in-place inside `erode1` and merge into `edge`
+  erode1Ctx.save();
+  erode1Ctx.globalCompositeOperation = 'destination-out';
+  erode1Ctx.globalAlpha = 1;
+  erode1Ctx.drawImage(erode2 as CanvasImageSource, 0, 0, ew, eh, 0, 0, ew, eh);
+  erode1Ctx.globalCompositeOperation = 'source-in';
+  erode1Ctx.fillStyle = `rgba(${dr},${dg},${db},${alphaSoft.toFixed(3)})`;
+  erode1Ctx.fillRect(0, 0, ew, eh);
+  erode1Ctx.restore();
+
+  edgeCtx.globalCompositeOperation = 'source-over';
+  edgeCtx.globalAlpha = 1;
+  edgeCtx.drawImage(erode1 as CanvasImageSource, 0, 0, ew, eh, 0, 0, ew, eh);
   edgeCtx.restore();
+}
+
+function clearRectOrFull(ctx: Render2DContext, canvas: RenderCanvas2D, rect: DirtyRect | null): void {
+  if (rect && rect.w > 0 && rect.h > 0) {
+    ctx.clearRect(rect.x, rect.y, rect.w, rect.h);
+  } else {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+  }
+}
+
+function unionDirtyRect(a: DirtyRect | null, b: DirtyRect): DirtyRect {
+  if (!a) return { x: b.x, y: b.y, w: b.w, h: b.h };
+  const x0 = Math.min(a.x, b.x);
+  const y0 = Math.min(a.y, b.y);
+  const x1 = Math.max(a.x + a.w, b.x + b.w);
+  const y1 = Math.max(a.y + a.h, b.y + b.h);
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+}
+
+/**
+ * Returns the last composited canvas rect for an active watercolor stroke so live direct-blend
+ * restore only repaints the stroke bounding box instead of copying the entire 2048x2048 canvas.
+ */
+export function getWatercolorLastBlitRect(state: BrushStrokeState | null | undefined): DirtyRect | null {
+  return state?.wcState?.lastBlitRect ?? null;
 }
 
 /**
@@ -252,110 +386,170 @@ function drawUnifiedWatercolorPuddle(state: BrushStrokeState, rc: BrushRenderCon
   const wc = state.wcState;
   if (!wc || wc.samples.length < WC_SAMPLE_STRIDE) return;
 
-  const { ctx, width, height, opacity } = rc;
+  const { ctx, width, height, opacity, clipRegion } = rc;
   const samples = wc.samples;
   const count = samples.length / WC_SAMPLE_STRIDE;
 
-  let minX = Infinity;
-  let minY = Infinity;
-  let maxX = -Infinity;
-  let maxY = -Infinity;
-  let rSum = 0;
-  let gSum = 0;
-  let bSum = 0;
-  let pSum = 0;
-  let radSum = 0;
-  for (let i = 0; i < count; i++) {
-    const base = i * WC_SAMPLE_STRIDE;
-    const x = samples[base];
-    const y = samples[base + 1];
-    const r = samples[base + 2];
-    const pad = r * 1.25 + 10;
-    if (x - pad < minX) minX = x - pad;
-    if (y - pad < minY) minY = y - pad;
-    if (x + pad > maxX) maxX = x + pad;
-    if (y + pad > maxY) maxY = y + pad;
-    pSum += samples[base + 3];
-    rSum += samples[base + 4];
-    gSum += samples[base + 5];
-    bSum += samples[base + 6];
-    radSum += r;
-  }
-
-  const boxX = Math.max(0, Math.floor(minX));
-  const boxY = Math.max(0, Math.floor(minY));
-  const boxR = Math.min(width, Math.ceil(maxX));
-  const boxB = Math.min(height, Math.ceil(maxY));
-  const boxW = boxR - boxX;
-  const boxH = boxB - boxY;
-  if (boxW <= 0 || boxH <= 0) return;
+  const fullBoxX = Math.max(0, Math.floor(wc.minX));
+  const fullBoxY = Math.max(0, Math.floor(wc.minY));
+  const fullBoxR = Math.min(width, Math.ceil(wc.maxX));
+  const fullBoxB = Math.min(height, Math.ceil(wc.maxY));
+  const fullBoxW = fullBoxR - fullBoxX;
+  const fullBoxH = fullBoxB - fullBoxY;
+  if (fullBoxW <= 0 || fullBoxH <= 0) return;
 
   const avgRgb: BrushRgb = {
-    r: Math.round(rSum / count),
-    g: Math.round(gSum / count),
-    b: Math.round(bSum / count),
+    r: Math.round(wc.rSum / count),
+    g: Math.round(wc.gSum / count),
+    b: Math.round(wc.bSum / count),
   };
-  const avgP = pSum / count;
-  const avgR = radSum / count;
+  const avgP = wc.pSum / count;
+  const avgR = wc.radSum / count;
 
   const bodyAlpha = clamp(opacity * (0.34 + avgP * 0.26), 0.1, 0.68);
   const dr = Math.round(avgRgb.r * 0.72);
   const dg = Math.round(avgRgb.g * 0.72);
   const db = Math.round(avgRgb.b * 0.72);
 
-  // Paint the unified opaque puddle union silhouette (every crossing, loop, and hairpin merges cleanly)
-  const paintMergedSilhouette = (target: Render2DContext, fillStyle: string) => {
-    target.fillStyle = fillStyle;
-    if (count === 1) {
-      target.beginPath();
-      target.arc(samples[0], samples[1], samples[2], 0, TWO_PI);
-      target.fill();
-      return;
-    }
-    let cumDist = 0;
-    for (let i = 0; i < count - 1; i++) {
-      const b0 = i * WC_SAMPLE_STRIDE;
-      const b1 = (i + 1) * WC_SAMPLE_STRIDE;
-      const ax = samples[b0];
-      const ay = samples[b0 + 1];
-      const bx = samples[b1];
-      const by = samples[b1 + 1];
-      const segD = Math.hypot(bx - ax, by - ay);
-      const wob0 = 1 + Math.sin(cumDist * wc.freqL + wc.phaseL) * 0.065;
-      const wob1 = 1 + Math.sin((cumDist + segD) * wc.freqL + wc.phaseL) * 0.065;
-      const ar = samples[b0 + 2] * wob0;
-      const br = samples[b1 + 2] * wob1;
-      drawTaperedCapsule(target, ax, ay, ar, bx, by, br);
-      cumDist += segD;
-    }
-  };
+  const outerRimPx = clamp(avgR * 0.08, 1.5, 4.5);
+  const softRimPx = clamp(avgR * 0.17, 3.0, 9.0);
 
-  const surfaces = getWcSurfaces(boxW, boxH);
+  // When Stay Inside Lines is active, clamp working compositing rect to clipRegion + rim margin
+  // so strokes outside a small region stay pixel-identical inside the region at O(region) cost.
+  let boxX = fullBoxX;
+  let boxY = fullBoxY;
+  let boxR = fullBoxR;
+  let boxB = fullBoxB;
+  if (clipRegion) {
+    const rimPad = Math.ceil(softRimPx) + 4;
+    boxX = Math.max(fullBoxX, Math.max(0, clipRegion.minX - rimPad));
+    boxY = Math.max(fullBoxY, Math.max(0, clipRegion.minY - rimPad));
+    boxR = Math.min(fullBoxR, Math.min(width, clipRegion.minX + clipRegion.boxWidth + rimPad));
+    boxB = Math.min(fullBoxB, Math.min(height, clipRegion.minY + clipRegion.boxHeight + rimPad));
+  }
+  const boxW = boxR - boxX;
+  const boxH = boxB - boxY;
+  if (boxW <= 0 || boxH <= 0) return;
+
+  const maxBoxDim = Math.max(boxW, boxH);
+  const edgeScale = maxBoxDim > 900 ? 0.35 : maxBoxDim > 256 ? 0.5 : 1;
+  const ew = Math.max(2, Math.ceil(boxW * edgeScale));
+  const eh = Math.max(2, Math.ceil(boxH * edgeScale));
+
+  const surfaces = getWcSurfaces(width, height, boxW, boxH, ew, eh);
   if (!surfaces) {
     // Headless Node mock fallback
     ctx.save();
-    paintMergedSilhouette(ctx, `rgba(${avgRgb.r},${avgRgb.g},${avgRgb.b},${bodyAlpha.toFixed(3)})`);
+    ctx.fillStyle = `rgba(${avgRgb.r},${avgRgb.g},${avgRgb.b},${bodyAlpha.toFixed(3)})`;
+    if (count === 1) {
+      ctx.beginPath();
+      ctx.arc(samples[0], samples[1], samples[2], 0, TWO_PI);
+      ctx.fill();
+    } else {
+      let cumDist = 0;
+      for (let i = 0; i < count - 1; i++) {
+        const b0 = i * WC_SAMPLE_STRIDE;
+        const b1 = (i + 1) * WC_SAMPLE_STRIDE;
+        const ax = samples[b0];
+        const ay = samples[b0 + 1];
+        const bx = samples[b1];
+        const by = samples[b1 + 1];
+        const segD = Math.hypot(bx - ax, by - ay);
+        const wob0 = 1 + Math.sin(cumDist * wc.freqL + wc.phaseL) * 0.065;
+        const wob1 = 1 + Math.sin((cumDist + segD) * wc.freqL + wc.phaseL) * 0.065;
+        drawTaperedCapsule(ctx, ax, ay, samples[b0 + 2] * wob0, bx, by, samples[b1 + 2] * wob1);
+        cumDist += segD;
+      }
+    }
     ctx.restore();
+    wc.lastBlitRect = { x: boxX, y: boxY, w: boxW, h: boxH };
     return;
   }
 
-  const { scratch, scratchCtx, mask, maskCtx, erode, erodeCtx, edge, edgeCtx, pattern } = surfaces;
+  const {
+    scratch,
+    scratchCtx,
+    mask,
+    maskCtx,
+    maskResized,
+    halfMask,
+    halfMaskCtx,
+    erode1,
+    erode1Ctx,
+    erode2,
+    erode2Ctx,
+    edge,
+    edgeCtx,
+    pattern,
+  } = surfaces;
 
-  // 1. Build 100% opaque merged puddle silhouette `mask` in local box coordinates
-  maskCtx.save();
-  maskCtx.globalCompositeOperation = 'source-over';
-  maskCtx.globalAlpha = 1;
-  maskCtx.clearRect(0, 0, boxW, boxH);
-  maskCtx.translate(-boxX, -boxY);
-  paintMergedSilhouette(maskCtx, '#000000');
-  maskCtx.restore();
+  if (maskResized) {
+    sharedWcMaskGen += 1;
+    sharedWcMaskDirty = null;
+  }
+
+  // 1. Incrementally update 100% opaque merged puddle silhouette `mask` in world coordinates.
+  // Rebuilds from 0 only when starting a new stroke, transitioning from a 1-point tap to a
+  // multi-point stroke (for exact live-vs-replay parity), or after another caller used the mask.
+  const needsReset =
+    wc.maskGen !== sharedWcMaskGen || (wc.drawnSamples === 1 && count > 1);
+  if (needsReset) {
+    sharedWcMaskGen += 1;
+    wc.maskGen = sharedWcMaskGen;
+    if (!maskResized) {
+      clearRectOrFull(maskCtx, mask, sharedWcMaskDirty);
+    }
+    sharedWcMaskDirty = null;
+    wc.drawnSamples = 0;
+    wc.cumDist = 0;
+  }
+
+  if (wc.drawnSamples < count) {
+    maskCtx.save();
+    maskCtx.globalCompositeOperation = 'source-over';
+    maskCtx.globalAlpha = 1;
+    maskCtx.fillStyle = '#000000';
+    if (count === 1) {
+      maskCtx.beginPath();
+      maskCtx.arc(samples[0], samples[1], samples[2], 0, TWO_PI);
+      maskCtx.fill();
+      wc.drawnSamples = 1;
+    } else {
+      let cumDist = wc.cumDist;
+      const startSeg = Math.max(0, wc.drawnSamples - 1);
+      for (let i = startSeg; i < count - 1; i++) {
+        const b0 = i * WC_SAMPLE_STRIDE;
+        const b1 = (i + 1) * WC_SAMPLE_STRIDE;
+        const ax = samples[b0];
+        const ay = samples[b0 + 1];
+        const bx = samples[b1];
+        const by = samples[b1 + 1];
+        const segD = Math.hypot(bx - ax, by - ay);
+        const wob0 = 1 + Math.sin(cumDist * wc.freqL + wc.phaseL) * 0.065;
+        const wob1 = 1 + Math.sin((cumDist + segD) * wc.freqL + wc.phaseL) * 0.065;
+        const ar = samples[b0 + 2] * wob0;
+        const br = samples[b1 + 2] * wob1;
+        drawTaperedCapsule(maskCtx, ax, ay, ar, bx, by, br);
+        cumDist += segD;
+      }
+      wc.cumDist = cumDist;
+      wc.drawnSamples = count;
+    }
+    maskCtx.restore();
+    sharedWcMaskDirty = unionDirtyRect(sharedWcMaskDirty, {
+      x: fullBoxX,
+      y: fullBoxY,
+      w: fullBoxW,
+      h: fullBoxH,
+    });
+  }
 
   // 2. Fill unified translucent pigment body into `scratch`, clipped strictly to `mask`
   scratchCtx.save();
   scratchCtx.globalCompositeOperation = 'source-over';
   scratchCtx.globalAlpha = 1;
   scratchCtx.clearRect(0, 0, boxW, boxH);
-  scratchCtx.drawImage(mask as CanvasImageSource, 0, 0, boxW, boxH, 0, 0, boxW, boxH);
+  scratchCtx.drawImage(mask as CanvasImageSource, boxX, boxY, boxW, boxH, 0, 0, boxW, boxH);
   scratchCtx.globalCompositeOperation = 'source-in';
 
   const endBase = (count - 1) * WC_SAMPLE_STRIDE;
@@ -391,19 +585,38 @@ function drawUnifiedWatercolorPuddle(state: BrushStrokeState, rc: BrushRenderCon
   }
   scratchCtx.fillRect(0, 0, boxW, boxH);
 
-  // 3. Soft 2-tier outer capillary pigment pooling strictly along the TRUE merged outer boundary
-  const outerRimPx = clamp(avgR * 0.08, 1.5, 4.5);
-  const softRimPx = clamp(avgR * 0.17, 3.0, 9.0);
-  const edgeRgbStr = `rgb(${dr},${dg},${db})`;
+  // 3. Soft 2-tier outer capillary pigment pooling computed on downsampled surfaces
+  const alphaSoft = clamp(bodyAlpha * 0.28, 0.05, 0.24);
+  const alphaOuter = clamp(bodyAlpha * 0.44, 0.08, 0.36);
+  const outerRimScaled = Math.max(0.75, outerRimPx * edgeScale);
+  const deltaRimScaled = Math.max(0.75, (softRimPx - outerRimPx) * edgeScale);
 
+  buildTwoTierCapillaryOverlay(
+    mask,
+    boxX,
+    boxY,
+    boxW,
+    boxH,
+    halfMask,
+    halfMaskCtx,
+    erode1,
+    erode1Ctx,
+    erode2,
+    erode2Ctx,
+    edgeCtx,
+    ew,
+    eh,
+    outerRimScaled,
+    deltaRimScaled,
+    dr,
+    dg,
+    db,
+    alphaSoft,
+    alphaOuter,
+  );
   scratchCtx.globalCompositeOperation = 'source-over';
-  buildErodedCapillaryBand(mask, erode, erodeCtx, edgeCtx, boxW, boxH, softRimPx, edgeRgbStr);
-  scratchCtx.globalAlpha = clamp(bodyAlpha * 0.28, 0.05, 0.24);
-  scratchCtx.drawImage(edge as CanvasImageSource, 0, 0, boxW, boxH, 0, 0, boxW, boxH);
-
-  buildErodedCapillaryBand(mask, erode, erodeCtx, edgeCtx, boxW, boxH, outerRimPx, edgeRgbStr);
-  scratchCtx.globalAlpha = clamp(bodyAlpha * 0.44, 0.08, 0.36);
-  scratchCtx.drawImage(edge as CanvasImageSource, 0, 0, boxW, boxH, 0, 0, boxW, boxH);
+  scratchCtx.globalAlpha = 1;
+  scratchCtx.drawImage(edge as CanvasImageSource, 0, 0, ew, eh, 0, 0, boxW, boxH);
 
   // 4. Lock cold-press cotton watercolor granulation to world canvas coordinates
   scratchCtx.globalCompositeOperation = 'destination-in';
@@ -413,7 +626,32 @@ function drawUnifiedWatercolorPuddle(state: BrushStrokeState, rc: BrushRenderCon
   scratchCtx.fillRect(boxX, boxY, boxW, boxH);
   scratchCtx.restore();
 
-  ctx.drawImage(scratch as CanvasImageSource, 0, 0, boxW, boxH, boxX, boxY, boxW, boxH);
+  // 5. Blit final puddle onto target canvas (strictly within clipRegion when present)
+  if (clipRegion) {
+    const dx0 = Math.max(boxX, clipRegion.minX);
+    const dy0 = Math.max(boxY, clipRegion.minY);
+    const dx1 = Math.min(boxR, clipRegion.minX + clipRegion.boxWidth);
+    const dy1 = Math.min(boxB, clipRegion.minY + clipRegion.boxHeight);
+    const dw = dx1 - dx0;
+    const dh = dy1 - dy0;
+    if (dw > 0 && dh > 0) {
+      ctx.drawImage(
+        scratch as CanvasImageSource,
+        dx0 - boxX,
+        dy0 - boxY,
+        dw,
+        dh,
+        dx0,
+        dy0,
+        dw,
+        dh,
+      );
+      wc.lastBlitRect = { x: dx0, y: dy0, w: dw, h: dh };
+    }
+  } else {
+    ctx.drawImage(scratch as CanvasImageSource, 0, 0, boxW, boxH, boxX, boxY, boxW, boxH);
+    wc.lastBlitRect = { x: boxX, y: boxY, w: boxW, h: boxH };
+  }
 }
 
 /**
@@ -457,6 +695,16 @@ export function renderWatercolorSegment(
     }
     const c = state.loadedRgb;
     wc.samples.push(x, y, r, p, c.r, c.g, c.b);
+    const pad = r * 1.25 + 10;
+    if (x - pad < wc.minX) wc.minX = x - pad;
+    if (y - pad < wc.minY) wc.minY = y - pad;
+    if (x + pad > wc.maxX) wc.maxX = x + pad;
+    if (y + pad > wc.maxY) wc.maxY = y + pad;
+    wc.pSum += p;
+    wc.rSum += c.r;
+    wc.gSum += c.g;
+    wc.bSum += c.b;
+    wc.radSum += r;
   };
 
   if (wc.samples.length === 0) {

@@ -950,30 +950,63 @@ export class ArtworkEngine {
    * Restores the active direct-blend target layer from its pre-stroke GPU snapshot so
    * continuous full-stroke direct-blend brushes (e.g. unified Watercolor wash) can repaint
    * cleanly each animation frame without compounding previous frames.
+   * When `dirtyRect` is provided, only that sub-rect is restored instead of the full canvas.
    */
-  restoreLiveDirectBlendBase(): void {
+  restoreLiveDirectBlendBase(dirtyRect?: { x: number; y: number; w: number; h: number } | null): void {
+    const restoreLayer = (
+      targetCtx: CanvasRenderingContext2D,
+      base: HTMLCanvasElement,
+    ) => {
+      if (dirtyRect && dirtyRect.w > 0 && dirtyRect.h > 0) {
+        const { width, height } = this.lineArt;
+        const x = Math.max(0, Math.floor(dirtyRect.x));
+        const y = Math.max(0, Math.floor(dirtyRect.y));
+        const r = Math.min(width, Math.ceil(dirtyRect.x + dirtyRect.w));
+        const b = Math.min(height, Math.ceil(dirtyRect.y + dirtyRect.h));
+        const w = r - x;
+        const h = b - y;
+        if (w <= 0 || h <= 0) return;
+        targetCtx.save();
+        targetCtx.clearRect(x, y, w, h);
+        targetCtx.globalCompositeOperation = 'source-over';
+        targetCtx.globalAlpha = 1;
+        targetCtx.drawImage(base, x, y, w, h, x, y, w, h);
+        targetCtx.restore();
+      } else {
+        blitCopy(targetCtx, base);
+      }
+    };
     if (this.liveCompositeTarget !== 'over' && this.eraserBaseCanvas) {
-      blitCopy(this.paintCtx, this.eraserBaseCanvas);
+      restoreLayer(this.paintCtx, this.eraserBaseCanvas);
     }
     if (this.liveCompositeTarget === 'over' && this.overEraserBaseCanvas) {
-      blitCopy(this.overPaintCtx, this.overEraserBaseCanvas);
+      restoreLayer(this.overPaintCtx, this.overEraserBaseCanvas);
     }
   }
 
   /**
-   * Copies the current `paintCanvas` region into `scratchCanvas` so a live direct-blend stroke
-   * with Stay Inside Lines enabled can sample existing pixels inside the clipped region.
+   * Copies the current `paintCanvas` (or pre-stroke `eraserBaseCanvas` when `fromBase` is true)
+   * region into `scratchCanvas` so a live direct-blend stroke with Stay Inside Lines enabled
+   * can composite cleanly inside the clipped region without full-canvas clears or copies.
    */
-  prepareLiveDirectBlendRegion(region: {
-    minX: number;
-    minY: number;
-    boxWidth: number;
-    boxHeight: number;
-  }): void {
-    const { width, height } = this.lineArt;
-    this.scratchCtx.clearRect(0, 0, width, height);
+  prepareLiveDirectBlendRegion(
+    region: {
+      minX: number;
+      minY: number;
+      boxWidth: number;
+      boxHeight: number;
+    },
+    fromBase = false,
+  ): void {
+    const source = fromBase && this.eraserBaseCanvas ? this.eraserBaseCanvas : this.paintCanvas;
+    if (!fromBase) {
+      const { width, height } = this.lineArt;
+      this.scratchCtx.clearRect(0, 0, width, height);
+    } else {
+      this.scratchCtx.clearRect(region.minX, region.minY, region.boxWidth, region.boxHeight);
+    }
     this.scratchCtx.drawImage(
-      this.paintCanvas,
+      source,
       region.minX,
       region.minY,
       region.boxWidth,

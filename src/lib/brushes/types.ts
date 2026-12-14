@@ -50,6 +50,19 @@ export interface WatercolorStrokeState {
   phaseR: number;
   freqL: number;
   freqR: number;
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+  rSum: number;
+  gSum: number;
+  bSum: number;
+  pSum: number;
+  radSum: number;
+  maskGen: number;
+  drawnSamples: number;
+  cumDist: number;
+  lastBlitRect: DirtyRect | null;
 }
 
 export interface BrushStrokeState {

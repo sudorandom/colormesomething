@@ -402,8 +402,7 @@ export class ProgressiveStrokeSession {
             this.lastDrawnIndex += 1;
           }
           if (this.spec.flushLiveFrame) {
-            this.engine.restoreLiveDirectBlendBase();
-            this.engine.prepareLiveDirectBlendRegion(this.clipRegion);
+            this.engine.prepareLiveDirectBlendRegion(this.clipRegion, true);
             this.spec.flushLiveFrame(this.brushState, rc);
           }
           maskCanvasToRegion(
@@ -436,7 +435,7 @@ export class ProgressiveStrokeSession {
             this.lastDrawnIndex += 1;
           }
           if (this.spec.flushLiveFrame) {
-            this.engine.restoreLiveDirectBlendBase();
+            this.engine.restoreLiveDirectBlendBase(this.brushState.wcState?.lastBlitRect ?? null);
             this.spec.flushLiveFrame(this.brushState, rc);
           }
           if (this.paintOverLines) {

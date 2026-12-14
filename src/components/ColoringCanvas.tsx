@@ -1391,8 +1391,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
             }
             if (drewCustom) {
               if (spec.flushLiveFrame) {
-                engine.restoreLiveDirectBlendBase();
-                engine.prepareLiveDirectBlendRegion(active.clipRegion);
+                engine.prepareLiveDirectBlendRegion(active.clipRegion, true);
                 spec.flushLiveFrame(active.brushState, rc);
               }
               maskCanvasToRegion(
@@ -1419,7 +1418,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
               drewCustom = true;
             }
             if (drewCustom && spec.flushLiveFrame) {
-              engine.restoreLiveDirectBlendBase();
+              engine.restoreLiveDirectBlendBase(active.brushState.wcState?.lastBlitRect ?? null);
               spec.flushLiveFrame(active.brushState, rc);
             }
             if (drewCustom && active.paintOverLines) {
