@@ -399,6 +399,13 @@ export function buildTemplateProgressIndex(
   };
   categoryStats.set('all', allStats);
 
+  const dailyStats: CategoryCompletionStats = {
+    total: 0,
+    completed: 0,
+    inProgress: 0,
+    uncolored: 0,
+  };
+
   for (const sheet of catalogSheets) {
     let catStats = categoryStats.get(sheet.category);
     if (!catStats) {
@@ -406,18 +413,27 @@ export function buildTemplateProgressIndex(
       categoryStats.set(sheet.category, catStats);
     }
     const match = bySheetId.get(sheet.id);
+    const isDaily = Boolean(sheet.dailyDate);
     allStats.total++;
     catStats.total++;
+    if (isDaily) dailyStats.total++;
     if (match?.status === 'completed') {
       allStats.completed++;
       catStats.completed++;
+      if (isDaily) dailyStats.completed++;
     } else if (match?.status === 'in_progress') {
       allStats.inProgress++;
       catStats.inProgress++;
+      if (isDaily) dailyStats.inProgress++;
     } else {
       allStats.uncolored++;
       catStats.uncolored++;
+      if (isDaily) dailyStats.uncolored++;
     }
+  }
+
+  if (dailyStats.total > 0) {
+    categoryStats.set('daily', dailyStats);
   }
 
   return { bySheetId, categoryStats, orphanedItems };

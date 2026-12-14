@@ -17,7 +17,7 @@ export const FAST_SCROLL_VELOCITY_PX_PER_MS = 2.8;
 export const SCROLL_SETTLE_DELAY_MS = 70;
 export const MAX_CONCURRENT_THUMB_DECODES = 6;
 export const MAX_CONCURRENT_PRECOMPUTED_DECODES = 12;
-export const PERSISTENT_THUMB_CACHE_NAME = 'color-me-thumb-cache-v7';
+export const PERSISTENT_THUMB_CACHE_NAME = 'color-me-thumb-cache-v8';
 const LEGACY_PERSISTENT_THUMB_CACHE_NAMES = [
   'color-me-thumb-cache-v1',
   'color-me-thumb-cache-v2',
@@ -25,6 +25,7 @@ const LEGACY_PERSISTENT_THUMB_CACHE_NAMES = [
   'color-me-thumb-cache-v4',
   'color-me-thumb-cache-v5',
   'color-me-thumb-cache-v6',
+  'color-me-thumb-cache-v7',
 ] as const;
 const MAX_PERSISTENT_THUMB_ENTRIES = 600;
 const PERSISTENT_PRUNE_INTERVAL = 25;
@@ -370,6 +371,8 @@ export interface SheetThumbDecodeOptions {
   suggestedColors?: readonly string[];
   seedKey?: string;
   isColoredSourceFallback?: boolean;
+  /** Skip blind algorithmic flood-fill for uncurated custom B&W uploads (keeps already-colored artwork intact) */
+  skipAutoColorize?: boolean;
 }
 
 async function encodeCanvasThumbBlob(canvas: HTMLCanvasElement): Promise<Blob | null> {
@@ -524,12 +527,14 @@ async function rasterizeImageToThumbPair(
     const split = renderBwAndColoredCanvases(canvas, {
       suggestedColors: options?.suggestedColors,
       seedKey: options?.seedKey ?? originalSrc,
+      skipAutoColorize: options?.skipAutoColorize,
     });
     if (split) {
       try {
+        const omitSyntheticColor = Boolean(options?.skipAutoColorize && !split.wasAlreadyColored);
         const [bwBlob, colorBlob] = await Promise.all([
           encodeCanvasThumbBlob(split.bwCanvas),
-          encodeCanvasThumbBlob(split.colorCanvas),
+          omitSyntheticColor ? Promise.resolve(null) : encodeCanvasThumbBlob(split.colorCanvas),
         ]);
         if (bwBlob) {
           return {

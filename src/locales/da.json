@@ -372,6 +372,7 @@
   },
   "categories": {
     "all": "Alle",
+    "daily": "Daglig",
     "myPages": "Mine sider",
     "animals": "Dyr",
     "nature": "Natur",
@@ -479,6 +480,10 @@
     "filterUncolored": "Ufarvede",
     "filterProgressAria": "Filtrer sider efter farvelægningsstatus",
     "statusCompleted": "Færdig",
+    "dailyPageLabel": "Dagens side",
+    "dailyTodayBadge": "I dag",
+    "dailyStartCta": "Farvelæg dagens side",
+    "dailyContinueCta": "Fortsæt",
     "statusInProgress": "I gang",
     "badgeCompletedCount": "Færdig ({count} versioner)",
     "completionStat": "{completed} / {total} færdige",

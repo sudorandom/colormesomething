@@ -75,11 +75,15 @@ export function buildSitemapXml({ localSheetIds = [], externalSheetIds = [] } = 
 /**
  * Loads all bundled and external sheet IDs and returns the generated sitemap XML.
  */
-export async function generateProjectSitemapXml({ includePokemon = true } = {}) {
+export async function generateProjectSitemapXml({
+  includePokemon = true,
+  todayIso = new Date().toISOString().slice(0, 10),
+} = {}) {
   const localRaw = fs.readFileSync(path.join(ROOT, 'src', 'data', 'sheets.json'), 'utf8');
   const localSheets = JSON.parse(localRaw);
   const localSheetIds = localSheets
     .filter((sheet) => includePokemon || sheet.category !== 'pokemon')
+    .filter((sheet) => !sheet.dailyDate || sheet.dailyDate <= todayIso)
     .map((sheet) => sheet.id);
 
   const catalogs = await loadExternalCatalogs({ includePokemon });

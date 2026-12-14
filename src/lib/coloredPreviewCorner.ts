@@ -923,7 +923,7 @@ export function compositeColoredCornerPreview(
  */
 export function renderBwAndColoredCanvases(
   srcCanvas: HTMLCanvasElement,
-  options?: { suggestedColors?: readonly string[]; seedKey?: string },
+  options?: { suggestedColors?: readonly string[]; seedKey?: string; skipAutoColorize?: boolean },
 ): { bwCanvas: HTMLCanvasElement; colorCanvas: HTMLCanvasElement; wasAlreadyColored: boolean } | null {
   const w = srcCanvas.width;
   const h = srcCanvas.height;
@@ -962,6 +962,9 @@ export function renderBwAndColoredCanvases(
     const sketchImg = bwCtx.createImageData(w, h);
     sketchImg.data.set(sketchRgba);
     bwCtx.putImageData(sketchImg, 0, 0);
+    colorCtx.putImageData(imgData, 0, 0);
+  } else if (options?.skipAutoColorize) {
+    bwCtx.putImageData(imgData, 0, 0);
     colorCtx.putImageData(imgData, 0, 0);
   } else {
     bwCtx.putImageData(imgData, 0, 0);

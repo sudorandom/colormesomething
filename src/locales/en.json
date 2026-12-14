@@ -372,6 +372,7 @@
   },
   "categories": {
     "all": "All",
+    "daily": "Daily",
     "myPages": "My Pages",
     "animals": "Animals",
     "nature": "Nature",
@@ -479,6 +480,10 @@
     "filterUncolored": "Uncolored",
     "filterProgressAria": "Filter pages by coloring status",
     "statusCompleted": "Completed",
+    "dailyPageLabel": "Daily Page",
+    "dailyTodayBadge": "Today",
+    "dailyStartCta": "Color Today's Page",
+    "dailyContinueCta": "Continue",
     "statusInProgress": "In progress",
     "badgeCompletedCount": "Completed ({count} versions)",
     "completionStat": "{completed} / {total} completed",

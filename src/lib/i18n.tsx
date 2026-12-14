@@ -375,6 +375,7 @@ export function formatLocalizedRelativeTime(
 
 const BUILTIN_CATEGORY_KEYS: Record<string, MessageKey> = {
   all: 'categories.all',
+  daily: 'categories.daily',
   'my-pages': 'categories.myPages',
   animals: 'categories.animals',
   nature: 'categories.nature',

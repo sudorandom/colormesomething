@@ -1,5 +1,9 @@
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { create } from '@bufbuild/protobuf';
 import { describe, expect, it } from 'vitest';
+import { CategoryProgressBar } from '../../components/CategoryProgressBar';
+import { computeCanvasPaperTargetRect } from '../../components/SheetOpenFlight';
 import {
   CompletionStatus,
   SavedArtworkSchema,
@@ -328,5 +332,47 @@ describe('Template progress, coverage, and orphan handling', () => {
     });
     expect(spec.source.blank).toBe(true);
     expect(spec.cacheKey).toBe('sheet:blank');
+  });
+
+  it('hides CategoryProgressBar when a category has zero completed and zero in-progress sheets', () => {
+    const emptyMarkup = renderToStaticMarkup(
+      React.createElement(CategoryProgressBar, {
+        stats: { total: 42, completed: 0, inProgress: 0, uncolored: 42 },
+        activeFilter: 'all',
+        onSelectFilter: () => {},
+      }),
+    );
+    expect(emptyMarkup).toBe('');
+
+    const inProgressMarkup = renderToStaticMarkup(
+      React.createElement(CategoryProgressBar, {
+        stats: { total: 42, completed: 0, inProgress: 1, uncolored: 41 },
+        activeFilter: 'all',
+        onSelectFilter: () => {},
+      }),
+    );
+    expect(inProgressMarkup).toContain('gallery-progress-bar-btn');
+
+    const completedMarkup = renderToStaticMarkup(
+      React.createElement(CategoryProgressBar, {
+        stats: { total: 42, completed: 3, inProgress: 0, uncolored: 39 },
+        activeFilter: 'all',
+        onSelectFilter: () => {},
+      }),
+    );
+    expect(completedMarkup).toContain('gallery-progress-bar-btn');
+  });
+
+  it('computes exact fit-to-stage target paper rect for SheetOpenFlight across orientations', () => {
+    // Desktop 1200x900 stage: padX=36, padTop=74, padBottom=108 -> availW=1128, availH=718
+    const square = computeCanvasPaperTargetRect({ left: 0, top: 0, width: 1200, height: 900 }, 1);
+    expect(square).toEqual({ left: 241, top: 74, width: 718, height: 718 });
+
+    // Compact 400x800 stage: padX=14, padTop=68, padBottom=136 -> availW=372, availH=596
+    const landscape = computeCanvasPaperTargetRect({ left: 0, top: 0, width: 400, height: 800 }, 2);
+    expect(landscape.width).toBeCloseTo(372, 2);
+    expect(landscape.height).toBeCloseTo(186, 2);
+    expect(landscape.left).toBeCloseTo(14, 2);
+    expect(landscape.top).toBeCloseTo(68 + (596 - 186) * 0.5, 2);
   });
 });

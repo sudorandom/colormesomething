@@ -64,6 +64,74 @@ const DEFAULT_MAX_DIM = 1200;
 const DEFAULT_EPSILON = 0.95;
 const DEFAULT_MIN_AREA_PX = 4.0;
 
+/** Hard ink-density thresholds to reject clumped foliage or solid black ink blobs. */
+export const MAX_LOCAL_DENSITY_PCT = 86;
+export const MAX_DENSE_WINDOWS = 120;
+export const MAX_TOTAL_INK_PCT = 26;
+
+export interface InkDensityReport {
+  inkPct: number;
+  maxDensePct: number;
+  denseWindows: number;
+  passed: boolean;
+}
+
+/**
+ * Measures local ink density on a decoded RGBA line-art raster by downsampling to 512px
+ * and scanning 16x16px windows (32x32px at 1024px) via a 2D summed-area table.
+ */
+export function measureRgbaInkDensity(
+  pixels: Uint8ClampedArray,
+  width: number,
+  height: number,
+): InkDensityReport {
+  const dim = 512;
+  const stride = dim + 1;
+  const sat = new Int32Array(stride * stride);
+  let darkPixels = 0;
+
+  for (let dy = 0; dy < dim; dy++) {
+    const sy = Math.min(height - 1, Math.floor((dy * height) / dim));
+    const srcRow = sy * width;
+    const dstRow = (dy + 1) * stride;
+    const prevRow = dy * stride;
+    let rowSum = 0;
+    for (let dx = 0; dx < dim; dx++) {
+      const sx = Math.min(width - 1, Math.floor((dx * width) / dim));
+      const off = (srcRow + sx) * 4;
+      const a = pixels[off + 3] / 255;
+      const lum = (0.299 * pixels[off] + 0.587 * pixels[off + 1] + 0.114 * pixels[off + 2]) * a + 255 * (1 - a);
+      const isDark = lum < 190 ? 1 : 0;
+      darkPixels += isDark;
+      rowSum += isDark;
+      sat[dstRow + dx + 1] = sat[prevRow + dx + 1] + rowSum;
+    }
+  }
+
+  const win = 16;
+  const winArea = win * win;
+  let maxDenseFrac = 0;
+  let denseWindows = 0;
+  for (let y = 0; y <= dim - win; y += 2) {
+    const y0 = y * stride;
+    const y1 = (y + win) * stride;
+    for (let x = 0; x <= dim - win; x += 2) {
+      const sum = sat[y1 + x + win] - sat[y0 + x + win] - sat[y1 + x] + sat[y0 + x];
+      const frac = sum / winArea;
+      if (frac > maxDenseFrac) maxDenseFrac = frac;
+      if (frac >= 0.72) denseWindows += 1;
+    }
+  }
+
+  const inkPct = Number(((darkPixels / (dim * dim)) * 100).toFixed(1));
+  const maxDensePct = Math.round(maxDenseFrac * 100);
+  const passed =
+    inkPct < MAX_TOTAL_INK_PCT &&
+    maxDensePct < MAX_LOCAL_DENSITY_PCT &&
+    denseWindows < MAX_DENSE_WINDOWS;
+  return { inkPct, maxDensePct, denseWindows, passed };
+}
+
 interface ImportSheetSpec {
   source: string;
   id: string;
@@ -72,6 +140,8 @@ interface ImportSheetSpec {
   difficulty: 'easy' | 'medium' | 'detailed';
   suggestedColors?: string[];
   addedAt?: string;
+  /** Optional local release date (`YYYY-MM-DD`) for Daily Coloring Pages */
+  dailyDate?: string;
   sourceName?: string;
   author?: string;
   license?: string;
@@ -90,6 +160,7 @@ interface CatalogSheet {
   suggestedColors?: string[];
   svgUrl: string;
   addedAt?: string;
+  dailyDate?: string;
   sourceName: string;
   author: string;
   license: string;
@@ -598,7 +669,7 @@ function runCompactMode(fileArgs: string[]): void {
 
 function runImportMode(
   manifestPath: string,
-  options: { overwrite: boolean; maxDim: number; epsilon: number },
+  options: { overwrite: boolean; maxDim: number; epsilon: number; allowDense: boolean },
 ): void {
   const specs: ImportSheetSpec[] = JSON.parse(fs.readFileSync(path.resolve(manifestPath), 'utf8'));
   if (!Array.isArray(specs) || specs.length === 0) {
@@ -607,7 +678,12 @@ function runImportMode(
 
   const existing: CatalogSheet[] = JSON.parse(fs.readFileSync(SHEETS_JSON_PATH, 'utf8'));
   const existingById = new Map(existing.map((s) => [s.id, s]));
+  const existingDailyDates = new Map<string, string>();
+  for (const s of existing) {
+    if (s.dailyDate) existingDailyDates.set(s.dailyDate, s.id);
+  }
   const seenInBatch = new Set<string>();
+  const seenDailyDatesInBatch = new Set<string>();
   const todayIso = new Date().toISOString().slice(0, 10);
 
   for (const s of specs) {
@@ -627,6 +703,30 @@ function runImportMode(
     if (!VALID_DIFFICULTIES.has(s.difficulty)) {
       throw new Error(`Invalid difficulty "${s.difficulty}" for "${s.id}"`);
     }
+    if (s.dailyDate !== undefined) {
+      const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s.dailyDate);
+      if (!m) {
+        throw new Error(`Invalid dailyDate "${s.dailyDate}" for "${s.id}" (expected YYYY-MM-DD)`);
+      }
+      const dt = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+      if (
+        dt.getUTCFullYear() !== Number(m[1]) ||
+        dt.getUTCMonth() !== Number(m[2]) - 1 ||
+        dt.getUTCDate() !== Number(m[3])
+      ) {
+        throw new Error(`Non-existent calendar dailyDate "${s.dailyDate}" for "${s.id}"`);
+      }
+      if (seenDailyDatesInBatch.has(s.dailyDate)) {
+        throw new Error(`Duplicate dailyDate "${s.dailyDate}" in manifest for "${s.id}"`);
+      }
+      seenDailyDatesInBatch.add(s.dailyDate);
+      const conflictId = existingDailyDates.get(s.dailyDate);
+      if (conflictId && conflictId !== s.id) {
+        throw new Error(
+          `dailyDate "${s.dailyDate}" for "${s.id}" conflicts with existing sheet "${conflictId}"`,
+        );
+      }
+    }
     if (!fs.existsSync(s.source)) {
       throw new Error(`Source image not found for "${s.id}": ${s.source}`);
     }
@@ -640,6 +740,15 @@ function runImportMode(
   for (let i = 0; i < specs.length; i++) {
     const s = specs[i];
     const { pixels, width, height } = decodeRasterToRgba(s.source, options.maxDim);
+    const density = measureRgbaInkDensity(pixels, width, height);
+    if (!density.passed && !options.allowDense && s.dailyDate) {
+      throw new Error(
+        `Rejected "${s.id}" (${s.dailyDate}) due to overly dense/solid black ink ` +
+          `(ink=${density.inkPct}%, maxLocalDensity=${density.maxDensePct}%, denseWindows=${density.denseWindows}; ` +
+          `limits: ink<${MAX_TOTAL_INK_PCT}%, maxLocalDensity<${MAX_LOCAL_DENSITY_PCT}%, denseWindows<${MAX_DENSE_WINDOWS}). ` +
+          `Regenerate with open, un-clumped line art (or pass --allow-dense to override).`,
+      );
+    }
     const svg = vectorizeBwRgbaToSvg(pixels, width, height, {
       simplifyEpsilon: s.simplifyEpsilon ?? options.epsilon,
       minAreaPx: DEFAULT_MIN_AREA_PX,
@@ -662,7 +771,8 @@ function runImportMode(
       difficulty: s.difficulty,
       suggestedColors: s.suggestedColors,
       svgUrl: `/sheets/${s.id}.svg`,
-      addedAt: s.addedAt ?? todayIso,
+      addedAt: s.addedAt ?? s.dailyDate ?? todayIso,
+      ...(s.dailyDate ? { dailyDate: s.dailyDate } : {}),
       sourceName: s.sourceName ?? 'colormesomething.com Original',
       author: s.author ?? 'Color Me Something',
       license: s.license ?? 'CC0-1.0',
@@ -769,6 +879,7 @@ function main(): void {
 
   let manifestPath = '';
   let overwrite = false;
+  let allowDense = false;
   let maxDim = DEFAULT_MAX_DIM;
   let epsilon = DEFAULT_EPSILON;
 
@@ -776,6 +887,8 @@ function main(): void {
     const arg = args[i];
     if (arg === '--overwrite') {
       overwrite = true;
+    } else if (arg === '--allow-dense') {
+      allowDense = true;
     } else if (arg === '--max-dim' && args[i + 1]) {
       maxDim = Number(args[++i]);
     } else if (arg === '--epsilon' && args[i + 1]) {
@@ -789,7 +902,7 @@ function main(): void {
     throw new Error('Missing <manifest.json> argument');
   }
 
-  runImportMode(manifestPath, { overwrite, maxDim, epsilon });
+  runImportMode(manifestPath, { overwrite, maxDim, epsilon, allowDense });
 }
 
 const invokedPath = process.argv[1] ? path.resolve(process.argv[1]) : '';

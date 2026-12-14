@@ -35,6 +35,11 @@ import { AppOverflowMenu } from './components/AppOverflowMenu';
 import { CanvasInfoPanel } from './components/CanvasInfoPanel';
 import { EyedropperFlight, type EyedropperFlightEvent } from './components/EyedropperFlight';
 import { ToolSwitchFlight, type ToolSwitchFlightEvent } from './components/ToolSwitchFlight';
+import {
+  SheetOpenFlight,
+  type SheetOpenFlightEvent,
+  type SheetOpenOrigin,
+} from './components/SheetOpenFlight';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { PencilKitDock, type DockToolId } from './components/PencilKitDock';
 import { quickToolItemsEqual, type QuickToolItem } from './components/QuickToolArc';
@@ -277,7 +282,9 @@ import {
   type BrushSizeOpacity,
   type StoredStudioToolState,
 } from './lib/studioPrefs';
+import { syncDailyCompletionsFromArtworks } from './lib/dailyChallenge';
 import {
+  ALL_RAW_COLORING_SHEETS,
   BLANK_SHEET,
   BLANK_SHEET_ID,
   getDefaultPaletteForSheet,
@@ -302,6 +309,12 @@ export function App() {
   const [artwork, setArtwork] = useState<SavedArtwork>(initialStartup.artwork);
   const [savedArtworks, setSavedArtworks] = useState<SavedArtworkListItem[]>([]);
   const [savedArtworksLoaded, setSavedArtworksLoaded] = useState<boolean>(false);
+
+  // Silently persist daily coloring sheet completions locally for future streak/history features
+  useEffect(() => {
+    if (!savedArtworksLoaded) return;
+    syncDailyCompletionsFromArtworks(savedArtworks, ALL_RAW_COLORING_SHEETS);
+  }, [savedArtworks, savedArtworksLoaded]);
   const [savedCountHint, setSavedCountHint] = useState<number | undefined>(() =>
     readSavedCountHint(),
   );
@@ -435,6 +448,16 @@ export function App() {
   const [toolFlight, setToolFlight] = useState<ToolSwitchFlightEvent | null>(null);
   const toolFlightIdRef = useRef(0);
   const pendingToolFlightIdRef = useRef<number | null>(null);
+  const [sheetOpenFlight, setSheetOpenFlight] = useState<SheetOpenFlightEvent | null>(null);
+  const sheetOpenFlightIdRef = useRef(0);
+  const triggerSheetOpenFlight = useCallback((origin?: SheetOpenOrigin) => {
+    if (!origin || !origin.imageUrl || origin.rect.width <= 0 || origin.rect.height <= 0) {
+      return;
+    }
+    const nextId = sheetOpenFlightIdRef.current + 1;
+    sheetOpenFlightIdRef.current = nextId;
+    setSheetOpenFlight({ ...origin, id: nextId });
+  }, []);
   const [colorPickerOpen, setColorPickerOpen] = useState(false);
   const [brushPickerOpen, setBrushPickerOpen] = useState(false);
   const [sheetModeOpen, setSheetModeOpen] = useState(false);
@@ -3314,13 +3337,14 @@ export function App() {
   );
 
   const handleSelectSheet = useCallback(
-    (sheet: ColoringSheet) => {
+    (sheet: ColoringSheet, origin?: SheetOpenOrigin) => {
       userInteractedRef.current = true;
       navigationSeqRef.current += 1;
       if (isBlankSheetId(sheet.id)) {
         handleNewBlankPage();
         return;
       }
+      triggerSheetOpenFlight(origin);
       instrumentSound.playPageFlipSound();
       canvasRef.current?.stopReplay();
       void flushPendingSave({ includePng: true });
@@ -3475,9 +3499,10 @@ export function App() {
   );
 
   const handleSelectSaved = useCallback(
-    (saved: SavedArtwork) => {
+    (saved: SavedArtwork, origin?: SheetOpenOrigin) => {
       userInteractedRef.current = true;
       navigationSeqRef.current += 1;
+      triggerSheetOpenFlight(origin);
       instrumentSound.playBookOpenSound();
       canvasRef.current?.stopReplay();
       void flushPendingSave({ includePng: true });
@@ -4169,7 +4194,7 @@ export function App() {
       options?: { prefillAutoColor?: boolean; paletteColors?: string[] },
     ) => {
       if (!import.meta.env.DEV) return;
-      const sheet = getSheetById(sheetId);
+      const sheet = getSheetById(sheetId, { includeScheduled: true });
       if (!sheet) return;
       devLabPushedFromCanvasRef.current = false;
       setDevLabOpen(false);
@@ -4300,7 +4325,10 @@ export function App() {
   );
 
   const activeBundledSheet = useMemo(
-    () => (isBlankPage ? undefined : getSheetById(artwork.sheetId)),
+    () =>
+      isBlankPage
+        ? undefined
+        : getSheetById(artwork.sheetId, { includeScheduled: import.meta.env.DEV }),
     [isBlankPage, artwork.sheetId],
   );
 
@@ -6220,6 +6248,16 @@ export function App() {
           onArrive={handleToolFlightArrive}
           onComplete={(id) =>
             setToolFlight((curr) => (curr && curr.id === id ? null : curr))
+          }
+        />
+      )}
+
+      {sheetOpenFlight && (
+        <SheetOpenFlight
+          key={sheetOpenFlight.id}
+          flight={sheetOpenFlight}
+          onComplete={(id) =>
+            setSheetOpenFlight((curr) => (curr && curr.id === id ? null : curr))
           }
         />
       )}

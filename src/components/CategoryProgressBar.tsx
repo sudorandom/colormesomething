@@ -83,7 +83,7 @@ export const CategoryProgressBar: React.FC<CategoryProgressBarProps> = ({
     }
   }, [popoverState, measuredHeight, stats]);
 
-  if (stats.total <= 0) return null;
+  if (stats.total <= 0 || (stats.completed <= 0 && stats.inProgress <= 0)) return null;
 
   const completedPct = Math.min(100, (stats.completed / stats.total) * 100);
   const inProgressPct = Math.min(100 - completedPct, (stats.inProgress / stats.total) * 100);

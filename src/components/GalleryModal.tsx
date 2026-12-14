@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle,
   BookOpen,
+  CalendarDays,
   Check,
   Circle,
   Clock,
@@ -63,9 +64,18 @@ import { convertUploadedFileToLineArt } from '../lib/lineArt';
 import { reportAppError } from '../lib/errorReporter';
 import {
   MAX_CONCURRENT_PRECOMPUTED_DECODES,
+  resolvePrecomputedColoredSheetThumbUrl,
   resolvePrecomputedSheetThumbUrl,
   ThumbLoadScheduler,
 } from '../lib/sheetThumbCache';
+import {
+  DAILY_CATEGORY_ID,
+  DAILY_CHALLENGE_UI_ENABLED,
+  formatDailyDateLabel,
+  getDailySheetForDate,
+  getLocalDateIso,
+  getReleasedDailySheets,
+} from '../lib/dailyChallenge';
 import {
   readRecentCategoryUsage,
   recordCategoryUsage,
@@ -99,6 +109,7 @@ import { ConfirmDialog } from './ConfirmDialog';
 import { ImportStudioModal, type ImportStudioResult } from './ImportStudioModal';
 import { StorageFolderControl } from './StorageFolderControl';
 import { TemplateChoiceDialog } from './TemplateChoiceDialog';
+import type { SheetOpenOrigin } from './SheetOpenFlight';
 import {
   ExportFormatPopover,
   SheetExportPopover,
@@ -134,8 +145,8 @@ import {
   type TemplateMatchSummary,
 } from '../lib/templateProgress';
 import {
-  CATEGORY_ORDERED_SHEETS,
-  COLORING_SHEETS,
+  getAvailableCategoryOrderedSheets,
+  getAvailableColoringSheets,
   getSheetById,
   SHEET_CATEGORIES,
   type ColoringSheet,
@@ -192,14 +203,14 @@ interface GalleryModalProps {
   customCategories: CustomCategory[];
   customCategoriesLoaded?: boolean;
   activeArtworkId: string;
-  onSelectSheet: (sheet: ColoringSheet) => void;
+  onSelectSheet: (sheet: ColoringSheet, origin?: SheetOpenOrigin) => void;
   onDownloadSheet: (
     sheet: ColoringSheet,
     anchor?: PopoverAnchor,
     format?: SheetExportFormat,
   ) => Promise<void>;
   onStartBlankPage: () => void;
-  onSelectSaved: (artwork: SavedArtwork) => void;
+  onSelectSaved: (artwork: SavedArtwork, origin?: SheetOpenOrigin) => void;
   onDownloadSaved: (
     item: SavedArtworkListItem,
     anchor?: PopoverAnchor,
@@ -657,12 +668,12 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
     readRecentSheetUsage(),
   );
   const handleSelectSheetWithRecency = useCallback(
-    (sheet: ColoringSheet) => {
+    (sheet: ColoringSheet, origin?: SheetOpenOrigin) => {
       if (sheet.category && sheet.category !== 'all' && sheet.category !== CUSTOM_TEMPLATES_CATEGORY_ID) {
         setRecentCategoryUsage((prev) => recordCategoryUsage(prev, sheet.category));
       }
       setRecentSheetUsage((prev) => recordSheetUsage(prev, sheet.id));
-      onSelectSheet(sheet);
+      onSelectSheet(sheet, origin);
     },
     [onSelectSheet],
   );
@@ -1014,6 +1025,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
     if (!customCategoriesLoaded) return;
     const builtIn =
       category === CUSTOM_TEMPLATES_CATEGORY_ID ||
+      (DAILY_CHALLENGE_UI_ENABLED && category === DAILY_CATEGORY_ID) ||
       SHEET_CATEGORIES.some((c) => c.id === category);
     if (!builtIn && !customCategories.some((c) => c.id === category)) {
       onChangeViewState({ category: 'all', scrollTop: 0 });
@@ -1061,6 +1073,41 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
   const appendCatFilesRef = useRef<HTMLInputElement>(null);
   const editTemplateFileRef = useRef<HTMLInputElement>(null);
 
+  const [todayIso, setTodayIso] = useState<string>(() => getLocalDateIso());
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const refreshToday = () => {
+      const next = getLocalDateIso();
+      setTodayIso((prev) => (prev === next ? prev : next));
+    };
+    const onVis = () => {
+      if (document.visibilityState === 'visible') refreshToday();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    const interval = window.setInterval(refreshToday, 60_000);
+    return () => {
+      document.removeEventListener('visibilitychange', onVis);
+      window.clearInterval(interval);
+    };
+  }, []);
+
+  const availableBuiltInSheets = useMemo(
+    () => getAvailableColoringSheets(todayIso),
+    [todayIso],
+  );
+  const availableCategoryOrderedSheets = useMemo(
+    () => getAvailableCategoryOrderedSheets(todayIso),
+    [todayIso],
+  );
+  const releasedDailySheets = useMemo(
+    () => getReleasedDailySheets(availableCategoryOrderedSheets, todayIso),
+    [availableCategoryOrderedSheets, todayIso],
+  );
+  const todayDailySheet = useMemo(
+    () => getDailySheetForDate(releasedDailySheets, todayIso),
+    [releasedDailySheets, todayIso],
+  );
+
   const customSheets = useMemo(
     () =>
       customCategories.flatMap((cat) =>
@@ -1070,13 +1117,13 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
   );
 
   const allSheets = useMemo(
-    () => [...COLORING_SHEETS, ...customSheets],
-    [customSheets],
+    () => [...availableBuiltInSheets, ...customSheets],
+    [availableBuiltInSheets, customSheets],
   );
 
   const categoryOrderedSheets = useMemo(
-    () => [...CATEGORY_ORDERED_SHEETS, ...customSheets],
-    [customSheets],
+    () => [...availableCategoryOrderedSheets, ...customSheets],
+    [availableCategoryOrderedSheets, customSheets],
   );
 
   const activeCustomCategory = useMemo(() => {
@@ -1097,15 +1144,17 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
   const categoryCounts = useMemo(() => {
     const counts = new Map<string, number>();
     counts.set('all', allSheets.length);
+    counts.set(DAILY_CATEGORY_ID, releasedDailySheets.length);
     for (const s of categoryOrderedSheets) {
       counts.set(s.category, (counts.get(s.category) ?? 0) + 1);
     }
     return counts;
-  }, [allSheets.length, categoryOrderedSheets]);
+  }, [allSheets.length, releasedDailySheets.length, categoryOrderedSheets]);
 
   const categoryLabelMap = useMemo(() => {
     const map = new Map<string, string>();
     for (const c of SHEET_CATEGORIES) map.set(c.id, tCategory(c.id, c.label));
+    map.set(DAILY_CATEGORY_ID, tCategory(DAILY_CATEGORY_ID, 'Daily'));
     map.set(
       CUSTOM_TEMPLATES_CATEGORY_ID,
       tCategory(CUSTOM_TEMPLATES_CATEGORY_ID, CUSTOM_TEMPLATES_CATEGORY_LABEL),
@@ -1133,7 +1182,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
   templateProgressRef.current = templateProgress;
 
   const handleCardSelectSheet = useCallback(
-    (sheet: ColoringSheet) => {
+    (sheet: ColoringSheet, origin?: SheetOpenOrigin) => {
       const match = templateProgressRef.current.bySheetId.get(sheet.id);
       if (match && match.count > 0) {
         clearInfoTimers();
@@ -1142,7 +1191,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
         setTemplateChoice({ sheet, match });
         return;
       }
-      handleSelectSheetWithRecency(sheet);
+      handleSelectSheetWithRecency(sheet, origin);
     },
     [clearInfoTimers, handleSelectSheetWithRecency],
   );
@@ -1237,7 +1286,9 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
     const byCategory =
       category === 'all'
         ? allSheets
-        : categoryOrderedSheets.filter((s) => s.category === category);
+        : category === DAILY_CATEGORY_ID
+          ? releasedDailySheets
+          : categoryOrderedSheets.filter((s) => s.category === category);
     const byProgress =
       sheetProgressFilter === 'all'
         ? byCategory
@@ -1258,12 +1309,16 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
             s.author.toLowerCase().includes(normalizedQuery)
           );
         });
+    if (category === DAILY_CATEGORY_ID && sheetSort === 'recent') {
+      return matched;
+    }
     return sortColoringSheets(matched, sheetSort, {
       recentUsage: effectiveSheetRecency,
       shuffleSeed: mixedSeed,
     });
   }, [
     allSheets,
+    releasedDailySheets,
     categoryOrderedSheets,
     category,
     sheetProgressFilter,
@@ -1274,6 +1329,35 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
     effectiveSheetRecency,
     mixedSeed,
   ]);
+
+  const showDailySpotlight = Boolean(
+    DAILY_CHALLENGE_UI_ENABLED &&
+      todayDailySheet &&
+      !normalizedQuery &&
+      sheetProgressFilter === 'all' &&
+      (category === 'all' || category === DAILY_CATEGORY_ID),
+  );
+  const [dailySpotlightEl, setDailySpotlightEl] = useState<HTMLDivElement | null>(null);
+  const [dailySpotlightHeight, setDailySpotlightHeight] = useState(0);
+  useEffect(() => {
+    if (!showDailySpotlight || !dailySpotlightEl) {
+      setDailySpotlightHeight(0);
+      return;
+    }
+    const updateHeight = () => {
+      const h = Math.round(dailySpotlightEl.getBoundingClientRect().height) + 14;
+      setDailySpotlightHeight((prev) => (prev === h ? prev : h));
+    };
+    updateHeight();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(updateHeight);
+    ro.observe(dailySpotlightEl);
+    return () => ro.disconnect();
+  }, [showDailySpotlight, dailySpotlightEl]);
+
+  const todayDailyMatch = todayDailySheet
+    ? templateProgress.bySheetId.get(todayDailySheet.id)
+    : undefined;
 
   const isViewingImportTarget =
     !activeImportProgress?.targetCategoryId ||
@@ -1296,7 +1380,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
         totalItems: totalVirtualSheetItems,
         containerWidth: sheetsLayout.width,
         viewportHeight: sheetsLayout.height,
-        scrollTop: virtualScrollTop,
+        scrollTop: Math.max(0, virtualScrollTop - dailySpotlightHeight),
         isCompact: sheetsLayout.isCompact,
       }),
     [
@@ -1305,6 +1389,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
       sheetsLayout.height,
       sheetsLayout.isCompact,
       virtualScrollTop,
+      dailySpotlightHeight,
     ],
   );
   virtualGridMetaRef.current = {
@@ -1962,6 +2047,22 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                 </button>
               ))}
 
+              {DAILY_CHALLENGE_UI_ENABLED && releasedDailySheets.length > 0 && (
+                <button
+                  type="button"
+                  className={`category-pill category-pill-daily ${
+                    category === DAILY_CATEGORY_ID ? 'active' : ''
+                  }`}
+                  onClick={() => setCategory(DAILY_CATEGORY_ID)}
+                >
+                  <CategoryIcon id={DAILY_CATEGORY_ID} />
+                  <span className="category-pill-label">{t('categories.daily')}</span>
+                  <span className="category-pill-count">
+                    {formatLocalizedNumber(releasedDailySheets.length, locale)}
+                  </span>
+                </button>
+              )}
+
               <button
                 type="button"
                 className={`category-pill category-pill-my-pages ${
@@ -2024,7 +2125,8 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                 <span className="gallery-count-pill">
                   {tPlural('gallery.imageCount', filteredSheets.length)}
                 </span>
-                {activeCategoryStats.total > 0 && (
+                {activeCategoryStats.total > 0 &&
+                  (activeCategoryStats.completed > 0 || activeCategoryStats.inProgress > 0) && (
                   <CategoryProgressBar
                     stats={activeCategoryStats}
                     activeFilter={sheetProgressFilter}
@@ -2272,6 +2374,89 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
             }}
           >
             <div ref={setSheetsInnerEl} className="gallery-inner">
+              {showDailySpotlight && todayDailySheet && (() => {
+                const thumbSrc =
+                  todayDailyMatch?.bestCompletedItem?.thumbnailDataUrl ??
+                  (showColoredPreviews
+                    ? resolvePrecomputedColoredSheetThumbUrl(todayDailySheet.svgUrl, todayDailySheet.id)
+                    : resolvePrecomputedSheetThumbUrl(todayDailySheet.svgUrl, todayDailySheet.id)) ??
+                  todayDailySheet.svgUrl;
+                const dateLabel = formatDailyDateLabel(todayIso, locale, 'short');
+                const catLabel =
+                  categoryLabelMap.get(todayDailySheet.category) ?? todayDailySheet.category;
+                const isDone = todayDailyMatch?.status === 'completed';
+                const isInProgress = todayDailyMatch?.status === 'in_progress';
+                return (
+                  <div ref={setDailySpotlightEl} className="daily-spotlight-wrap">
+                    <button
+                      type="button"
+                      className={`daily-spotlight-card${isDone ? ' is-completed' : ''}`}
+                      onClick={(e) => {
+                        const thumbBox = e.currentTarget.querySelector<HTMLElement>(
+                          '.daily-spotlight-thumb',
+                        );
+                        const img = thumbBox?.querySelector<HTMLImageElement>('img');
+                        const bwUrl =
+                          resolvePrecomputedSheetThumbUrl(
+                            todayDailySheet.svgUrl,
+                            todayDailySheet.id,
+                          ) ?? todayDailySheet.svgUrl;
+                        const rect = thumbBox?.getBoundingClientRect();
+                        const origin: SheetOpenOrigin | undefined =
+                          rect && rect.width > 0 && rect.height > 0
+                            ? {
+                                rect: {
+                                  left: rect.left,
+                                  top: rect.top,
+                                  width: rect.width,
+                                  height: rect.height,
+                                },
+                                imageUrl: bwUrl,
+                                startImageUrl: showColoredPreviews ? thumbSrc : null,
+                                aspectRatio:
+                                  img && img.naturalWidth > 0 && img.naturalHeight > 0
+                                    ? img.naturalWidth / img.naturalHeight
+                                    : 1,
+                                borderRadius: 10,
+                              }
+                            : undefined;
+                        handleCardSelectSheet(todayDailySheet, origin);
+                      }}
+                    >
+                      <div className="daily-spotlight-thumb">
+                        <img src={thumbSrc} alt={todayDailySheet.title} loading="eager" />
+                      </div>
+                      <div className="daily-spotlight-body">
+                        <span className="daily-spotlight-title">{todayDailySheet.title}</span>
+                        <span className="daily-spotlight-meta">
+                          <CalendarDays size={13} aria-hidden="true" />
+                          <span>{t('gallery.dailyPageLabel')}</span>
+                          <span aria-hidden="true">&middot;</span>
+                          <span className="daily-spotlight-date">{dateLabel}</span>
+                          <span aria-hidden="true">&middot;</span>
+                          <span>{catLabel}</span>
+                        </span>
+                      </div>
+                      <span
+                        className={`daily-spotlight-cta${
+                          isDone ? ' is-completed' : isInProgress ? ' is-in-progress' : ''
+                        }`}
+                      >
+                        {isDone ? (
+                          <>
+                            <Check size={14} strokeWidth={2.6} aria-hidden="true" />
+                            <span>{t('gallery.statusCompleted')}</span>
+                          </>
+                        ) : isInProgress ? (
+                          <span>{t('gallery.dailyContinueCta')}</span>
+                        ) : (
+                          <span>{t('gallery.dailyStartCta')}</span>
+                        )}
+                      </span>
+                    </button>
+                  </div>
+                );
+              })()}
               {(() => {
                 const activeStageLabel =
                   activeImportProgress?.stage === 'reading'
@@ -2431,6 +2616,16 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                           idx >= virtualGrid.firstVisibleIndex && idx < virtualGrid.lastVisibleIndex
                         }
                         userMatch={templateProgress.bySheetId.get(sheet.id)}
+                        isTodayDaily={Boolean(
+                          DAILY_CHALLENGE_UI_ENABLED &&
+                            todayDailySheet &&
+                            sheet.id === todayDailySheet.id,
+                        )}
+                        dailyDateLabel={
+                          category === DAILY_CATEGORY_ID && sheet.dailyDate
+                            ? formatDailyDateLabel(sheet.dailyDate, locale, 'short')
+                            : undefined
+                        }
                         observeVisibility={observeSheetVisibility}
                         scheduler={
                           resolvePrecomputedSheetThumbUrl(sheet.svgUrl, sheet.id)
@@ -2714,7 +2909,37 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                             '--collage-z': pose.zIndex,
                           } as React.CSSProperties
                         }
-                        onClick={() => onSelectSaved(artwork)}
+                        onClick={(e) => {
+                          const rect = e.currentTarget.getBoundingClientRect();
+                          const im = e.currentTarget.querySelector<HTMLImageElement>('img');
+                          const imageUrl =
+                            item.pngPreviewUrl ||
+                            item.thumbnailDataUrl ||
+                            im?.currentSrc ||
+                            im?.src ||
+                            null;
+                          const aspectRatio =
+                            item.imageWidth && item.imageHeight
+                              ? item.imageWidth / item.imageHeight
+                              : im && im.naturalWidth > 0 && im.naturalHeight > 0
+                                ? im.naturalWidth / im.naturalHeight
+                                : undefined;
+                          const origin: SheetOpenOrigin | undefined =
+                            rect.width > 0 && rect.height > 0 && imageUrl
+                              ? {
+                                  rect: {
+                                    left: rect.left,
+                                    top: rect.top,
+                                    width: rect.width,
+                                    height: rect.height,
+                                  },
+                                  imageUrl,
+                                  aspectRatio,
+                                  borderRadius: 10,
+                                }
+                              : undefined;
+                          onSelectSaved(artwork, origin);
+                        }}
                       >
                         {pose.fastener === 'tape' ? (
                           <span
@@ -2899,7 +3124,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
           observeVisibility={observeSheetVisibility}
           scheduler={savedThumbScheduler}
           onCacheThumbnail={onCacheThumbnail}
-          onContinue={(chosenArtwork) => {
+          onContinue={(chosenArtwork, origin) => {
             const targetSheet = templateChoice.sheet;
             setTemplateChoice(null);
             if (
@@ -2910,12 +3135,12 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
               setRecentCategoryUsage((prev) => recordCategoryUsage(prev, targetSheet.category));
             }
             setRecentSheetUsage((prev) => recordSheetUsage(prev, targetSheet.id));
-            onSelectSaved(chosenArtwork);
+            onSelectSaved(chosenArtwork, origin);
           }}
-          onStartFresh={() => {
+          onStartFresh={(origin) => {
             const targetSheet = templateChoice.sheet;
             setTemplateChoice(null);
-            handleSelectSheetWithRecency(targetSheet);
+            handleSelectSheetWithRecency(targetSheet, origin);
           }}
           onCancel={() => setTemplateChoice(null)}
         />

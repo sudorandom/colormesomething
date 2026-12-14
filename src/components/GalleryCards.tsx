@@ -27,6 +27,7 @@ import {
   getSheetById,
   type ColoringSheet,
 } from '../types/sheets';
+import type { SheetOpenOrigin } from './SheetOpenFlight';
 
 export type VisibilityState = 'visible' | 'prefetch' | 'hidden';
 export type VisibilitySubscriber = (state: VisibilityState) => void;
@@ -219,6 +220,7 @@ export const SheetThumbImg: React.FC<{
   suggestedColors?: readonly string[];
   seedKey?: string;
   isColoredSourceFallback?: boolean;
+  skipAutoColorize?: boolean;
   overrideColoredUrl?: string | null;
   showColoredPreviews?: boolean;
   previewToggleCount?: number;
@@ -233,6 +235,7 @@ export const SheetThumbImg: React.FC<{
     suggestedColors,
     seedKey,
     isColoredSourceFallback = false,
+    skipAutoColorize = false,
     overrideColoredUrl = null,
     showColoredPreviews = true,
     previewToggleCount = 0,
@@ -447,6 +450,7 @@ export const SheetThumbImg: React.FC<{
                 suggestedColors,
                 seedKey,
                 isColoredSourceFallback,
+                skipAutoColorize,
               });
               if (!cancelled) {
                 done = true;
@@ -495,6 +499,7 @@ export const SheetThumbImg: React.FC<{
       suggestedColors,
       seedKey,
       isColoredSourceFallback,
+      skipAutoColorize,
       observeVisibility,
       scheduler,
     ]);
@@ -624,9 +629,11 @@ interface SheetCardItemProps {
   staggerIndex: number;
   isInViewport: boolean;
   userMatch?: TemplateMatchSummary;
+  dailyDateLabel?: string;
+  isTodayDaily?: boolean;
   observeVisibility: (el: Element, cb: VisibilitySubscriber) => () => void;
   scheduler: ThumbLoadScheduler;
-  onSelectSheet: (sheet: ColoringSheet) => void;
+  onSelectSheet: (sheet: ColoringSheet, origin?: SheetOpenOrigin) => void;
   onDeleteCustomSheet: (sheet: ColoringSheet) => void;
   bindDownloadHold: (sheet: ColoringSheet) => Record<string, unknown>;
   onInfoHoverStart: (sheet: ColoringSheet, el: HTMLElement, x: number, y: number) => void;
@@ -645,6 +652,8 @@ export const SheetCardItem: React.FC<SheetCardItemProps> = React.memo(
     staggerIndex,
     isInViewport,
     userMatch,
+    dailyDateLabel,
+    isTodayDaily,
     observeVisibility,
     scheduler,
     onSelectSheet,
@@ -655,17 +664,64 @@ export const SheetCardItem: React.FC<SheetCardItemProps> = React.memo(
     onInfoToggle,
   }) => {
     const { t } = useI18n();
+    const thumbBoxRef = useRef<HTMLDivElement>(null);
     const isPublicCatalogSheet = !canEditSheet && !sheet.inlineSvg;
     const completedThumbUrl = userMatch?.bestCompletedItem?.thumbnailDataUrl ?? null;
+
+    const captureCardOrigin = (): SheetOpenOrigin | undefined => {
+      const box = thumbBoxRef.current;
+      if (!box) return undefined;
+      const r = box.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) return undefined;
+
+      const precomputedBw = resolvePrecomputedSheetThumbUrl(sheet.svgUrl, sheet.id);
+      const precomputedColor = resolvePrecomputedColoredSheetThumbUrl(sheet.svgUrl, sheet.id);
+      const cachedPair = getCachedSheetThumbPair(sheet.svgUrl);
+      const bwImg = box.querySelector<HTMLImageElement>('.thumb-layer-bw img');
+      const colorImg = box.querySelector<HTMLImageElement>('.thumb-layer-color img');
+
+      const bwUrl =
+        precomputedBw ??
+        cachedPair?.bwUrl ??
+        bwImg?.currentSrc ??
+        bwImg?.src ??
+        sheet.svgUrl ??
+        null;
+      const visibleColorUrl = showColoredPreviews
+        ? completedThumbUrl ??
+          precomputedColor ??
+          cachedPair?.coloredUrl ??
+          colorImg?.currentSrc ??
+          colorImg?.src ??
+          null
+        : null;
+      const refImg = bwImg?.naturalWidth ? bwImg : colorImg?.naturalWidth ? colorImg : null;
+      const aspectRatio =
+        refImg && refImg.naturalWidth > 0 && refImg.naturalHeight > 0
+          ? refImg.naturalWidth / refImg.naturalHeight
+          : undefined;
+      const isBwFallback = !precomputedBw && !cachedPair?.bwUrl && sheet.category === 'pokemon';
+
+      return {
+        rect: { left: r.left, top: r.top, width: r.width, height: r.height },
+        imageUrl: bwUrl,
+        startImageUrl: visibleColorUrl,
+        aspectRatio,
+        borderRadius: 12,
+        isBwFallback,
+      };
+    };
+
     const cardBody = (
       <>
-        <div className="sheet-card-thumb">
+        <div ref={thumbBoxRef} className="sheet-card-thumb">
           <SheetThumbImg
             src={sheet.svgUrl}
             alt={sheet.title}
             suggestedColors={sheet.suggestedColors}
             seedKey={sheet.id}
             isColoredSourceFallback={sheet.category === 'pokemon'}
+            skipAutoColorize={!isPublicCatalogSheet}
             overrideColoredUrl={completedThumbUrl}
             showColoredPreviews={showColoredPreviews}
             previewToggleCount={previewToggleCount}
@@ -704,6 +760,11 @@ export const SheetCardItem: React.FC<SheetCardItemProps> = React.memo(
               )}
             </span>
           )}
+          {(dailyDateLabel || isTodayDaily) && (
+            <span className={`sheet-card-daily-tag${isTodayDaily ? ' is-today' : ''}`}>
+              {isTodayDaily ? t('gallery.dailyTodayBadge') : dailyDateLabel}
+            </span>
+          )}
         </div>
         <div className="sheet-card-info">
           <span className="sheet-card-name">{sheet.title}</span>
@@ -711,15 +772,15 @@ export const SheetCardItem: React.FC<SheetCardItemProps> = React.memo(
       </>
     );
     return (
-    <div className="sheet-card-wrap">
+    <div className={`sheet-card-wrap${isTodayDaily ? ' is-today-daily' : ''}`}>
       {isPublicCatalogSheet ? (
         <a
           href={`/sheet/${encodeURIComponent(sheet.id)}`}
-          className="sheet-card"
+          className={`sheet-card${isTodayDaily ? ' is-today-daily' : ''}`}
           onClick={(e) => {
             if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
             e.preventDefault();
-            onSelectSheet(sheet);
+            onSelectSheet(sheet, captureCardOrigin());
           }}
         >
           {cardBody}
@@ -727,8 +788,8 @@ export const SheetCardItem: React.FC<SheetCardItemProps> = React.memo(
       ) : (
         <button
           type="button"
-          className="sheet-card"
-          onClick={() => onSelectSheet(sheet)}
+          className={`sheet-card${isTodayDaily ? ' is-today-daily' : ''}`}
+          onClick={() => onSelectSheet(sheet, captureCardOrigin())}
         >
           {cardBody}
         </button>
@@ -1364,7 +1425,7 @@ interface SavedGridCardItemProps {
   sheetLookup: Map<string, ColoringSheet>;
   observeVisibility: (el: Element, cb: VisibilitySubscriber) => () => void;
   scheduler: ThumbLoadScheduler;
-  onSelectSaved: (artwork: SavedArtwork) => void;
+  onSelectSaved: (artwork: SavedArtwork, origin?: SheetOpenOrigin) => void;
   onDeleteSavedCard: (artworkId: string) => void;
   bindDownloadHold: (item: SavedArtworkListItem) => Record<string, unknown>;
   onInfoHoverStart: (item: SavedArtworkListItem, el: HTMLElement, x: number, y: number) => void;
@@ -1391,15 +1452,43 @@ export const SavedGridCardItem: React.FC<SavedGridCardItemProps> = React.memo(
     onCacheThumbnail,
   }) => {
     const { t } = useI18n();
+    const thumbBoxRef = useRef<HTMLDivElement>(null);
     const { artwork, thumbnailDataUrl } = item;
+
+    const captureSavedOrigin = (): SheetOpenOrigin | undefined => {
+      const box = thumbBoxRef.current;
+      if (!box) return undefined;
+      const r = box.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) return undefined;
+      const renderedImg = box.querySelector<HTMLImageElement>('img');
+      const imageUrl =
+        item.pngPreviewUrl ||
+        thumbnailDataUrl ||
+        renderedImg?.currentSrc ||
+        renderedImg?.src ||
+        null;
+      const aspectRatio =
+        item.imageWidth && item.imageHeight
+          ? item.imageWidth / item.imageHeight
+          : renderedImg && renderedImg.naturalWidth > 0 && renderedImg.naturalHeight > 0
+            ? renderedImg.naturalWidth / renderedImg.naturalHeight
+            : undefined;
+      return {
+        rect: { left: r.left, top: r.top, width: r.width, height: r.height },
+        imageUrl,
+        aspectRatio,
+        borderRadius: 12,
+      };
+    };
+
     return (
       <div className="sheet-card-wrap">
         <button
           type="button"
           className={`sheet-card sheet-card-saved ${isCurrent ? 'sheet-card-current' : ''}`}
-          onClick={() => onSelectSaved(artwork)}
+          onClick={() => onSelectSaved(artwork, captureSavedOrigin())}
         >
-          <div className="sheet-card-thumb">
+          <div ref={thumbBoxRef} className="sheet-card-thumb">
             <SavedArtworkThumb
               artwork={artwork}
               thumbnailDataUrl={thumbnailDataUrl}

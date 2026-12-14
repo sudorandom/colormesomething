@@ -372,6 +372,7 @@
   },
   "categories": {
     "all": "Alle",
+    "daily": "Täglich",
     "myPages": "Meine Seiten",
     "animals": "Tiere",
     "nature": "Natur",
@@ -479,6 +480,10 @@
     "filterUncolored": "Unbemalt",
     "filterProgressAria": "Seiten nach Fortschritt filtern",
     "statusCompleted": "Fertig",
+    "dailyPageLabel": "Seite des Tages",
+    "dailyTodayBadge": "Heute",
+    "dailyStartCta": "Heutige Seite ausmalen",
+    "dailyContinueCta": "Fortsetzen",
     "statusInProgress": "In Arbeit",
     "badgeCompletedCount": "Fertig ({count} Versionen)",
     "completionStat": "{completed} / {total} fertig",

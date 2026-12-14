@@ -19,6 +19,11 @@ import re
 from pathlib import Path
 
 ROOT = Path(WORKSPACES[0]) if WORKSPACES else Path.cwd()
+for _cand in WORKSPACES:
+    _p = Path(_cand)
+    if (_p / "src" / "data" / "sheets.json").exists():
+        ROOT = _p
+        break
 SHEETS_PATH = ROOT / "src" / "data" / "sheets.json"
 PALETTES_PATH = ROOT / "src" / "data" / "coloringPalettes.json"
 OVERRIDES_DIR = ROOT / "assets" / "colored-sheets"

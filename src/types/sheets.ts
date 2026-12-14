@@ -1,5 +1,10 @@
 import rawSheets from '../data/sheets.json';
 import {
+  filterAvailableSheets,
+  getLocalDateIso,
+  isSheetAvailableOnDate,
+} from '../lib/dailyDate';
+import {
   legacyCardSheets,
   openArchiveSheets,
   pastelkiSheets,
@@ -43,6 +48,11 @@ export interface ColoringSheet {
   suggestedColors?: string[];
   /** Optional ISO date string (e.g. '2026-12-08') so newly added pages surface first */
   addedAt?: string;
+  /**
+   * Optional local calendar release date (`YYYY-MM-DD`) for Daily Coloring Pages.
+   * Sheets with a future `dailyDate` stay hidden from the public catalog until that local day.
+   */
+  dailyDate?: string;
   sourceName: string;
   author: string;
   license: string;
@@ -283,10 +293,25 @@ const RAW_COLORING_SHEETS: ColoringSheet[] = [
   ...pastelkiSheets,
 ];
 
-/** Natural per-category sheet order (e.g. Pokédex order inside the Pokémon tab) */
-export const CATEGORY_ORDERED_SHEETS: ColoringSheet[] = RAW_COLORING_SHEETS;
+/** Complete catalog including future-scheduled daily pages (for midnight live-unlock & Dev Lab) */
+export const ALL_RAW_COLORING_SHEETS: ColoringSheet[] = RAW_COLORING_SHEETS;
 
-export const COLORING_SHEETS: ColoringSheet[] = buildInterleavedSheets(RAW_COLORING_SHEETS);
+export function getAvailableCategoryOrderedSheets(
+  todayIso: string = getLocalDateIso(),
+): ColoringSheet[] {
+  return filterAvailableSheets(RAW_COLORING_SHEETS, todayIso);
+}
+
+export function getAvailableColoringSheets(
+  todayIso: string = getLocalDateIso(),
+): ColoringSheet[] {
+  return buildInterleavedSheets(getAvailableCategoryOrderedSheets(todayIso));
+}
+
+/** Natural per-category sheet order (e.g. Pokédex order inside the Pokémon tab), excluding future daily sheets */
+export const CATEGORY_ORDERED_SHEETS: ColoringSheet[] = getAvailableCategoryOrderedSheets();
+
+export const COLORING_SHEETS: ColoringSheet[] = getAvailableColoringSheets();
 
 export const SHEET_CATEGORIES: { id: BuiltInCategory; label: string }[] = [
   { id: 'all', label: 'All Pages' },
@@ -387,7 +412,7 @@ const LEGACY_CARD_BY_ID: Map<string, ColoringSheet> = (() => {
 
 const SHEET_BY_ID: Map<string, ColoringSheet> = (() => {
   const map = new Map<string, ColoringSheet>();
-  for (const sheet of COLORING_SHEETS) {
+  for (const sheet of RAW_COLORING_SHEETS) {
     if (!map.has(sheet.id)) {
       map.set(sheet.id, sheet);
     }
@@ -443,11 +468,25 @@ export function inferCategoryFromSheetId(sheetId: string): string | undefined {
   return undefined;
 }
 
-export function getSheetById(id: string): ColoringSheet | undefined {
+export interface GetSheetByIdOptions {
+  /** Allow resolving future-scheduled daily pages before their release date (e.g. Dev Lab review) */
+  includeScheduled?: boolean;
+  todayIso?: string;
+}
+
+export function getSheetById(
+  id: string,
+  options?: GetSheetByIdOptions,
+): ColoringSheet | undefined {
   if (id === BLANK_SHEET_ID) return BLANK_SHEET;
   const canonicalId = resolveCanonicalSheetId(id);
   const direct = SHEET_BY_ID.get(canonicalId);
-  if (direct) return direct;
+  if (direct) {
+    if (options?.includeScheduled || isSheetAvailableOnDate(direct, options?.todayIso)) {
+      return direct;
+    }
+    return undefined;
+  }
 
   if (INCLUDE_POKEMON) {
     // Backwards compatibility for previously saved `card-*` TCG drawings

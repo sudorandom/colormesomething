@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  CalendarDays,
   Car,
   FilePlus2,
   Flower2,
@@ -17,6 +18,7 @@ import {
   WandSparkles,
 } from 'lucide-react';
 import { CUSTOM_TEMPLATES_CATEGORY_ID } from '../lib/customPacks';
+import { DAILY_CATEGORY_ID } from '../lib/dailyChallenge';
 import { INCLUDE_POKEMON, type SheetCategory } from '../types/sheets';
 
 export const CollageIcon: React.FC<{ size?: number }> = ({ size = 14 }) => (
@@ -70,6 +72,8 @@ export const CategoryIcon: React.FC<{ id: SheetCategory; isRemoteCustom?: boolea
   switch (id) {
     case 'all':
       return <LayoutGrid size={14} aria-hidden="true" />;
+    case DAILY_CATEGORY_ID:
+      return <CalendarDays size={14} aria-hidden="true" />;
     case 'animals':
       return <PawPrint size={14} aria-hidden="true" />;
     case 'vehicles':

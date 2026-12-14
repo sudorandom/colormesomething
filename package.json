@@ -11,6 +11,8 @@
     "build": "tsc -b && vite build",
     "build:mobile": "tsc -b && vite build --mode mobile",
     "bump:build": "node scripts/bump-build.mjs",
+    "daily:check": "node scripts/daily-sheets.mjs --check",
+    "daily:list": "node scripts/daily-sheets.mjs --list",
     "fetch-catalogs": "node scripts/fetch-catalogs.mjs --refresh",
     "import:sheets": "jiti scripts/import-sheets.ts",
     "generate:guide-assets": "pnpm run build:mobile && node scripts/generate-guide-assets.mjs",

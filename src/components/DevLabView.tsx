@@ -30,6 +30,7 @@ import {
   isDirectBlendStrokeTool,
   renderCustomBrushStroke,
 } from '../lib/brushes/runtimeRegistry';
+import { getLocalDateIso } from '../lib/dailyDate';
 import { colorizeLineArtBuffer } from '../lib/coloredPreviewCorner';
 import { renderStrokeToScratch } from '../lib/strokeRenderer';
 import type { StrokePointLike } from '../lib/strokePrimitives';
@@ -65,6 +66,7 @@ export interface DevColoredCoverageEntry {
   title: string;
   category: string;
   origin: 'bundled' | 'pokemon' | 'open-archive' | 'pastelki';
+  dailyDate?: string | null;
   svgName: string | null;
   svgUrl: string;
   thumbBwUrl: string | null;
@@ -600,7 +602,7 @@ const DevLabView: React.FC<DevLabViewProps> = ({
   const [coverageError, setCoverageError] = useState<string | null>(null);
   const [covScope, setCovScope] = useState<'all' | 'bundled' | 'external'>('bundled');
   const [covStatus, setCovStatus] = useState<
-    'missing' | 'low-fill' | 'covered' | 'manual' | 'source-colored' | 'accepted' | 'all'
+    'missing' | 'low-fill' | 'daily' | 'scheduled' | 'covered' | 'manual' | 'source-colored' | 'accepted' | 'all'
   >('missing');
   const [covCategory, setCovCategory] = useState<string>('all');
   const [covSearch, setCovSearch] = useState('');
@@ -782,16 +784,23 @@ const DevLabView: React.FC<DevLabViewProps> = ({
     let sourceColored = 0;
     let accepted = 0;
     let lowFill = 0;
+    let daily = 0;
+    let scheduled = 0;
+    const todayIso = getLocalDateIso();
     for (const e of covScopedEntries) {
       if (e.source === 'manual') manual += 1;
       else if (e.source === 'source-colored') sourceColored += 1;
       else if (e.source === 'accepted') accepted += 1;
       if (e.isLowFill) lowFill += 1;
+      if (e.dailyDate) {
+        daily += 1;
+        if (e.dailyDate > todayIso) scheduled += 1;
+      }
     }
     const covered = manual + sourceColored + accepted;
     const missing = total - covered;
     const pct = total > 0 ? (covered / total) * 100 : 0;
-    return { total, covered, manual, sourceColored, accepted, lowFill, missing, pct };
+    return { total, covered, manual, sourceColored, accepted, lowFill, daily, scheduled, missing, pct };
   }, [covScopedEntries]);
 
   const covCategoryStats = useMemo(() => {
@@ -840,20 +849,27 @@ const DevLabView: React.FC<DevLabViewProps> = ({
 
   const covFilteredEntries = useMemo(() => {
     const q = covSearch.trim().toLowerCase();
-    return covScopedEntries.filter((e) => {
+    const todayIso = getLocalDateIso();
+    const filtered = covScopedEntries.filter((e) => {
       if (covCategory !== 'all' && e.category !== covCategory) return false;
       if (covStatus === 'missing' && e.covered) return false;
       if (covStatus === 'low-fill' && !e.isLowFill) return false;
+      if (covStatus === 'daily' && !e.dailyDate) return false;
+      if (covStatus === 'scheduled' && (!e.dailyDate || e.dailyDate <= todayIso)) return false;
       if (covStatus === 'covered' && !e.covered) return false;
       if (covStatus === 'manual' && e.source !== 'manual') return false;
       if (covStatus === 'source-colored' && e.source !== 'source-colored') return false;
       if (covStatus === 'accepted' && e.source !== 'accepted') return false;
       if (q) {
-        const hay = `${e.id} ${e.title} ${e.category} ${e.origin} ${e.overrideFile ?? ''}`.toLowerCase();
+        const hay = `${e.id} ${e.title} ${e.category} ${e.origin} ${e.dailyDate ?? ''} ${e.overrideFile ?? ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
+    if (covStatus === 'daily' || covStatus === 'scheduled') {
+      return [...filtered].sort((a, b) => (a.dailyDate ?? '').localeCompare(b.dailyDate ?? ''));
+    }
+    return filtered;
   }, [covScopedEntries, covCategory, covStatus, covSearch]);
 
   const inspectEntry = useMemo(() => {
@@ -2113,6 +2129,26 @@ const DevLabView: React.FC<DevLabViewProps> = ({
                     Low-fill ({covScopeStats.lowFill})
                   </button>
                 )}
+                {covScopeStats.daily > 0 && (
+                  <button
+                    type="button"
+                    className={`devlab-pill-btn ${covStatus === 'daily' ? 'active' : ''}`}
+                    onClick={() => setCovStatus('daily')}
+                    title="All daily coloring sheets ordered chronologically"
+                  >
+                    Daily ({covScopeStats.daily})
+                  </button>
+                )}
+                {covScopeStats.scheduled > 0 && (
+                  <button
+                    type="button"
+                    className={`devlab-pill-btn ${covStatus === 'scheduled' ? 'active' : ''}`}
+                    onClick={() => setCovStatus('scheduled')}
+                    title="Upcoming scheduled daily sheets hidden from users until their date"
+                  >
+                    Scheduled ({covScopeStats.scheduled})
+                  </button>
+                )}
                 <button
                   type="button"
                   className={`devlab-pill-btn ${covStatus === 'covered' ? 'active' : ''}`}
@@ -2250,6 +2286,9 @@ const DevLabView: React.FC<DevLabViewProps> = ({
                         <div className="devlab-cov-card-meta">
                           <code>{entry.id}</code>
                           <span className="devlab-kind-pill">{entry.category}</span>
+                          {entry.dailyDate && (
+                            <span className="devlab-kind-pill">Daily {entry.dailyDate}</span>
+                          )}
                           {entry.origin !== 'bundled' && (
                             <span className="devlab-kind-pill">{entry.origin}</span>
                           )}

@@ -1,8 +1,12 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, Clock, FilePlus2, Play, X } from 'lucide-react';
 import type { SavedArtwork } from '../gen/coloring/v1/artwork_pb';
 import { formatLocalizedNumber, useI18n } from '../lib/i18n';
-import type { ThumbLoadScheduler } from '../lib/sheetThumbCache';
+import {
+  getCachedSheetThumbPair,
+  resolvePrecomputedSheetThumbUrl,
+  type ThumbLoadScheduler,
+} from '../lib/sheetThumbCache';
 import { countArtworkOps, type SavedArtworkListItem } from '../lib/storage';
 import {
   resolveArtworkCompletionState,
@@ -11,6 +15,7 @@ import {
 import type { ColoringSheet } from '../types/sheets';
 import { formatRelativeTime } from './ArtworkInfoPopover';
 import { SavedArtworkThumb, type VisibilitySubscriber } from './GalleryCards';
+import type { SheetOpenOrigin } from './SheetOpenFlight';
 
 export interface TemplateChoiceDialogProps {
   sheet: ColoringSheet;
@@ -19,8 +24,8 @@ export interface TemplateChoiceDialogProps {
   observeVisibility: (el: Element, cb: VisibilitySubscriber) => () => void;
   scheduler: ThumbLoadScheduler;
   onCacheThumbnail: (id: string, thumbnailKey: string, dataUrl: string) => void;
-  onContinue: (artwork: SavedArtwork) => void;
-  onStartFresh: () => void;
+  onContinue: (artwork: SavedArtwork, origin?: SheetOpenOrigin) => void;
+  onStartFresh: (origin?: SheetOpenOrigin) => void;
   onCancel: () => void;
 }
 
@@ -28,7 +33,7 @@ export const TemplateChoiceDialog: React.FC<TemplateChoiceDialogProps> = ({
   sheet,
   match,
   sheetLookup,
-  observeVisibility,
+  observeVisibility: _observeVisibility,
   scheduler,
   onCacheThumbnail,
   onContinue,
@@ -37,15 +42,75 @@ export const TemplateChoiceDialog: React.FC<TemplateChoiceDialogProps> = ({
 }) => {
   const { t, tPlural, locale } = useI18n();
   const [selectedIdx, setSelectedIdx] = useState(0);
+  const [previewIntent, setPreviewIntent] = useState<'continue' | 'fresh'>('continue');
   const continueBtnRef = useRef<HTMLButtonElement | null>(null);
+  const previewBoxRef = useRef<HTMLDivElement | null>(null);
+  const freshImgRef = useRef<HTMLImageElement | null>(null);
+  // The modal backdrop is mounted outside the gallery scroll container, so a
+  // scroll-rooted IntersectionObserver never fires for it; treat as immediately visible.
+  const observeModalPreview = useCallback((_el: Element, cb: VisibilitySubscriber) => {
+    cb('visible');
+    return () => {};
+  }, []);
 
   const selectedItem: SavedArtworkListItem = match.items[selectedIdx] ?? match.latestItem;
   const selectedState = resolveArtworkCompletionState(selectedItem.artwork);
   const { strokes, fills } = countArtworkOps(selectedItem.artwork);
   const updatedMs = selectedItem.artwork.updatedAtMs || selectedItem.artwork.createdAtMs;
 
+  const precomputedBwUrl = resolvePrecomputedSheetThumbUrl(sheet.svgUrl, sheet.id);
+  const cachedPair = getCachedSheetThumbPair(sheet.svgUrl);
+  const freshLineworkUrl = precomputedBwUrl ?? cachedPair?.bwUrl ?? sheet.svgUrl;
+  const freshUsesBwFilter =
+    !precomputedBwUrl && !cachedPair?.bwUrl && sheet.category === 'pokemon';
+
+  const capturePreviewOrigin = (mode: 'continue' | 'fresh'): SheetOpenOrigin | undefined => {
+    const box = previewBoxRef.current;
+    if (!box) return undefined;
+    const r = box.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0) return undefined;
+
+    if (mode === 'fresh') {
+      const im = freshImgRef.current;
+      const aspectRatio =
+        im && im.naturalWidth > 0 && im.naturalHeight > 0
+          ? im.naturalWidth / im.naturalHeight
+          : undefined;
+      return {
+        rect: { left: r.left, top: r.top, width: r.width, height: r.height },
+        imageUrl: freshLineworkUrl || null,
+        aspectRatio,
+        borderRadius: 12,
+        isBwFallback: freshUsesBwFilter,
+      };
+    }
+
+    const renderedSavedImg = box.querySelector<HTMLImageElement>(
+      '.template-choice-preview-layer.is-saved img',
+    );
+    const savedImageUrl =
+      selectedItem.pngPreviewUrl ||
+      selectedItem.thumbnailDataUrl ||
+      renderedSavedImg?.currentSrc ||
+      renderedSavedImg?.src ||
+      null;
+    const aspectRatio =
+      selectedItem.imageWidth && selectedItem.imageHeight
+        ? selectedItem.imageWidth / selectedItem.imageHeight
+        : renderedSavedImg && renderedSavedImg.naturalWidth > 0 && renderedSavedImg.naturalHeight > 0
+          ? renderedSavedImg.naturalWidth / renderedSavedImg.naturalHeight
+          : undefined;
+    return {
+      rect: { left: r.left, top: r.top, width: r.width, height: r.height },
+      imageUrl: savedImageUrl,
+      aspectRatio,
+      borderRadius: 12,
+    };
+  };
+
   useEffect(() => {
     setSelectedIdx(0);
+    setPreviewIntent('continue');
   }, [sheet.id]);
 
   useEffect(() => {
@@ -91,15 +156,38 @@ export const TemplateChoiceDialog: React.FC<TemplateChoiceDialogProps> = ({
         </div>
 
         <div className="template-choice-body">
-          <div className="template-choice-preview">
-            <SavedArtworkThumb
-              artwork={selectedItem.artwork}
-              thumbnailDataUrl={selectedItem.thumbnailDataUrl}
-              sheetLookup={sheetLookup}
-              observeVisibility={observeVisibility}
-              scheduler={scheduler}
-              onCacheThumbnail={onCacheThumbnail}
-            />
+          <div ref={previewBoxRef} className="template-choice-preview">
+            <div
+              className={`template-choice-preview-layer is-saved${
+                previewIntent === 'continue' ? ' is-active' : ''
+              }`}
+            >
+              <SavedArtworkThumb
+                artwork={selectedItem.artwork}
+                thumbnailDataUrl={selectedItem.thumbnailDataUrl}
+                sheetLookup={sheetLookup}
+                observeVisibility={observeModalPreview}
+                scheduler={scheduler}
+                onCacheThumbnail={onCacheThumbnail}
+                trimWhitespace
+              />
+            </div>
+            {freshLineworkUrl && (
+              <div
+                className={`template-choice-preview-layer is-fresh${
+                  previewIntent === 'fresh' ? ' is-active' : ''
+                }`}
+                aria-hidden={previewIntent !== 'fresh'}
+              >
+                <img
+                  ref={freshImgRef}
+                  src={freshLineworkUrl}
+                  alt={sheet.title}
+                  className={freshUsesBwFilter ? 'thumb-img-bw-fallback' : undefined}
+                  draggable={false}
+                />
+              </div>
+            )}
           </div>
 
           <div className="template-choice-meta">
@@ -168,7 +256,11 @@ export const TemplateChoiceDialog: React.FC<TemplateChoiceDialogProps> = ({
           <button
             type="button"
             className="confirm-dialog-cancel-btn template-choice-fresh-btn"
-            onClick={onStartFresh}
+            onPointerEnter={() => setPreviewIntent('fresh')}
+            onPointerLeave={() => setPreviewIntent('continue')}
+            onFocus={() => setPreviewIntent('fresh')}
+            onBlur={() => setPreviewIntent('continue')}
+            onClick={() => onStartFresh(capturePreviewOrigin('fresh'))}
           >
             <FilePlus2 size={15} aria-hidden="true" />
             <span>{t('gallery.startFreshCopy')}</span>
@@ -177,7 +269,9 @@ export const TemplateChoiceDialog: React.FC<TemplateChoiceDialogProps> = ({
             ref={continueBtnRef}
             type="button"
             className="confirm-dialog-confirm-btn template-choice-continue-btn"
-            onClick={() => onContinue(selectedItem.artwork)}
+            onPointerEnter={() => setPreviewIntent('continue')}
+            onFocus={() => setPreviewIntent('continue')}
+            onClick={() => onContinue(selectedItem.artwork, capturePreviewOrigin('continue'))}
           >
             <Play size={14} fill="currentColor" aria-hidden="true" />
             <span>{t('gallery.continueDrawing')}</span>

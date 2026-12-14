@@ -568,6 +568,7 @@ export async function buildColoredCoverageReport({
       title,
       category,
       origin: 'bundled',
+      dailyDate: typeof sheet.dailyDate === 'string' ? sheet.dailyDate : null,
       svgName,
       svgUrl: sheet.svgUrl,
       thumbBwUrl: `/sheet-thumbs/${stem}.webp`,
