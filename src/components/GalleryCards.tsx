@@ -7,7 +7,10 @@ import { prepareLineArt, resolveLineArtCacheSpec } from '../lib/lineArt';
 import {
   decodeAndCacheSheetThumbPair,
   getCachedSheetThumbPair,
+  isThumbUrlLoaded,
+  markThumbUrlLoaded,
   readPersistentThumbBlob,
+  resolvePrecomputedColoredSheetThumbUrl,
   resolvePrecomputedSheetThumbUrl,
   subscribeBookThumbInvalidation,
   writePersistentThumbBlob,
@@ -220,6 +223,7 @@ export const SheetThumbImg: React.FC<{
   showColoredPreviews?: boolean;
   previewToggleCount?: number;
   staggerIndex?: number;
+  isInViewport?: boolean;
   observeVisibility: (el: Element, cb: VisibilitySubscriber) => () => void;
   scheduler: ThumbLoadScheduler;
 }> = React.memo(
@@ -233,23 +237,73 @@ export const SheetThumbImg: React.FC<{
     showColoredPreviews = true,
     previewToggleCount = 0,
     staggerIndex = 0,
+    isInViewport = true,
     observeVisibility,
     scheduler,
   }) => {
     const holderRef = useRef<HTMLDivElement>(null);
     const bwImgRef = useRef<HTMLImageElement>(null);
+    const colorImgRef = useRef<HTMLImageElement>(null);
     const colorLayerRef = useRef<HTMLDivElement>(null);
     const activeAnimRef = useRef<{ anim: Animation; forwardTarget: boolean; delayMs: number } | null>(
       null,
     );
     const { t } = useI18n();
-    const initialCached = getCachedSheetThumbPair(src);
+    const precomputedBwUrl = resolvePrecomputedSheetThumbUrl(src, seedKey);
+    const precomputedColorUrl = resolvePrecomputedColoredSheetThumbUrl(src, seedKey);
+    const [precomputedFailedForSrc, setPrecomputedFailedForSrc] = useState<string | null>(null);
+    const directPrecomputedPair: SheetThumbPair | null =
+      precomputedBwUrl && precomputedColorUrl && precomputedFailedForSrc !== src
+        ? { bwUrl: precomputedBwUrl, coloredUrl: precomputedColorUrl, isCssFallback: false }
+        : null;
+
+    const initialCached = directPrecomputedPair ?? getCachedSheetThumbPair(src);
     const [resolvedPair, setResolvedPair] = useState<SheetThumbPair | null>(() => initialCached);
-    const [imgReady, setImgReady] = useState<boolean>(() => Boolean(initialCached));
+    const directColoredRemotePair: SheetThumbPair | null =
+      !directPrecomputedPair && !resolvedPair && isColoredSourceFallback && showColoredPreviews
+        ? { bwUrl: '', coloredUrl: src, isCssFallback: true }
+        : null;
+    const effectivePair = directPrecomputedPair ?? resolvedPair ?? directColoredRemotePair;
+
+    const [loadedBwUrl, setLoadedBwUrl] = useState<string | null>(() =>
+      initialCached && isThumbUrlLoaded(initialCached.bwUrl) ? initialCached.bwUrl : null,
+    );
+    const [loadedColorUrl, setLoadedColorUrl] = useState<string | null>(() => {
+      const initColor = overrideColoredUrl || initialCached?.coloredUrl || null;
+      return initColor && isThumbUrlLoaded(initColor) ? initColor : null;
+    });
     const [fitMode, setFitMode] = useState<'landscape' | 'portrait' | null>(null);
     const [failed, setFailed] = useState(false);
     const [failedOverrideUrl, setFailedOverrideUrl] = useState<string | null>(null);
+    const [offscreenPrefetchReady, setOffscreenPrefetchReady] = useState<boolean>(isInViewport);
     const mountedToggleCountRef = useRef(previewToggleCount);
+
+    // Keep off-screen overscan cards from firing <img> requests ahead of visible cards.
+    // Visible cards mount immediately; off-screen cards wait briefly so visible cards finish first.
+    useEffect(() => {
+      if (isInViewport) {
+        setOffscreenPrefetchReady(true);
+        return;
+      }
+      setOffscreenPrefetchReady(false);
+      const timer = setTimeout(() => {
+        setOffscreenPrefetchReady(true);
+      }, 150);
+      return () => clearTimeout(timer);
+    }, [isInViewport, src]);
+
+    const activeOverride =
+      overrideColoredUrl && overrideColoredUrl !== failedOverrideUrl ? overrideColoredUrl : null;
+    const resolvedColorSrc = activeOverride || effectivePair?.coloredUrl || null;
+
+    const bwLoaded = Boolean(
+      effectivePair?.bwUrl &&
+        (loadedBwUrl === effectivePair.bwUrl || isThumbUrlLoaded(effectivePair.bwUrl)),
+    );
+    const colorLoaded = Boolean(
+      resolvedColorSrc &&
+        (loadedColorUrl === resolvedColorSrc || isThumbUrlLoaded(resolvedColorSrc)),
+    );
 
     const syncFitFromImg = useCallback((im: HTMLImageElement | null) => {
       if (!im || im.naturalWidth <= 0 || im.naturalHeight <= 0) return;
@@ -258,11 +312,23 @@ export const SheetThumbImg: React.FC<{
     }, []);
 
     useLayoutEffect(() => {
-      const im = bwImgRef.current;
-      if (im && im.complete && im.naturalWidth > 0 && im.naturalHeight > 0) {
-        syncFitFromImg(im);
+      const colorIm = colorImgRef.current;
+      if (colorIm && colorIm.complete && colorIm.naturalWidth > 0 && colorIm.naturalHeight > 0) {
+        syncFitFromImg(colorIm);
+        if (resolvedColorSrc) {
+          markThumbUrlLoaded(resolvedColorSrc);
+          setLoadedColorUrl(resolvedColorSrc);
+        }
       }
-    }, [resolvedPair?.bwUrl, syncFitFromImg]);
+      const bwIm = bwImgRef.current;
+      if (bwIm && bwIm.complete && bwIm.naturalWidth > 0 && bwIm.naturalHeight > 0) {
+        syncFitFromImg(bwIm);
+        if (effectivePair?.bwUrl) {
+          markThumbUrlLoaded(effectivePair.bwUrl);
+          setLoadedBwUrl(effectivePair.bwUrl);
+        }
+      }
+    }, [effectivePair?.bwUrl, resolvedColorSrc, syncFitFromImg]);
 
     // Interruptible mid-flight Web Animation: rapid spam-clicking smoothly reverses
     // the organic watercolor wave in mid-air from its exact current frame without snapping.
@@ -317,20 +383,45 @@ export const SheetThumbImg: React.FC<{
       };
     }, [previewToggleCount, showColoredPreviews, staggerIndex]);
 
+    const deferRemoteColoredDecode = Boolean(
+      !directPrecomputedPair &&
+        isColoredSourceFallback &&
+        showColoredPreviews &&
+        previewToggleCount === 0,
+    );
+
     useEffect(() => {
-      const cached = getCachedSheetThumbPair(src);
       setFailed(false);
       setFitMode(null);
       mountedToggleCountRef.current = previewToggleCount;
       activeAnimRef.current?.anim.cancel();
       activeAnimRef.current = null;
+      return () => {
+        activeAnimRef.current?.anim.cancel();
+        activeAnimRef.current = null;
+      };
+    }, [src]);
+
+    useEffect(() => {
+      // Fast direct path: precomputed local WebP pairs (all bundled, Pastelki, and Open Archive
+      // sheets) render straight into DOM <img> elements without JS scheduler or off-DOM double-decode.
+      if (precomputedBwUrl && precomputedColorUrl && precomputedFailedForSrc !== src) {
+        return;
+      }
+
+      // Web-only colored remote sheets (e.g. Pokemon) render their colored image directly in
+      // Colored preview mode without throttling or main-thread SVG/canvas rasterization; B&W
+      // outlines are generated on demand only if the user switches to Outlines mode.
+      if (deferRemoteColoredDecode) {
+        return;
+      }
+
+      const cached = getCachedSheetThumbPair(src);
       if (cached) {
         setResolvedPair(cached);
-        setImgReady(true);
         return;
       }
       setResolvedPair(null);
-      setImgReady(false);
 
       const el = holderRef.current;
       if (!el) return;
@@ -344,7 +435,6 @@ export const SheetThumbImg: React.FC<{
         if (quickHit) {
           done = true;
           setResolvedPair(quickHit);
-          setImgReady(true);
           return;
         }
         scheduler.enqueue({
@@ -361,7 +451,6 @@ export const SheetThumbImg: React.FC<{
               if (!cancelled) {
                 done = true;
                 setResolvedPair(pair);
-                setImgReady(true);
               }
             } catch {
               if (!cancelled) {
@@ -373,11 +462,8 @@ export const SheetThumbImg: React.FC<{
         });
       };
 
-      // Virtualized grid cards are already scoped to the viewport + overscan band, so
-      // precomputed WebP thumbnails can begin lookahead decoding right on mount without
-      // waiting for an IntersectionObserver tick during active scrolling.
-      if (resolvePrecomputedSheetThumbUrl(src)) {
-        startDecode('low');
+      if (isInViewport) {
+        startDecode('high');
       }
 
       const unobserve = observeVisibility(el, (state) => {
@@ -385,9 +471,9 @@ export const SheetThumbImg: React.FC<{
           unobserve();
           return;
         }
-        if (state === 'visible') {
+        if (state === 'visible' && isInViewport) {
           startDecode('high');
-        } else if (state === 'prefetch') {
+        } else if (state === 'visible' || state === 'prefetch') {
           startDecode('low');
         } else {
           scheduler.cancel(jobKey);
@@ -396,25 +482,62 @@ export const SheetThumbImg: React.FC<{
 
       return () => {
         cancelled = true;
-        activeAnimRef.current?.anim.cancel();
-        activeAnimRef.current = null;
         scheduler.cancel(jobKey);
         unobserve();
       };
-    }, [src, suggestedColors, seedKey, isColoredSourceFallback, observeVisibility, scheduler]);
+    }, [
+      src,
+      precomputedBwUrl,
+      precomputedColorUrl,
+      precomputedFailedForSrc,
+      deferRemoteColoredDecode,
+      isInViewport,
+      suggestedColors,
+      seedKey,
+      isColoredSourceFallback,
+      observeVisibility,
+      scheduler,
+    ]);
 
-    const useCssBwFallback = Boolean(resolvedPair?.isCssFallback);
+    const useCssBwFallback = Boolean(effectivePair?.isCssFallback);
     const revealClass = showColoredPreviews ? 'is-reveal-color' : 'is-reveal-bw';
     const fitClass = fitMode === 'portrait' ? 'is-portrait' : fitMode === 'landscape' ? 'is-landscape' : '';
+    const isPrimaryReady =
+      showColoredPreviews && resolvedColorSrc ? colorLoaded : bwLoaded;
+
+    const primaryUrl = showColoredPreviews && resolvedColorSrc ? resolvedColorSrc : effectivePair?.bwUrl;
+    const allowImgMount =
+      isInViewport || offscreenPrefetchReady || isThumbUrlLoaded(primaryUrl);
+
+    // Decode the active visible layer first; mount the hidden opposite layer as soon as the
+    // visible layer finishes painting (or once toggled) so fast scrolling never wastes decodes
+    // on hidden layers while keeping the Colored/Outlines toggle instant on settled cards.
+    const shouldMountColor = Boolean(
+      allowImgMount &&
+        resolvedColorSrc &&
+        (showColoredPreviews || bwLoaded || previewToggleCount > 0 || colorLoaded),
+    );
+    const shouldMountBw = Boolean(
+      allowImgMount &&
+        effectivePair?.bwUrl &&
+        (!showColoredPreviews ||
+          !resolvedColorSrc ||
+          colorLoaded ||
+          previewToggleCount > 0 ||
+          bwLoaded),
+    );
+    const imgFetchPriority = isInViewport ? 'high' : 'low';
+    const imgLoading = isInViewport ? 'eager' : 'lazy';
+
     const bwImgClass = [
       'thumb-img',
       fitClass,
       useCssBwFallback ? 'thumb-img-bw-fallback' : '',
-      imgReady ? 'is-loaded' : '',
+      bwLoaded ? 'is-loaded' : '',
     ]
       .filter(Boolean)
       .join(' ');
-    const colorImgClass = ['thumb-img', fitClass, imgReady ? 'is-loaded' : '']
+    const colorImgClass = ['thumb-img', fitClass, colorLoaded ? 'is-loaded' : '']
       .filter(Boolean)
       .join(' ');
 
@@ -424,50 +547,64 @@ export const SheetThumbImg: React.FC<{
           <span className="thumb-error-label">{t('gallery.offline')}</span>
         ) : (
           <>
-            {!imgReady && <ThumbPlaceholderGraphic />}
-            {resolvedPair && (
+            {!isPrimaryReady && <ThumbPlaceholderGraphic />}
+            {effectivePair && (
               <>
-                <div className="thumb-layer thumb-layer-bw">
-                  <img
-                    ref={bwImgRef}
-                    src={resolvedPair.bwUrl}
-                    alt={alt}
-                    decoding="async"
-                    draggable={false}
-                    onLoad={(e) => {
-                      syncFitFromImg(e.currentTarget);
-                      setImgReady(true);
-                    }}
-                    onError={() => setFailed(true)}
-                    className={bwImgClass}
-                  />
-                </div>
-                {(() => {
-                  const activeOverride =
-                    overrideColoredUrl && overrideColoredUrl !== failedOverrideUrl
-                      ? overrideColoredUrl
-                      : null;
-                  const resolvedColorSrc = activeOverride || resolvedPair.coloredUrl;
-                  if (!resolvedColorSrc) return null;
-                  return (
-                    <div ref={colorLayerRef} className="thumb-layer thumb-layer-color">
-                      <img
-                        src={resolvedColorSrc}
-                        alt=""
-                        aria-hidden="true"
-                        decoding="async"
-                        draggable={false}
-                        onLoad={(e) => syncFitFromImg(e.currentTarget)}
-                        onError={() => {
-                          if (activeOverride) {
-                            setFailedOverrideUrl(activeOverride);
-                          }
-                        }}
-                        className={colorImgClass}
-                      />
-                    </div>
-                  );
-                })()}
+                {shouldMountBw && (
+                  <div className="thumb-layer thumb-layer-bw">
+                    <img
+                      ref={bwImgRef}
+                      src={effectivePair.bwUrl}
+                      alt={alt}
+                      loading={imgLoading}
+                      fetchPriority={showColoredPreviews ? 'low' : imgFetchPriority}
+                      decoding="async"
+                      draggable={false}
+                      onLoad={(e) => {
+                        syncFitFromImg(e.currentTarget);
+                        markThumbUrlLoaded(effectivePair.bwUrl);
+                        setLoadedBwUrl(effectivePair.bwUrl);
+                      }}
+                      onError={() => {
+                        if (directPrecomputedPair) {
+                          setPrecomputedFailedForSrc(src);
+                        } else {
+                          setFailed(true);
+                        }
+                      }}
+                      className={bwImgClass}
+                    />
+                  </div>
+                )}
+                {shouldMountColor && resolvedColorSrc && (
+                  <div ref={colorLayerRef} className="thumb-layer thumb-layer-color">
+                    <img
+                      ref={colorImgRef}
+                      src={resolvedColorSrc}
+                      alt={shouldMountBw ? '' : alt}
+                      aria-hidden={shouldMountBw ? 'true' : undefined}
+                      loading={imgLoading}
+                      fetchPriority={showColoredPreviews ? imgFetchPriority : 'low'}
+                      decoding="async"
+                      draggable={false}
+                      onLoad={(e) => {
+                        syncFitFromImg(e.currentTarget);
+                        markThumbUrlLoaded(resolvedColorSrc);
+                        setLoadedColorUrl(resolvedColorSrc);
+                      }}
+                      onError={() => {
+                        if (activeOverride) {
+                          setFailedOverrideUrl(activeOverride);
+                        } else if (directPrecomputedPair) {
+                          setPrecomputedFailedForSrc(src);
+                        } else if (directColoredRemotePair) {
+                          setFailed(true);
+                        }
+                      }}
+                      className={colorImgClass}
+                    />
+                  </div>
+                )}
               </>
             )}
           </>
@@ -485,6 +622,7 @@ interface SheetCardItemProps {
   showColoredPreviews: boolean;
   previewToggleCount: number;
   staggerIndex: number;
+  isInViewport: boolean;
   userMatch?: TemplateMatchSummary;
   observeVisibility: (el: Element, cb: VisibilitySubscriber) => () => void;
   scheduler: ThumbLoadScheduler;
@@ -505,6 +643,7 @@ export const SheetCardItem: React.FC<SheetCardItemProps> = React.memo(
     showColoredPreviews,
     previewToggleCount,
     staggerIndex,
+    isInViewport,
     userMatch,
     observeVisibility,
     scheduler,
@@ -531,6 +670,7 @@ export const SheetCardItem: React.FC<SheetCardItemProps> = React.memo(
             showColoredPreviews={showColoredPreviews}
             previewToggleCount={previewToggleCount}
             staggerIndex={staggerIndex}
+            isInViewport={isInViewport}
             observeVisibility={observeVisibility}
             scheduler={scheduler}
           />

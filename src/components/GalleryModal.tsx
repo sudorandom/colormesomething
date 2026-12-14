@@ -248,12 +248,14 @@ export interface VirtualGridWindow {
   endRow: number;
   startIndex: number;
   endIndex: number;
+  firstVisibleIndex: number;
+  lastVisibleIndex: number;
   offsetY: number;
 }
 
 const SHEET_CARD_INFO_HEIGHT_PX = 39; // 38px fixed info footer + 1px card border
-const VIRTUAL_OVERSCAN_ABOVE_ROWS = 3;
-const VIRTUAL_OVERSCAN_BELOW_ROWS = 7;
+const VIRTUAL_OVERSCAN_ABOVE_ROWS = 1;
+const VIRTUAL_OVERSCAN_BELOW_ROWS = 2;
 
 /**
  * Pure fixed-height virtual grid layout calculator for the Pages browser.
@@ -294,6 +296,8 @@ export function computeVirtualGridWindow(params: {
       endRow: 0,
       startIndex: 0,
       endIndex: 0,
+      firstVisibleIndex: 0,
+      lastVisibleIndex: 0,
       offsetY: 0,
     };
   }
@@ -308,6 +312,8 @@ export function computeVirtualGridWindow(params: {
   const endRow = Math.min(totalRows, lastVisibleRow + overscanBelow);
   const startIndex = startRow * columns;
   const endIndex = Math.min(params.totalItems, endRow * columns);
+  const firstVisibleIndex = firstVisibleRow * columns;
+  const lastVisibleIndex = Math.min(params.totalItems, lastVisibleRow * columns);
   const offsetY = startRow * rowStride;
 
   return {
@@ -322,6 +328,8 @@ export function computeVirtualGridWindow(params: {
     endRow,
     startIndex,
     endIndex,
+    firstVisibleIndex,
+    lastVisibleIndex,
     offsetY,
   };
 }
@@ -957,10 +965,17 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
         pauseHighOnFastScroll: false,
         fastVelocityThreshold: 4.0,
         settleDelayMs: 60,
+        lowPriorityDelayMs: 120,
       }),
     [],
   );
-  const thumbScheduler = useMemo(() => new ThumbLoadScheduler(), []);
+  const thumbScheduler = useMemo(
+    () =>
+      new ThumbLoadScheduler({
+        lowPriorityDelayMs: 120,
+      }),
+    [],
+  );
   const savedThumbScheduler = useMemo(
     () =>
       new ThumbLoadScheduler({
@@ -968,6 +983,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
         pauseHighOnFastScroll: false,
         fastVelocityThreshold: 3.0,
         settleDelayMs: 60,
+        lowPriorityDelayMs: 120,
       }),
     [],
   );
@@ -984,8 +1000,8 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
 
   const observeSheetVisibility = useViewportLoader(sheetsBodyEl, {
     continuous: true,
-    rootMargin: '200px 0px 420px 0px',
-    prefetchRootMargin: '720px 0px 1900px 0px',
+    rootMargin: '0px 0px 40px 0px',
+    prefetchRootMargin: '160px 0px 360px 0px',
   });
   const observeSavedVisibility = useViewportLoader(savedBodyEl, {
     continuous: true,
@@ -2411,10 +2427,13 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                         showColoredPreviews={showColoredPreviews}
                         previewToggleCount={previewToggleCount}
                         staggerIndex={idx - sheetsOffset}
+                        isInViewport={
+                          idx >= virtualGrid.firstVisibleIndex && idx < virtualGrid.lastVisibleIndex
+                        }
                         userMatch={templateProgress.bySheetId.get(sheet.id)}
                         observeVisibility={observeSheetVisibility}
                         scheduler={
-                          resolvePrecomputedSheetThumbUrl(sheet.svgUrl)
+                          resolvePrecomputedSheetThumbUrl(sheet.svgUrl, sheet.id)
                             ? fastThumbScheduler
                             : thumbScheduler
                         }

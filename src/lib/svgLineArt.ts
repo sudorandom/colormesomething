@@ -6,7 +6,7 @@
  * Bump whenever SVG-to-line-art conversion output changes so cached IndexedDB line-art
  * rasters and boundary masks automatically invalidate and re-convert.
  */
-export const SVG_LINE_ART_VERSION = 2;
+export const SVG_LINE_ART_VERSION = 3;
 
 const SVG_CSS_UNIT_TO_PX: Record<string, number> = {
   '': 1,
@@ -1232,7 +1232,12 @@ export function convertColoredSvgToLineArt(svgText: string): {
   // Strip decorative highlight/blush elements when present (e.g. Pastelki)
   out = out.replace(/<(path|ellipse|circle|rect)[^>]*id="pk-(?:shine|shade)[^"]*"[^>]*\/>/gi, '');
 
-  const paintedHistory: Array<{ tag: string; geom: string; colorKey: string }> = [];
+  const paintedHistory: Array<{
+    tag: string;
+    geom: string;
+    colorKey: string;
+    localAccentSw: string;
+  }> = [];
   const maskDefs: string[] = [];
   let maskCounter = 0;
 
@@ -1322,8 +1327,8 @@ export function convertColoredSvgToLineArt(svgText: string): {
       const ownDirectOp = extractDirectOpacity(attrs);
       const effectiveOp = parentOp * (ownDirectOp ?? 1);
       const effectiveScale = parentScale * parseTransformScale(attrs);
-      const localFallbackSw = Math.max(0.2, parseFloat(fallbackStrokeWidth) / effectiveScale).toFixed(2);
-      const localAccentSw = Math.max(0.2, parseFloat(accentStrokeWidth) / effectiveScale).toFixed(2);
+      const localFallbackSw = Math.max(0.01, parseFloat(fallbackStrokeWidth) / effectiveScale).toFixed(3);
+      const localAccentSw = Math.max(0.01, parseFloat(accentStrokeWidth) / effectiveScale).toFixed(3);
 
       let updated = attrs;
       let hadColoredFill = false;
@@ -1420,7 +1425,12 @@ export function convertColoredSvgToLineArt(svgText: string): {
             estimateSvgShapeArea(lowerTag, attrs) >= vbW * vbH * 0.75;
 
           if (resolvedColorKey === '__INK__' || isFullCanvasWhiteBg) {
-            paintedHistory.push({ tag: lowerTag, geom: geomOnly, colorKey: resolvedColorKey });
+            paintedHistory.push({
+              tag: lowerTag,
+              geom: geomOnly,
+              colorKey: resolvedColorKey,
+              localAccentSw,
+            });
           } else {
             const hasEarlierDiffColor = paintedHistory.some(
               (h) => h.colorKey !== resolvedColorKey && h.colorKey !== '__INK__',
@@ -1432,25 +1442,30 @@ export function convertColoredSvgToLineArt(svgText: string): {
               resultTag = `<${tag}${updated}${selfClose}>`;
             } else if (firstSameIdx === -1) {
               const cleaned = stripExistingStrokeAttrs(updated);
-              resultTag = `<${tag}${cleaned} stroke="#18181B" stroke-width="${accentStrokeWidth}" stroke-linejoin="round" stroke-linecap="round"${selfClose}>`;
+              resultTag = `<${tag}${cleaned} stroke="#18181B" stroke-width="${localAccentSw}" stroke-linejoin="round" stroke-linecap="round"${selfClose}>`;
             } else {
               const maskId = `cm-m-${++maskCounter}`;
               const maskShapes = paintedHistory
                 .slice(firstSameIdx)
                 .map((h) =>
                   h.colorKey === resolvedColorKey
-                    ? `<${h.tag} ${h.geom} fill="#000000" stroke="#000000" stroke-width="${accentStrokeWidth}"/>`
+                    ? `<${h.tag} ${h.geom} fill="#000000" stroke="#000000" stroke-width="${h.localAccentSw}"/>`
                     : `<${h.tag} ${h.geom} fill="#FFFFFF"/>`,
                 )
                 .join('');
               maskDefs.push(
                 `<mask id="${maskId}" maskUnits="userSpaceOnUse" x="${maskX}" y="${maskY}" width="${maskW}" height="${maskH}"><rect x="${maskX}" y="${maskY}" width="${maskW}" height="${maskH}" fill="#FFFFFF"/>${maskShapes}</mask>`,
               );
-              const strokeAttrs = `${geomOnly ? ` ${geomOnly}` : ''} fill="none" stroke="#18181B" stroke-width="${accentStrokeWidth}" stroke-linejoin="round" stroke-linecap="round" mask="url(#${maskId})"`;
+              const strokeAttrs = `${geomOnly ? ` ${geomOnly}` : ''} fill="none" stroke="#18181B" stroke-width="${localAccentSw}" stroke-linejoin="round" stroke-linecap="round" mask="url(#${maskId})"`;
               resultTag = `<${tag}${updated}/><${tag}${strokeAttrs}${selfClose}>`;
             }
 
-            paintedHistory.push({ tag: lowerTag, geom: geomOnly, colorKey: resolvedColorKey });
+            paintedHistory.push({
+              tag: lowerTag,
+              geom: geomOnly,
+              colorKey: resolvedColorKey,
+              localAccentSw,
+            });
             return resultTag;
           }
         } else if (needsAccentOutline) {

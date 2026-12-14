@@ -113,13 +113,20 @@ export const CanvasInfoPanel: React.FC<CanvasInfoPanelProps> = ({
     return null;
   }, [isBlankPage, sheet?.svgUrl, sheet?.inlineSvg, artwork.customSheetSvg]);
 
+  const previewSheetId = sheet?.id ?? artwork.sheetId;
   const precomputedColoredUrl = useMemo(
-    () => (originalPreviewSrc ? resolvePrecomputedColoredSheetThumbUrl(originalPreviewSrc) : null),
-    [originalPreviewSrc],
+    () =>
+      originalPreviewSrc
+        ? resolvePrecomputedColoredSheetThumbUrl(originalPreviewSrc, previewSheetId)
+        : null,
+    [originalPreviewSrc, previewSheetId],
   );
   const precomputedBwUrl = useMemo(
-    () => (originalPreviewSrc ? resolvePrecomputedSheetThumbUrl(originalPreviewSrc) : null),
-    [originalPreviewSrc],
+    () =>
+      originalPreviewSrc
+        ? resolvePrecomputedSheetThumbUrl(originalPreviewSrc, previewSheetId)
+        : null,
+    [originalPreviewSrc, previewSheetId],
   );
 
   // Resolve colored + linework pair (instant for precomputed bundled sheets and cached

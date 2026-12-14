@@ -15,15 +15,16 @@ import { convertColoredSvgToLineArt, parseSvgAspectRatio } from './svgLineArt';
 export const MAX_RASTER_THUMB_CACHE = 1500;
 export const FAST_SCROLL_VELOCITY_PX_PER_MS = 2.8;
 export const SCROLL_SETTLE_DELAY_MS = 70;
-export const MAX_CONCURRENT_THUMB_DECODES = 3;
+export const MAX_CONCURRENT_THUMB_DECODES = 6;
 export const MAX_CONCURRENT_PRECOMPUTED_DECODES = 12;
-export const PERSISTENT_THUMB_CACHE_NAME = 'color-me-thumb-cache-v6';
+export const PERSISTENT_THUMB_CACHE_NAME = 'color-me-thumb-cache-v7';
 const LEGACY_PERSISTENT_THUMB_CACHE_NAMES = [
   'color-me-thumb-cache-v1',
   'color-me-thumb-cache-v2',
   'color-me-thumb-cache-v3',
   'color-me-thumb-cache-v4',
   'color-me-thumb-cache-v5',
+  'color-me-thumb-cache-v6',
 ] as const;
 const MAX_PERSISTENT_THUMB_ENTRIES = 600;
 const PERSISTENT_PRUNE_INTERVAL = 25;
@@ -56,32 +57,71 @@ interface CacheEntry {
 
 const thumbCache = new Map<string, CacheEntry>();
 const inFlightLoads = new Map<string, Promise<SheetThumbPair>>();
+const loadedThumbUrls = new Set<string>();
+const MAX_LOADED_THUMB_URLS = 4000;
 
-let scratchCanvas: HTMLCanvasElement | null = null;
-let scratchCtx: CanvasRenderingContext2D | null = null;
+export function markThumbUrlLoaded(url: string | null | undefined): void {
+  if (!url) return;
+  if (loadedThumbUrls.has(url)) return;
+  if (loadedThumbUrls.size >= MAX_LOADED_THUMB_URLS) {
+    const oldest = loadedThumbUrls.values().next().value as string | undefined;
+    if (oldest) loadedThumbUrls.delete(oldest);
+  }
+  loadedThumbUrls.add(url);
+}
 
-/**
- * Maps a bundled `/sheets/<name>.svg` URL to its precomputed B&W `/sheet-thumbs/<name>.webp` URL.
- * Returns `null` for external URLs, data URIs, or non-sheet paths.
- */
-export function resolvePrecomputedSheetThumbUrl(src: string): string | null {
-  if (!src || src.startsWith('data:') || /^https?:\/\//i.test(src)) return null;
-  const match = src.match(/^(?:\.\/|\/)?sheets\/([^/?#]+)\.svg(?:[?#].*)?$/i);
-  if (!match) return null;
-  const prefix = src.startsWith('./') ? './sheet-thumbs/' : '/sheet-thumbs/';
-  return `${prefix}${match[1]}.webp`;
+export function isThumbUrlLoaded(url: string | null | undefined): boolean {
+  return Boolean(url && loadedThumbUrls.has(url));
 }
 
 /**
- * Maps a bundled `/sheets/<name>.svg` URL to its precomputed colored `/sheet-thumbs-colored/<name>.webp` URL.
- * Returns `null` for external URLs, data URIs, or non-sheet paths.
+ * Returns true when an external catalog sheet ID has precomputed local B&W + colored
+ * WebP thumbnails bundled in `public/sheet-thumbs/` and `public/sheet-thumbs-colored/`.
  */
-export function resolvePrecomputedColoredSheetThumbUrl(src: string): string | null {
-  if (!src || src.startsWith('data:') || /^https?:\/\//i.test(src)) return null;
-  const match = src.match(/^(?:\.\/|\/)?sheets\/([^/?#]+)\.svg(?:[?#].*)?$/i);
-  if (!match) return null;
-  const prefix = src.startsWith('./') ? './sheet-thumbs-colored/' : '/sheet-thumbs-colored/';
-  return `${prefix}${match[1]}.webp`;
+export function isPrecomputedExternalSheetId(sheetId?: string | null): boolean {
+  if (!sheetId) return false;
+  return /^(?:pastelki|open-archive)-[a-z0-9._-]+$/i.test(sheetId);
+}
+
+/**
+ * Maps a bundled `/sheets/<name>.svg` URL or precomputed external catalog sheet ID
+ * (Pastelki / Open Archive) to its precomputed B&W `/sheet-thumbs/<id>.webp` URL.
+ * Returns `null` for non-precomputed external URLs, data URIs, or custom sheets.
+ */
+export function resolvePrecomputedSheetThumbUrl(src: string, sheetId?: string): string | null {
+  if (src && !src.startsWith('data:') && !/^https?:\/\//i.test(src)) {
+    const match = src.match(/^(?:\.\/|\/)?sheets\/([^/?#]+)\.svg(?:[?#].*)?$/i);
+    if (match) {
+      const prefix = src.startsWith('./') ? './sheet-thumbs/' : '/sheet-thumbs/';
+      return `${prefix}${match[1]}.webp`;
+    }
+  }
+  if (isPrecomputedExternalSheetId(sheetId)) {
+    return `/sheet-thumbs/${sheetId}.webp`;
+  }
+  return null;
+}
+
+/**
+ * Maps a bundled `/sheets/<name>.svg` URL or precomputed external catalog sheet ID
+ * (Pastelki / Open Archive) to its precomputed colored `/sheet-thumbs-colored/<id>.webp` URL.
+ * Returns `null` for non-precomputed external URLs, data URIs, or custom sheets.
+ */
+export function resolvePrecomputedColoredSheetThumbUrl(
+  src: string,
+  sheetId?: string,
+): string | null {
+  if (src && !src.startsWith('data:') && !/^https?:\/\//i.test(src)) {
+    const match = src.match(/^(?:\.\/|\/)?sheets\/([^/?#]+)\.svg(?:[?#].*)?$/i);
+    if (match) {
+      const prefix = src.startsWith('./') ? './sheet-thumbs-colored/' : '/sheet-thumbs-colored/';
+      return `${prefix}${match[1]}.webp`;
+    }
+  }
+  if (isPrecomputedExternalSheetId(sheetId)) {
+    return `/sheet-thumbs-colored/${sheetId}.webp`;
+  }
+  return null;
 }
 
 function revokeCacheEntry(entry: CacheEntry | undefined): void {
@@ -157,18 +197,25 @@ export function clearSheetThumbCacheForTests(): void {
   }
   thumbCache.clear();
   inFlightLoads.clear();
+  loadedThumbUrls.clear();
 }
 
 /**
  * Evicts a sheet's cached B&W + colored thumbnail pair from memory and persistent Cache Storage
  * (used in local dev after saving a new hand-colored preview straight to disk).
  */
-export async function invalidateSheetThumbCache(src: string): Promise<void> {
+export async function invalidateSheetThumbCache(src: string, sheetId?: string): Promise<void> {
   const existing = thumbCache.get(src);
   if (existing) {
+    loadedThumbUrls.delete(existing.url);
+    if (existing.coloredUrl) loadedThumbUrls.delete(existing.coloredUrl);
     thumbCache.delete(src);
     revokeCacheEntry(existing);
   }
+  const preBw = resolvePrecomputedSheetThumbUrl(src, sheetId);
+  const preColor = resolvePrecomputedColoredSheetThumbUrl(src, sheetId);
+  if (preBw) loadedThumbUrls.delete(preBw);
+  if (preColor) loadedThumbUrls.delete(preColor);
   inFlightLoads.delete(src);
   if (typeof caches !== 'undefined') {
     try {
@@ -302,16 +349,21 @@ function isHttpUrl(src: string): boolean {
   return /^https?:\/\//i.test(src);
 }
 
-function getScratchCanvas(): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } | null {
+function createThumbScratchCanvas(
+  width: number,
+  height: number,
+): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } | null {
   if (typeof document === 'undefined') return null;
-  if (!scratchCanvas) {
-    scratchCanvas = document.createElement('canvas');
-    scratchCanvas.width = RASTER_THUMB_SIZE_PX;
-    scratchCanvas.height = RASTER_THUMB_SIZE_PX;
-    scratchCtx = scratchCanvas.getContext('2d', { alpha: false, willReadFrequently: true });
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d', { alpha: false, willReadFrequently: true });
+  if (!ctx) {
+    canvas.width = 0;
+    canvas.height = 0;
+    return null;
   }
-  if (!scratchCtx) return null;
-  return { canvas: scratchCanvas, ctx: scratchCtx };
+  return { canvas, ctx };
 }
 
 export interface SheetThumbDecodeOptions {
@@ -419,22 +471,19 @@ async function rasterizeImageToThumbPair(
   if (typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') {
     return { entry: fallbackEntry, bwBlob: null, colorBlob: null };
   }
-  const scratch = getScratchCanvas();
-  if (!scratch) {
-    return { entry: fallbackEntry, bwBlob: null, colorBlob: null };
-  }
-
   const natW = explicitDims?.width || img.naturalWidth || RASTER_THUMB_SIZE_PX;
   const natH = explicitDims?.height || img.naturalHeight || RASTER_THUMB_SIZE_PX;
   const scale = Math.min(RASTER_THUMB_SIZE_PX / natW, RASTER_THUMB_SIZE_PX / natH);
   const drawW = Math.max(1, Math.round(natW * scale));
   const drawH = Math.max(1, Math.round(natH * scale));
 
-  const { canvas, ctx } = scratch;
-  if (canvas.width !== drawW || canvas.height !== drawH) {
-    canvas.width = drawW;
-    canvas.height = drawH;
+  // Allocate an isolated canvas per call so concurrent async toBlob() jobs never clobber
+  // each other's pixels (a shared module-level scratch canvas causes half-mixed thumbnails).
+  const scratch = createThumbScratchCanvas(drawW, drawH);
+  if (!scratch) {
+    return { entry: fallbackEntry, bwBlob: null, colorBlob: null };
   }
+  const { canvas, ctx } = scratch;
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, drawW, drawH);
 
@@ -504,6 +553,9 @@ async function rasterizeImageToThumbPair(
     }
   } catch {
     // Tainted cross-origin image or canvas restriction: fall back to direct src (+ CSS corner if colored)
+  } finally {
+    canvas.width = 0;
+    canvas.height = 0;
   }
   return { entry: fallbackEntry, bwBlob: null, colorBlob: null };
 }
@@ -565,8 +617,8 @@ export function decodeAndCacheSheetThumbPair(
   const existing = inFlightLoads.get(src);
   if (existing) return existing;
 
-  const precomputedBwUrl = resolvePrecomputedSheetThumbUrl(src);
-  const precomputedColorUrl = resolvePrecomputedColoredSheetThumbUrl(src);
+  const precomputedBwUrl = resolvePrecomputedSheetThumbUrl(src, options?.seedKey);
+  const precomputedColorUrl = resolvePrecomputedColoredSheetThumbUrl(src, options?.seedKey);
 
   if (typeof Image === 'undefined') {
     const bwUrl = precomputedBwUrl ?? src;
@@ -766,13 +818,17 @@ export class ThumbLoadScheduler {
   private readonly fastVelocityThreshold: number;
   private readonly settleDelayMs: number;
   private readonly pauseHighOnFastScroll: boolean;
+  private readonly lowPriorityDelayMs: number;
   private readonly highQueue = new Map<string, ThumbQueueJob>();
   private readonly lowQueue = new Map<string, ThumbQueueJob>();
   private activeCount = 0;
+  private activeHighCount = 0;
   private pausedForFastScroll = false;
   private lastScrollTop = 0;
   private lastScrollTimeMs = 0;
   private settleTimer: ReturnType<typeof setTimeout> | null = null;
+  private lowDelayTimer: ReturnType<typeof setTimeout> | null = null;
+  private lowReady = false;
   private pumpScheduled = false;
   private disposed = false;
 
@@ -781,12 +837,15 @@ export class ThumbLoadScheduler {
     fastVelocityThreshold?: number;
     settleDelayMs?: number;
     pauseHighOnFastScroll?: boolean;
+    lowPriorityDelayMs?: number;
   }) {
     this.maxConcurrent = options?.maxConcurrent ?? MAX_CONCURRENT_THUMB_DECODES;
     this.fastVelocityThreshold =
       options?.fastVelocityThreshold ?? FAST_SCROLL_VELOCITY_PX_PER_MS;
     this.settleDelayMs = options?.settleDelayMs ?? SCROLL_SETTLE_DELAY_MS;
     this.pauseHighOnFastScroll = options?.pauseHighOnFastScroll ?? true;
+    this.lowPriorityDelayMs = options?.lowPriorityDelayMs ?? 0;
+    this.lowReady = this.lowPriorityDelayMs <= 0;
   }
 
   isPaused(): boolean {
@@ -797,8 +856,43 @@ export class ThumbLoadScheduler {
     return this.highQueue.size + this.lowQueue.size;
   }
 
+  private clearLowDelayTimer(): void {
+    if (this.lowDelayTimer !== null) {
+      clearTimeout(this.lowDelayTimer);
+      this.lowDelayTimer = null;
+    }
+  }
+
+  private resetLowPriorityGate(): void {
+    if (this.lowPriorityDelayMs <= 0) return;
+    this.lowReady = false;
+    this.clearLowDelayTimer();
+  }
+
+  private ensureLowPriorityTimer(): void {
+    if (
+      this.disposed ||
+      this.lowReady ||
+      this.lowPriorityDelayMs <= 0 ||
+      this.pausedForFastScroll ||
+      this.highQueue.size > 0 ||
+      this.activeHighCount > 0 ||
+      this.lowQueue.size === 0 ||
+      this.lowDelayTimer !== null
+    ) {
+      return;
+    }
+    this.lowDelayTimer = setTimeout(() => {
+      this.lowDelayTimer = null;
+      if (this.disposed || this.highQueue.size > 0 || this.activeHighCount > 0) return;
+      this.lowReady = true;
+      this.schedulePump();
+    }, this.lowPriorityDelayMs);
+  }
+
   notifyScroll(scrollTop: number, nowMs: number = Date.now()): void {
     if (this.disposed) return;
+    this.resetLowPriorityGate();
     if (this.lastScrollTimeMs > 0) {
       const dt = Math.max(1, nowMs - this.lastScrollTimeMs);
       const velocity = Math.abs(scrollTop - this.lastScrollTop) / dt;
@@ -830,6 +924,7 @@ export class ThumbLoadScheduler {
     if (priority === 'low') {
       this.lowQueue.set(job.key, job);
     } else {
+      this.resetLowPriorityGate();
       this.highQueue.set(job.key, job);
     }
     if (!this.disposed) {
@@ -846,6 +941,7 @@ export class ThumbLoadScheduler {
     this.disposed = false;
     this.pausedForFastScroll = false;
     this.pumpScheduled = false;
+    this.lowReady = this.lowPriorityDelayMs <= 0;
     this.schedulePump();
   }
 
@@ -858,17 +954,33 @@ export class ThumbLoadScheduler {
       clearTimeout(this.settleTimer);
       this.settleTimer = null;
     }
+    this.clearLowDelayTimer();
+  }
+
+  private canRunLowJobs(): boolean {
+    return (
+      !this.pausedForFastScroll &&
+      this.highQueue.size === 0 &&
+      this.activeHighCount === 0 &&
+      this.lowQueue.size > 0 &&
+      this.lowReady
+    );
   }
 
   private hasRunnableJobs(): boolean {
-    if (this.pausedForFastScroll) {
-      return !this.pauseHighOnFastScroll && this.highQueue.size > 0;
+    if (this.highQueue.size > 0) {
+      return !this.pausedForFastScroll || !this.pauseHighOnFastScroll;
     }
-    return this.pendingCount() > 0;
+    return this.canRunLowJobs();
   }
 
   private schedulePump(): void {
-    if (this.disposed || this.pumpScheduled) return;
+    if (this.disposed) return;
+    if (this.highQueue.size === 0 && this.activeHighCount === 0 && this.lowQueue.size > 0 && !this.lowReady) {
+      this.ensureLowPriorityTimer();
+      return;
+    }
+    if (this.pumpScheduled) return;
     if (this.activeCount >= this.maxConcurrent || !this.hasRunnableJobs()) return;
     this.pumpScheduled = true;
 
@@ -887,12 +999,8 @@ export class ThumbLoadScheduler {
   private pump(): void {
     if (this.disposed) return;
     while (this.activeCount < this.maxConcurrent && this.hasRunnableJobs()) {
-      const targetQueue =
-        this.highQueue.size > 0
-          ? this.highQueue
-          : this.pausedForFastScroll
-            ? null
-            : this.lowQueue;
+      const isHigh = this.highQueue.size > 0;
+      const targetQueue = isHigh ? this.highQueue : this.canRunLowJobs() ? this.lowQueue : null;
       if (!targetQueue) break;
       const firstKey = targetQueue.keys().next().value as string | undefined;
       if (!firstKey) break;
@@ -901,6 +1009,7 @@ export class ThumbLoadScheduler {
       if (!job) continue;
 
       this.activeCount += 1;
+      if (isHigh) this.activeHighCount += 1;
       void job
         .run()
         .catch(() => {
@@ -908,8 +1017,14 @@ export class ThumbLoadScheduler {
         })
         .finally(() => {
           this.activeCount = Math.max(0, this.activeCount - 1);
+          if (isHigh) {
+            this.activeHighCount = Math.max(0, this.activeHighCount - 1);
+          }
           this.schedulePump();
         });
+    }
+    if (this.highQueue.size === 0 && this.activeHighCount === 0 && this.lowQueue.size > 0 && !this.lowReady) {
+      this.ensureLowPriorityTimer();
     }
   }
 }

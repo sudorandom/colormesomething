@@ -799,11 +799,17 @@ function collectPendingSheets(force) {
     .sort();
   const validThumbNames = new Set(svgFiles.map((f) => f.replace(/\.svg$/i, '.webp')));
 
-  // Remove orphaned thumbnails whose source SVG was deleted
+  // Remove orphaned bundled thumbnails whose source SVG was deleted
+  // (preserve precomputed external catalog thumbnails: pastelki-* and open-archive-*)
   let pruned = 0;
   for (const dir of [THUMBS_DIR, COLORED_THUMBS_DIR]) {
     for (const existing of fs.readdirSync(dir)) {
-      if (existing.endsWith('.webp') && !validThumbNames.has(existing)) {
+      if (
+        existing.endsWith('.webp') &&
+        !validThumbNames.has(existing) &&
+        !existing.startsWith('pastelki-') &&
+        !existing.startsWith('open-archive-')
+      ) {
         fs.rmSync(path.join(dir, existing), { force: true });
         pruned += 1;
       }

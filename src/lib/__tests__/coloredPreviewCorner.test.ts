@@ -13,7 +13,10 @@ import {
 import {
   normalizeSvgForThumb,
   resolvePrecomputedColoredSheetThumbUrl,
+  resolvePrecomputedSheetThumbUrl,
+  ThumbLoadScheduler,
 } from '../sheetThumbCache';
+import { convertColoredSvgToLineArt } from '../svgLineArt';
 
 function makeSolidBuffer(w: number, h: number, r: number, g: number, b: number): Uint8ClampedArray {
   const buf = new Uint8ClampedArray(w * h * 4);
@@ -129,13 +132,43 @@ describe('coloredPreviewCorner', () => {
     expect(rgbAt(40, 20)).not.toBe(rgbAt(40, 36));
   });
 
-  it('maps bundled sheet SVG URLs to precomputed colored WebP URLs', () => {
+  it('maps bundled sheet SVG URLs and precomputed external catalog IDs to local WebP URLs', () => {
+    expect(resolvePrecomputedSheetThumbUrl('/sheets/squirrel.svg')).toBe(
+      '/sheet-thumbs/squirrel.webp',
+    );
     expect(resolvePrecomputedColoredSheetThumbUrl('/sheets/squirrel.svg')).toBe(
       '/sheet-thumbs-colored/squirrel.webp',
     );
     expect(resolvePrecomputedColoredSheetThumbUrl('./sheets/cat.svg?v=2')).toBe(
       './sheet-thumbs-colored/cat.webp',
     );
+    expect(
+      resolvePrecomputedSheetThumbUrl(
+        'https://raw.githubusercontent.com/pastelki/pastelki-assets/main/svg/natura/acorn.svg',
+        'pastelki-natura-acorn',
+      ),
+    ).toBe('/sheet-thumbs/pastelki-natura-acorn.webp');
+    expect(
+      resolvePrecomputedColoredSheetThumbUrl(
+        'https://raw.githubusercontent.com/pastelki/pastelki-assets/main/svg/natura/acorn.svg',
+        'pastelki-natura-acorn',
+      ),
+    ).toBe('/sheet-thumbs-colored/pastelki-natura-acorn.webp');
+    expect(
+      resolvePrecomputedSheetThumbUrl(
+        'https://raw.githubusercontent.com/open-coloring-archive/coloring-pages/main/svg/a.svg',
+        'open-archive-a-is-for-airplane',
+      ),
+    ).toBe('/sheet-thumbs/open-archive-a-is-for-airplane.webp');
+    expect(
+      resolvePrecomputedColoredSheetThumbUrl(
+        'https://raw.githubusercontent.com/open-coloring-archive/coloring-pages/main/svg/a.svg',
+        'open-archive-a-is-for-airplane',
+      ),
+    ).toBe('/sheet-thumbs-colored/open-archive-a-is-for-airplane.webp');
+    expect(
+      resolvePrecomputedSheetThumbUrl('https://example.com/poke.svg', 'pokemon-001'),
+    ).toBeNull();
     expect(resolvePrecomputedColoredSheetThumbUrl('https://example.com/cat.svg')).toBeNull();
   });
 
@@ -227,5 +260,66 @@ describe('coloredPreviewCorner', () => {
     // Adjacent white pixels on both sides stay clean white instead of bloating the line
     expect(sketch[(10 * w + 8) * 4]).toBeGreaterThan(240);
     expect(sketch[(10 * w + 11) * 4]).toBeGreaterThan(240);
+  });
+
+  it('scales synthesized accent and mask stroke-widths by element transform matrix (e.g. Armarouge)', () => {
+    const svg = `<svg viewBox="0 0 300 300" xmlns="http://www.w3.org/2000/svg">
+      <path d="M10 10 H290 V290 H10 Z" fill="#18181B"/>
+      <path transform="matrix(13.753 0 0 -13.753 100 100)" d="M0 0 H5 V5 H0 Z" fill="#f8b62b"/>
+      <path transform="matrix(13.753 0 0 -13.753 120 120)" d="M0 0 H5 V5 H0 Z" fill="#e83421"/>
+      <path transform="matrix(13.753 0 0 -13.753 140 140)" d="M0 0 H5 V5 H0 Z" fill="#e83421"/>
+    </svg>`;
+    const { svg: out, converted } = convertColoredSvgToLineArt(svg);
+    expect(converted).toBe(true);
+    const widths = Array.from(out.matchAll(/stroke-width="([0-9.]+)"/g), (m) => Number(m[1]));
+    expect(widths.length).toBeGreaterThan(0);
+    // Every transformed path and mask shape must divide stroke-width by ~13.753 (~0.12-0.14), not ~1.73
+    for (const w of widths) {
+      expect(w).toBeLessThan(0.25);
+      expect(w).toBeGreaterThan(0.05);
+    }
+  });
+
+  it('never starts low-priority off-screen prefetch jobs while visible high-priority jobs are running', async () => {
+    const events: string[] = [];
+    let releaseHigh!: () => void;
+    const highGate = new Promise<void>((resolve) => {
+      releaseHigh = resolve;
+    });
+
+    const scheduler = new ThumbLoadScheduler({
+      maxConcurrent: 4,
+      lowPriorityDelayMs: 30,
+    });
+
+    scheduler.enqueue({
+      key: 'offscreen-1',
+      priority: 'low',
+      run: async () => {
+        events.push('low-start');
+      },
+    });
+    scheduler.enqueue({
+      key: 'visible-1',
+      priority: 'high',
+      run: async () => {
+        events.push('high-start');
+        await highGate;
+        events.push('high-end');
+      },
+    });
+
+    await new Promise((r) => setTimeout(r, 25));
+    // Even though 3 of 4 concurrency slots are free, low-priority prefetch waits for visible job
+    expect(events).toEqual(['high-start']);
+
+    releaseHigh();
+    await new Promise((r) => setTimeout(r, 15));
+    expect(events).toEqual(['high-start', 'high-end']);
+
+    // After lowPriorityDelayMs elapses with no active visible jobs, prefetch runs
+    await new Promise((r) => setTimeout(r, 40));
+    expect(events).toEqual(['high-start', 'high-end', 'low-start']);
+    scheduler.dispose();
   });
 });
