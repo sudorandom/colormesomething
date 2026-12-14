@@ -10,7 +10,10 @@ import {
   getCuratedPaletteById,
   resolveFallbackCuratedPalette,
 } from '../coloringPalettes';
-import { resolvePrecomputedColoredSheetThumbUrl } from '../sheetThumbCache';
+import {
+  normalizeSvgForThumb,
+  resolvePrecomputedColoredSheetThumbUrl,
+} from '../sheetThumbCache';
 
 function makeSolidBuffer(w: number, h: number, r: number, g: number, b: number): Uint8ClampedArray {
   const buf = new Uint8ClampedArray(w * h * 4);
@@ -184,5 +187,22 @@ describe('coloredPreviewCorner', () => {
     const centerTop = seeds.find((s) => s.x >= 0.35 && s.x <= 0.65 && s.y < 0.5);
     const centerBottom = seeds.find((s) => s.x >= 0.35 && s.x <= 0.65 && s.y >= 0.5);
     expect(centerTop?.color).not.toBe(centerBottom?.color);
+  });
+
+  it('normalizes dimension-less viewBox SVGs with explicit pixel width and height for Gecko', () => {
+    const pastelki = '<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg"><circle cx="50" cy="50" r="40"/></svg>';
+    const normSq = normalizeSvgForThumb(pastelki, 280);
+    expect(normSq).not.toBeNull();
+    expect(normSq?.width).toBe(280);
+    expect(normSq?.height).toBe(280);
+    expect(normSq?.svg).toContain('width="280" height="280"');
+
+    const tall = '<svg viewBox="0 0 600 800" width="100%" height="100%"><rect width="600" height="800"/></svg>';
+    const normTall = normalizeSvgForThumb(tall, 280);
+    expect(normTall).not.toBeNull();
+    expect(normTall?.width).toBe(210);
+    expect(normTall?.height).toBe(280);
+    expect(normTall?.svg).toContain('width="210" height="280"');
+    expect(normTall?.svg).not.toContain('100%');
   });
 });

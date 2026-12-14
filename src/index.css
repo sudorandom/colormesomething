@@ -5535,6 +5535,8 @@ button:disabled {
   position: relative;
   width: 100%;
   height: 100%;
+  border-radius: 10px;
+  overflow: hidden;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -5569,9 +5571,44 @@ button:disabled {
   }
 }
 
+.thumb-layer {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.thumb-layer-bw {
+  z-index: 1;
+}
+
+.thumb-layer-color {
+  z-index: 2;
+  /* Default clip covers full frame in colored mode; toggled cleanly via organic bloom/recede. */
+  clip-path: polygon(
+    -2% 102%, -2% 76%, -2% 50%, -2% 24%, -2% -2%, -2% -2%,
+    24% -2%, 50% -2%, 76% -2%, 102% -2%, 102% -2%, 102% 102%
+  );
+}
+
+.sheet-thumb-stage.is-reveal-color .thumb-layer-color {
+  clip-path: polygon(
+    -2% 102%, -2% 76%, -2% 50%, -2% 24%, -2% -2%, -2% -2%,
+    24% -2%, 50% -2%, 76% -2%, 102% -2%, 102% -2%, 102% 102%
+  );
+}
+
+.sheet-thumb-stage.is-reveal-bw .thumb-layer-color {
+  clip-path: polygon(
+    102% 102%, 102% 102%, 102% 102%, 102% 102%, 102% 102%, 102% 102%,
+    102% 102%, 102% 102%, 102% 102%, 102% 102%, 102% 102%, 102% 102%
+  );
+}
+
 .thumb-img {
   position: relative;
-  z-index: 1;
   opacity: 0;
   transition: opacity 0.16s ease;
 }
@@ -5582,37 +5619,6 @@ button:disabled {
 
 .thumb-img-bw-fallback {
   filter: grayscale(1) contrast(1.45) brightness(1.06);
-}
-
-.thumb-img-color {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-  z-index: 2;
-  pointer-events: none;
-  /* Default clip covers full frame in colored mode; toggled cleanly via organic bloom/recede. */
-  clip-path: polygon(
-    -2% 102%, -2% 76%, -2% 50%, -2% 24%, -2% -2%, -2% -2%,
-    24% -2%, 50% -2%, 76% -2%, 102% -2%, 102% -2%, 102% 102%
-  );
-  transition: opacity 0.16s ease;
-  will-change: clip-path;
-}
-
-.sheet-thumb-stage.is-reveal-color .thumb-img-color {
-  clip-path: polygon(
-    -2% 102%, -2% 76%, -2% 50%, -2% 24%, -2% -2%, -2% -2%,
-    24% -2%, 50% -2%, 76% -2%, 102% -2%, 102% -2%, 102% 102%
-  );
-}
-
-.sheet-thumb-stage.is-reveal-bw .thumb-img-color {
-  clip-path: polygon(
-    102% 102%, 102% 102%, 102% 102%, 102% 102%, 102% 102%, 102% 102%,
-    102% 102%, 102% 102%, 102% 102%, 102% 102%, 102% 102%, 102% 102%
-  );
 }
 
 .gallery-preview-toggle {
@@ -5652,7 +5658,7 @@ button:disabled {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .sheet-thumb-stage .thumb-img-color {
+  .sheet-thumb-stage .thumb-layer-color {
     animation: none !important;
     transition: opacity 0.14s ease;
   }
@@ -5665,6 +5671,8 @@ button:disabled {
   height: 100%;
   max-width: 100%;
   max-height: 100%;
+  min-width: 0;
+  min-height: 0;
   object-fit: contain;
   border-radius: 10px;
   pointer-events: none;
@@ -5672,6 +5680,26 @@ button:disabled {
   -webkit-user-select: none;
   -webkit-user-drag: none;
   -webkit-touch-callout: none;
+}
+
+/* Size gallery sheet images by their intrinsic orientation inside non-clipped wrapper divs
+   so Firefox Mobile WebRender cannot stretch object-fit:contain images under clip-path. */
+.sheet-card-thumb .thumb-img {
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 100%;
+  border-radius: 0;
+}
+
+.sheet-card-thumb .thumb-img.is-landscape {
+  width: 100%;
+  height: auto;
+}
+
+.sheet-card-thumb .thumb-img.is-portrait {
+  height: 100%;
+  width: auto;
 }
 
 .difficulty-tag {

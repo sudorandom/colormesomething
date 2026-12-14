@@ -233,7 +233,8 @@ export const SheetThumbImg: React.FC<{
     scheduler,
   }) => {
     const holderRef = useRef<HTMLDivElement>(null);
-    const colorImgRef = useRef<HTMLImageElement>(null);
+    const bwImgRef = useRef<HTMLImageElement>(null);
+    const colorLayerRef = useRef<HTMLDivElement>(null);
     const activeAnimRef = useRef<{ anim: Animation; forwardTarget: boolean; delayMs: number } | null>(
       null,
     );
@@ -241,8 +242,22 @@ export const SheetThumbImg: React.FC<{
     const initialCached = getCachedSheetThumbPair(src);
     const [resolvedPair, setResolvedPair] = useState<SheetThumbPair | null>(() => initialCached);
     const [imgReady, setImgReady] = useState<boolean>(() => Boolean(initialCached));
+    const [fitMode, setFitMode] = useState<'landscape' | 'portrait' | null>(null);
     const [failed, setFailed] = useState(false);
     const mountedToggleCountRef = useRef(previewToggleCount);
+
+    const syncFitFromImg = useCallback((im: HTMLImageElement | null) => {
+      if (!im || im.naturalWidth <= 0 || im.naturalHeight <= 0) return;
+      const next = im.naturalWidth >= im.naturalHeight ? 'landscape' : 'portrait';
+      setFitMode((prev) => (prev === next ? prev : next));
+    }, []);
+
+    useLayoutEffect(() => {
+      const im = bwImgRef.current;
+      if (im && im.complete && im.naturalWidth > 0 && im.naturalHeight > 0) {
+        syncFitFromImg(im);
+      }
+    }, [resolvedPair?.bwUrl, syncFitFromImg]);
 
     // Interruptible mid-flight Web Animation: rapid spam-clicking smoothly reverses
     // the organic watercolor wave in mid-air from its exact current frame without snapping.
@@ -250,8 +265,8 @@ export const SheetThumbImg: React.FC<{
       if (previewToggleCount === mountedToggleCountRef.current) return;
       mountedToggleCountRef.current = previewToggleCount;
 
-      const img = colorImgRef.current;
-      if (!img || typeof img.animate !== 'function') return;
+      const layer = colorLayerRef.current;
+      if (!layer || typeof layer.animate !== 'function') return;
       if (
         typeof window !== 'undefined' &&
         window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
@@ -279,7 +294,7 @@ export const SheetThumbImg: React.FC<{
 
       active?.anim.cancel();
       const delayMs = (staggerIndex % 6) * 16;
-      const anim = img.animate(
+      const anim = layer.animate(
         showColoredPreviews ? ORGANIC_BLOOM_KEYFRAMES : ORGANIC_RECEDE_KEYFRAMES,
         {
           duration: showColoredPreviews ? 440 : 400,
@@ -300,6 +315,7 @@ export const SheetThumbImg: React.FC<{
     useEffect(() => {
       const cached = getCachedSheetThumbPair(src);
       setFailed(false);
+      setFitMode(null);
       mountedToggleCountRef.current = previewToggleCount;
       activeAnimRef.current?.anim.cancel();
       activeAnimRef.current = null;
@@ -384,6 +400,18 @@ export const SheetThumbImg: React.FC<{
 
     const useCssBwFallback = Boolean(resolvedPair?.isCssFallback);
     const revealClass = showColoredPreviews ? 'is-reveal-color' : 'is-reveal-bw';
+    const fitClass = fitMode === 'portrait' ? 'is-portrait' : fitMode === 'landscape' ? 'is-landscape' : '';
+    const bwImgClass = [
+      'thumb-img',
+      fitClass,
+      useCssBwFallback ? 'thumb-img-bw-fallback' : '',
+      imgReady ? 'is-loaded' : '',
+    ]
+      .filter(Boolean)
+      .join(' ');
+    const colorImgClass = ['thumb-img', fitClass, imgReady ? 'is-loaded' : '']
+      .filter(Boolean)
+      .join(' ');
 
     return (
       <div ref={holderRef} className={`sheet-thumb-stage ${revealClass}`}>
@@ -394,37 +422,33 @@ export const SheetThumbImg: React.FC<{
             {!imgReady && <ThumbPlaceholderGraphic />}
             {resolvedPair && (
               <>
-                <img
-                  src={resolvedPair.bwUrl}
-                  alt={alt}
-                  decoding="async"
-                  draggable={false}
-                  onLoad={() => setImgReady(true)}
-                  onError={() => setFailed(true)}
-                  className={
-                    useCssBwFallback
-                      ? imgReady
-                        ? 'thumb-img thumb-img-bw-fallback is-loaded'
-                        : 'thumb-img thumb-img-bw-fallback'
-                      : imgReady
-                        ? 'thumb-img is-loaded'
-                        : 'thumb-img'
-                  }
-                />
-                {resolvedPair.coloredUrl && (
+                <div className="thumb-layer thumb-layer-bw">
                   <img
-                    ref={colorImgRef}
-                    src={resolvedPair.coloredUrl}
-                    alt=""
-                    aria-hidden="true"
+                    ref={bwImgRef}
+                    src={resolvedPair.bwUrl}
+                    alt={alt}
                     decoding="async"
                     draggable={false}
-                    className={
-                      imgReady
-                        ? 'thumb-img thumb-img-color is-loaded'
-                        : 'thumb-img thumb-img-color'
-                    }
+                    onLoad={(e) => {
+                      syncFitFromImg(e.currentTarget);
+                      setImgReady(true);
+                    }}
+                    onError={() => setFailed(true)}
+                    className={bwImgClass}
                   />
+                </div>
+                {resolvedPair.coloredUrl && (
+                  <div ref={colorLayerRef} className="thumb-layer thumb-layer-color">
+                    <img
+                      src={resolvedPair.coloredUrl}
+                      alt=""
+                      aria-hidden="true"
+                      decoding="async"
+                      draggable={false}
+                      onLoad={(e) => syncFitFromImg(e.currentTarget)}
+                      className={colorImgClass}
+                    />
+                  </div>
                 )}
               </>
             )}
