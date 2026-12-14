@@ -496,11 +496,23 @@ export function extractSketchLineArt(
       const idx = row + x;
       const lum = luma[idx];
       const darkInk = lum < 96 ? Math.min(1, (96 - lum) / 56) : 0;
-      const gradL = sobelAt(luma, x, y);
-      const gradColor =
-        Math.max(sobelAt(rCh, x, y), sobelAt(gCh, x, y), sobelAt(bCh, x, y)) * 0.72;
-      const edge = Math.max(gradL, gradColor);
-      const edgeInk = edge > 24 ? Math.min(1, (edge - 24) / 48) : 0;
+      // Avoid Sobel-dilating pixels immediately bordering an existing dark ink stroke,
+      // which otherwise doubles stroke thickness on low-resolution thumbnails.
+      let edgeInk = 0;
+      if (darkInk === 0) {
+        const nearDarkInk =
+          luma[idx - 1] < 96 ||
+          luma[idx + 1] < 96 ||
+          luma[idx - width] < 96 ||
+          luma[idx + width] < 96;
+        if (!nearDarkInk) {
+          const gradL = sobelAt(luma, x, y);
+          const gradColor =
+            Math.max(sobelAt(rCh, x, y), sobelAt(gCh, x, y), sobelAt(bCh, x, y)) * 0.72;
+          const edge = Math.max(gradL, gradColor);
+          edgeInk = edge > 24 ? Math.min(1, (edge - 24) / 48) : 0;
+        }
+      }
       const ink = Math.max(darkInk, edgeInk);
       const gray = Math.round(255 - ink * 235);
       const off = idx * 4;

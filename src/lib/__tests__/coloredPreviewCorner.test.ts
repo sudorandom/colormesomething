@@ -205,4 +205,27 @@ describe('coloredPreviewCorner', () => {
     expect(normTall?.svg).toContain('width="210" height="280"');
     expect(normTall?.svg).not.toContain('100%');
   });
+
+  it('does not Sobel-dilate dark ink strokes into neighboring white pixels in extractSketchLineArt', () => {
+    const w = 20;
+    const h = 20;
+    const rgba = new Uint8ClampedArray(w * h * 4);
+    rgba.fill(255);
+    // Draw a crisp 2px vertical dark line at x = 9..10
+    for (let y = 3; y <= 16; y++) {
+      for (const x of [9, 10]) {
+        const off = (y * w + x) * 4;
+        rgba[off] = 20;
+        rgba[off + 1] = 20;
+        rgba[off + 2] = 20;
+      }
+    }
+    const sketch = extractSketchLineArt(rgba, w, h);
+    // Stroke pixels remain dark
+    expect(sketch[(10 * w + 9) * 4]).toBeLessThan(80);
+    expect(sketch[(10 * w + 10) * 4]).toBeLessThan(80);
+    // Adjacent white pixels on both sides stay clean white instead of bloating the line
+    expect(sketch[(10 * w + 8) * 4]).toBeGreaterThan(240);
+    expect(sketch[(10 * w + 11) * 4]).toBeGreaterThan(240);
+  });
 });

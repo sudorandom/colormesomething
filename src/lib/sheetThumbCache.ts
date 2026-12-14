@@ -10,19 +10,20 @@
  */
 
 import { renderBwAndColoredCanvases } from './coloredPreviewCorner';
-import { parseSvgAspectRatio } from './svgLineArt';
+import { convertColoredSvgToLineArt, parseSvgAspectRatio } from './svgLineArt';
 
 export const MAX_RASTER_THUMB_CACHE = 1500;
 export const FAST_SCROLL_VELOCITY_PX_PER_MS = 2.8;
 export const SCROLL_SETTLE_DELAY_MS = 70;
 export const MAX_CONCURRENT_THUMB_DECODES = 3;
 export const MAX_CONCURRENT_PRECOMPUTED_DECODES = 12;
-export const PERSISTENT_THUMB_CACHE_NAME = 'color-me-thumb-cache-v5';
+export const PERSISTENT_THUMB_CACHE_NAME = 'color-me-thumb-cache-v6';
 const LEGACY_PERSISTENT_THUMB_CACHE_NAMES = [
   'color-me-thumb-cache-v1',
   'color-me-thumb-cache-v2',
   'color-me-thumb-cache-v3',
   'color-me-thumb-cache-v4',
+  'color-me-thumb-cache-v5',
 ] as const;
 const MAX_PERSISTENT_THUMB_ENTRIES = 600;
 const PERSISTENT_PRUNE_INTERVAL = 25;
@@ -406,6 +407,7 @@ async function rasterizeImageToThumbPair(
   originalSrc: string,
   options?: SheetThumbDecodeOptions,
   explicitDims?: { width: number; height: number } | null,
+  bwOverrideImg?: HTMLImageElement | null,
 ): Promise<{ entry: CacheEntry; bwBlob: Blob | null; colorBlob: Blob | null }> {
   const fallbackEntry: CacheEntry = {
     url: originalSrc,
@@ -438,7 +440,38 @@ async function rasterizeImageToThumbPair(
 
   try {
     const pad = isLikelySvgSrc(originalSrc) ? Math.round(Math.min(drawW, drawH) * 0.03) : 0;
-    ctx.drawImage(img, pad, pad, Math.max(1, drawW - pad * 2), Math.max(1, drawH - pad * 2));
+    const innerW = Math.max(1, drawW - pad * 2);
+    const innerH = Math.max(1, drawH - pad * 2);
+    ctx.drawImage(img, pad, pad, innerW, innerH);
+
+    // When a colored SVG (e.g. Pastelki or Pokemon) was converted directly via
+    // convertColoredSvgToLineArt, encode the crisp vector outline directly instead
+    // of running pixel-based Sobel edge detection on the 280px colored raster.
+    if (bwOverrideImg) {
+      const colorBlob = await encodeCanvasThumbBlob(canvas);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, drawW, drawH);
+      ctx.drawImage(bwOverrideImg, pad, pad, innerW, innerH);
+      const bwBlob = await encodeCanvasThumbBlob(canvas);
+      if (bwBlob) {
+        return {
+          entry: {
+            url: URL.createObjectURL(bwBlob),
+            isObjectUrl: true,
+            coloredUrl: colorBlob ? URL.createObjectURL(colorBlob) : null,
+            isColoredObjectUrl: Boolean(colorBlob),
+            isCssFallback: false,
+          },
+          bwBlob,
+          colorBlob,
+        };
+      }
+      // Restore colored image on canvas if B&W encode failed
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, drawW, drawH);
+      ctx.drawImage(img, pad, pad, innerW, innerH);
+    }
+
     const split = renderBwAndColoredCanvases(canvas, {
       suggestedColors: options?.suggestedColors,
       seedKey: options?.seedKey ?? originalSrc,
@@ -611,8 +644,10 @@ export function decodeAndCacheSheetThumbPair(
     // inject explicit pixel width/height matching viewBox before decoding so Gecko (Firefox
     // Mobile) never rasterizes dimension-less SVGs into its 300x150 (2:1) default viewport.
     let img: HTMLImageElement | null = null;
+    let bwOverrideImg: HTMLImageElement | null = null;
     let explicitDims: { width: number; height: number } | null = null;
     let tempSvgBlobUrl: string | null = null;
+    let tempBwSvgBlobUrl: string | null = null;
 
     if (
       isLikelySvgSrc(src) &&
@@ -622,17 +657,38 @@ export function decodeAndCacheSheetThumbPair(
     ) {
       const svgText = await fetchSvgTextForThumb(src);
       const normalized = svgText ? normalizeSvgForThumb(svgText, RASTER_THUMB_SIZE_PX) : null;
-      if (normalized) {
+      if (normalized && svgText) {
         tempSvgBlobUrl = URL.createObjectURL(
           new Blob([normalized.svg], { type: 'image/svg+xml;charset=utf-8' }),
         );
+        const converted = convertColoredSvgToLineArt(svgText);
+        const normalizedBw = converted.converted
+          ? normalizeSvgForThumb(converted.svg, RASTER_THUMB_SIZE_PX)
+          : null;
+        if (normalizedBw) {
+          tempBwSvgBlobUrl = URL.createObjectURL(
+            new Blob([normalizedBw.svg], { type: 'image/svg+xml;charset=utf-8' }),
+          );
+        }
         try {
-          img = await decodeImageElement(tempSvgBlobUrl, false);
+          const [decodedColor, decodedBw] = await Promise.all([
+            decodeImageElement(tempSvgBlobUrl, false),
+            tempBwSvgBlobUrl
+              ? decodeImageElement(tempBwSvgBlobUrl, false).catch(() => null)
+              : Promise.resolve(null),
+          ]);
+          img = decodedColor;
+          bwOverrideImg = decodedBw;
           explicitDims = { width: normalized.width, height: normalized.height };
         } catch {
           URL.revokeObjectURL(tempSvgBlobUrl);
           tempSvgBlobUrl = null;
+          if (tempBwSvgBlobUrl) {
+            URL.revokeObjectURL(tempBwSvgBlobUrl);
+            tempBwSvgBlobUrl = null;
+          }
           img = null;
+          bwOverrideImg = null;
         }
       }
     }
@@ -654,6 +710,7 @@ export function decodeAndCacheSheetThumbPair(
         src,
         options,
         explicitDims,
+        bwOverrideImg,
       );
       setCachedSheetThumbPair(src, entry);
       if (bwBlob) {
@@ -670,6 +727,9 @@ export function decodeAndCacheSheetThumbPair(
     } finally {
       if (tempSvgBlobUrl && typeof URL !== 'undefined') {
         URL.revokeObjectURL(tempSvgBlobUrl);
+      }
+      if (tempBwSvgBlobUrl && typeof URL !== 'undefined') {
+        URL.revokeObjectURL(tempBwSvgBlobUrl);
       }
     }
   })().finally(() => {
