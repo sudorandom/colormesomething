@@ -76,7 +76,11 @@
     "presetMedium": "Medio",
     "presetBold": "Grueso",
     "presetJumbo": "Jumbo",
-    "edgeSlidersAria": "Controles de tamaño y opacidad del pincel"
+    "edgeSlidersAria": "Controles de tamaño y opacidad del pincel",
+    "quickEraserAria": "Opciones rápidas de borrador",
+    "eraserFine": "Borrador fino",
+    "eraserMedium": "Borrador medio",
+    "eraserWide": "Borrador ancho"
   },
   "brushes": {
     "pickerTitle": "Herramientas",
@@ -361,7 +365,10 @@
     "replaceImage": "Reemplazar imagen",
     "updatingImage": "Actualizando imagen...",
     "remoteSampleFailed": "No se pudo tomar un color de esta imagen remota",
-    "justNow": "Ahora mismo"
+    "justNow": "Ahora mismo",
+    "markCompleted": "Marcar como completada",
+    "archivedTemplateNote": "Plantilla original eliminada del catálogo",
+    "saveOutlineToMyPages": "Guardar contorno en Mis páginas"
   },
   "categories": {
     "all": "Todas",
@@ -467,7 +474,26 @@
     "errorCreatePage": "No se pudo crear una página para colorear con esos archivos.",
     "errorImportFile": "No se pudo importar el archivo: {detail}",
     "errorRefreshPack": "No se pudo actualizar el paquete",
-    "errorReplaceImage": "No se pudo reemplazar la imagen: {detail}"
+    "errorReplaceImage": "No se pudo reemplazar la imagen: {detail}",
+    "filterAll": "Todas las páginas",
+    "filterUncolored": "Sin colorear",
+    "filterProgressAria": "Filtrar páginas por estado de coloreado",
+    "statusCompleted": "Completada",
+    "statusInProgress": "En progreso",
+    "badgeCompletedCount": "Completada ({count} versiones)",
+    "completionStat": "{completed} / {total} completadas",
+    "completionBreakdownTitle": "{completed} completadas, {inProgress} en progreso de {total} páginas",
+    "emptyUncoloredTitle": "Todo aquí está coloreado",
+    "emptyUncoloredBody": "Has empezado o terminado todas las páginas de esta categoría.",
+    "emptyCompletedTitle": "Aún no hay páginas completadas",
+    "emptyCompletedBody": "Termina de colorear una página o márcala como completada para verla aquí.",
+    "emptyInProgressTitle": "No hay páginas en progreso",
+    "emptyInProgressBody": "Las páginas que hayas empezado a colorear aparecerán aquí.",
+    "showAllPages": "Mostrar todas las páginas",
+    "templateChoiceBody": "{strokes} {strokesLabel}, {fills} {fillsLabel}",
+    "templateChoiceVersionsAria": "Versiones guardadas de esta página",
+    "continueDrawing": "Continuar dibujo",
+    "startFreshCopy": "Empezar copia nueva"
   },
   "categoryModal": {
     "title": "Nueva categoría",
@@ -585,7 +611,12 @@
     "zipSavedBackupTemplates_one": "Se guardó {count} plantilla personalizada (.zip)",
     "zipSavedBackupTemplates_other": "Se guardaron {count} plantillas personalizadas (.zip)",
     "zipSavedBackupBoth": "Se guardaron {drawings} dibujos y {templates} plantillas personalizadas (.zip)",
-    "zipSavedBackupBothSkipped": "Se guardaron {drawings} dibujos y {templates} plantillas personalizadas (.zip, {skipped} omitidos)"
+    "zipSavedBackupBothSkipped": "Se guardaron {drawings} dibujos y {templates} plantillas personalizadas (.zip, {skipped} omitidos)",
+    "markedCompleted": "Marcado como completado",
+    "markedInProgress": "Marcado como en progreso",
+    "couldNotUpdateStatus": "No se pudo actualizar el estado.",
+    "outlineAlreadyInMyPages": "\"{title}\" ya está en Mis páginas",
+    "savedOutlineToMyPages": "Contorno de \"{title}\" guardado en Mis páginas"
   },
   "guide": {
     "regionAria": "Guía visual de Color Me Something",
@@ -611,7 +642,7 @@
     "pagesBrowseCaption": "Explora por categoría, busca por palabra, abre una Página en blanco o revisa Mis páginas para ver tus plantillas.",
     "pagesBookCaption": "Mi libro guarda cada dibujo automáticamente en tu dispositivo, ordenado por Abierto recientemente o Modificado recientemente.",
     "toolsHeading": "Herramientas, grosor del pincel y mover la barra",
-    "toolsP1": "La barra incluye tu herramienta activa, el borrador y el anillo de color. Toca la herramienta activa (o mantén pulsado y arrastra para ver las herramientas recientes) para elegir Relleno o cualquiera de los 15 pinceles. Ajusta el tamaño y la opacidad con los controles deslizantes del borde de la pantalla; cada herramienta recuerda sus propios ajustes.",
+    "toolsP1": "La barra incluye tu herramienta activa, el borrador, el anillo de color y botones de tamaño y opacidad. Toca la herramienta activa (o mantén pulsado y arrastra para ver las herramientas recientes) para elegir Relleno o cualquiera de los 15 pinceles. Toca o arrastra los botones de tamaño y opacidad para ajustarlos en un arco; cada herramienta recuerda sus propios ajustes.",
     "toolsP2": "Arrastra el tirador punteado de la barra para moverla al borde superior, inferior, izquierdo o derecho de la pantalla. Toca la flecha del otro extremo para plegarla en un botón en la esquina.",
     "toolsPopoverCaption": "Usa los controles deslizantes del borde de la pantalla para ajustar el tamaño y la opacidad.",
     "dockMoveCaption": "Arrastra el agarre lateral para acoplar la barra de herramientas a cualquier borde de la pantalla.",

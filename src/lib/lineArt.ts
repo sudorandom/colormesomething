@@ -124,6 +124,7 @@ export function resolveLineArtCacheSpec(params: {
   sheetSvgUrl?: string;
   sheetInlineSvg?: string;
   cropPreset?: CardCropPreset;
+  traceMode?: boolean;
 }): {
   cacheKey: string;
   isBlankPage: boolean;
@@ -159,6 +160,15 @@ export function resolveLineArtCacheSpec(params: {
         inlineSvg,
         cropPreset: params.cropPreset,
       },
+    };
+  }
+  // Orphaned trace-mode drawing whose template was removed: render user's strokes
+  // cleanly on a blank canvas instead of failing with "sheet unavailable".
+  if (!params.sheetSvgUrl && params.traceMode) {
+    return {
+      cacheKey: 'sheet:blank',
+      isBlankPage: false,
+      source: { blank: true },
     };
   }
   return {

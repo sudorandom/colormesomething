@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Download, Info, Trash2 } from 'lucide-react';
+import { Check, Clock, Download, Info, Trash2 } from 'lucide-react';
 import type { SavedArtwork } from '../gen/coloring/v1/artwork_pb';
 import { renderArtworkPreviewCanvasAsync } from '../lib/artworkEngine';
 import { translate, useI18n } from '../lib/i18n';
@@ -9,6 +9,7 @@ import {
   getCachedSheetThumbPair,
   readPersistentThumbBlob,
   resolvePrecomputedSheetThumbUrl,
+  subscribeBookThumbInvalidation,
   writePersistentThumbBlob,
   type SheetThumbPair,
   type ThumbLoadScheduler,
@@ -18,6 +19,7 @@ import {
   computeThumbnailKey,
   type SavedArtworkListItem,
 } from '../lib/storage';
+import type { TemplateMatchSummary } from '../lib/templateProgress';
 import {
   getSheetById,
   type ColoringSheet,
@@ -214,6 +216,7 @@ export const SheetThumbImg: React.FC<{
   suggestedColors?: readonly string[];
   seedKey?: string;
   isColoredSourceFallback?: boolean;
+  overrideColoredUrl?: string | null;
   showColoredPreviews?: boolean;
   previewToggleCount?: number;
   staggerIndex?: number;
@@ -226,6 +229,7 @@ export const SheetThumbImg: React.FC<{
     suggestedColors,
     seedKey,
     isColoredSourceFallback = false,
+    overrideColoredUrl = null,
     showColoredPreviews = true,
     previewToggleCount = 0,
     staggerIndex = 0,
@@ -244,6 +248,7 @@ export const SheetThumbImg: React.FC<{
     const [imgReady, setImgReady] = useState<boolean>(() => Boolean(initialCached));
     const [fitMode, setFitMode] = useState<'landscape' | 'portrait' | null>(null);
     const [failed, setFailed] = useState(false);
+    const [failedOverrideUrl, setFailedOverrideUrl] = useState<string | null>(null);
     const mountedToggleCountRef = useRef(previewToggleCount);
 
     const syncFitFromImg = useCallback((im: HTMLImageElement | null) => {
@@ -437,19 +442,32 @@ export const SheetThumbImg: React.FC<{
                     className={bwImgClass}
                   />
                 </div>
-                {resolvedPair.coloredUrl && (
-                  <div ref={colorLayerRef} className="thumb-layer thumb-layer-color">
-                    <img
-                      src={resolvedPair.coloredUrl}
-                      alt=""
-                      aria-hidden="true"
-                      decoding="async"
-                      draggable={false}
-                      onLoad={(e) => syncFitFromImg(e.currentTarget)}
-                      className={colorImgClass}
-                    />
-                  </div>
-                )}
+                {(() => {
+                  const activeOverride =
+                    overrideColoredUrl && overrideColoredUrl !== failedOverrideUrl
+                      ? overrideColoredUrl
+                      : null;
+                  const resolvedColorSrc = activeOverride || resolvedPair.coloredUrl;
+                  if (!resolvedColorSrc) return null;
+                  return (
+                    <div ref={colorLayerRef} className="thumb-layer thumb-layer-color">
+                      <img
+                        src={resolvedColorSrc}
+                        alt=""
+                        aria-hidden="true"
+                        decoding="async"
+                        draggable={false}
+                        onLoad={(e) => syncFitFromImg(e.currentTarget)}
+                        onError={() => {
+                          if (activeOverride) {
+                            setFailedOverrideUrl(activeOverride);
+                          }
+                        }}
+                        className={colorImgClass}
+                      />
+                    </div>
+                  );
+                })()}
               </>
             )}
           </>
@@ -467,6 +485,7 @@ interface SheetCardItemProps {
   showColoredPreviews: boolean;
   previewToggleCount: number;
   staggerIndex: number;
+  userMatch?: TemplateMatchSummary;
   observeVisibility: (el: Element, cb: VisibilitySubscriber) => () => void;
   scheduler: ThumbLoadScheduler;
   onSelectSheet: (sheet: ColoringSheet) => void;
@@ -486,6 +505,7 @@ export const SheetCardItem: React.FC<SheetCardItemProps> = React.memo(
     showColoredPreviews,
     previewToggleCount,
     staggerIndex,
+    userMatch,
     observeVisibility,
     scheduler,
     onSelectSheet,
@@ -497,6 +517,7 @@ export const SheetCardItem: React.FC<SheetCardItemProps> = React.memo(
   }) => {
     const { t } = useI18n();
     const isPublicCatalogSheet = !canEditSheet && !sheet.inlineSvg;
+    const completedThumbUrl = userMatch?.bestCompletedItem?.thumbnailDataUrl ?? null;
     const cardBody = (
       <>
         <div className="sheet-card-thumb">
@@ -506,12 +527,43 @@ export const SheetCardItem: React.FC<SheetCardItemProps> = React.memo(
             suggestedColors={sheet.suggestedColors}
             seedKey={sheet.id}
             isColoredSourceFallback={sheet.category === 'pokemon'}
+            overrideColoredUrl={completedThumbUrl}
             showColoredPreviews={showColoredPreviews}
             previewToggleCount={previewToggleCount}
             staggerIndex={staggerIndex}
             observeVisibility={observeVisibility}
             scheduler={scheduler}
           />
+          {userMatch && (
+            <span
+              className={`sheet-card-status-badge ${
+                userMatch.status === 'completed' ? 'is-completed' : 'is-in-progress'
+              }`}
+              title={
+                userMatch.status === 'completed'
+                  ? userMatch.completedCount > 1
+                    ? t('gallery.badgeCompletedCount', { count: userMatch.completedCount })
+                    : t('gallery.statusCompleted')
+                  : t('gallery.statusInProgress')
+              }
+              aria-label={
+                userMatch.status === 'completed'
+                  ? t('gallery.statusCompleted')
+                  : t('gallery.statusInProgress')
+              }
+            >
+              {userMatch.status === 'completed' ? (
+                <>
+                  <Check size={12} strokeWidth={3} aria-hidden="true" />
+                  {userMatch.completedCount > 1 && (
+                    <span className="sheet-card-status-count">&times;{userMatch.completedCount}</span>
+                  )}
+                </>
+              ) : (
+                <Clock size={12} strokeWidth={2.5} aria-hidden="true" />
+              )}
+            </span>
+          )}
         </div>
         <div className="sheet-card-info">
           <span className="sheet-card-name">{sheet.title}</span>
@@ -688,6 +740,27 @@ const deferredRevokeUrls = new Set<string>();
 const MAX_TRIMMED_THUMB_CACHE = 160;
 const MAX_TRIM_SCAN_DIM = 256;
 const MAX_BOOK_THUMB_DIM = 720;
+
+subscribeBookThumbInvalidation((artworkId) => {
+  const prefix = `${artworkId}:`;
+  for (const [key, entry] of Array.from(trimmedThumbCache.entries())) {
+    if (key === artworkId || key.startsWith(prefix)) {
+      trimmedThumbCache.delete(key);
+      if (entry.isObjectUrl && typeof URL !== 'undefined') {
+        if ((mountedThumbUrlRefs.get(entry.url) ?? 0) > 0) {
+          deferredRevokeUrls.add(entry.url);
+        } else {
+          URL.revokeObjectURL(entry.url);
+        }
+      }
+    }
+  }
+  for (const key of Array.from(inFlightTrimLoads.keys())) {
+    if (key === artworkId || key.startsWith(prefix)) {
+      inFlightTrimLoads.delete(key);
+    }
+  }
+});
 
 function acquireMountedThumbUrl(url: string | null): void {
   if (!url || !url.startsWith('blob:')) return;
@@ -1023,6 +1096,7 @@ export const SavedArtworkThumb: React.FC<{
                 sheetSvgUrl: sheet?.svgUrl,
                 sheetInlineSvg: sheet?.inlineSvg,
                 cropPreset: sheet?.cropPreset,
+                traceMode: currentArtwork.traceMode,
               });
               const lineArt = await prepareLineArt(spec.cacheKey, spec.source);
               if (cancelled) return;

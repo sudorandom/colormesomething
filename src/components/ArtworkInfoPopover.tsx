@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, Pencil, X } from 'lucide-react';
+import { Archive, Check, Circle, FolderPlus, Pencil, X } from 'lucide-react';
+import type { SavedArtwork } from '../gen/coloring/v1/artwork_pb';
 import type { PopoverAnchor } from '../lib/nativeBridge';
 import { readViewportRect } from '../lib/dockLayout';
 import {
@@ -18,15 +19,22 @@ import {
   normalizeArtworkTitle,
   type SavedArtworkListItem,
 } from '../lib/storage';
+import {
+  decodePaintCoveragePct,
+  resolveArtworkCompletionState,
+} from '../lib/templateProgress';
 import { getSheetById, isBlankSheetId } from '../types/sheets';
 
 export interface ArtworkInfoPopoverProps {
   item: SavedArtworkListItem;
   anchor: PopoverAnchor;
   pinned: boolean;
+  isOrphanedTemplate?: boolean;
   onClose: () => void;
   onPin?: () => void;
   onRename?: (artworkId: string, nextTitle: string) => void | Promise<void>;
+  onToggleCompleted?: (artworkId: string) => void | Promise<void>;
+  onSaveOrphanedOutline?: (artwork: SavedArtwork) => void | Promise<void>;
   onPointerEnterPopover?: () => void;
   onPointerLeavePopover?: () => void;
 }
@@ -74,9 +82,12 @@ export const ArtworkInfoPopover: React.FC<ArtworkInfoPopoverProps> = ({
   item,
   anchor,
   pinned,
+  isOrphanedTemplate = false,
   onClose,
   onPin,
   onRename,
+  onToggleCompleted,
+  onSaveOrphanedOutline,
   onPointerEnterPopover,
   onPointerLeavePopover,
 }) => {
@@ -90,6 +101,9 @@ export const ArtworkInfoPopover: React.FC<ArtworkInfoPopoverProps> = ({
 
   const { artwork } = item;
   const isBlank = !artwork.customSheetSvg && isBlankSheetId(artwork.sheetId);
+  const completionState = resolveArtworkCompletionState(artwork);
+  const coveragePct = decodePaintCoveragePct(artwork.paintCoveragePct);
+  const isCompleted = completionState === 'completed';
   const canRename = Boolean(onRename);
   const defaultTitle = isBlank
     ? t('gallery.blankPage')
@@ -300,6 +314,76 @@ export const ArtworkInfoPopover: React.FC<ArtworkInfoPopoverProps> = ({
           </button>
         )}
       </div>
+
+      {/* Completion toggle & archived template recovery */}
+      {!isBlank && (onToggleCompleted || isOrphanedTemplate) && (
+        <div className="artwork-info-section artwork-info-status-section">
+          {onToggleCompleted && (
+            <button
+              type="button"
+              role="switch"
+              aria-checked={isCompleted}
+              className={`completion-toggle-btn ${isCompleted ? 'is-completed' : completionState === 'in_progress' ? 'is-in-progress' : ''}`}
+              onClick={() => {
+                onPin?.();
+                void onToggleCompleted(artwork.id);
+              }}
+            >
+              <span
+                className="completion-toggle-fill"
+                style={{
+                  width: `${
+                    isCompleted
+                      ? 100
+                      : coveragePct !== null && !artwork.traceMode
+                        ? Math.min(100, Math.max(0, coveragePct))
+                        : 0
+                  }%`,
+                }}
+                aria-hidden="true"
+              />
+              <span className="completion-toggle-content">
+                <span className="completion-toggle-left">
+                  {isCompleted ? (
+                    <Check size={13} strokeWidth={2.8} aria-hidden="true" />
+                  ) : (
+                    <Circle size={13} strokeWidth={2.2} aria-hidden="true" />
+                  )}
+                  <span>
+                    {isCompleted ? t('gallery.statusCompleted') : t('info.markCompleted')}
+                  </span>
+                </span>
+                {coveragePct !== null && !artwork.traceMode && (
+                  <span className="completion-toggle-pct">
+                    {formatLocalizedNumber(coveragePct, locale)}%
+                  </span>
+                )}
+              </span>
+            </button>
+          )}
+          {isOrphanedTemplate && (
+            <div className="orphan-template-banner">
+              <span className="orphan-template-note">
+                <Archive size={12} strokeWidth={2.1} aria-hidden="true" />
+                <span>{t('info.archivedTemplateNote')}</span>
+              </span>
+              {artwork.customSheetSvg && onSaveOrphanedOutline && (
+                <button
+                  type="button"
+                  className="orphan-template-save-btn"
+                  onClick={() => {
+                    onPin?.();
+                    void onSaveOrphanedOutline(artwork);
+                  }}
+                >
+                  <FolderPlus size={12} strokeWidth={2.2} aria-hidden="true" />
+                  <span>{t('info.saveOutlineToMyPages')}</span>
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Edits summary: strokes & fills */}
       <div className="artwork-info-stats">

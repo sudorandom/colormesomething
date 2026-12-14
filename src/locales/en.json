@@ -76,7 +76,11 @@
     "presetMedium": "Medium",
     "presetBold": "Bold",
     "presetJumbo": "Jumbo",
-    "edgeSlidersAria": "Brush size and opacity sliders"
+    "edgeSlidersAria": "Brush size and opacity sliders",
+    "quickEraserAria": "Quick eraser options",
+    "eraserFine": "Fine Eraser",
+    "eraserMedium": "Medium Eraser",
+    "eraserWide": "Wide Eraser"
   },
   "brushes": {
     "pickerTitle": "Tools",
@@ -361,7 +365,10 @@
     "replaceImage": "Replace Image",
     "updatingImage": "Updating image...",
     "remoteSampleFailed": "Could not sample color from this remote image",
-    "justNow": "Just now"
+    "justNow": "Just now",
+    "markCompleted": "Mark Completed",
+    "archivedTemplateNote": "Original template removed from catalog",
+    "saveOutlineToMyPages": "Save Outline to My Pages"
   },
   "categories": {
     "all": "All",
@@ -467,7 +474,26 @@
     "errorCreatePage": "Could not create a coloring page from those files.",
     "errorImportFile": "Could not import file: {detail}",
     "errorRefreshPack": "Could not refresh pack",
-    "errorReplaceImage": "Could not replace image: {detail}"
+    "errorReplaceImage": "Could not replace image: {detail}",
+    "filterAll": "All pages",
+    "filterUncolored": "Uncolored",
+    "filterProgressAria": "Filter pages by coloring status",
+    "statusCompleted": "Completed",
+    "statusInProgress": "In progress",
+    "badgeCompletedCount": "Completed ({count} versions)",
+    "completionStat": "{completed} / {total} completed",
+    "completionBreakdownTitle": "{completed} completed, {inProgress} in progress of {total} pages",
+    "emptyUncoloredTitle": "Everything here is colored",
+    "emptyUncoloredBody": "You have started or finished every page in this category.",
+    "emptyCompletedTitle": "No completed pages yet",
+    "emptyCompletedBody": "Finish coloring a page or mark a drawing complete to see it here.",
+    "emptyInProgressTitle": "No pages in progress",
+    "emptyInProgressBody": "Pages you have started coloring will appear here.",
+    "showAllPages": "Show All Pages",
+    "templateChoiceBody": "{strokes} {strokesLabel}, {fills} {fillsLabel}",
+    "templateChoiceVersionsAria": "Saved versions for this page",
+    "continueDrawing": "Continue Drawing",
+    "startFreshCopy": "Start Fresh Copy"
   },
   "categoryModal": {
     "title": "New Category",
@@ -585,7 +611,12 @@
     "zipSavedBackupTemplates_one": "Saved {count} custom template (.zip)",
     "zipSavedBackupTemplates_other": "Saved {count} custom templates (.zip)",
     "zipSavedBackupBoth": "Saved {drawings} drawings & {templates} custom templates (.zip)",
-    "zipSavedBackupBothSkipped": "Saved {drawings} drawings & {templates} custom templates (.zip, {skipped} skipped)"
+    "zipSavedBackupBothSkipped": "Saved {drawings} drawings & {templates} custom templates (.zip, {skipped} skipped)",
+    "markedCompleted": "Marked as completed",
+    "markedInProgress": "Marked as in progress",
+    "couldNotUpdateStatus": "Could not update completion status.",
+    "outlineAlreadyInMyPages": "\"{title}\" is already in My Pages",
+    "savedOutlineToMyPages": "Saved \"{title}\" outline to My Pages"
   },
   "guide": {
     "regionAria": "Color Me Something Visual Guide",
@@ -611,7 +642,7 @@
     "pagesBrowseCaption": "Browse by category, search by keyword, start a Blank Page, or check My Pages for custom templates.",
     "pagesBookCaption": "My Book saves every drawing automatically on your device, sorted by Last Opened or Last Modified.",
     "toolsHeading": "Tools, brush size, and moving the dock",
-    "toolsP1": "The dock holds your active tool, the eraser, and the color ring. Tap the active tool (or press and drag it for recent tools) to pick Fill or any of the 15 brushes. Adjust size and opacity with the edge sliders on the side of the screen; each tool remembers its own settings.",
+    "toolsP1": "The dock holds your active tool, the eraser, the color ring, and live size and opacity buttons. Tap the active tool (or press and drag it for recent tools) to pick Fill or any of the 15 brushes. Tap or drag the size and opacity buttons to adjust them along a radial arc; each tool remembers its own settings.",
     "toolsP2": "Drag the dotted grip handle on the dock to move it to the top, bottom, left, or right edge of the screen. Tap the chevron button on the other end to collapse the bar into a corner button.",
     "toolsPopoverCaption": "Use the edge sliders on the side of the screen to adjust brush size and opacity.",
     "dockMoveCaption": "Drag the grip handle to snap the tool dock onto any edge of the screen.",

@@ -5,7 +5,7 @@ import {
   ChevronDown,
   FlaskConical,
   FolderHeart,
-  Info,
+  Image as ImageIcon,
   MoreHorizontal,
   Palette,
   Redo2,
@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  CompletionStatus,
   SavedArtworkSchema,
   StrokeTool,
   type DrawingOperation,
@@ -38,7 +39,6 @@ import { ConfirmDialog } from './components/ConfirmDialog';
 import { PencilKitDock, type DockToolId } from './components/PencilKitDock';
 import { quickToolItemsEqual, type QuickToolItem } from './components/QuickToolArc';
 import { BrushPickerPopover } from './components/BrushPickerPopover';
-import { CanvasEdgeSliders } from './components/CanvasEdgeSliders';
 import { SheetModeGlyph, SheetModePopover } from './components/SheetModePopover';
 import {
   ExportFormatPopover,
@@ -96,6 +96,7 @@ import {
   exportSheetDownload,
 } from './lib/artworkExport';
 import {
+  invalidateCachedBookThumbnail,
   invalidateSheetThumbCache,
   resolvePrecomputedSheetThumbUrl,
 } from './lib/sheetThumbCache';
@@ -212,6 +213,7 @@ import {
 } from './lib/pngStore';
 import {
   backfillArtworkBaseSvg,
+  computeThumbnailKey,
   countArtworkOps,
   createFillOp,
   createNewArtwork,
@@ -233,9 +235,15 @@ import {
   stampArtworkRead,
   stampArtworkWrite,
   touchArtworkRead,
+  updateSavedArtworkCompletionStatus,
   withEmbeddedBaseSvg,
   type SavedArtworkListItem,
 } from './lib/storage';
+import {
+  computeNextToggleCompletionStatus,
+  encodePaintCoveragePct,
+  reconcileCompletionStatusOnCoverageChange,
+} from './lib/templateProgress';
 import {
   getBrushRuntimeSpec,
   type ConcreteStrokeTool,
@@ -258,18 +266,15 @@ import {
   resolveRestoredActiveBrush,
   pickFreshestToolState,
   pickFreshestTraceMode,
-  readStoredEdgeSliderSide,
   readStoredRecentBrushes,
   readStoredRecentTools,
   readStoredStudioToolState,
   resolveRestoredToolAndColor,
   strokeToolToLegacyDockTool,
-  writeStoredEdgeSliderSide,
   writeStoredRecentBrushes,
   writeStoredRecentTools,
   writeStoredStudioToolState,
   type BrushSizeOpacity,
-  type EdgeSliderSide,
   type StoredStudioToolState,
 } from './lib/studioPrefs';
 import {
@@ -277,7 +282,9 @@ import {
   BLANK_SHEET_ID,
   getDefaultPaletteForSheet,
   getSheetById,
+  inferCategoryFromSheetId,
   isBlankSheetId,
+  resolveCanonicalSheetId,
   SHEET_CATEGORIES,
   type ColoringSheet,
 } from './types/sheets';
@@ -357,13 +364,6 @@ export function App() {
   const [fillOpacity, setFillOpacity] = useState<number>(
     () => initialStartup.storedToolState?.toolOpacities.fill ?? DEFAULT_TOOL_OPACITIES.fill,
   );
-  const [edgeSliderSide, setEdgeSliderSide] = useState<EdgeSliderSide>(() =>
-    readStoredEdgeSliderSide(),
-  );
-  const handleChangeEdgeSliderSide = useCallback((side: EdgeSliderSide) => {
-    setEdgeSliderSide(side);
-    writeStoredEdgeSliderSide(side);
-  }, []);
   const toolSizes = useMemo<Record<Exclude<DockToolId, 'fill'>, number>>(
     () => ({
       pencil: brushSettings[StrokeTool.PENCIL].size,
@@ -881,9 +881,29 @@ export function App() {
       target: SavedArtwork,
       cats: CustomCategory[] = customCategoriesRef.current,
     ): Promise<SavedArtwork> => {
-      if (!needsBaseSvgBackfill(target)) return target;
-      const svg = await resolveBaseSvgForSheet(target.sheetId, cats);
-      return withEmbeddedBaseSvg(target, svg);
+      let next = target;
+      if (!next.sheetCategory && !isBlankSheetId(next.sheetId)) {
+        const canonicalId = resolveCanonicalSheetId(next.sheetId);
+        let resolvedCat = getSheetById(canonicalId)?.category;
+        if (!resolvedCat) {
+          for (const cat of cats) {
+            if (cat.sheets.some((s) => s.id === canonicalId || s.id === next.sheetId)) {
+              resolvedCat = cat.id;
+              break;
+            }
+          }
+        }
+        resolvedCat = resolvedCat ?? inferCategoryFromSheetId(canonicalId);
+        if (resolvedCat) {
+          next = create(SavedArtworkSchema, {
+            ...next,
+            sheetCategory: resolvedCat,
+          });
+        }
+      }
+      if (!needsBaseSvgBackfill(next)) return next;
+      const svg = await resolveBaseSvgForSheet(next.sheetId, cats);
+      return withEmbeddedBaseSvg(next, svg);
     },
     [resolveBaseSvgForSheet],
   );
@@ -921,6 +941,7 @@ export function App() {
         sheetSvgUrl: sheet?.svgUrl,
         sheetInlineSvg: sheet?.inlineSvg,
         cropPreset: sheet?.cropPreset,
+        traceMode: item.traceMode,
       });
       const prepared = await prepareLineArt(spec.cacheKey, spec.source);
       const resolvedSvg =
@@ -1636,14 +1657,90 @@ export function App() {
         const batch = Array.from(pendingSavesRef.current.values());
         pendingSavesRef.current.clear();
 
-        // Capture synchronous thumbnails before awaiting async SVG backfill
-        const preparedBatch = batch.map((pending) => ({
-          pending,
-          startDeleteEpoch: getArtworkDeleteEpoch(pending.id),
-          thumbnailDataUrl: options?.includePng
-            ? (canvasRef.current?.captureThumbnailDataUrl(pending.id, 720) ?? undefined)
-            : undefined,
-        }));
+        // Capture synchronous thumbnails & live painted coverage before awaiting async SVG backfill
+        const preparedBatch = batch.map((pending) => {
+          const measuredCoverage = canvasRef.current?.measurePaintCoveragePct(pending.id) ?? null;
+          const encodedCoverage =
+            measuredCoverage !== null ? encodePaintCoveragePct(measuredCoverage) : 0;
+          const reconciledStatus =
+            measuredCoverage !== null && encodedCoverage !== pending.paintCoveragePct
+              ? reconcileCompletionStatusOnCoverageChange(pending, measuredCoverage)
+              : pending.completionStatus;
+          const coverageChanged = encodedCoverage > 0 && pending.paintCoveragePct !== encodedCoverage;
+          const statusChanged = reconciledStatus !== pending.completionStatus;
+          const withCoverage =
+            coverageChanged || statusChanged
+              ? create(SavedArtworkSchema, {
+                  ...pending,
+                  paintCoveragePct: coverageChanged ? encodedCoverage : pending.paintCoveragePct,
+                  completionStatus: reconciledStatus,
+                })
+              : pending;
+          if ((coverageChanged || statusChanged) && pendingPngsRef.current.has(pending.id)) {
+            const queuedPng = pendingPngsRef.current.get(pending.id);
+            if (queuedPng) {
+              pendingPngsRef.current.set(
+                pending.id,
+                create(SavedArtworkSchema, {
+                  ...queuedPng,
+                  paintCoveragePct: coverageChanged ? encodedCoverage : queuedPng.paintCoveragePct,
+                  completionStatus: statusChanged ? reconciledStatus : queuedPng.completionStatus,
+                }),
+              );
+            }
+          }
+          if (
+            (coverageChanged || statusChanged) &&
+            artworkRef.current.id === pending.id &&
+            (artworkRef.current.paintCoveragePct !== withCoverage.paintCoveragePct ||
+              artworkRef.current.completionStatus !== withCoverage.completionStatus)
+          ) {
+            const syncedActive = create(SavedArtworkSchema, {
+              ...artworkRef.current,
+              paintCoveragePct: coverageChanged
+                ? encodedCoverage
+                : artworkRef.current.paintCoveragePct,
+              completionStatus: statusChanged
+                ? reconciledStatus
+                : artworkRef.current.completionStatus,
+            });
+            artworkRef.current = syncedActive;
+            setArtwork((prev) =>
+              prev.id === pending.id
+                ? create(SavedArtworkSchema, {
+                    ...prev,
+                    paintCoveragePct: coverageChanged ? encodedCoverage : prev.paintCoveragePct,
+                    completionStatus: statusChanged ? reconciledStatus : prev.completionStatus,
+                  })
+                : prev,
+            );
+            setSavedArtworks((prev) =>
+              prev.map((entry) =>
+                entry.artwork.id === pending.id
+                  ? {
+                      ...entry,
+                      artwork: create(SavedArtworkSchema, {
+                        ...entry.artwork,
+                        paintCoveragePct: coverageChanged
+                          ? encodedCoverage
+                          : entry.artwork.paintCoveragePct,
+                        completionStatus: statusChanged
+                          ? reconciledStatus
+                          : entry.artwork.completionStatus,
+                      }),
+                    }
+                  : entry,
+              ),
+            );
+          }
+          return {
+            pending: withCoverage,
+            startDeleteEpoch: getArtworkDeleteEpoch(pending.id),
+            thumbnailDataUrl: options?.includePng
+              ? (canvasRef.current?.captureThumbnailDataUrl(pending.id, 720) ?? undefined)
+              : undefined,
+          };
+        });
 
         await Promise.all(
           preparedBatch.map(async ({ pending, startDeleteEpoch, thumbnailDataUrl }) => {
@@ -1905,6 +2002,77 @@ export function App() {
     },
     [],
   );
+
+  const handleRegenerateCanvas = useCallback(async () => {
+    const targetId = artworkRef.current.id;
+    const completed = await canvasRef.current?.regenerateFromScratch();
+    if (!completed || artworkRef.current.id !== targetId) return;
+
+    const currentArt = artworkRef.current;
+    const isSaved = currentArt.operations.length > 0 || Boolean(currentArt.customSheetSvg);
+    if (!isSaved) return;
+
+    const thumbKey = computeThumbnailKey(currentArt);
+    await invalidateCachedBookThumbnail(currentArt.id, thumbKey);
+
+    const measuredCoverage = canvasRef.current?.measurePaintCoveragePct(currentArt.id) ?? null;
+    const encodedCoverage =
+      measuredCoverage !== null ? encodePaintCoveragePct(measuredCoverage) : 0;
+    const reconciledStatus =
+      measuredCoverage !== null && encodedCoverage !== currentArt.paintCoveragePct
+        ? reconcileCompletionStatusOnCoverageChange(currentArt, measuredCoverage)
+        : currentArt.completionStatus;
+    const coverageChanged =
+      encodedCoverage > 0 && currentArt.paintCoveragePct !== encodedCoverage;
+    const statusChanged = reconciledStatus !== currentArt.completionStatus;
+
+    let updatedArt = currentArt;
+    if (coverageChanged || statusChanged) {
+      updatedArt = create(SavedArtworkSchema, {
+        ...currentArt,
+        paintCoveragePct: coverageChanged ? encodedCoverage : currentArt.paintCoveragePct,
+        completionStatus: reconciledStatus,
+      });
+      artworkRef.current = updatedArt;
+      setArtwork((prev) =>
+        prev.id === targetId
+          ? create(SavedArtworkSchema, {
+              ...prev,
+              paintCoveragePct: coverageChanged ? encodedCoverage : prev.paintCoveragePct,
+              completionStatus: statusChanged ? reconciledStatus : prev.completionStatus,
+            })
+          : prev,
+      );
+    }
+
+    const freshThumbDataUrl =
+      canvasRef.current?.captureThumbnailDataUrl(targetId, 720) ?? undefined;
+    if (freshThumbDataUrl) {
+      handleCacheThumbnail(targetId, thumbKey, freshThumbDataUrl);
+    }
+
+    const startDeleteEpoch = getArtworkDeleteEpoch(targetId);
+    try {
+      const toStore = await attachBaseSvgForPersistence(updatedArt);
+      if (getArtworkDeleteEpoch(targetId) !== startDeleteEpoch) return;
+      if (coverageChanged || statusChanged) {
+        await saveArtwork(toStore, { thumbnailDataUrl: freshThumbDataUrl, skipWriteStamp: true });
+      }
+      const liveBlob = await canvasRef.current?.capturePngBlob(targetId, updatedArt.cursor, {
+        hideTraceGuide: updatedArt.traceMode,
+      });
+      if (liveBlob && getArtworkDeleteEpoch(targetId) === startDeleteEpoch) {
+        const rawBytes = new Uint8Array(await liveBlob.arrayBuffer());
+        const embedded = await embedArtworkInPng(rawBytes, toStore);
+        if (getArtworkDeleteEpoch(targetId) === startDeleteEpoch) {
+          await saveArtworkPngFile(toStore, embedded);
+          await refreshSavedList();
+        }
+      }
+    } catch {
+      // Keep canvas re-render intact if thumbnail/PNG persistence fails
+    }
+  }, [attachBaseSvgForPersistence, handleCacheThumbnail, refreshSavedList]);
 
   const freehandTool: ConcreteStrokeTool =
     activeDockTool === 'eraser' ? StrokeTool.ERASER : activeBrush;
@@ -3167,6 +3335,7 @@ export function App() {
         const fresh = createNewArtwork({
           sheetId: sheet.id,
           sheetTitle: sheet.title,
+          sheetCategory: sheet.category,
           customSheetSvg: inlineSvg,
           traceMode,
           paletteColors: sheetPalette,
@@ -3206,6 +3375,7 @@ export function App() {
         const placeholder = createNewArtwork({
           sheetId: sheet.id,
           sheetTitle: sheet.title,
+          sheetCategory: sheet.category,
           traceMode,
           paletteColors: initialPalette,
         });
@@ -3635,6 +3805,97 @@ export function App() {
       }
     },
     [artwork, savedArtworks, flushPendingSave, persistArtwork, refreshSavedList, showToast],
+  );
+
+  const handleToggleArtworkCompleted = useCallback(
+    async (artworkId: string) => {
+      const targetArt =
+        artworkId === artwork.id
+          ? artwork
+          : savedArtworks.find((entry) => entry.artwork.id === artworkId)?.artwork;
+      if (!targetArt) return;
+
+      const nextStatus = computeNextToggleCompletionStatus(targetArt);
+
+      setSavedArtworks((prev) =>
+        prev.map((entry) =>
+          entry.artwork.id === artworkId
+            ? {
+                ...entry,
+                artwork: create(SavedArtworkSchema, {
+                  ...entry.artwork,
+                  completionStatus: nextStatus,
+                }),
+              }
+            : entry,
+        ),
+      );
+
+      if (artworkId === artwork.id) {
+        const updated = stampArtworkWrite(
+          create(SavedArtworkSchema, {
+            ...artwork,
+            completionStatus: nextStatus,
+          }),
+        );
+        artworkRef.current = updated;
+        setArtwork(updated);
+        showToast(
+          nextStatus === CompletionStatus.COMPLETED
+            ? translate('toasts.markedCompleted')
+            : translate('toasts.markedInProgress'),
+        );
+        void persistArtwork(updated, true).then(() => refreshSavedList());
+        return;
+      }
+
+      try {
+        await flushPendingSave({ includePng: true });
+        await updateSavedArtworkCompletionStatus(artworkId, nextStatus);
+        await refreshSavedList();
+        showToast(
+          nextStatus === CompletionStatus.COMPLETED
+            ? translate('toasts.markedCompleted')
+            : translate('toasts.markedInProgress'),
+        );
+      } catch {
+        showToast(translate('toasts.couldNotUpdateStatus'));
+      }
+    },
+    [artwork, savedArtworks, flushPendingSave, persistArtwork, refreshSavedList, showToast],
+  );
+
+  const handleSaveOrphanedOutlineToMyPages = useCallback(
+    async (targetArt: SavedArtwork) => {
+      const svg = targetArt.customSheetSvg?.trim();
+      if (!svg) return;
+      const title = targetArt.sheetTitle?.trim() || translate('info.untitledDrawing');
+      const sheetId = targetArt.sheetId || `custom-${Date.now()}`;
+      const existingMyPages = customCategoriesRef.current.find(
+        (cat) => cat.id === CUSTOM_TEMPLATES_CATEGORY_ID,
+      );
+      if (existingMyPages?.sheets.some((s) => s.id === sheetId)) {
+        showToast(translate('toasts.outlineAlreadyInMyPages', { title }));
+        return;
+      }
+      const recoveredSheet: CustomCategorySheet = {
+        id: sheetId,
+        title,
+        difficulty: 'medium',
+        svgUrl: '',
+        inlineSvg: svg,
+        suggestedColors: targetArt.paletteColors.length > 0 ? [...targetArt.paletteColors] : undefined,
+      };
+      const { updatedCategory } = upsertCustomTemplateInCategories(
+        customCategoriesRef.current,
+        recoveredSheet,
+      );
+      await handleSaveCustomCategory(
+        updatedCategory,
+        translate('toasts.savedOutlineToMyPages', { title }),
+      );
+    },
+    [handleSaveCustomCategory, showToast],
   );
 
   const handleSaveAsCustomTemplate = useCallback(async () => {
@@ -4898,17 +5159,21 @@ export function App() {
   }, [soundEnabled, activeDockTool, showToast]);
 
   const currentSheet = resolveSheetById(artwork.sheetId);
+  const isOrphanedTemplate = !isBlankPage && !currentSheet && !isBlankSheetId(artwork.sheetId);
   const activeSavedItem = useMemo(
     () => savedArtworks.find((entry) => entry.artwork.id === artwork.id),
     [savedArtworks, artwork.id],
   );
   const currentSheetCategoryLabel = useMemo(() => {
-    if (!currentSheet) return undefined;
-    const builtIn = SHEET_CATEGORIES.find((c) => c.id === currentSheet.category);
+    const categoryId =
+      currentSheet?.category ??
+      (artwork.sheetCategory || inferCategoryFromSheetId(resolveCanonicalSheetId(artwork.sheetId)));
+    if (!categoryId) return undefined;
+    const builtIn = SHEET_CATEGORIES.find((c) => c.id === categoryId);
     if (builtIn) return tCategory(builtIn.id, builtIn.label);
-    const custom = customCategories.find((c) => c.id === currentSheet.category);
-    return custom?.label ?? currentSheet.category;
-  }, [currentSheet, customCategories, tCategory]);
+    const custom = customCategories.find((c) => c.id === categoryId);
+    return custom?.label ?? categoryId;
+  }, [currentSheet, artwork.sheetCategory, artwork.sheetId, customCategories, tCategory]);
 
   const launchColorFlight = useCallback(
     (hex: string, origin?: { x: number; y: number }, toastMessage?: string) => {
@@ -5313,7 +5578,7 @@ export function App() {
             aria-expanded={infoPanelOpen}
             title={t('nav.templateInfo')}
           >
-            <Info size={18} strokeWidth={2.1} />
+            <ImageIcon size={18} strokeWidth={2.05} />
           </button>
 
           {!isBlankPage && (
@@ -5490,31 +5755,17 @@ export function App() {
           sheet={currentSheet}
           categoryLabel={currentSheetCategoryLabel}
           isBlankPage={isBlankPage}
+          isOrphanedTemplate={isOrphanedTemplate}
           eyedropperActive={eyedropperActive}
           onRenameArtwork={handleRenameArtwork}
+          onToggleCompleted={handleToggleArtworkCompleted}
+          onSaveOrphanedOutline={handleSaveOrphanedOutlineToMyPages}
           onPickColor={handleEyedropperPick}
           onRegenerateCanvas={() => {
-            canvasRef.current?.regenerateFromScratch();
+            void handleRegenerateCanvas();
           }}
           onToast={showToast}
           onClose={() => setInfoPanelOpen(false)}
-        />
-      )}
-
-      {/* Procreate-Style Slim Vertical Size & Opacity Edge Sliders */}
-      {startupReady && !isReplaying && !dockCollapsed && (
-        <CanvasEdgeSliders
-          side={edgeSliderSide}
-          isFillTool={activeDockTool === 'fill'}
-          activeTool={freehandTool}
-          color={color}
-          size={activeBrushSize}
-          opacity={activeOpacity}
-          canvasWidth={canvasDisplayMetrics.width}
-          canvasScale={canvasDisplayMetrics.scale}
-          pencilOnly={pencilOnly}
-          onChangeSize={handleChangeCurrentToolSize}
-          onChangeOpacity={handleChangeCurrentToolOpacity}
         />
       )}
 
@@ -5524,7 +5775,10 @@ export function App() {
           activeTool={activeDockTool}
           activeBrush={activeBrush}
           color={color}
+          brushSize={activeBrushSize}
           opacity={activeOpacity}
+          canvasWidth={canvasDisplayMetrics.width}
+          canvasScale={canvasDisplayMetrics.scale}
           colorPickerOpen={colorPickerOpen}
           brushPickerOpen={brushPickerOpen}
           eyedropperActive={eyedropperActive}
@@ -5532,6 +5786,7 @@ export function App() {
           dockAnchor={dockAnchor}
           canUndo={canUndo}
           canRedo={canRedo}
+          canClearPage={artwork.cursor > 0}
           pencilOnly={pencilOnly}
           onChangeDockAnchor={handleChangeDockAnchor}
           onDockRectChange={setDockRect}
@@ -5549,6 +5804,19 @@ export function App() {
             selectColor(hex, true);
             instrumentSound.playColorSelectSound(hex);
           }}
+          onChangeSize={handleChangeCurrentToolSize}
+          onChangeOpacity={handleChangeCurrentToolOpacity}
+          onSelectEraserPreset={(nextSize) => {
+            setBrushSettings((prev) => ({
+              ...prev,
+              [StrokeTool.ERASER]: {
+                ...prev[StrokeTool.ERASER],
+                size: nextSize,
+              },
+            }));
+            handleSelectDockTool('eraser');
+          }}
+          onClearPage={handleClearPage}
           recentTools={recentTools}
           onQuickSelectTool={(item) => {
             if (item.kind === 'fill') {
@@ -5721,6 +5989,8 @@ export function App() {
             onSelectSaved={handleSelectSaved}
             onDownloadSaved={handleDownloadSaved}
             onRenameSaved={handleRenameArtwork}
+            onToggleSavedCompleted={handleToggleArtworkCompleted}
+            onSaveOrphanedOutline={handleSaveOrphanedOutlineToMyPages}
             onDeleteSaved={handleDeleteSaved}
             onUploadCustomSheet={handleUploadCustomSheet}
             onSaveCustomCategory={handleSaveCustomCategory}
@@ -5780,12 +6050,10 @@ export function App() {
             themePreference={themePreference}
             soundEnabled={soundEnabled}
             pencilOnly={pencilOnly}
-            edgeSliderSide={edgeSliderSide}
             storageLocation={storageLocation}
             onChangeTheme={handleChangeTheme}
             onToggleSound={toggleSoundEnabled}
             onTogglePencilOnly={togglePencilOnly}
-            onChangeEdgeSliderSide={handleChangeEdgeSliderSide}
             onExportArchive={handleExportArchive}
             onAfterClearCache={() => canvasRef.current?.notifyRenderCacheCleared()}
             onEraseEverything={handleEraseEverything}

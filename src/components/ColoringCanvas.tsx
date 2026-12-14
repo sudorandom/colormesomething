@@ -126,6 +126,7 @@ import {
   type QuickShapeKind,
   type RecognizedQuickShape,
 } from '../lib/quickShape';
+import { computePaintCoveragePctFromCanvas } from '../lib/templateProgress';
 import { type CardCropPreset } from '../types/sheets';
 
 export interface ColoringCanvasHandle {
@@ -138,12 +139,13 @@ export interface ColoringCanvasHandle {
     options?: { hideTraceGuide?: boolean },
   ) => Promise<Blob | null>;
   captureThumbnailDataUrl: (expectedArtworkId: string, maxDim?: number) => string | null;
+  measurePaintCoveragePct: (expectedArtworkId: string) => number | null;
   isDrawingActive: () => boolean;
   isRenderActive: () => boolean;
   startReplay: () => void;
   stopReplay: () => void;
   resetView: () => void;
-  regenerateFromScratch: () => void;
+  regenerateFromScratch: () => Promise<boolean>;
   notifyRenderCacheCleared: () => void;
 }
 
@@ -371,6 +373,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       customSheetSvg: artwork.customSheetSvg,
       sheetSvgUrl,
       cropPreset: sheetCropPreset,
+      traceMode,
     });
     const sheetCacheKey = lineArtSpec.cacheKey;
     const isBlankPage = lineArtSpec.isBlankPage;
@@ -2453,6 +2456,21 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
             cursor: expectedCursor,
           });
         },
+        measurePaintCoveragePct: (expectedArtworkId) => {
+          const engine = engineRef.current;
+          if (!engine || loading || replayProgress.active || renderActiveRef.current) return null;
+          if (artwork.id !== expectedArtworkId) return null;
+          if (isTraceMode) return null;
+          const expectedCursor = Math.min(artwork.cursor, artwork.operations.length);
+          if (engine.renderedCount !== expectedCursor) return null;
+          return computePaintCoveragePctFromCanvas(
+            engine.paintCanvas,
+            engine.lineArt.boundaryMask,
+            engine.lineArt.width,
+            engine.lineArt.height,
+            engine.hasOverPaint ? engine.overPaintCanvas : null,
+          );
+        },
         isDrawingActive: () => Boolean(activeStrokeRef.current),
         isRenderActive: () => Boolean(renderActiveRef.current || loading),
         startReplay,
@@ -2460,9 +2478,9 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         resetView: () => {
           if (lineArt) fitToStage(lineArt);
         },
-        regenerateFromScratch: () => {
+        regenerateFromScratch: async () => {
           const engine = engineRef.current;
-          if (!engine || !lineArt || loading) return;
+          if (!engine || !lineArt || loading) return false;
           if (replayActiveRef.current) {
             cancelReplayExport();
             cancelReplayFilmstrip(true);
@@ -2487,29 +2505,33 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           const renderSignature = `${engineIdRef.current}:${artwork.id}:${clampedCursor}:${firstOpId}:${lastOpId}`;
           activeRenderSignatureRef.current = renderSignature;
 
-          if (clampedCursor === 0) return;
+          if (clampedCursor === 0) {
+            await deletePromise;
+            return true;
+          }
 
-          void runCanvasRender(engine, artwork.operations, clampedCursor, {
+          const completed = await runCanvasRender(engine, artwork.operations, clampedCursor, {
             forceFull: true,
             label: translate('toasts.rerendering'),
-          }).then(async (completed) => {
-            await deletePromise;
-            if (
-              completed &&
-              clampedCursor >= 1 &&
-              engineRef.current === engine &&
-              activeRenderSignatureRef.current === renderSignature
-            ) {
-              schedulePaintSnapshotSave(
-                engine,
-                artwork.id,
-                snapshotSheetKey,
-                artwork.operations,
-                clampedCursor,
-                0,
-              );
-            }
           });
+          await deletePromise;
+          if (
+            completed &&
+            clampedCursor >= 1 &&
+            engineRef.current === engine &&
+            activeRenderSignatureRef.current === renderSignature
+          ) {
+            schedulePaintSnapshotSave(
+              engine,
+              artwork.id,
+              snapshotSheetKey,
+              artwork.operations,
+              clampedCursor,
+              0,
+            );
+            return true;
+          }
+          return false;
         },
         notifyRenderCacheCleared: () => {
           lastSavedPaintFingerprintRef.current = '';

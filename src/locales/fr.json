@@ -76,7 +76,11 @@
     "presetMedium": "Moyen",
     "presetBold": "Épais",
     "presetJumbo": "Géant",
-    "edgeSlidersAria": "Curseurs de taille et d'opacité du pinceau"
+    "edgeSlidersAria": "Curseurs de taille et d'opacité du pinceau",
+    "quickEraserAria": "Options rapides de gomme",
+    "eraserFine": "Gomme fine",
+    "eraserMedium": "Gomme moyenne",
+    "eraserWide": "Gomme large"
   },
   "brushes": {
     "pickerTitle": "Outils",
@@ -361,7 +365,10 @@
     "replaceImage": "Remplacer l'image",
     "updatingImage": "Mise à jour de l'image...",
     "remoteSampleFailed": "Impossible de prélever une couleur sur cette image distante",
-    "justNow": "À l'instant"
+    "justNow": "À l'instant",
+    "markCompleted": "Marquer comme terminée",
+    "archivedTemplateNote": "Modèle d’origine retiré du catalogue",
+    "saveOutlineToMyPages": "Enregistrer le contour dans Mes pages"
   },
   "categories": {
     "all": "Toutes",
@@ -467,7 +474,26 @@
     "errorCreatePage": "Impossible de créer une page de coloriage à partir de ces fichiers.",
     "errorImportFile": "Impossible d'importer le fichier : {detail}",
     "errorRefreshPack": "Impossible d'actualiser le pack",
-    "errorReplaceImage": "Impossible de remplacer l'image : {detail}"
+    "errorReplaceImage": "Impossible de remplacer l'image : {detail}",
+    "filterAll": "Toutes les pages",
+    "filterUncolored": "Non coloriées",
+    "filterProgressAria": "Filtrer les pages par avancement",
+    "statusCompleted": "Terminée",
+    "statusInProgress": "En cours",
+    "badgeCompletedCount": "Terminée ({count} versions)",
+    "completionStat": "{completed} / {total} terminées",
+    "completionBreakdownTitle": "{completed} terminées, {inProgress} en cours sur {total} pages",
+    "emptyUncoloredTitle": "Tout est colorié ici",
+    "emptyUncoloredBody": "Tu as commencé ou terminé toutes les pages de cette catégorie.",
+    "emptyCompletedTitle": "Aucune page terminée pour le moment",
+    "emptyCompletedBody": "Termine un coloriage ou marque un dessin comme terminé pour le voir ici.",
+    "emptyInProgressTitle": "Aucune page en cours",
+    "emptyInProgressBody": "Les pages que tu as commencé à colorier apparaîtront ici.",
+    "showAllPages": "Afficher toutes les pages",
+    "templateChoiceBody": "{strokes} {strokesLabel}, {fills} {fillsLabel}",
+    "templateChoiceVersionsAria": "Versions enregistrées pour cette page",
+    "continueDrawing": "Continuer le dessin",
+    "startFreshCopy": "Nouvelle copie"
   },
   "categoryModal": {
     "title": "Nouvelle catégorie",
@@ -585,7 +611,12 @@
     "zipSavedBackupTemplates_one": "{count} modèle personnalisé enregistré (.zip)",
     "zipSavedBackupTemplates_other": "{count} modèles personnalisés enregistrés (.zip)",
     "zipSavedBackupBoth": "{drawings} dessins et {templates} modèles personnalisés enregistrés (.zip)",
-    "zipSavedBackupBothSkipped": "{drawings} dessins et {templates} modèles personnalisés enregistrés (.zip, {skipped} ignorés)"
+    "zipSavedBackupBothSkipped": "{drawings} dessins et {templates} modèles personnalisés enregistrés (.zip, {skipped} ignorés)",
+    "markedCompleted": "Marqué comme terminé",
+    "markedInProgress": "Marqué comme en cours",
+    "couldNotUpdateStatus": "Impossible de mettre à jour le statut.",
+    "outlineAlreadyInMyPages": "\"{title}\" est déjà dans Mes pages",
+    "savedOutlineToMyPages": "Contour de \"{title}\" enregistré dans Mes pages"
   },
   "guide": {
     "regionAria": "Guide visuel de Color Me Something",
@@ -611,7 +642,7 @@
     "pagesBrowseCaption": "Parcours les catégories, cherche par mot-clé, ouvre une Page blanche ou retrouve tes modèles dans Mes pages.",
     "pagesBookCaption": "Mon livre enregistre chaque dessin automatiquement sur ton appareil, trié par Ouvert récemment ou Modifié récemment.",
     "toolsHeading": "Outils, taille du pinceau et déplacer la barre",
-    "toolsP1": "La barre rassemble ton outil actif, la gomme et l'anneau de couleur. Touche l'outil actif (ou maintiens et glisse pour accéder aux outils récents) pour choisir Remplir ou l'un des 15 pinceaux. Règle la taille et l'opacité avec les curseurs sur le bord de l'écran ; chaque outil mémorise ses propres réglages.",
+    "toolsP1": "La barre rassemble ton outil actif, la gomme, l’anneau de couleur et les boutons de taille et d’opacité. Touche l’outil actif (ou maintiens et glisse pour accéder aux outils récents) pour choisir Remplir ou l’un des 15 pinceaux. Touche ou glisse sur les boutons de taille et d’opacité pour les régler sur un arc ; chaque outil mémorise ses propres réglages.",
     "toolsP2": "Fais glisser la poignée pointillée de la barre pour la placer en haut, en bas, à gauche ou à droite de l'écran. Touche le chevron à l'autre extrémité pour la replier dans un coin.",
     "toolsPopoverCaption": "Utilise les curseurs sur le bord de l'écran pour régler la taille et l'opacité du pinceau.",
     "dockMoveCaption": "Glisse la poignée pour aimanter la barre d'outils sur n'importe quel bord de l'écran.",

@@ -385,20 +385,73 @@ const LEGACY_CARD_BY_ID: Map<string, ColoringSheet> = (() => {
   return map;
 })();
 
+const SHEET_BY_ID: Map<string, ColoringSheet> = (() => {
+  const map = new Map<string, ColoringSheet>();
+  for (const sheet of COLORING_SHEETS) {
+    if (!map.has(sheet.id)) {
+      map.set(sheet.id, sheet);
+    }
+  }
+  return map;
+})();
+
+/**
+ * Optional redirect table for renamed or consolidated template IDs so older
+ * saved artworks continue matching their active catalog template.
+ */
+export const SHEET_ID_ALIASES: Readonly<Record<string, string>> = {};
+
+export function resolveCanonicalSheetId(id: string): string {
+  if (!id || id === BLANK_SHEET_ID) return id;
+  const aliased = SHEET_ID_ALIASES[id] ?? id;
+  if (SHEET_BY_ID.has(aliased)) return aliased;
+
+  if (INCLUDE_POKEMON && aliased.startsWith('pokemon-')) {
+    const slug = normalizeSheetSlug(aliased.slice('pokemon-'.length));
+    const matched = LEGACY_POKEMON_BY_SLUG.get(slug);
+    if (matched) return matched.id;
+  }
+
+  return aliased;
+}
+
+const KNOWN_CATEGORY_PREFIXES: readonly [string, BuiltInCategory][] = [
+  ['animals-', 'animals'],
+  ['nature-', 'nature'],
+  ['vehicles-', 'vehicles'],
+  ['space-', 'space'],
+  ['food-', 'food'],
+  ['people-', 'people'],
+  ['everyday-', 'everyday'],
+  ['mythical-', 'mythical'],
+  ['holidays-', 'holidays'],
+  ['holiday-', 'holidays'],
+  ['patterns-', 'patterns'],
+  ['shapes-', 'shapes'],
+  ['pokemon-', 'pokemon'],
+  ['card-', 'pokemon'],
+];
+
+export function inferCategoryFromSheetId(sheetId: string): string | undefined {
+  const lower = sheetId.toLowerCase();
+  for (const [prefix, cat] of KNOWN_CATEGORY_PREFIXES) {
+    if (lower.startsWith(prefix)) {
+      if (cat === 'pokemon' && !INCLUDE_POKEMON) return undefined;
+      return cat;
+    }
+  }
+  return undefined;
+}
+
 export function getSheetById(id: string): ColoringSheet | undefined {
   if (id === BLANK_SHEET_ID) return BLANK_SHEET;
-  const direct = COLORING_SHEETS.find((s) => s.id === id);
+  const canonicalId = resolveCanonicalSheetId(id);
+  const direct = SHEET_BY_ID.get(canonicalId);
   if (direct) return direct;
 
   if (INCLUDE_POKEMON) {
-    // Backwards compatibility for previously saved `pokemon-<name>` drawings
-    if (id.startsWith('pokemon-')) {
-      const slug = normalizeSheetSlug(id.slice('pokemon-'.length));
-      const matched = LEGACY_POKEMON_BY_SLUG.get(slug);
-      if (matched) return matched;
-    }
     // Backwards compatibility for previously saved `card-*` TCG drawings
-    const legacyCard = LEGACY_CARD_BY_ID.get(id);
+    const legacyCard = LEGACY_CARD_BY_ID.get(canonicalId);
     if (legacyCard) return legacyCard;
   }
 

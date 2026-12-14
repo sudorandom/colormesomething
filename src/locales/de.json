@@ -76,7 +76,11 @@
     "presetMedium": "Mittel",
     "presetBold": "Breit",
     "presetJumbo": "Jumbo",
-    "edgeSlidersAria": "Regler für Pinselgröße und Deckkraft"
+    "edgeSlidersAria": "Regler für Pinselgröße und Deckkraft",
+    "quickEraserAria": "Schnelle Radierer-Optionen",
+    "eraserFine": "Feiner Radierer",
+    "eraserMedium": "Mittlerer Radierer",
+    "eraserWide": "Breiter Radierer"
   },
   "brushes": {
     "pickerTitle": "Werkzeuge",
@@ -361,7 +365,10 @@
     "replaceImage": "Bild ersetzen",
     "updatingImage": "Bild wird aktualisiert...",
     "remoteSampleFailed": "Aus diesem externen Bild konnte keine Farbe aufgenommen werden",
-    "justNow": "Gerade eben"
+    "justNow": "Gerade eben",
+    "markCompleted": "Als fertig markieren",
+    "archivedTemplateNote": "Ursprüngliche Vorlage aus dem Katalog entfernt",
+    "saveOutlineToMyPages": "Vorlage in Meine Seiten speichern"
   },
   "categories": {
     "all": "Alle",
@@ -467,7 +474,26 @@
     "errorCreatePage": "Aus diesen Dateien konnte keine Ausmalseite erstellt werden.",
     "errorImportFile": "Datei konnte nicht importiert werden: {detail}",
     "errorRefreshPack": "Paket konnte nicht aktualisiert werden",
-    "errorReplaceImage": "Bild konnte nicht ersetzt werden: {detail}"
+    "errorReplaceImage": "Bild konnte nicht ersetzt werden: {detail}",
+    "filterAll": "Alle Seiten",
+    "filterUncolored": "Unbemalt",
+    "filterProgressAria": "Seiten nach Fortschritt filtern",
+    "statusCompleted": "Fertig",
+    "statusInProgress": "In Arbeit",
+    "badgeCompletedCount": "Fertig ({count} Versionen)",
+    "completionStat": "{completed} / {total} fertig",
+    "completionBreakdownTitle": "{completed} fertig, {inProgress} in Arbeit von {total} Seiten",
+    "emptyUncoloredTitle": "Hier ist schon alles bemalt",
+    "emptyUncoloredBody": "Du hast jede Seite in dieser Kategorie begonnen oder fertiggestellt.",
+    "emptyCompletedTitle": "Noch keine fertigen Seiten",
+    "emptyCompletedBody": "Male eine Seite fertig oder markiere eine Zeichnung als fertig, um sie hier zu sehen.",
+    "emptyInProgressTitle": "Keine Seiten in Arbeit",
+    "emptyInProgressBody": "Seiten, die du angefangen hast, erscheinen hier.",
+    "showAllPages": "Alle Seiten anzeigen",
+    "templateChoiceBody": "{strokes} {strokesLabel}, {fills} {fillsLabel}",
+    "templateChoiceVersionsAria": "Gespeicherte Versionen dieser Seite",
+    "continueDrawing": "Weiterzeichnen",
+    "startFreshCopy": "Neu beginnen"
   },
   "categoryModal": {
     "title": "Neue Kategorie",
@@ -585,7 +611,12 @@
     "zipSavedBackupTemplates_one": "{count} eigene Vorlage gespeichert (.zip)",
     "zipSavedBackupTemplates_other": "{count} eigene Vorlagen gespeichert (.zip)",
     "zipSavedBackupBoth": "{drawings} Zeichnungen & {templates} eigene Vorlagen gespeichert (.zip)",
-    "zipSavedBackupBothSkipped": "{drawings} Zeichnungen & {templates} eigene Vorlagen gespeichert (.zip, {skipped} übersprungen)"
+    "zipSavedBackupBothSkipped": "{drawings} Zeichnungen & {templates} eigene Vorlagen gespeichert (.zip, {skipped} übersprungen)",
+    "markedCompleted": "Als fertig markiert",
+    "markedInProgress": "Als in Arbeit markiert",
+    "couldNotUpdateStatus": "Status konnte nicht aktualisiert werden.",
+    "outlineAlreadyInMyPages": "\"{title}\" ist bereits in Meine Seiten",
+    "savedOutlineToMyPages": "Vorlage \"{title}\" in Meine Seiten gespeichert"
   },
   "guide": {
     "regionAria": "Visuelle Anleitung für Color Me Something",
@@ -611,7 +642,7 @@
     "pagesBrowseCaption": "Stöbere nach Kategorien, suche nach Begriffen, starte eine Leere Seite oder öffne Meine Seiten für eigene Vorlagen.",
     "pagesBookCaption": "Mein Buch speichert jede Zeichnung automatisch auf deinem Gerät, sortiert nach Zuletzt geöffnet oder Zuletzt geändert.",
     "toolsHeading": "Werkzeuge, Pinselgröße und die Leiste verschieben",
-    "toolsP1": "Die Werkzeugleiste enthält dein aktives Werkzeug, den Radierer und den Farbring. Tippe auf das aktive Werkzeug (oder halte und ziehe für zuletzt genutzte Werkzeuge), um Füllen oder einen der 15 Pinsel auszuwählen. Größe und Deckkraft stellst du über die Regler am Bildschirmrand ein; jedes Werkzeug merkt sich seine eigenen Einstellungen.",
+    "toolsP1": "Die Werkzeugleiste enthält dein aktives Werkzeug, den Radierer, den Farbring sowie Schaltflächen für Größe und Deckkraft. Tippe auf das aktive Werkzeug (oder halte und ziehe für zuletzt genutzte Werkzeuge), um Füllen oder einen der 15 Pinsel auszuwählen. Tippe oder ziehe an Größe und Deckkraft, um sie über den Bogen einzustellen; jedes Werkzeug merkt sich seine eigenen Einstellungen.",
     "toolsP2": "Ziehe am gepunkteten Griff der Werkzeugleiste, um sie an den oberen, unteren, linken oder rechten Bildschirmrand zu verschieben. Tippe auf den Pfeil am anderen Ende, um die Leiste zu einem Knopf in der Ecke einzuklappen.",
     "toolsPopoverCaption": "Nutze die Regler am Bildschirmrand, um Pinselgröße und Deckkraft anzupassen.",
     "dockMoveCaption": "Ziehe am Griff, um die Werkzeugleiste an jedem Bildschirmrand anzudocken.",

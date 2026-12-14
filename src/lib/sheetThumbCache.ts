@@ -195,6 +195,46 @@ function buildPersistentCacheKey(
   return `https://thumb-cache.local/${namespace}/${h1.toString(16)}-${h2.toString(16)}-${key.length}`;
 }
 
+const bookThumbInvalidateListeners = new Set<(artworkId: string) => void>();
+
+export function subscribeBookThumbInvalidation(
+  listener: (artworkId: string) => void,
+): () => void {
+  bookThumbInvalidateListeners.add(listener);
+  return () => {
+    bookThumbInvalidateListeners.delete(listener);
+  };
+}
+
+export async function deletePersistentThumbBlob(
+  namespace: 'sheet' | 'sheet-color' | 'book',
+  key: string,
+): Promise<void> {
+  if (typeof caches === 'undefined') return;
+  try {
+    const cache = await caches.open(PERSISTENT_THUMB_CACHE_NAME);
+    await cache.delete(buildPersistentCacheKey(namespace, key));
+  } catch {
+    // Ignore cache delete errors
+  }
+}
+
+export async function invalidateCachedBookThumbnail(
+  artworkId: string,
+  thumbnailKey?: string,
+): Promise<void> {
+  for (const listener of bookThumbInvalidateListeners) {
+    try {
+      listener(artworkId);
+    } catch {
+      // Ignore listener errors
+    }
+  }
+  if (thumbnailKey) {
+    await deletePersistentThumbBlob('book', `${artworkId}:${thumbnailKey}`);
+  }
+}
+
 export async function readPersistentThumbBlob(
   namespace: 'sheet' | 'sheet-color' | 'book',
   key: string,

@@ -187,6 +187,12 @@ message ToolState {
   repeated ToolBrushSettings settings = 22;
 }
 
+enum CompletionStatus {
+  COMPLETION_STATUS_UNSPECIFIED = 0;
+  COMPLETION_STATUS_IN_PROGRESS = 1;
+  COMPLETION_STATUS_COMPLETED = 2;
+}
+
 // Persisted coloring artwork. Stores only the ordered sequence of strokes and fills,
 // never a flattened raster image.
 message SavedArtwork {
@@ -210,6 +216,12 @@ message SavedArtwork {
   SaveMetadata metadata = 11;
   // Last active tool, selected color, and per-tool brush sizes & opacities for this drawing.
   ToolState tool_state = 12;
+  // Manual completion override (UNSPECIFIED = auto-detect from paint coverage / operations).
+  CompletionStatus completion_status = 13;
+  // Computed painted subject coverage percentage encoded as (pct + 1) in [1, 101]; 0 = unset.
+  uint32 paint_coverage_pct = 14;
+  // Template category ID captured at save time so orphaned drawings remember their category.
+  string sheet_category = 15;
 }
 
 // Container message for exporting/importing a user's local coloring book archive.

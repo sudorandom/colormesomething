@@ -13,6 +13,13 @@ import {
   computeVerticalSliderValue,
 } from '../../components/CanvasEdgeSliders';
 import { PencilKitDock } from '../../components/PencilKitDock';
+import { buildQuickEraserActions } from '../../components/QuickEraserArc';
+import {
+  mapArcTToOpacity,
+  mapArcTToSize,
+  mapOpacityToArcT,
+  mapSizeToArcT,
+} from '../../components/QuickValueArc';
 import {
   computeQuickColorArcLayout,
   getQuickShadeBasePosition,
@@ -700,10 +707,40 @@ describe('Extensible enum-versioned brush engine, direct blending, and studio co
       }),
     );
     expect(dockHtml).toContain('pk-tool-primary');
+    expect(dockHtml).toContain('pk-size-btn');
+    expect(dockHtml).toContain('pk-opacity-btn');
     expect(dockHtml).not.toContain('pk-tools-menu-btn');
     expect(dockHtml).not.toContain('pk-shade-dot-darker');
     expect(dockHtml).not.toContain('pk-shade-dot-lighter');
     expect(dockHtml).not.toContain('pk-brush-drawer-chevron');
+
+    // QuickValueArc size & opacity arc mappings stay monotonic and respect opacity detents
+    expect(mapArcTToSize(0, 0.005, 0.12, 0.001)).toBe(0.005);
+    expect(mapArcTToSize(1, 0.005, 0.12, 0.001)).toBe(0.12);
+    const midSize = mapArcTToSize(0.5, 0.005, 0.12, 0.001);
+    expect(midSize).toBeGreaterThan(0.005);
+    expect(midSize).toBeLessThan(0.06);
+    expect(mapSizeToArcT(midSize, 0.005, 0.12)).toBeCloseTo(0.5, 1);
+    expect(mapArcTToOpacity(0)).toBe(0.08);
+    expect(mapArcTToOpacity(1)).toBe(1);
+    expect(mapArcTToOpacity(mapOpacityToArcT(0.51))).toBe(0.5);
+    expect(mapArcTToOpacity(mapOpacityToArcT(0.74))).toBe(0.75);
+
+    // QuickEraserArc exposes strictly increasing Fine/Medium/Wide presets + Clear Page
+    const eraserActions = buildQuickEraserActions();
+    expect(eraserActions).toHaveLength(4);
+    expect(eraserActions[0].kind).toBe('size');
+    expect(eraserActions[1].kind).toBe('size');
+    expect(eraserActions[2].kind).toBe('size');
+    expect(eraserActions[3].kind).toBe('clear');
+    if (
+      eraserActions[0].kind === 'size' &&
+      eraserActions[1].kind === 'size' &&
+      eraserActions[2].kind === 'size'
+    ) {
+      expect(eraserActions[0].size).toBeLessThan(eraserActions[1].size);
+      expect(eraserActions[1].size).toBeLessThan(eraserActions[2].size);
+    }
   });
 
   it('smudge interacts cleanly across all 14 drawing tools on Dark-on-Light and Light-on-Dark canvases', () => {

@@ -1,6 +1,7 @@
 import { create, fromBinary, fromJsonString, toBinary, toJsonString } from '@bufbuild/protobuf';
 import {
   ColoringBookArchiveSchema,
+  CompletionStatus,
   DrawingOperationSchema,
   FillOperationSchema,
   SavedArtworkSchema,
@@ -12,7 +13,12 @@ import {
   type SavedArtwork,
   type SaveMetadata,
 } from '../gen/coloring/v1/artwork_pb';
-import { isBlankSheetId } from '../types/sheets';
+import {
+  getSheetById,
+  inferCategoryFromSheetId,
+  isBlankSheetId,
+  resolveCanonicalSheetId,
+} from '../types/sheets';
 import { getAppVersion } from './appVersion';
 import { isValidHex, normalizeHex } from './color';
 import { embedArtworkInPng, extractArtworkFromPng } from './pngArtwork';
@@ -430,16 +436,26 @@ export function withEmbeddedBaseSvg(artwork: SavedArtwork, baseSvg?: string): Sa
 export function createNewArtwork(params: {
   sheetId: string;
   sheetTitle: string;
+  sheetCategory?: string;
   customSheetSvg?: string;
   traceMode?: boolean;
   paletteColors?: string[];
+  completionStatus?: CompletionStatus;
+  paintCoveragePct?: number;
 }): SavedArtwork {
   const now = BigInt(Date.now());
   const version = getAppVersion();
+  const canonicalId = resolveCanonicalSheetId(params.sheetId);
+  const resolvedCategory =
+    params.sheetCategory ??
+    (isBlankSheetId(canonicalId)
+      ? ''
+      : (getSheetById(canonicalId)?.category ?? inferCategoryFromSheetId(canonicalId) ?? ''));
   return create(SavedArtworkSchema, {
     id: generateId(),
     sheetId: params.sheetId,
     sheetTitle: params.sheetTitle,
+    sheetCategory: resolvedCategory,
     customSheetSvg: params.customSheetSvg ?? '',
     operations: [],
     cursor: 0,
@@ -447,6 +463,8 @@ export function createNewArtwork(params: {
     updatedAtMs: now,
     traceMode: params.traceMode ?? false,
     paletteColors: params.paletteColors ? [...params.paletteColors] : [],
+    completionStatus: params.completionStatus ?? CompletionStatus.UNSPECIFIED,
+    paintCoveragePct: params.paintCoveragePct ?? 0,
     metadata: create(SaveMetadataSchema, {
       createdByVersion: version,
       lastWrittenByVersion: version,
@@ -952,6 +970,87 @@ export async function renameStoredArtwork(
       });
       await clearJournalIfSynced(renamed).catch(() => {});
       updatedArtwork = renamed;
+    });
+  } catch {
+    // Keep journal update intact if PNG rewrite fails
+  }
+
+  return updatedArtwork;
+}
+
+/**
+ * Updates a saved artwork's manual completion status across IndexedDB and its
+ * embedded PNG metadata without re-rendering PNG pixels.
+ */
+export async function updateSavedArtworkCompletionStatus(
+  id: string,
+  completionStatus: CompletionStatus,
+): Promise<SavedArtwork | null> {
+  if (!id) return null;
+  let updatedArtwork: SavedArtwork | null = null;
+
+  if (typeof indexedDB !== 'undefined') {
+    try {
+      const db = await openDb();
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction(STORE_NAME, 'readwrite');
+        const store = tx.objectStore(STORE_NAME);
+        const getReq = store.get(id);
+        getReq.onsuccess = () => {
+          const existing = getReq.result as StoredRecord | undefined;
+          if (!existing?.payload) return;
+          try {
+            const bytes =
+              existing.payload instanceof Uint8Array
+                ? existing.payload
+                : new Uint8Array(existing.payload);
+            const latest = decodeArtwork(bytes);
+            const nextArt = stampArtworkWrite(
+              create(SavedArtworkSchema, {
+                ...latest,
+                completionStatus,
+              }),
+            );
+            store.put({
+              ...existing,
+              payload: encodeArtwork(nextArt),
+            });
+            updatedArtwork = nextArt;
+          } catch {
+            // Ignore corrupt legacy records
+          }
+        };
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error ?? new Error('Failed to update artwork completion status'));
+      });
+      db.close();
+    } catch {
+      // Fall through to PNG metadata update if IndexedDB is unavailable
+    }
+  }
+
+  try {
+    await withArtworkPngLock(id, async () => {
+      const stored = await readStoredPngById(id);
+      if (!stored) return;
+      const existingArt = await extractArtworkFromPng(stored.bytes);
+      if (!existingArt) return;
+      const nextArt =
+        updatedArtwork ??
+        stampArtworkWrite(
+          create(SavedArtworkSchema, {
+            ...existingArt,
+            id,
+            completionStatus,
+          }),
+        );
+      const patched = await embedArtworkInPng(stored.bytes, nextArt);
+      await writeStoredPngArtwork(nextArt, patched, {
+        targetFilename: stored.filename,
+        artworkIdOverride: id,
+      });
+      await clearJournalIfSynced(nextArt).catch(() => {});
+      updatedArtwork = nextArt;
     });
   } catch {
     // Keep journal update intact if PNG rewrite fails

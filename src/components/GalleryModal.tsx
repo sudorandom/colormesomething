@@ -2,9 +2,12 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle,
   BookOpen,
+  Check,
+  Circle,
   Clock,
   Download,
   FilePlus2,
+  Filter,
   FolderHeart,
   FolderOpen,
   LayoutGrid,
@@ -91,9 +94,11 @@ import {
 } from '../lib/collageLayout';
 import { ArtworkInfoPopover } from './ArtworkInfoPopover';
 import { CategoryCreatorModal } from './CategoryCreatorModal';
+import { CategoryProgressBar } from './CategoryProgressBar';
 import { ConfirmDialog } from './ConfirmDialog';
 import { ImportStudioModal, type ImportStudioResult } from './ImportStudioModal';
 import { StorageFolderControl } from './StorageFolderControl';
+import { TemplateChoiceDialog } from './TemplateChoiceDialog';
 import {
   ExportFormatPopover,
   SheetExportPopover,
@@ -121,6 +126,13 @@ import {
   type SavedArtworkListItem,
   type SavedArtworkSort,
 } from '../lib/storage';
+import {
+  buildTemplateProgressIndex,
+  isOrphanedTemplateArtwork,
+  normalizeSheetProgressFilter,
+  type SheetProgressFilter,
+  type TemplateMatchSummary,
+} from '../lib/templateProgress';
 import {
   CATEGORY_ORDERED_SHEETS,
   COLORING_SHEETS,
@@ -167,6 +179,7 @@ export interface GalleryViewState {
   savedLayout?: SavedBookLayout;
   savedSort?: SavedArtworkSort;
   sheetSort?: SheetSortMode;
+  sheetProgressFilter?: SheetProgressFilter;
 }
 
 
@@ -193,6 +206,8 @@ interface GalleryModalProps {
     format?: ExportFormat,
   ) => Promise<void>;
   onRenameSaved: (id: string, nextTitle: string) => Promise<void>;
+  onToggleSavedCompleted?: (id: string) => void | Promise<void>;
+  onSaveOrphanedOutline?: (artwork: SavedArtwork) => void | Promise<void>;
   onDeleteSaved: (id: string) => void;
   onUploadCustomSheet: (title: string, svg: string) => void;
   onSaveCustomCategory: (category: CustomCategory, toastMessage?: string | null) => Promise<void>;
@@ -374,6 +389,8 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
   onSelectSaved,
   onDownloadSaved,
   onRenameSaved,
+  onToggleSavedCompleted,
+  onSaveOrphanedOutline,
   onDeleteSaved,
   onSaveCustomCategory,
   onDeleteCustomCategory,
@@ -405,6 +422,13 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
   const savedLayout: SavedBookLayout = viewState.savedLayout === 'collage' ? 'collage' : 'grid';
   const savedSort: SavedArtworkSort = normalizeSavedArtworkSort(viewState.savedSort);
   const sheetSort: SheetSortMode = normalizeSheetSortMode(viewState.sheetSort);
+  const sheetProgressFilter: SheetProgressFilter = normalizeSheetProgressFilter(
+    viewState.sheetProgressFilter,
+  );
+  const [templateChoice, setTemplateChoice] = useState<{
+    sheet: ColoringSheet;
+    match: TemplateMatchSummary;
+  } | null>(null);
   const [mixedSeed, setMixedSeed] = useState<number>(() => createRandomShuffleSeed());
   const [mixedShuffleSpin, setMixedShuffleSpin] = useState(0);
   const [showColoredPreviews, setShowColoredPreviews] = useState<boolean>(() =>
@@ -494,6 +518,13 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
     },
     [onChangeViewState, sheetSort, scrollSheetsToTop],
   );
+  const setSheetProgressFilter = useCallback(
+    (nextFilter: SheetProgressFilter) => {
+      scrollSheetsToTop(false);
+      onChangeViewState({ sheetProgressFilter: nextFilter, scrollTop: 0 });
+    },
+    [onChangeViewState, scrollSheetsToTop],
+  );
   const setCategory = useCallback(
     (nextCategory: SheetCategory) => {
       if (nextCategory === category) {
@@ -506,6 +537,32 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
   const setSearchQuery = useCallback(
     (nextQuery: string) => onChangeViewState({ searchQuery: nextQuery, scrollTop: 0 }),
     [onChangeViewState],
+  );
+
+  const sheetProgressFilterOptions = useMemo<readonly GallerySelectOption<SheetProgressFilter>[]>(
+    () => [
+      {
+        value: 'all',
+        label: t('gallery.filterAll'),
+        icon: <Filter size={13} />,
+      },
+      {
+        value: 'uncolored',
+        label: t('gallery.filterUncolored'),
+        icon: <Circle size={13} />,
+      },
+      {
+        value: 'in_progress',
+        label: t('gallery.statusInProgress'),
+        icon: <Clock size={13} />,
+      },
+      {
+        value: 'completed',
+        label: t('gallery.statusCompleted'),
+        icon: <Check size={13} />,
+      },
+    ],
+    [t],
   );
 
   const sheetSortOptions = useMemo<readonly GallerySelectOption<SheetSortMode>[]>(
@@ -957,10 +1014,12 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
     }
   }, [savedSort, savedMixedSeed, savedBodyEl]);
 
-  // Reset scroll to top & virtual window when switching categories, sort mode, or search query
-  const prevFilterKeyRef = useRef(`${category}::${searchQuery}::${sheetSort}::${mixedSeed}`);
+  // Reset scroll to top & virtual window when switching categories, sort mode, filter, or search query
+  const prevFilterKeyRef = useRef(
+    `${category}::${searchQuery}::${sheetSort}::${sheetProgressFilter}::${mixedSeed}`,
+  );
   useEffect(() => {
-    const key = `${category}::${searchQuery}::${sheetSort}::${mixedSeed}`;
+    const key = `${category}::${searchQuery}::${sheetSort}::${sheetProgressFilter}::${mixedSeed}`;
     if (prevFilterKeyRef.current !== key) {
       prevFilterKeyRef.current = key;
       latestScrollTopRef.current = 0;
@@ -968,7 +1027,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
       setVirtualScrollTop(0);
       if (sheetsBodyEl) sheetsBodyEl.scrollTop = 0;
     }
-  }, [category, searchQuery, sheetSort, mixedSeed, sheetsBodyEl]);
+  }, [category, searchQuery, sheetSort, sheetProgressFilter, mixedSeed, sheetsBodyEl]);
 
   // Custom category modal, Import Studio, & pack action state
   const [creatorOpen, setCreatorOpen] = useState(false);
@@ -1049,6 +1108,40 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
     return map;
   }, [customCategories]);
 
+  const templateProgress = useMemo(
+    () => buildTemplateProgressIndex(savedArtworks, allSheets),
+    [savedArtworks, allSheets],
+  );
+
+  const templateProgressRef = useRef(templateProgress);
+  templateProgressRef.current = templateProgress;
+
+  const handleCardSelectSheet = useCallback(
+    (sheet: ColoringSheet) => {
+      const match = templateProgressRef.current.bySheetId.get(sheet.id);
+      if (match && match.count > 0) {
+        clearInfoTimers();
+        setSheetInfoMenu(null);
+        setSheetExportMenu(null);
+        setTemplateChoice({ sheet, match });
+        return;
+      }
+      handleSelectSheetWithRecency(sheet);
+    },
+    [clearInfoTimers, handleSelectSheetWithRecency],
+  );
+
+  const activeCategoryStats = useMemo(() => {
+    return (
+      templateProgress.categoryStats.get(category) ?? {
+        total: categoryCounts.get(category) ?? 0,
+        completed: 0,
+        inProgress: 0,
+        uncolored: categoryCounts.get(category) ?? 0,
+      }
+    );
+  }, [templateProgress.categoryStats, category, categoryCounts]);
+
   const effectiveSheetRecency = useMemo(() => {
     const merged: SheetRecencyMap = { ...recentSheetUsage };
     for (const item of savedArtworks) {
@@ -1113,7 +1206,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
   );
   const normalizedQuery = searchQuery.trim().toLowerCase();
   const showBlankCard = useMemo(() => {
-    if (category !== 'all') return false;
+    if (category !== 'all' || sheetProgressFilter !== 'all') return false;
     if (!normalizedQuery) return true;
     const localizedTitle = t('gallery.blankPage').toLowerCase();
     return (
@@ -1122,16 +1215,25 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
       BLANK_SEARCH_KEYWORDS.some((kw) => kw.includes(normalizedQuery) || normalizedQuery.includes(kw)) ||
       localizedBlankKeywords.some((kw) => kw.includes(normalizedQuery) || normalizedQuery.includes(kw))
     );
-  }, [category, normalizedQuery, localizedBlankKeywords, t]);
+  }, [category, sheetProgressFilter, normalizedQuery, localizedBlankKeywords, t]);
 
   const filteredSheets = useMemo(() => {
     const byCategory =
       category === 'all'
         ? allSheets
         : categoryOrderedSheets.filter((s) => s.category === category);
+    const byProgress =
+      sheetProgressFilter === 'all'
+        ? byCategory
+        : byCategory.filter((s) => {
+            const match = templateProgress.bySheetId.get(s.id);
+            if (sheetProgressFilter === 'uncolored') return !match;
+            if (sheetProgressFilter === 'completed') return match?.status === 'completed';
+            return match?.status === 'in_progress';
+          });
     const matched = !normalizedQuery
-      ? byCategory
-      : byCategory.filter((s) => {
+      ? byProgress
+      : byProgress.filter((s) => {
           const catLabel = (categoryLabelMap.get(s.category) ?? s.category).toLowerCase();
           return (
             s.title.toLowerCase().includes(normalizedQuery) ||
@@ -1148,6 +1250,8 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
     allSheets,
     categoryOrderedSheets,
     category,
+    sheetProgressFilter,
+    templateProgress.bySheetId,
     categoryLabelMap,
     normalizedQuery,
     sheetSort,
@@ -1904,6 +2008,13 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                 <span className="gallery-count-pill">
                   {tPlural('gallery.imageCount', filteredSheets.length)}
                 </span>
+                {activeCategoryStats.total > 0 && (
+                  <CategoryProgressBar
+                    stats={activeCategoryStats}
+                    activeFilter={sheetProgressFilter}
+                    onSelectFilter={setSheetProgressFilter}
+                  />
+                )}
               </div>
               <div className="custom-pack-toolbar-actions">
                 <button
@@ -1926,6 +2037,12 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                       : t('gallery.previewOutlines')}
                   </span>
                 </button>
+                <GallerySelectMenu
+                  value={sheetProgressFilter}
+                  options={sheetProgressFilterOptions}
+                  ariaLabel={t('gallery.filterProgressAria')}
+                  onChange={setSheetProgressFilter}
+                />
                 <GallerySelectMenu
                   value={sheetSort}
                   options={sheetSortOptions}
@@ -2150,28 +2267,51 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                         : t('gallery.preparingImage');
 
                 if (totalVirtualSheetItems === 0) {
+                  const isProgressFilteredEmpty = !searchQuery.trim() && sheetProgressFilter !== 'all';
                   const isEmptyCustomCategory =
                     !searchQuery.trim() &&
+                    !isProgressFilteredEmpty &&
                     category !== CUSTOM_TEMPLATES_CATEGORY_ID &&
                     customCategories.some((c) => c.id === category);
                   return (
                     <div className="empty-state">
                       <h3>
-                        {category === CUSTOM_TEMPLATES_CATEGORY_ID && !searchQuery.trim()
-                          ? t('gallery.myPagesEmptyTitle')
-                          : isEmptyCustomCategory
-                            ? t('gallery.customCategoryEmpty')
-                            : t('gallery.noSearchMatches', { query: searchQuery.trim() })}
+                        {isProgressFilteredEmpty
+                          ? sheetProgressFilter === 'uncolored'
+                            ? t('gallery.emptyUncoloredTitle')
+                            : sheetProgressFilter === 'completed'
+                              ? t('gallery.emptyCompletedTitle')
+                              : t('gallery.emptyInProgressTitle')
+                          : category === CUSTOM_TEMPLATES_CATEGORY_ID && !searchQuery.trim()
+                            ? t('gallery.myPagesEmptyTitle')
+                            : isEmptyCustomCategory
+                              ? t('gallery.customCategoryEmpty')
+                              : t('gallery.noSearchMatches', { query: searchQuery.trim() })}
                       </h3>
                       <p>
-                        {category === CUSTOM_TEMPLATES_CATEGORY_ID && !searchQuery.trim()
-                          ? t('gallery.myPagesEmptyBody')
-                          : isEmptyCustomCategory
+                        {isProgressFilteredEmpty
+                          ? sheetProgressFilter === 'uncolored'
+                            ? t('gallery.emptyUncoloredBody')
+                            : sheetProgressFilter === 'completed'
+                              ? t('gallery.emptyCompletedBody')
+                              : t('gallery.emptyInProgressBody')
+                          : category === CUSTOM_TEMPLATES_CATEGORY_ID && !searchQuery.trim()
                             ? t('gallery.myPagesEmptyBody')
-                            : t('gallery.noSearchMatches', { query: searchQuery.trim() })}
+                            : isEmptyCustomCategory
+                              ? t('gallery.myPagesEmptyBody')
+                              : t('gallery.noSearchMatches', { query: searchQuery.trim() })}
                       </p>
                       <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
-                        {category !== 'all' && (
+                        {isProgressFilteredEmpty && (
+                          <button
+                            type="button"
+                            className="brand-pages-btn"
+                            onClick={() => setSheetProgressFilter('all')}
+                          >
+                            {t('gallery.showAllPages')}
+                          </button>
+                        )}
+                        {!isProgressFilteredEmpty && category !== 'all' && (
                           <button
                             type="button"
                             className="brand-pages-btn"
@@ -2182,12 +2322,13 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                               : t('gallery.searchAllPages')}
                           </button>
                         )}
-                        {searchQuery.trim() && (
+                        {(searchQuery.trim() || sheetProgressFilter !== 'all') && !isProgressFilteredEmpty && (
                           <button
                             type="button"
                             className="icon-btn"
                             onClick={() => {
                               setSearchQuery('');
+                              setSheetProgressFilter('all');
                               setCategory('all');
                             }}
                           >
@@ -2270,13 +2411,14 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                         showColoredPreviews={showColoredPreviews}
                         previewToggleCount={previewToggleCount}
                         staggerIndex={idx - sheetsOffset}
+                        userMatch={templateProgress.bySheetId.get(sheet.id)}
                         observeVisibility={observeSheetVisibility}
                         scheduler={
                           resolvePrecomputedSheetThumbUrl(sheet.svgUrl)
                             ? fastThumbScheduler
                             : thumbScheduler
                         }
-                        onSelectSheet={handleSelectSheetWithRecency}
+                        onSelectSheet={handleCardSelectSheet}
                         onDeleteCustomSheet={handleCardDeleteCustomSheet}
                         bindDownloadHold={bindSheetDownloadHold}
                         onInfoHoverStart={handleSheetInfoHoverStart}
@@ -2706,11 +2848,14 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
           item={savedInfoMenu.item}
           anchor={savedInfoMenu.anchor}
           pinned={savedInfoMenu.pinned}
+          isOrphanedTemplate={isOrphanedTemplateArtwork(savedInfoMenu.item.artwork, customSheetLookup)}
           onPin={() => {
             clearInfoTimers();
             setSavedInfoMenu((prev) => (prev ? { ...prev, pinned: true } : null));
           }}
           onRename={onRenameSaved}
+          onToggleCompleted={onToggleSavedCompleted}
+          onSaveOrphanedOutline={onSaveOrphanedOutline}
           onClose={() => {
             clearInfoTimers();
             setSavedInfoMenu(null);
@@ -2724,6 +2869,36 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
           onPointerLeavePopover={() => {
             scheduleInfoClose();
           }}
+        />
+      )}
+
+      {templateChoice && (
+        <TemplateChoiceDialog
+          sheet={templateChoice.sheet}
+          match={templateChoice.match}
+          sheetLookup={customSheetLookup}
+          observeVisibility={observeSheetVisibility}
+          scheduler={savedThumbScheduler}
+          onCacheThumbnail={onCacheThumbnail}
+          onContinue={(chosenArtwork) => {
+            const targetSheet = templateChoice.sheet;
+            setTemplateChoice(null);
+            if (
+              targetSheet.category &&
+              targetSheet.category !== 'all' &&
+              targetSheet.category !== CUSTOM_TEMPLATES_CATEGORY_ID
+            ) {
+              setRecentCategoryUsage((prev) => recordCategoryUsage(prev, targetSheet.category));
+            }
+            setRecentSheetUsage((prev) => recordSheetUsage(prev, targetSheet.id));
+            onSelectSaved(chosenArtwork);
+          }}
+          onStartFresh={() => {
+            const targetSheet = templateChoice.sheet;
+            setTemplateChoice(null);
+            handleSelectSheetWithRecency(targetSheet);
+          }}
+          onCancel={() => setTemplateChoice(null)}
         />
       )}
 

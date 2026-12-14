@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, FilePlus2, Pencil, X } from 'lucide-react';
+import { Archive, Check, Circle, FilePlus2, FolderPlus, Pencil, X } from 'lucide-react';
 import type { SavedArtwork } from '../gen/coloring/v1/artwork_pb';
 import { rgbToHex } from '../lib/color';
-import { useI18n } from '../lib/i18n';
+import { formatLocalizedNumber, useI18n } from '../lib/i18n';
 import {
   canStartHoldEyedropper,
   HOLD_EYEDROPPER_MS,
@@ -16,6 +16,10 @@ import {
   type SheetThumbPair,
 } from '../lib/sheetThumbCache';
 import { MAX_ARTWORK_TITLE_LENGTH, type SavedArtworkListItem } from '../lib/storage';
+import {
+  decodePaintCoveragePct,
+  resolveArtworkCompletionState,
+} from '../lib/templateProgress';
 import type { ColoringSheet } from '../types/sheets';
 import { CanvasInfoDetails } from './CanvasInfoDetails';
 import { CanvasEyedropperLoupe, type CanvasLoupeState } from './CanvasOverlays';
@@ -26,8 +30,11 @@ export interface CanvasInfoPanelProps {
   sheet?: ColoringSheet;
   categoryLabel?: string;
   isBlankPage: boolean;
+  isOrphanedTemplate?: boolean;
   eyedropperActive: boolean;
   onRenameArtwork: (artworkId: string, rawTitle: string) => void | Promise<void>;
+  onToggleCompleted?: (artworkId: string) => void | Promise<void>;
+  onSaveOrphanedOutline?: (artwork: SavedArtwork) => void | Promise<void>;
   onPickColor: (hex: string, origin?: { x: number; y: number }) => void;
   onRegenerateCanvas?: () => void;
   onToast: (message: string) => void;
@@ -40,14 +47,20 @@ export const CanvasInfoPanel: React.FC<CanvasInfoPanelProps> = ({
   sheet,
   categoryLabel,
   isBlankPage,
+  isOrphanedTemplate = false,
   eyedropperActive,
   onRenameArtwork,
+  onToggleCompleted,
+  onSaveOrphanedOutline,
   onPickColor,
   onRegenerateCanvas,
   onToast,
   onClose,
 }) => {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const completionState = resolveArtworkCompletionState(artwork);
+  const coveragePct = decodePaintCoveragePct(artwork.paintCoveragePct);
+  const isCompleted = completionState === 'completed';
   const [detailsExpanded, setDetailsExpanded] = useState(false);
   const [titleEditing, setTitleEditing] = useState(false);
   const [titleDraft, setTitleDraft] = useState(artwork.sheetTitle);
@@ -628,6 +641,68 @@ export const CanvasInfoPanel: React.FC<CanvasInfoPanelProps> = ({
             </div>
           )}
         </div>
+        {!isBlankPage && (onToggleCompleted || isOrphanedTemplate) && (
+          <div className="canvas-info-status-stack">
+            {onToggleCompleted && (
+              <button
+                type="button"
+                role="switch"
+                aria-checked={isCompleted}
+                className={`completion-toggle-btn ${isCompleted ? 'is-completed' : completionState === 'in_progress' ? 'is-in-progress' : ''}`}
+                onClick={() => void onToggleCompleted(artwork.id)}
+              >
+                <span
+                  className="completion-toggle-fill"
+                  style={{
+                    width: `${
+                      isCompleted
+                        ? 100
+                        : coveragePct !== null && !artwork.traceMode
+                          ? Math.min(100, Math.max(0, coveragePct))
+                          : 0
+                    }%`,
+                  }}
+                  aria-hidden="true"
+                />
+                <span className="completion-toggle-content">
+                  <span className="completion-toggle-left">
+                    {isCompleted ? (
+                      <Check size={13} strokeWidth={2.8} aria-hidden="true" />
+                    ) : (
+                      <Circle size={13} strokeWidth={2.2} aria-hidden="true" />
+                    )}
+                    <span>
+                      {isCompleted ? t('gallery.statusCompleted') : t('info.markCompleted')}
+                    </span>
+                  </span>
+                  {coveragePct !== null && !artwork.traceMode && (
+                    <span className="completion-toggle-pct">
+                      {formatLocalizedNumber(coveragePct, locale)}%
+                    </span>
+                  )}
+                </span>
+              </button>
+            )}
+            {isOrphanedTemplate && (
+              <div className="orphan-template-banner">
+                <span className="orphan-template-note">
+                  <Archive size={12} strokeWidth={2.1} aria-hidden="true" />
+                  <span>{t('info.archivedTemplateNote')}</span>
+                </span>
+                {artwork.customSheetSvg && onSaveOrphanedOutline && (
+                  <button
+                    type="button"
+                    className="orphan-template-save-btn"
+                    onClick={() => void onSaveOrphanedOutline(artwork)}
+                  >
+                    <FolderPlus size={12} strokeWidth={2.2} aria-hidden="true" />
+                    <span>{t('info.saveOutlineToMyPages')}</span>
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        )}
         <CanvasInfoDetails
           artwork={artwork}
           savedItem={savedItem}

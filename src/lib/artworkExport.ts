@@ -458,6 +458,7 @@ export async function exportSavedArtworkDownload(options: {
         sheetSvgUrl: sheet?.svgUrl,
         sheetInlineSvg: sheet?.inlineSvg,
         cropPreset: sheet?.cropPreset,
+        traceMode: item.artwork.traceMode,
       });
       const prepared = await prepareLineArt(spec.cacheKey, spec.source);
       const svgText = exportArtworkToSvg(

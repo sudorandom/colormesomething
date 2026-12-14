@@ -76,7 +76,11 @@
     "presetMedium": "Mellem",
     "presetBold": "Bred",
     "presetJumbo": "Ekstra bred",
-    "edgeSlidersAria": "Skydeknapper til penselstørrelse og dækkeevne"
+    "edgeSlidersAria": "Skydeknapper til penselstørrelse og dækkeevne",
+    "quickEraserAria": "Hurtige viskelædervalg",
+    "eraserFine": "Fint viskelæder",
+    "eraserMedium": "Mellem viskelæder",
+    "eraserWide": "Bredt viskelæder"
   },
   "brushes": {
     "pickerTitle": "Værktøjer",
@@ -361,7 +365,10 @@
     "replaceImage": "Erstat billede",
     "updatingImage": "Opdaterer billede...",
     "remoteSampleFailed": "Kunne ikke hente farve fra dette eksterne billede",
-    "justNow": "Lige nu"
+    "justNow": "Lige nu",
+    "markCompleted": "Marker som færdig",
+    "archivedTemplateNote": "Original skabelon er fjernet fra kataloget",
+    "saveOutlineToMyPages": "Gem skitse i Mine sider"
   },
   "categories": {
     "all": "Alle",
@@ -467,7 +474,26 @@
     "errorCreatePage": "Kunne ikke oprette en malebogsside fra disse filer.",
     "errorImportFile": "Kunne ikke importere filen: {detail}",
     "errorRefreshPack": "Kunne ikke opdatere pakken",
-    "errorReplaceImage": "Kunne ikke udskifte billedet: {detail}"
+    "errorReplaceImage": "Kunne ikke udskifte billedet: {detail}",
+    "filterAll": "Alle sider",
+    "filterUncolored": "Ufarvede",
+    "filterProgressAria": "Filtrer sider efter farvelægningsstatus",
+    "statusCompleted": "Færdig",
+    "statusInProgress": "I gang",
+    "badgeCompletedCount": "Færdig ({count} versioner)",
+    "completionStat": "{completed} / {total} færdige",
+    "completionBreakdownTitle": "{completed} færdige, {inProgress} i gang ud af {total} sider",
+    "emptyUncoloredTitle": "Alt her er farvelagt",
+    "emptyUncoloredBody": "Du har startet eller færdiggjort alle sider i denne kategori.",
+    "emptyCompletedTitle": "Ingen færdige sider endnu",
+    "emptyCompletedBody": "Gør en side færdig eller marker en tegning som færdig for at se den her.",
+    "emptyInProgressTitle": "Ingen sider i gang",
+    "emptyInProgressBody": "Sider, du er begyndt at farvelægge, vises her.",
+    "showAllPages": "Vis alle sider",
+    "templateChoiceBody": "{strokes} {strokesLabel}, {fills} {fillsLabel}",
+    "templateChoiceVersionsAria": "Gemte versioner af denne side",
+    "continueDrawing": "Fortsæt tegning",
+    "startFreshCopy": "Start ny kopi"
   },
   "categoryModal": {
     "title": "Ny kategori",
@@ -585,7 +611,12 @@
     "zipSavedBackupTemplates_one": "Gemte {count} egen skabelon (.zip)",
     "zipSavedBackupTemplates_other": "Gemte {count} egne skabeloner (.zip)",
     "zipSavedBackupBoth": "Gemte {drawings} tegninger og {templates} egne skabeloner (.zip)",
-    "zipSavedBackupBothSkipped": "Gemte {drawings} tegninger og {templates} egne skabeloner (.zip, {skipped} sprunget over)"
+    "zipSavedBackupBothSkipped": "Gemte {drawings} tegninger og {templates} egne skabeloner (.zip, {skipped} sprunget over)",
+    "markedCompleted": "Markeret som færdig",
+    "markedInProgress": "Markeret som i gang",
+    "couldNotUpdateStatus": "Kunne ikke opdatere status.",
+    "outlineAlreadyInMyPages": "\"{title}\" findes allerede i Mine sider",
+    "savedOutlineToMyPages": "Gemte skitsen \"{title}\" i Mine sider"
   },
   "guide": {
     "regionAria": "Visuel guide til Color Me Something",
@@ -611,7 +642,7 @@
     "pagesBrowseCaption": "Gennemse kategorier, søg efter emne, start en Tom side, eller find dine egne skabeloner i Mine sider.",
     "pagesBookCaption": "Min bog gemmer automatisk alle tegninger på din enhed, sorteret efter Sidst åbnet eller Sidst ændret.",
     "toolsHeading": "Værktøjer, penselstørrelse og flytning af værktøjslinjen",
-    "toolsP1": "Værktøjslinjen indeholder dit aktive værktøj, viskelæderet og farveringen. Tryk på det aktive værktøj (eller hold og træk for seneste værktøjer) for at vælge Fyld eller en af de 15 pensler. Juster størrelse og gennemsigtighed med skyderne langs skærmens kant; hvert værktøj husker sine egne indstillinger.",
+    "toolsP1": "Værktøjslinjen indeholder dit aktive værktøj, viskelæderet, farveringen samt knapper til størrelse og gennemsigtighed. Tryk på det aktive værktøj (eller hold og træk for seneste værktøjer) for at vælge Fyld eller en af de 15 pensler. Tryk eller træk i knapperne til størrelse og gennemsigtighed for at justere dem i en bue; hvert værktøj husker sine egne indstillinger.",
     "toolsP2": "Træk i det prikkede greb på værktøjslinjen for at flytte den til toppen, bunden, venstre eller højre kant af skærmen. Tryk på pilknappen i den anden ende for at folde linjen sammen til en hjørneknap.",
     "toolsPopoverCaption": "Brug skyderne langs skærmens kant til at justere penselstørrelse og gennemsigtighed.",
     "dockMoveCaption": "Træk i grebet for at sætte værktøjslinjen fast på en hvilken som helst kant af skærmen.",
