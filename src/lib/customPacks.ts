@@ -149,17 +149,22 @@ export const SAMPLE_GITHUB_PACK_PRESETS: { label: string; categoryName: string; 
           categoryName: 'TCG 151 Cards',
           url: 'https://github.com/PokemonTCG/pokemon-tcg-data/blob/master/cards/en/sv3pt5.json',
         },
+        {
+          label: 'Pokémon Official Artwork',
+          categoryName: 'Pokémon Artwork',
+          url: 'https://github.com/PokeAPI/sprites/tree/master/sprites/pokemon/other/official-artwork',
+        },
       ]
     : []),
   {
-    label: 'Pastelki Assets',
-    categoryName: 'Pastelki',
-    url: 'https://github.com/tobob/pastelki-assets',
+    label: 'Free Gophers Pack (Characters)',
+    categoryName: 'Gophers Characters',
+    url: 'https://github.com/MariaLetta/free-gophers-pack/tree/master/characters/svg',
   },
   {
-    label: 'Open Coloring Archive',
-    categoryName: 'Open Archive',
-    url: 'https://github.com/pavelkukov/coloring-pages/tree/master/images',
+    label: 'Free Gophers Pack (Illustrations)',
+    categoryName: 'Gophers Illustrations',
+    url: 'https://github.com/MariaLetta/free-gophers-pack/tree/master/illustrations/svg',
   },
 ];
 

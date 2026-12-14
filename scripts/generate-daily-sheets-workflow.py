@@ -297,7 +297,7 @@ def check_lineart_ink_density(img_path: Path):
         ink_pct = data.get("inkPct", 0)
         max_dense = data.get("maxDensePct", 0)
         dense_wins = data.get("denseWindows", 0)
-        passed = ink_pct < 24 and max_dense < 82 and dense_wins < 95
+        passed = ink_pct < 21 and max_dense < 75 and dense_wins < 65
         return passed, f"ink={ink_pct}%, maxLocalDensity={max_dense}%, denseWindows={dense_wins}"
     except Exception as exc:
         return True, f"check-error:{exc}"

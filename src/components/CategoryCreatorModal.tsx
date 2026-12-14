@@ -313,7 +313,10 @@ export const CategoryCreatorModal: React.FC<CategoryCreatorModalProps> = ({
                     type="button"
                     className="custom-pack-preset-chip"
                     onClick={() => {
-                      if (!packName.trim()) setPackName(preset.categoryName);
+                      const trimmed = packName.trim();
+                      if (!trimmed || SAMPLE_GITHUB_PACK_PRESETS.some((p) => p.categoryName === trimmed)) {
+                        setPackName(preset.categoryName);
+                      }
                       setPackUrl(preset.url);
                       setPackError(null);
                     }}
