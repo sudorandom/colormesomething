@@ -778,7 +778,11 @@ async function selectFillTool(cdp) {
     cdp,
     `(() => {
       if (!document.querySelector('.brush-picker-popover')) {
-        document.querySelector('.pk-tools-menu-btn')?.click();
+        const primary = document.querySelector('.pk-tool-primary');
+        if (primary && !primary.classList.contains('selected')) {
+          primary.click();
+        }
+        primary?.click();
       }
     })()`,
   );
@@ -805,7 +809,11 @@ async function openBrushPicker(cdp, tabIndex = 4) {
     cdp,
     `(() => {
       if (!document.querySelector('.brush-picker-popover')) {
-        document.querySelector('.pk-tools-menu-btn')?.click();
+        const primary = document.querySelector('.pk-tool-primary');
+        if (primary && !primary.classList.contains('selected')) {
+          primary.click();
+        }
+        primary?.click();
       }
     })()`,
   );

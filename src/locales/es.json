@@ -88,8 +88,6 @@
     "recent": "Recientes",
     "activeBrushAria": "{brush} (toca otra vez para cambiar de herramienta)",
     "activeBrushTitle": "{brush} (toca otra vez para cambiar de herramienta)",
-    "switchToolsAria": "Cambiar herramienta o pincel",
-    "switchToolsTitle": "Cambiar herramienta o pincel",
     "quickToolsAria": "Herramientas recientes rápidas",
     "fill": {
       "name": "Bote de pintura",
@@ -613,7 +611,7 @@
     "pagesBrowseCaption": "Explora por categoría, busca por palabra, abre una Página en blanco o revisa Mis páginas para ver tus plantillas.",
     "pagesBookCaption": "Mi libro guarda cada dibujo automáticamente en tu dispositivo, ordenado por Abierto recientemente o Modificado recientemente.",
     "toolsHeading": "Herramientas, grosor del pincel y mover la barra",
-    "toolsP1": "La barra incluye tu herramienta activa, el selector de herramientas, el borrador y el anillo de color. Toca el selector de herramientas (o mantén pulsado y arrastra para ver las herramientas recientes) para elegir Relleno o cualquiera de los 15 pinceles. Ajusta el tamaño y la opacidad con los controles deslizantes del borde de la pantalla; cada herramienta recuerda sus propios ajustes.",
+    "toolsP1": "La barra incluye tu herramienta activa, el borrador y el anillo de color. Toca la herramienta activa (o mantén pulsado y arrastra para ver las herramientas recientes) para elegir Relleno o cualquiera de los 15 pinceles. Ajusta el tamaño y la opacidad con los controles deslizantes del borde de la pantalla; cada herramienta recuerda sus propios ajustes.",
     "toolsP2": "Arrastra el tirador punteado de la barra para moverla al borde superior, inferior, izquierdo o derecho de la pantalla. Toca la flecha del otro extremo para plegarla en un botón en la esquina.",
     "toolsPopoverCaption": "Usa los controles deslizantes del borde de la pantalla para ajustar el tamaño y la opacidad.",
     "dockMoveCaption": "Arrastra el agarre lateral para acoplar la barra de herramientas a cualquier borde de la pantalla.",

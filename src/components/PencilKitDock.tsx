@@ -197,31 +197,6 @@ const FillBucketToolSvg: React.FC<{
   );
 };
 
-const ToolSwitchIcon: React.FC = () => (
-  <svg
-    className="pk-tools-switch-svg"
-    viewBox="0 0 24 24"
-    width="20"
-    height="20"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.85"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    aria-hidden="true"
-  >
-    {/* Curved swap arrows framing the drawing tool */}
-    <g className="pk-tools-switch-arrows">
-      <path d="M4.2 12.2A7.8 7.8 0 0 1 11.4 4.3" />
-      <path d="M9.6 2.5 L12.2 4.3 L9.8 6.4" />
-      <path d="M19.8 11.8A7.8 7.8 0 0 1 12.6 19.7" />
-      <path d="M14.4 21.5 L11.8 19.7 L14.2 17.6" />
-    </g>
-    {/* Crisp diagonal pencil/brush in the center */}
-    <path d="M14.3 8.1 L15.9 9.7 L10.3 15.3 L8.1 15.9 L8.7 13.7 Z" fill="currentColor" fillOpacity="0.16" />
-  </svg>
-);
-
 const EraserToolSvg: React.FC = () => (
   <svg viewBox="0 0 40 88" className="pk-tool-svg" aria-hidden="true">
     <defs>
@@ -1397,7 +1372,7 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
           {isVertical ? <GripHorizontal size={15} /> : <GripVertical size={15} />}
         </div>
 
-        {/* Unified 2-Slot + Tools Switcher Hotbar: Active Tool (Fill or Brush) + Tools Menu + Eraser */}
+        {/* Unified 2-Slot Hotbar: Active Tool (Fill or Brush) + Eraser */}
         <div className="pk-tools-group" role="group" aria-label={t('tools.toolsGroup')}>
           {(() => {
             const isFillSelected = activeTool === 'fill' && !eyedropperActive;
@@ -1412,33 +1387,6 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
 
             return (
               <>
-                <button
-                  type="button"
-                  className={`pk-tools-menu-btn ${brushPickerOpen || Boolean(quickToolArcLayout) ? 'active' : ''}`}
-                  aria-label={t('brushes.switchToolsAria')}
-                  title={t('brushes.switchToolsTitle')}
-                  aria-haspopup="dialog"
-                  aria-expanded={brushPickerOpen || Boolean(quickToolArcLayout)}
-                  onPointerDown={handleToolArcPointerDown}
-                  onContextMenu={(e) => e.preventDefault()}
-                  onClick={() => {
-                    if (
-                      quickToolOpenedByHoldRef.current ||
-                      performance.now() < quickToolSuppressClickUntilRef.current
-                    ) {
-                      quickToolOpenedByHoldRef.current = false;
-                      return;
-                    }
-                    if (quickToolArcLayout) {
-                      closeQuickToolArc();
-                      return;
-                    }
-                    onOpenBrushPicker();
-                  }}
-                >
-                  <ToolSwitchIcon />
-                </button>
-
                 <button
                   type="button"
                   className={`pk-tool-slot pk-tool-primary ${showFillInPrimary ? 'pk-tool-fill' : 'pk-tool-brush'} ${isPrimarySelected ? 'selected' : ''} ${brushPickerOpen || Boolean(quickToolArcLayout) ? 'picker-open' : ''}`}

@@ -699,7 +699,8 @@ describe('Extensible enum-versioned brush engine, direct blending, and studio co
         onRedo: () => {},
       }),
     );
-    expect(dockHtml).toContain('pk-tools-menu-btn');
+    expect(dockHtml).toContain('pk-tool-primary');
+    expect(dockHtml).not.toContain('pk-tools-menu-btn');
     expect(dockHtml).not.toContain('pk-shade-dot-darker');
     expect(dockHtml).not.toContain('pk-shade-dot-lighter');
     expect(dockHtml).not.toContain('pk-brush-drawer-chevron');

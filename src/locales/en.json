@@ -88,8 +88,6 @@
     "recent": "Recent",
     "activeBrushAria": "{brush} (tap again to switch tools)",
     "activeBrushTitle": "{brush} (tap again to switch tools)",
-    "switchToolsAria": "Switch tool or brush",
-    "switchToolsTitle": "Switch tool or brush",
     "quickToolsAria": "Quick recent tools",
     "fill": {
       "name": "Fill Bucket",
@@ -613,7 +611,7 @@
     "pagesBrowseCaption": "Browse by category, search by keyword, start a Blank Page, or check My Pages for custom templates.",
     "pagesBookCaption": "My Book saves every drawing automatically on your device, sorted by Last Opened or Last Modified.",
     "toolsHeading": "Tools, brush size, and moving the dock",
-    "toolsP1": "The dock holds your active tool, the tool switcher button, the eraser, and the color ring. Tap the tool switcher (or press and drag it for recent tools) to pick Fill or any of the 15 brushes. Adjust size and opacity with the edge sliders on the side of the screen; each tool remembers its own settings.",
+    "toolsP1": "The dock holds your active tool, the eraser, and the color ring. Tap the active tool (or press and drag it for recent tools) to pick Fill or any of the 15 brushes. Adjust size and opacity with the edge sliders on the side of the screen; each tool remembers its own settings.",
     "toolsP2": "Drag the dotted grip handle on the dock to move it to the top, bottom, left, or right edge of the screen. Tap the chevron button on the other end to collapse the bar into a corner button.",
     "toolsPopoverCaption": "Use the edge sliders on the side of the screen to adjust brush size and opacity.",
     "dockMoveCaption": "Drag the grip handle to snap the tool dock onto any edge of the screen.",

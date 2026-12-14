@@ -88,8 +88,6 @@
     "recent": "Récents",
     "activeBrushAria": "{brush} (touche encore pour changer d'outil)",
     "activeBrushTitle": "{brush} (touche encore pour changer d'outil)",
-    "switchToolsAria": "Changer d'outil ou de pinceau",
-    "switchToolsTitle": "Changer d'outil ou de pinceau",
     "quickToolsAria": "Outils récents rapides",
     "fill": {
       "name": "Pot de peinture",
@@ -613,7 +611,7 @@
     "pagesBrowseCaption": "Parcours les catégories, cherche par mot-clé, ouvre une Page blanche ou retrouve tes modèles dans Mes pages.",
     "pagesBookCaption": "Mon livre enregistre chaque dessin automatiquement sur ton appareil, trié par Ouvert récemment ou Modifié récemment.",
     "toolsHeading": "Outils, taille du pinceau et déplacer la barre",
-    "toolsP1": "La barre rassemble ton outil actif, le bouton de changement d'outil, la gomme et l'anneau de couleur. Touche le bouton de changement d'outil (ou maintiens et glisse pour accéder aux outils récents) pour choisir Remplir ou l'un des 15 pinceaux. Règle la taille et l'opacité avec les curseurs sur le bord de l'écran ; chaque outil mémorise ses propres réglages.",
+    "toolsP1": "La barre rassemble ton outil actif, la gomme et l'anneau de couleur. Touche l'outil actif (ou maintiens et glisse pour accéder aux outils récents) pour choisir Remplir ou l'un des 15 pinceaux. Règle la taille et l'opacité avec les curseurs sur le bord de l'écran ; chaque outil mémorise ses propres réglages.",
     "toolsP2": "Fais glisser la poignée pointillée de la barre pour la placer en haut, en bas, à gauche ou à droite de l'écran. Touche le chevron à l'autre extrémité pour la replier dans un coin.",
     "toolsPopoverCaption": "Utilise les curseurs sur le bord de l'écran pour régler la taille et l'opacité du pinceau.",
     "dockMoveCaption": "Glisse la poignée pour aimanter la barre d'outils sur n'importe quel bord de l'écran.",

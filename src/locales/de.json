@@ -88,8 +88,6 @@
     "recent": "Zuletzt",
     "activeBrushAria": "{brush} (erneut tippen zum Wechseln)",
     "activeBrushTitle": "{brush} (erneut tippen zum Wechseln)",
-    "switchToolsAria": "Werkzeug oder Pinsel wechseln",
-    "switchToolsTitle": "Werkzeug oder Pinsel wechseln",
     "quickToolsAria": "Schnellauswahl zuletzt verwendeter Werkzeuge",
     "fill": {
       "name": "Fülleimer",
@@ -613,7 +611,7 @@
     "pagesBrowseCaption": "Stöbere nach Kategorien, suche nach Begriffen, starte eine Leere Seite oder öffne Meine Seiten für eigene Vorlagen.",
     "pagesBookCaption": "Mein Buch speichert jede Zeichnung automatisch auf deinem Gerät, sortiert nach Zuletzt geöffnet oder Zuletzt geändert.",
     "toolsHeading": "Werkzeuge, Pinselgröße und die Leiste verschieben",
-    "toolsP1": "Die Werkzeugleiste enthält dein aktives Werkzeug, die Werkzeugauswahl, den Radierer und den Farbring. Tippe auf die Werkzeugauswahl (oder halte und ziehe für zuletzt genutzte Werkzeuge), um Füllen oder einen der 15 Pinsel auszuwählen. Größe und Deckkraft stellst du über die Regler am Bildschirmrand ein; jedes Werkzeug merkt sich seine eigenen Einstellungen.",
+    "toolsP1": "Die Werkzeugleiste enthält dein aktives Werkzeug, den Radierer und den Farbring. Tippe auf das aktive Werkzeug (oder halte und ziehe für zuletzt genutzte Werkzeuge), um Füllen oder einen der 15 Pinsel auszuwählen. Größe und Deckkraft stellst du über die Regler am Bildschirmrand ein; jedes Werkzeug merkt sich seine eigenen Einstellungen.",
     "toolsP2": "Ziehe am gepunkteten Griff der Werkzeugleiste, um sie an den oberen, unteren, linken oder rechten Bildschirmrand zu verschieben. Tippe auf den Pfeil am anderen Ende, um die Leiste zu einem Knopf in der Ecke einzuklappen.",
     "toolsPopoverCaption": "Nutze die Regler am Bildschirmrand, um Pinselgröße und Deckkraft anzupassen.",
     "dockMoveCaption": "Ziehe am Griff, um die Werkzeugleiste an jedem Bildschirmrand anzudocken.",

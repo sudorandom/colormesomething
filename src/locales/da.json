@@ -88,8 +88,6 @@
     "recent": "Seneste",
     "activeBrushAria": "{brush} (tryk igen for at skifte værktøj)",
     "activeBrushTitle": "{brush} (tryk igen for at skifte værktøj)",
-    "switchToolsAria": "Skift værktøj eller pensel",
-    "switchToolsTitle": "Skift værktøj eller pensel",
     "quickToolsAria": "Hurtig skift mellem seneste værktøjer",
     "fill": {
       "name": "Malerspand",
@@ -613,7 +611,7 @@
     "pagesBrowseCaption": "Gennemse kategorier, søg efter emne, start en Tom side, eller find dine egne skabeloner i Mine sider.",
     "pagesBookCaption": "Min bog gemmer automatisk alle tegninger på din enhed, sorteret efter Sidst åbnet eller Sidst ændret.",
     "toolsHeading": "Værktøjer, penselstørrelse og flytning af værktøjslinjen",
-    "toolsP1": "Værktøjslinjen indeholder dit aktive værktøj, værktøjsskifteren, viskelæderet og farveringen. Tryk på værktøjsskifteren (eller hold og træk for seneste værktøjer) for at vælge Fyld eller en af de 15 pensler. Juster størrelse og gennemsigtighed med skyderne langs skærmens kant; hvert værktøj husker sine egne indstillinger.",
+    "toolsP1": "Værktøjslinjen indeholder dit aktive værktøj, viskelæderet og farveringen. Tryk på det aktive værktøj (eller hold og træk for seneste værktøjer) for at vælge Fyld eller en af de 15 pensler. Juster størrelse og gennemsigtighed med skyderne langs skærmens kant; hvert værktøj husker sine egne indstillinger.",
     "toolsP2": "Træk i det prikkede greb på værktøjslinjen for at flytte den til toppen, bunden, venstre eller højre kant af skærmen. Tryk på pilknappen i den anden ende for at folde linjen sammen til en hjørneknap.",
     "toolsPopoverCaption": "Brug skyderne langs skærmens kant til at justere penselstørrelse og gennemsigtighed.",
     "dockMoveCaption": "Træk i grebet for at sætte værktøjslinjen fast på en hvilken som helst kant af skærmen.",

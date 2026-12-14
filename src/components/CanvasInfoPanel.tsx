@@ -8,6 +8,13 @@ import {
   HOLD_EYEDROPPER_MS,
   isWithinHoldEyedropperTolerance,
 } from '../lib/pencilInteraction';
+import {
+  decodeAndCacheSheetThumbPair,
+  getCachedSheetThumbPair,
+  resolvePrecomputedColoredSheetThumbUrl,
+  resolvePrecomputedSheetThumbUrl,
+  type SheetThumbPair,
+} from '../lib/sheetThumbCache';
 import { MAX_ARTWORK_TITLE_LENGTH, type SavedArtworkListItem } from '../lib/storage';
 import type { ColoringSheet } from '../types/sheets';
 import { CanvasInfoDetails } from './CanvasInfoDetails';
@@ -46,6 +53,9 @@ export const CanvasInfoPanel: React.FC<CanvasInfoPanelProps> = ({
   const [titleDraft, setTitleDraft] = useState(artwork.sheetTitle);
   const titleInputRef = useRef<HTMLInputElement | null>(null);
   const [corsFallbackSrc, setCorsFallbackSrc] = useState<string | null>(null);
+  const [showLinework, setShowLinework] = useState(false);
+  const [thumbPair, setThumbPair] = useState<SheetThumbPair | null>(null);
+  const [coloredImgFailedSrc, setColoredImgFailedSrc] = useState<string | null>(null);
   const [loupe, setLoupe] = useState<CanvasLoupeState | null>(null);
   const [holdEyedropperActive, setHoldEyedropperActive] = useState(false);
   const previewBoxRef = useRef<HTMLDivElement | null>(null);
@@ -64,6 +74,12 @@ export const CanvasInfoPanel: React.FC<CanvasInfoPanelProps> = ({
     startY: number;
     currentX: number;
     currentY: number;
+  } | null>(null);
+  const tapCandidateRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    moved: boolean;
   } | null>(null);
 
   const clearHoldEyedropperTimer = useCallback(() => {
@@ -84,6 +100,80 @@ export const CanvasInfoPanel: React.FC<CanvasInfoPanelProps> = ({
     return null;
   }, [isBlankPage, sheet?.svgUrl, sheet?.inlineSvg, artwork.customSheetSvg]);
 
+  const precomputedColoredUrl = useMemo(
+    () => (originalPreviewSrc ? resolvePrecomputedColoredSheetThumbUrl(originalPreviewSrc) : null),
+    [originalPreviewSrc],
+  );
+  const precomputedBwUrl = useMemo(
+    () => (originalPreviewSrc ? resolvePrecomputedSheetThumbUrl(originalPreviewSrc) : null),
+    [originalPreviewSrc],
+  );
+
+  // Resolve colored + linework pair (instant for precomputed bundled sheets and cached
+  // external sheets; decodes and caches external/custom sheets on demand).
+  useEffect(() => {
+    setShowLinework(false);
+    setColoredImgFailedSrc(null);
+    if (!originalPreviewSrc) {
+      setThumbPair(null);
+      return;
+    }
+    const cached = getCachedSheetThumbPair(originalPreviewSrc);
+    if (cached) {
+      setThumbPair(cached);
+      return;
+    }
+    if (precomputedColoredUrl && precomputedBwUrl) {
+      setThumbPair({
+        bwUrl: precomputedBwUrl,
+        coloredUrl: precomputedColoredUrl,
+        isCssFallback: false,
+      });
+      return;
+    }
+    let cancelled = false;
+    setThumbPair(null);
+    void decodeAndCacheSheetThumbPair(originalPreviewSrc, {
+      suggestedColors: sheet?.suggestedColors,
+      seedKey: sheet?.id ?? artwork.sheetId,
+      isColoredSourceFallback: sheet?.category === 'pokemon',
+    })
+      .then((pair) => {
+        if (!cancelled) setThumbPair(pair);
+      })
+      .catch(() => {
+        // Fall back gracefully to originalPreviewSrc
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    originalPreviewSrc,
+    precomputedColoredUrl,
+    precomputedBwUrl,
+    sheet?.suggestedColors,
+    sheet?.id,
+    sheet?.category,
+    artwork.sheetId,
+  ]);
+
+  const coloredPreviewSrc = useMemo(() => {
+    const candidate = thumbPair?.coloredUrl ?? precomputedColoredUrl ?? null;
+    if (!candidate || candidate === coloredImgFailedSrc) return null;
+    return candidate;
+  }, [thumbPair?.coloredUrl, precomputedColoredUrl, coloredImgFailedSrc]);
+
+  const lineworkPreviewSrc = useMemo(() => {
+    if (!originalPreviewSrc) return null;
+    if (thumbPair?.bwUrl) return thumbPair.bwUrl;
+    return originalPreviewSrc;
+  }, [originalPreviewSrc, thumbPair?.bwUrl]);
+
+  const canTogglePreview = Boolean(coloredPreviewSrc && lineworkPreviewSrc && coloredPreviewSrc !== lineworkPreviewSrc);
+  const showingColored = Boolean(!showLinework && coloredPreviewSrc);
+  const activePreviewSrc = showingColored ? coloredPreviewSrc : lineworkPreviewSrc;
+  const useCssBwFallback = Boolean(showLinework && thumbPair?.isCssFallback);
+
   useEffect(() => {
     setTitleEditing(false);
     setTitleDraft(artwork.sheetTitle);
@@ -97,7 +187,7 @@ export const CanvasInfoPanel: React.FC<CanvasInfoPanelProps> = ({
     input.select();
   }, [titleEditing]);
 
-  const previewCorsFallback = Boolean(originalPreviewSrc && corsFallbackSrc === originalPreviewSrc);
+  const previewCorsFallback = Boolean(activePreviewSrc && corsFallbackSrc === activePreviewSrc);
 
   useEffect(() => {
     if (sampleCacheRef.current) {
@@ -110,6 +200,7 @@ export const CanvasInfoPanel: React.FC<CanvasInfoPanelProps> = ({
     setHoldEyedropperActive(false);
     setLoupe(null);
     eyedropperPointerRef.current = null;
+    tapCandidateRef.current = null;
     return () => {
       clearHoldEyedropperTimer();
       if (sampleCacheRef.current) {
@@ -118,7 +209,7 @@ export const CanvasInfoPanel: React.FC<CanvasInfoPanelProps> = ({
         sampleCacheRef.current = null;
       }
     };
-  }, [originalPreviewSrc, clearHoldEyedropperTimer]);
+  }, [activePreviewSrc, clearHoldEyedropperTimer]);
 
   useEffect(() => {
     if (!eyedropperActive && !holdEyedropperRef.current) {
@@ -134,7 +225,7 @@ export const CanvasInfoPanel: React.FC<CanvasInfoPanelProps> = ({
       const img = previewImgRef.current;
       if (
         !img ||
-        !originalPreviewSrc ||
+        !activePreviewSrc ||
         !img.complete ||
         img.naturalWidth === 0 ||
         img.naturalHeight === 0
@@ -145,7 +236,7 @@ export const CanvasInfoPanel: React.FC<CanvasInfoPanelProps> = ({
       if (rect.width <= 0 || rect.height <= 0) return null;
 
       let cache = sampleCacheRef.current;
-      if (!cache || cache.src !== originalPreviewSrc) {
+      if (!cache || cache.src !== activePreviewSrc) {
         const maxDim = 512;
         const scaleDown = Math.min(1, maxDim / Math.max(img.naturalWidth, img.naturalHeight));
         const w = Math.max(1, Math.round(img.naturalWidth * scaleDown));
@@ -164,7 +255,7 @@ export const CanvasInfoPanel: React.FC<CanvasInfoPanelProps> = ({
         } catch {
           return null;
         }
-        cache = { src: originalPreviewSrc, canvas: off, ctx };
+        cache = { src: activePreviewSrc, canvas: off, ctx };
         sampleCacheRef.current = cache;
       }
 
@@ -195,7 +286,7 @@ export const CanvasInfoPanel: React.FC<CanvasInfoPanelProps> = ({
         return null;
       }
     },
-    [originalPreviewSrc],
+    [activePreviewSrc],
   );
 
   return (
@@ -286,14 +377,32 @@ export const CanvasInfoPanel: React.FC<CanvasInfoPanelProps> = ({
         </div>
         <div
           ref={previewBoxRef}
-          className={`canvas-info-preview ${(eyedropperActive || holdEyedropperActive) && originalPreviewSrc ? 'mode-eyedropper' : ''}`}
+          className={`canvas-info-preview ${(eyedropperActive || holdEyedropperActive) && activePreviewSrc ? 'mode-eyedropper' : canTogglePreview ? 'is-toggleable' : ''}`}
+          role={canTogglePreview && !eyedropperActive ? 'button' : undefined}
+          tabIndex={canTogglePreview && !eyedropperActive ? 0 : undefined}
+          aria-pressed={canTogglePreview && !eyedropperActive ? showLinework : undefined}
+          aria-label={canTogglePreview && !eyedropperActive ? t('gallery.togglePreviewStyleAria') : undefined}
+          title={
+            canTogglePreview && !eyedropperActive
+              ? showingColored
+                ? t('gallery.previewOutlines')
+                : t('gallery.previewColored')
+              : undefined
+          }
+          onKeyDown={(e) => {
+            if (!canTogglePreview || eyedropperActive) return;
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              setShowLinework((prev) => !prev);
+            }
+          }}
           onContextMenu={(e) => {
-            if (originalPreviewSrc) {
+            if (activePreviewSrc) {
               e.preventDefault();
             }
           }}
           onPointerDown={(e) => {
-            if (!originalPreviewSrc) return;
+            if (!activePreviewSrc) return;
             if (eyedropperActive) {
               e.preventDefault();
               e.stopPropagation();
@@ -308,6 +417,14 @@ export const CanvasInfoPanel: React.FC<CanvasInfoPanelProps> = ({
                 setLoupe({ x: e.clientX, y: e.clientY, hex });
               }
               return;
+            }
+            if (e.button === 0 && canTogglePreview) {
+              tapCandidateRef.current = {
+                pointerId: e.pointerId,
+                startX: e.clientX,
+                startY: e.clientY,
+                moved: false,
+              };
             }
             if (
               canStartHoldEyedropper({
@@ -331,6 +448,7 @@ export const CanvasInfoPanel: React.FC<CanvasInfoPanelProps> = ({
                 const pending = holdEyedropperPendingRef.current;
                 holdEyedropperPendingRef.current = null;
                 if (!pending || pending.pointerId !== holdPointerId) return;
+                tapCandidateRef.current = null;
                 const hex = samplePreviewColor(pending.currentX, pending.currentY);
                 if (!hex) {
                   onToast(t('info.remoteSampleFailed'));
@@ -349,7 +467,19 @@ export const CanvasInfoPanel: React.FC<CanvasInfoPanelProps> = ({
             }
           }}
           onPointerMove={(e) => {
-            if (!originalPreviewSrc) return;
+            if (!activePreviewSrc) return;
+            if (tapCandidateRef.current && tapCandidateRef.current.pointerId === e.pointerId) {
+              if (
+                !isWithinHoldEyedropperTolerance(
+                  tapCandidateRef.current.startX,
+                  tapCandidateRef.current.startY,
+                  e.clientX,
+                  e.clientY,
+                )
+              ) {
+                tapCandidateRef.current.moved = true;
+              }
+            }
             if (
               holdEyedropperPendingRef.current &&
               holdEyedropperPendingRef.current.pointerId === e.pointerId
@@ -385,10 +515,26 @@ export const CanvasInfoPanel: React.FC<CanvasInfoPanelProps> = ({
             }
           }}
           onPointerUp={(e) => {
+            const tap = tapCandidateRef.current;
+            if (tap && tap.pointerId === e.pointerId) {
+              tapCandidateRef.current = null;
+            }
             if (holdEyedropperPendingRef.current?.pointerId === e.pointerId) {
               clearHoldEyedropperTimer();
             }
-            if (eyedropperPointerRef.current !== e.pointerId) return;
+            if (eyedropperPointerRef.current !== e.pointerId) {
+              if (
+                tap &&
+                tap.pointerId === e.pointerId &&
+                !tap.moved &&
+                canTogglePreview &&
+                !eyedropperActive &&
+                !holdEyedropperRef.current
+              ) {
+                setShowLinework((prev) => !prev);
+              }
+              return;
+            }
             e.preventDefault();
             e.stopPropagation();
             eyedropperPointerRef.current = null;
@@ -410,6 +556,9 @@ export const CanvasInfoPanel: React.FC<CanvasInfoPanelProps> = ({
             }
           }}
           onPointerCancel={(e) => {
+            if (tapCandidateRef.current?.pointerId === e.pointerId) {
+              tapCandidateRef.current = null;
+            }
             if (holdEyedropperPendingRef.current?.pointerId === e.pointerId) {
               clearHoldEyedropperTimer();
             }
@@ -421,6 +570,9 @@ export const CanvasInfoPanel: React.FC<CanvasInfoPanelProps> = ({
             }
           }}
           onLostPointerCapture={(e) => {
+            if (tapCandidateRef.current?.pointerId === e.pointerId) {
+              tapCandidateRef.current = null;
+            }
             if (holdEyedropperPendingRef.current?.pointerId === e.pointerId) {
               clearHoldEyedropperTimer();
             }
@@ -434,28 +586,41 @@ export const CanvasInfoPanel: React.FC<CanvasInfoPanelProps> = ({
           onPointerLeave={() => {
             if (eyedropperPointerRef.current === null) {
               clearHoldEyedropperTimer();
+              tapCandidateRef.current = null;
               setLoupe(null);
             }
           }}
         >
-          {originalPreviewSrc ? (
-            <img
-              key={`${originalPreviewSrc}:${previewCorsFallback ? 'nocors' : 'cors'}`}
-              ref={previewImgRef}
-              src={originalPreviewSrc}
-              alt={artwork.sheetTitle}
-              crossOrigin={
-                !previewCorsFallback && /^https?:\/\//i.test(originalPreviewSrc)
-                  ? 'anonymous'
-                  : undefined
-              }
-              onError={() => {
-                if (!previewCorsFallback && /^https?:\/\//i.test(originalPreviewSrc)) {
-                  setCorsFallbackSrc(originalPreviewSrc);
+          {activePreviewSrc ? (
+            <>
+              <img
+                key={`${activePreviewSrc}:${previewCorsFallback ? 'nocors' : 'cors'}`}
+                ref={previewImgRef}
+                src={activePreviewSrc}
+                alt={artwork.sheetTitle}
+                className={useCssBwFallback ? 'thumb-img-bw-fallback' : undefined}
+                crossOrigin={
+                  !previewCorsFallback && /^https?:\/\//i.test(activePreviewSrc)
+                    ? 'anonymous'
+                    : undefined
                 }
-              }}
-              draggable={false}
-            />
+                onError={() => {
+                  if (showingColored && coloredPreviewSrc) {
+                    setColoredImgFailedSrc(coloredPreviewSrc);
+                    return;
+                  }
+                  if (!previewCorsFallback && /^https?:\/\//i.test(activePreviewSrc)) {
+                    setCorsFallbackSrc(activePreviewSrc);
+                  }
+                }}
+                draggable={false}
+              />
+              {canTogglePreview && (
+                <span className="canvas-info-preview-badge" aria-hidden="true">
+                  {showingColored ? t('gallery.previewColored') : t('gallery.previewOutlines')}
+                </span>
+              )}
+            </>
           ) : (
             <div className="canvas-info-blank">
               <FilePlus2 size={24} strokeWidth={1.6} aria-hidden="true" />

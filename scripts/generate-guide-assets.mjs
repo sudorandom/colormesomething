@@ -445,7 +445,11 @@ try {
   const openBrushPickerTab = async (tabIndex = 4) => {
     await cdp.eval(`(() => {
       if (!document.querySelector('.brush-picker-popover')) {
-        document.querySelector('.pk-tools-menu-btn')?.click();
+        const primary = document.querySelector('.pk-tool-primary');
+        if (primary && !primary.classList.contains('selected')) {
+          primary.click();
+        }
+        primary?.click();
       }
     })()`);
     await sleep(220);
