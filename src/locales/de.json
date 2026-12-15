@@ -25,6 +25,8 @@
   "nav": {
     "pages": "Seiten",
     "openPages": "Ausmalbilder öffnen",
+    "pagesHoldHint": "Seiten öffnen (gedrückt halten oder ziehen für Schnellauswahl)",
+    "pagesQuickMenu": "Schnellauswahl für Mein Buch, Meine Vorlagen oder letzte Kategorien",
     "myBook": "Mein Buch",
     "openMyBook": "Mein Buch öffnen",
     "templateInfo": "Vorlagenvorschau und Details",

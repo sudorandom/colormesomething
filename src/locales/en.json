@@ -25,6 +25,8 @@
   "nav": {
     "pages": "Pages",
     "openPages": "Open coloring pages",
+    "pagesHoldHint": "Open Pages (hold or drag for quick jump)",
+    "pagesQuickMenu": "Quick jump to My Book, My Templates, or recent categories",
     "myBook": "My Book",
     "openMyBook": "Open My Book",
     "templateInfo": "Template preview & details",

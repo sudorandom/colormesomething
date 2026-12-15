@@ -25,6 +25,8 @@
   "nav": {
     "pages": "Sider",
     "openPages": "Åbn malebogsider",
+    "pagesHoldHint": "Åbn Sider (hold inde eller træk for hurtigvalg)",
+    "pagesQuickMenu": "Hurtigvalg til Min bog, Mine skabeloner eller seneste kategorier",
     "myBook": "Min bog",
     "openMyBook": "Åbn Min bog",
     "templateInfo": "Forhåndsvisning og detaljer",

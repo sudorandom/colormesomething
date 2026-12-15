@@ -160,6 +160,8 @@ PREVIEW_MODE = str(opts.get("preview_mode", "ai-raster"))
 MAX_LINEART = int(opts.get("max_lineart", 0))
 MAX_PREVIEWS = int(opts.get("max_previews", 0))
 STOP_ON_QUOTA = bool(opts.get("stop_on_quota", True))
+AUTO_WAIT_COOLDOWN = bool(opts.get("auto_wait_cooldown", False))
+MAX_CYCLES = max(1, int(opts.get("max_cycles", 24)))
 QUOTA_RE = re.compile(
     r"(429|RESOURCE_EXHAUSTED|quota|resets after|resets at|usage limit|limit reached|rate.?limit|try again (?:in|at)|too many requests)",
     re.I,
@@ -168,6 +170,63 @@ CODEX_GEN_IMG_RE = re.compile(r"(/[^\s'\"`]+/generated_images/[^\s'\"`]+\.(?:png
 
 active_provider = "codex" if PROVIDER == "codex" else "nano-banana"
 provider_quota_errors = {}
+
+
+def other_provider(prov: str) -> str:
+    return "codex" if prov == "nano-banana" else "nano-banana"
+
+
+def parse_provider_cooldown_seconds(err_text: str):
+    """
+    Parses a cooldown duration in seconds from Nano Banana (`after 4h22m20s`)
+    or Codex (`try again at 9:26 PM`, `resets 21:26`, `try again in 1h30m`).
+    Returns an integer number of seconds or None if unparseable.
+    """
+    if not err_text:
+        return None
+    m_hms = re.search(r"(?:after|in)\s+(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?", err_text, re.I)
+    if m_hms and any(m_hms.groups()):
+        hrs = int(m_hms.group(1) or 0)
+        mins = int(m_hms.group(2) or 0)
+        secs = int(m_hms.group(3) or 0)
+        total = hrs * 3600 + mins * 60 + secs
+        if total > 0:
+            return total
+    m_clock = re.search(r"(?:try again at|resets(?:\s+at)?)\s+(\d{1,2}):(\d{2})(?:\s*(AM|PM))?", err_text, re.I)
+    if m_clock:
+        hour = int(m_clock.group(1))
+        minute = int(m_clock.group(2))
+        ampm = (m_clock.group(3) or "").upper()
+        if ampm == "PM" and hour < 12:
+            hour += 12
+        elif ampm == "AM" and hour == 12:
+            hour = 0
+        if 0 <= hour <= 23 and 0 <= minute <= 59:
+            now = datetime.datetime.now()
+            target = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+            if target <= now:
+                target += datetime.timedelta(days=1)
+            return int((target - now).total_seconds())
+    return None
+
+
+def pick_next_cooldown_wait(errors_by_provider: dict):
+    """
+    Returns (wait_seconds_with_buffer, next_provider) choosing whichever provider
+    comes off cooldown soonest.
+    """
+    candidates = []
+    for prov, err_msg in errors_by_provider.items():
+        secs = parse_provider_cooldown_seconds(str(err_msg or ""))
+        if secs is not None and secs > 0:
+            candidates.append((secs, prov))
+    if candidates:
+        candidates.sort(key=lambda pair: pair[0])
+        soonest_secs, next_prov = candidates[0]
+        buffered = max(120, min(18600, soonest_secs + 120))
+        return buffered, next_prov
+    default_prov = "codex" if PROVIDER == "codex" else "nano-banana"
+    return 14400, default_prov
 
 
 async def run_codex_image_gen(prompt_text: str, target_path: Path, attach_img: Path = None, timeout: int = 240):
@@ -517,472 +576,513 @@ Art Style: {style_anchor}
     return (sid, None, last_err)
 
 
-quota_hit_lineart = False
-quota_error_msg = None
-failed_lineart = []
-newly_generated_ids = set()
+total_cycles_limit = MAX_CYCLES if AUTO_WAIT_COOLDOWN else 1
+status_payload = {}
+for cycle_num in range(1, total_cycles_limit + 1):
+    if AUTO_WAIT_COOLDOWN:
+        phase(f"Cycle {cycle_num}/{total_cycles_limit} (provider={active_provider})")
+    existing_sheets = json.loads(SHEETS_JSON.read_text(encoding="utf-8"))
+    existing_ids = {s["id"] for s in existing_sheets if isinstance(s, dict) and s.get("id")}
+    pending_lineart = [entry for entry in plan if not find_existing_image(lineart_dir, entry["id"])]
+    log(f"Cycle {cycle_num}: line-art pending={len(pending_lineart)} / {len(plan)} total")
+    quota_hit_lineart = False
+    quota_error_msg = None
+    failed_lineart = []
+    newly_generated_ids = set()
 
-run_pending_lineart = [] if SKIP_LINEART else (pending_lineart[:MAX_LINEART] if MAX_LINEART > 0 else pending_lineart)
+    run_pending_lineart = [] if SKIP_LINEART else (pending_lineart[:MAX_LINEART] if MAX_LINEART > 0 else pending_lineart)
 
-if run_pending_lineart:
-    total_waves = (len(run_pending_lineart) + WAVE_SIZE - 1) // WAVE_SIZE
-    for w in range(total_waves):
-        if quota_hit_lineart and STOP_ON_QUOTA:
-            break
-        wave = run_pending_lineart[w * WAVE_SIZE : (w + 1) * WAVE_SIZE]
-        phase(f"Generate line art wave {w + 1}/{total_waves} ({len(wave)} sheets, provider={active_provider})")
-        results = await parallel(wave, generate_lineart_one)
-        wave_quota_entries = []
-        wave_quota_err = None
-        for entry_item, (sid, pth, err) in zip(wave, results):
-            if pth:
-                newly_generated_ids.add(sid)
-            else:
-                if err and "QUOTA_EXCEEDED" in str(err):
-                    wave_quota_entries.append(entry_item)
-                    if not wave_quota_err:
-                        wave_quota_err = str(err)
-                else:
-                    failed_lineart.append((sid, err))
-        if wave_quota_entries:
-            provider_quota_errors[active_provider] = wave_quota_err
-            if PROVIDER == "auto" and active_provider == "nano-banana":
-                log(f"Nano Banana hit quota; failing over to codex for {len(wave_quota_entries)} sheet(s) in wave {w + 1}")
-                active_provider = "codex"
-                retry_results = await parallel(wave_quota_entries, generate_lineart_one)
-                for sid, pth, err in retry_results:
-                    if pth:
-                        newly_generated_ids.add(sid)
-                    else:
-                        failed_lineart.append((sid, err))
-                        if err and "QUOTA_EXCEEDED" in str(err):
-                            provider_quota_errors["codex"] = str(err)
-                            quota_hit_lineart = True
-                            quota_error_msg = str(err)
-            else:
-                for entry_item in wave_quota_entries:
-                    failed_lineart.append((entry_item["id"], wave_quota_err))
-                quota_hit_lineart = True
-                if not quota_error_msg:
-                    quota_error_msg = wave_quota_err
-        log(f"Wave {w + 1}/{total_waves} done (provider={active_provider}, generated={len(newly_generated_ids)}, failed={len(failed_lineart)}, quota_hit={quota_hit_lineart})")
-
-# Step 3: Vectorize & import newly generated (or not-yet-imported) line-art sheets into sheets.json
-manifest_entries = []
-ready_plan = []
-missing_lineart_ids = []
-for entry in plan:
-    sid = entry["id"]
-    src = find_existing_image(lineart_dir, sid)
-    svg_exists = (ROOT / "public" / "sheets" / f"{sid}.svg").exists()
-    if not src:
-        missing_lineart_ids.append(sid)
-        if svg_exists:
-            ready_plan.append(entry)
-        continue
-    ready_plan.append(entry)
-    if FORCE_REIMPORT or sid in newly_generated_ids or sid not in existing_ids or not svg_exists:
-        manifest_entries.append(
-            {
-                "source": str(src),
-                "id": sid,
-                "title": entry["title"],
-                "category": entry["category"],
-                "difficulty": entry["difficulty"],
-                "suggestedColors": entry.get("suggestedColors", [])[:6],
-                "dailyDate": entry["dailyDate"],
-                "addedAt": entry["dailyDate"],
-            }
-        )
-
-manifest_path = stage_dir / "import-manifest.json"
-manifest_path.write_text(json.dumps(manifest_entries, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-
-if not SKIP_IMPORT and manifest_entries:
-    phase(f"Vectorize & import {len(manifest_entries)} daily SVGs")
-    proc = subprocess.run(
-        ["pnpm", "run", "import:sheets", "--", str(manifest_path), "--overwrite"],
-        cwd=str(ROOT),
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    log(proc.stdout[-4000:] if proc.stdout else "")
-    if proc.returncode != 0:
-        log(proc.stderr[-2000:] if proc.stderr else "")
-        raise RuntimeError(f"import:sheets exited with {proc.returncode}")
-
-
-# Step 4: Generate style-matched AI raster colored previews (flat-fill or artistic shaded)
-quota_hit_preview = False
-failed_previews = []
-newly_colored_ids = set()
-
-if not SKIP_PREVIEWS and ready_plan:
-    ai_raster_entries = []
-    region_plan_entries = []
-    existing_plans = (
-        json.loads(PLANS_JSON.read_text(encoding="utf-8")) if PLANS_JSON.exists() else {}
-    )
-
-    for entry in ready_plan:
-        sid = entry["id"]
-        if PREVIEW_MODE == "region-plan":
-            if FORCE_PREVIEWS or sid in newly_generated_ids or sid not in existing_plans or not existing_plans[sid]:
-                region_plan_entries.append(entry)
-        else:
-            if FORCE_PREVIEWS or sid in newly_generated_ids or not find_existing_image(AI_RASTERS_DIR, sid):
-                ai_raster_entries.append(entry)
-
-    if MAX_PREVIEWS > 0:
-        ai_raster_entries = ai_raster_entries[:MAX_PREVIEWS]
-        region_plan_entries = region_plan_entries[:MAX_PREVIEWS]
-
-    log(
-        f"Colored previews pending: {len(ai_raster_entries)} ai-raster, "
-        f"{len(region_plan_entries)} region-plan (mode={PREVIEW_MODE})"
-    )
-
-    def stage_lineart_for_coloring(sid: str):
-        """
-        Stages a crisp non-gitignored line-art PNG under assets/colored-sheets/ so
-        image-generator never hits Read approval prompts on .cache/ files.
-        Prefers the bundled SVG rendered via magick so outlines match 1:1; falls back
-        to the staged lineart PNG.
-        """
-        tmp_png = OVERRIDES_DIR / f"_tmp_lineart_{sid}.png"
-        svg_path = ROOT / "public" / "sheets" / f"{sid}.svg"
-        if svg_path.exists():
-            res = subprocess.run(
-                [
-                    "magick",
-                    "-background",
-                    "white",
-                    "-density",
-                    "150",
-                    str(svg_path),
-                    "-resize",
-                    "1024x1024",
-                    "-gravity",
-                    "center",
-                    "-extent",
-                    "1024x1024",
-                    "-flatten",
-                    str(tmp_png),
-                ],
-                cwd=str(ROOT),
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            if res.returncode == 0 and tmp_png.exists() and tmp_png.stat().st_size > 1024:
-                return tmp_png
-        src_img = find_existing_image(lineart_dir, sid)
-        if src_img:
-            tmp_copy = OVERRIDES_DIR / f"_tmp_lineart_{sid}{src_img.suffix.lower() or '.png'}"
-            tmp_copy.write_bytes(src_img.read_bytes())
-            return tmp_copy
-        return None
-
-    def save_compact_jpeg(src_path: Path, out_jpg: Path):
-        res = subprocess.run(
-            [
-                "sips",
-                "-s",
-                "format",
-                "jpeg",
-                "-s",
-                "formatOptions",
-                "86",
-                "-Z",
-                "1024",
-                str(src_path),
-                "--out",
-                str(out_jpg),
-            ],
-            cwd=str(ROOT),
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        if res.returncode == 0 and out_jpg.exists() and out_jpg.stat().st_size > 1024:
-            return out_jpg
-        out_jpg.write_bytes(src_path.read_bytes())
-        return out_jpg
-
-    async def color_raster_one(entry):
-        sid = entry["id"]
-        prov = active_provider
-        tmp_src = stage_lineart_for_coloring(sid)
-        if not tmp_src:
-            return (sid, None, "missing source lineart and SVG")
-        out_jpg = AI_RASTERS_DIR / f"{sid}.jpg"
-        palette_str = ", ".join(entry.get("suggestedColors", []))
-        style_instruction = resolve_coloring_instruction(entry)
-        base_prompt = f"""Color this existing black-and-white coloring page while keeping EVERY black outline identical.
-
-Input line-art image: `{tmp_src}`
-
-Subject: {entry['title']} (category: {entry['category']}, style: {entry.get('style', 'storybook')})
-Suggested color harmony: {palette_str}
-
-{style_instruction}
-
-Strict Technical Rules:
-1. Edit ONLY the attached/referenced `{tmp_src}` directly so every black line stays in its exact original position, thickness, and shape. Do NOT read any other files, do NOT redraw or move objects, do NOT crop or shift, and do NOT add any text, letters, numbers, or signatures.
-2. Color EVERY intended region completely without missing small gaps or tinting enclosed background pockets the wrong color.
-3. Keep the outer paper margin pure crisp white (#FFFFFF), keep eye whites clean, and avoid muddy dark fills over faces.
-4. Keep the exact 1:1 square framing (1024x1024)."""
-        last_err = "failed to color raster"
-        try:
-            for _attempt in range(2):
-                try:
-                    if prov == "codex":
-                        tmp_out = OVERRIDES_DIR / f"_tmp_colored_{sid}_{uuid.uuid4().hex[:6]}.png"
-                        try:
-                            saved_p, c_err = await run_codex_image_gen(
-                                base_prompt,
-                                tmp_out,
-                                attach_img=tmp_src,
-                                timeout=240,
-                            )
-                            if c_err and "QUOTA_EXCEEDED" in str(c_err):
-                                return (sid, None, c_err)
-                            if saved_p and saved_p.exists() and saved_p.stat().st_size > 1024:
-                                saved = save_compact_jpeg(saved_p, out_jpg)
-                                return (sid, str(saved), None)
-                            if c_err:
-                                last_err = str(c_err)
-                        finally:
-                            tmp_out.unlink(missing_ok=True)
-                    else:
-                        prompt = (
-                            f"{base_prompt}\n"
-                            f"5. Save the colored image in your output directory and call `finish` with "
-                            f'`{{"saved_path": "<actual path of the saved colored image>", "ok": true}}` '
-                            f'(or `ok: false` with the exact verbatim error message in `error`, including any quota reset duration).\n'
-                        )
-                        res = await asyncio.wait_for(
-                            agent(
-                                prompt,
-                                schema=img_schema,
-                                role=f"Color {entry['dailyDate']}: {entry['title'][:22]}",
-                                type_name="image-generator",
-                            ),
-                            timeout=180,
-                        )
-                        err_text = str(res.get("error", "") or "")
-                        if err_text and QUOTA_RE.search(err_text):
-                            return (sid, None, f"QUOTA_EXCEEDED: {err_text}")
-                        reported_str = str(res.get("saved_path", "") or "").strip()
-                        if reported_str:
-                            reported = Path(reported_str)
-                            if reported.exists() and reported.stat().st_size > 1024:
-                                saved = save_compact_jpeg(reported, out_jpg)
-                                return (sid, str(saved), None)
-                        if err_text:
-                            last_err = err_text
-                except Exception as exc:
-                    last_err = str(exc)
-                    if QUOTA_RE.search(last_err):
-                        return (sid, None, f"QUOTA_EXCEEDED: {last_err}")
-        finally:
-            tmp_src.unlink(missing_ok=True)
-        return (sid, None, last_err)
-
-    if ai_raster_entries and not (quota_hit_lineart and STOP_ON_QUOTA):
-        total_waves = (len(ai_raster_entries) + WAVE_SIZE - 1) // WAVE_SIZE
+    if run_pending_lineart:
+        total_waves = (len(run_pending_lineart) + WAVE_SIZE - 1) // WAVE_SIZE
         for w in range(total_waves):
-            if quota_hit_preview and STOP_ON_QUOTA:
+            if quota_hit_lineart and STOP_ON_QUOTA:
                 break
-            wave = ai_raster_entries[w * WAVE_SIZE : (w + 1) * WAVE_SIZE]
-            phase(f"Color AI raster previews wave {w + 1}/{total_waves} ({len(wave)} sheets, provider={active_provider})")
-            results = await parallel(wave, color_raster_one)
+            wave = run_pending_lineart[w * WAVE_SIZE : (w + 1) * WAVE_SIZE]
+            phase(f"Generate line art wave {w + 1}/{total_waves} ({len(wave)} sheets, provider={active_provider})")
+            results = await parallel(wave, generate_lineart_one)
             wave_quota_entries = []
             wave_quota_err = None
             for entry_item, (sid, pth, err) in zip(wave, results):
                 if pth:
-                    newly_colored_ids.add(sid)
+                    newly_generated_ids.add(sid)
                 else:
                     if err and "QUOTA_EXCEEDED" in str(err):
                         wave_quota_entries.append(entry_item)
                         if not wave_quota_err:
                             wave_quota_err = str(err)
                     else:
-                        failed_previews.append((sid, err))
+                        failed_lineart.append((sid, err))
             if wave_quota_entries:
                 provider_quota_errors[active_provider] = wave_quota_err
-                if PROVIDER == "auto" and active_provider == "nano-banana":
-                    log(f"Nano Banana hit quota during coloring; failing over to codex for {len(wave_quota_entries)} sheet(s) in wave {w + 1}")
-                    active_provider = "codex"
-                    retry_results = await parallel(wave_quota_entries, color_raster_one)
+                alt_prov = other_provider(active_provider)
+                if PROVIDER == "auto" and alt_prov not in provider_quota_errors:
+                    log(f"{active_provider} hit quota; failing over to {alt_prov} for {len(wave_quota_entries)} sheet(s) in wave {w + 1}")
+                    active_provider = alt_prov
+                    retry_results = await parallel(wave_quota_entries, generate_lineart_one)
                     for sid, pth, err in retry_results:
                         if pth:
-                            newly_colored_ids.add(sid)
+                            newly_generated_ids.add(sid)
                         else:
-                            failed_previews.append((sid, err))
+                            failed_lineart.append((sid, err))
                             if err and "QUOTA_EXCEEDED" in str(err):
-                                provider_quota_errors["codex"] = str(err)
-                                quota_hit_preview = True
+                                provider_quota_errors[alt_prov] = str(err)
+                                quota_hit_lineart = True
                                 quota_error_msg = str(err)
                 else:
                     for entry_item in wave_quota_entries:
-                        failed_previews.append((entry_item["id"], wave_quota_err))
-                    quota_hit_preview = True
+                        failed_lineart.append((entry_item["id"], wave_quota_err))
+                    quota_hit_lineart = True
                     if not quota_error_msg:
                         quota_error_msg = wave_quota_err
-            log(
-                f"Color wave {w + 1}/{total_waves} done "
-                f"(provider={active_provider}, colored={len(newly_colored_ids)}, failed={len(failed_previews)}, quota_hit={quota_hit_preview})"
-            )
-    elif ai_raster_entries and quota_hit_lineart:
-        log(f"Skipping {len(ai_raster_entries)} ai-raster previews this run because line-art hit quota; will resume after cooldown.")
+            log(f"Wave {w + 1}/{total_waves} done (provider={active_provider}, generated={len(newly_generated_ids)}, failed={len(failed_lineart)}, quota_hit={quota_hit_lineart})")
 
-    if region_plan_entries:
-        phase(f"Color {len(region_plan_entries)} region-plan sheets")
-        ids_csv = ",".join(e["id"] for e in region_plan_entries)
-        subprocess.run(
-            ["node", str(ROOT / "scripts" / "prepare-region-maps.mjs"), f"--ids={ids_csv}"],
+    # Step 3: Vectorize & import newly generated (or not-yet-imported) line-art sheets into sheets.json
+    manifest_entries = []
+    ready_plan = []
+    missing_lineart_ids = []
+    for entry in plan:
+        sid = entry["id"]
+        src = find_existing_image(lineart_dir, sid)
+        svg_exists = (ROOT / "public" / "sheets" / f"{sid}.svg").exists()
+        if not src:
+            missing_lineart_ids.append(sid)
+            if svg_exists:
+                ready_plan.append(entry)
+            continue
+        ready_plan.append(entry)
+        if FORCE_REIMPORT or sid in newly_generated_ids or sid not in existing_ids or not svg_exists:
+            manifest_entries.append(
+                {
+                    "source": str(src),
+                    "id": sid,
+                    "title": entry["title"],
+                    "category": entry["category"],
+                    "difficulty": entry["difficulty"],
+                    "suggestedColors": entry.get("suggestedColors", [])[:6],
+                    "dailyDate": entry["dailyDate"],
+                    "addedAt": entry["dailyDate"],
+                }
+            )
+
+    manifest_path = stage_dir / "import-manifest.json"
+    manifest_path.write_text(json.dumps(manifest_entries, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+    if not SKIP_IMPORT and manifest_entries:
+        phase(f"Vectorize & import {len(manifest_entries)} daily SVGs")
+        proc = subprocess.run(
+            ["pnpm", "run", "import:sheets", "--", str(manifest_path), "--overwrite"],
             cwd=str(ROOT),
+            capture_output=True,
+            text=True,
             check=False,
         )
-        fill_schema = {
-            "type": "object",
-            "properties": {
-                "fills": {
-                    "type": "array",
-                    "items": {
-                        "type": "object",
-                        "properties": {"id": {"type": "integer"}, "color": {"type": "string"}},
-                        "required": ["id", "color"],
-                    },
-                }
-            },
-            "required": ["fills"],
-        }
+        log(proc.stdout[-4000:] if proc.stdout else "")
+        if proc.returncode != 0:
+            log(proc.stderr[-2000:] if proc.stderr else "")
+            raise RuntimeError(f"import:sheets exited with {proc.returncode}")
 
-        async def color_region_one(entry):
+
+    # Step 4: Generate style-matched AI raster colored previews (flat-fill or artistic shaded)
+    quota_hit_preview = False
+    failed_previews = []
+    newly_colored_ids = set()
+
+    if not SKIP_PREVIEWS and ready_plan:
+        ai_raster_entries = []
+        region_plan_entries = []
+        existing_plans = (
+            json.loads(PLANS_JSON.read_text(encoding="utf-8")) if PLANS_JSON.exists() else {}
+        )
+
+        for entry in ready_plan:
             sid = entry["id"]
-            meta_p = GUIDES_DIR / f"{sid}.regions.json"
-            img_p = GUIDES_DIR / f"{sid}.guide.png"
-            if not meta_p.exists() or not img_p.exists():
-                return (sid, None)
-            meta = json.loads(meta_p.read_text(encoding="utf-8"))
-            regs = meta.get("regions", [])
-            if not regs:
-                return (sid, None)
-            rids = [r["id"] for r in regs]
-            # Stage guide PNG in a non-gitignored path so read_file never prompts for approval
-            # and no sibling .regions.json is exposed to the coloring agent.
-            tmp_img_p = OVERRIDES_DIR / f"_tmp_guide_{sid}.png"
-            tmp_img_p.write_bytes(img_p.read_bytes())
-            prompt = f"""Color this coloring-book page by region number as a skilled illustrator.
-1. Call `read_file` ONLY on `{tmp_img_p}` to inspect the numbered region guide. Do NOT read any other file, do NOT read `.json` files, do NOT list directories, and do NOT run commands.
-2. Title: "{entry['title']}" (category: {entry['category']}, style: {entry.get('style')}).
-   Region IDs: 1..{rids[-1]} ({len(rids)} regions).
-   Suggested colors: {', '.join(entry.get('suggestedColors', []))}.
-3. Return harmonious 6-digit hex colors (#RRGGBB) for EVERY region 1..{rids[-1]}.
-   Keep sky/snow/whites light and clean, avoid near-black on faces, match symmetric pairs.
-4. Do NOT edit files. Call `finish` immediately with `fills`.
-"""
+            if PREVIEW_MODE == "region-plan":
+                if FORCE_PREVIEWS or sid in newly_generated_ids or sid not in existing_plans or not existing_plans[sid]:
+                    region_plan_entries.append(entry)
+            else:
+                if FORCE_PREVIEWS or sid in newly_generated_ids or not find_existing_image(AI_RASTERS_DIR, sid):
+                    ai_raster_entries.append(entry)
+
+        if MAX_PREVIEWS > 0:
+            ai_raster_entries = ai_raster_entries[:MAX_PREVIEWS]
+            region_plan_entries = region_plan_entries[:MAX_PREVIEWS]
+
+        log(
+            f"Colored previews pending: {len(ai_raster_entries)} ai-raster, "
+            f"{len(region_plan_entries)} region-plan (mode={PREVIEW_MODE})"
+        )
+
+        def stage_lineart_for_coloring(sid: str):
+            """
+            Stages a crisp non-gitignored line-art PNG under assets/colored-sheets/ so
+            image-generator never hits Read approval prompts on .cache/ files.
+            Prefers the bundled SVG rendered via magick so outlines match 1:1; falls back
+            to the staged lineart PNG.
+            """
+            tmp_png = OVERRIDES_DIR / f"_tmp_lineart_{sid}.png"
+            svg_path = ROOT / "public" / "sheets" / f"{sid}.svg"
+            if svg_path.exists():
+                res = subprocess.run(
+                    [
+                        "magick",
+                        "-background",
+                        "white",
+                        "-density",
+                        "150",
+                        str(svg_path),
+                        "-resize",
+                        "1024x1024",
+                        "-gravity",
+                        "center",
+                        "-extent",
+                        "1024x1024",
+                        "-flatten",
+                        str(tmp_png),
+                    ],
+                    cwd=str(ROOT),
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                if res.returncode == 0 and tmp_png.exists() and tmp_png.stat().st_size > 1024:
+                    return tmp_png
+            src_img = find_existing_image(lineart_dir, sid)
+            if src_img:
+                tmp_copy = OVERRIDES_DIR / f"_tmp_lineart_{sid}{src_img.suffix.lower() or '.png'}"
+                tmp_copy.write_bytes(src_img.read_bytes())
+                return tmp_copy
+            return None
+
+        def save_compact_jpeg(src_path: Path, out_jpg: Path):
+            res = subprocess.run(
+                [
+                    "sips",
+                    "-s",
+                    "format",
+                    "jpeg",
+                    "-s",
+                    "formatOptions",
+                    "86",
+                    "-Z",
+                    "1024",
+                    str(src_path),
+                    "--out",
+                    str(out_jpg),
+                ],
+                cwd=str(ROOT),
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if res.returncode == 0 and out_jpg.exists() and out_jpg.stat().st_size > 1024:
+                return out_jpg
+            out_jpg.write_bytes(src_path.read_bytes())
+            return out_jpg
+
+        async def color_raster_one(entry):
+            sid = entry["id"]
+            prov = active_provider
+            tmp_src = stage_lineart_for_coloring(sid)
+            if not tmp_src:
+                return (sid, None, "missing source lineart and SVG")
+            out_jpg = AI_RASTERS_DIR / f"{sid}.jpg"
+            palette_str = ", ".join(entry.get("suggestedColors", []))
+            style_instruction = resolve_coloring_instruction(entry)
+            base_prompt = f"""Color this existing black-and-white coloring page while keeping EVERY black outline identical.
+
+    Input line-art image: `{tmp_src}`
+
+    Subject: {entry['title']} (category: {entry['category']}, style: {entry.get('style', 'storybook')})
+    Suggested color harmony: {palette_str}
+
+    {style_instruction}
+
+    Strict Technical Rules:
+    1. Edit ONLY the attached/referenced `{tmp_src}` directly so every black line stays in its exact original position, thickness, and shape. Do NOT read any other files, do NOT redraw or move objects, do NOT crop or shift, and do NOT add any text, letters, numbers, or signatures.
+    2. Color EVERY intended region completely without missing small gaps or tinting enclosed background pockets the wrong color.
+    3. Keep the outer paper margin pure crisp white (#FFFFFF), keep eye whites clean, and avoid muddy dark fills over faces.
+    4. Keep the exact 1:1 square framing (1024x1024)."""
+            last_err = "failed to color raster"
             try:
-                res = await asyncio.wait_for(
-                    agent(
-                        prompt,
-                        schema=fill_schema,
-                        role=f"Fill {entry['dailyDate']}: {entry['title'][:22]}",
-                        model="flash_lite",
-                        type_name="research",
-                    ),
-                    timeout=90,
-                )
-            except Exception as exc:
-                log(f"Region-plan coloring failed for {sid}: {exc}")
-                return (sid, None)
+                for _attempt in range(2):
+                    try:
+                        if prov == "codex":
+                            tmp_out = OVERRIDES_DIR / f"_tmp_colored_{sid}_{uuid.uuid4().hex[:6]}.png"
+                            try:
+                                saved_p, c_err = await run_codex_image_gen(
+                                    base_prompt,
+                                    tmp_out,
+                                    attach_img=tmp_src,
+                                    timeout=240,
+                                )
+                                if c_err and "QUOTA_EXCEEDED" in str(c_err):
+                                    return (sid, None, c_err)
+                                if saved_p and saved_p.exists() and saved_p.stat().st_size > 1024:
+                                    saved = save_compact_jpeg(saved_p, out_jpg)
+                                    return (sid, str(saved), None)
+                                if c_err:
+                                    last_err = str(c_err)
+                            finally:
+                                tmp_out.unlink(missing_ok=True)
+                        else:
+                            prompt = (
+                                f"{base_prompt}\n"
+                                f"5. Save the colored image in your output directory and call `finish` with "
+                                f'`{{"saved_path": "<actual path of the saved colored image>", "ok": true}}` '
+                                f'(or `ok: false` with the exact verbatim error message in `error`, including any quota reset duration).\n'
+                            )
+                            res = await asyncio.wait_for(
+                                agent(
+                                    prompt,
+                                    schema=img_schema,
+                                    role=f"Color {entry['dailyDate']}: {entry['title'][:22]}",
+                                    type_name="image-generator",
+                                ),
+                                timeout=180,
+                            )
+                            err_text = str(res.get("error", "") or "")
+                            if err_text and QUOTA_RE.search(err_text):
+                                return (sid, None, f"QUOTA_EXCEEDED: {err_text}")
+                            reported_str = str(res.get("saved_path", "") or "").strip()
+                            if reported_str:
+                                reported = Path(reported_str)
+                                if reported.exists() and reported.stat().st_size > 1024:
+                                    saved = save_compact_jpeg(reported, out_jpg)
+                                    return (sid, str(saved), None)
+                            if err_text:
+                                last_err = err_text
+                    except Exception as exc:
+                        last_err = str(exc)
+                        if QUOTA_RE.search(last_err):
+                            return (sid, None, f"QUOTA_EXCEEDED: {last_err}")
             finally:
-                tmp_img_p.unlink(missing_ok=True)
-            by_id = {r["id"]: r for r in regs}
-            tuples = []
-            seen = set()
-            for f in res.get("fills", []):
-                rid = f.get("id")
-                raw = str(f.get("color", "")).strip()
-                if rid not in by_id or rid in seen or not HEX_RE.match(raw):
-                    continue
-                seen.add(rid)
-                hx = (raw if raw.startswith("#") else f"#{raw}").upper()
-                tuples.append([by_id[rid]["seedX"], by_id[rid]["seedY"], hx])
-            return (sid, tuples if tuples else None)
+                tmp_src.unlink(missing_ok=True)
+            return (sid, None, last_err)
 
-        reg_wave_size = max(WAVE_SIZE, 8)
-        total_reg_waves = (len(region_plan_entries) + reg_wave_size - 1) // reg_wave_size
-        total_updated = 0
-        for rw in range(total_reg_waves):
-            rwave = region_plan_entries[rw * reg_wave_size : (rw + 1) * reg_wave_size]
-            reg_results = await parallel(rwave, color_region_one)
-            wave_updated = 0
-            for sid, tuples in reg_results:
-                if tuples:
-                    existing_plans[sid] = tuples
-                    wave_updated += 1
-                    total_updated += 1
-            if wave_updated:
-                ordered = dict(sorted(existing_plans.items()))
-                tmp = PLANS_JSON.with_suffix(".json.tmp")
-                tmp.write_text(
-                    json.dumps(ordered, separators=(",", ":"), ensure_ascii=False) + "\n",
-                    encoding="utf-8",
+        if ai_raster_entries and not (quota_hit_lineart and STOP_ON_QUOTA):
+            total_waves = (len(ai_raster_entries) + WAVE_SIZE - 1) // WAVE_SIZE
+            for w in range(total_waves):
+                if quota_hit_preview and STOP_ON_QUOTA:
+                    break
+                wave = ai_raster_entries[w * WAVE_SIZE : (w + 1) * WAVE_SIZE]
+                phase(f"Color AI raster previews wave {w + 1}/{total_waves} ({len(wave)} sheets, provider={active_provider})")
+                results = await parallel(wave, color_raster_one)
+                wave_quota_entries = []
+                wave_quota_err = None
+                for entry_item, (sid, pth, err) in zip(wave, results):
+                    if pth:
+                        newly_colored_ids.add(sid)
+                    else:
+                        if err and "QUOTA_EXCEEDED" in str(err):
+                            wave_quota_entries.append(entry_item)
+                            if not wave_quota_err:
+                                wave_quota_err = str(err)
+                        else:
+                            failed_previews.append((sid, err))
+                if wave_quota_entries:
+                    provider_quota_errors[active_provider] = wave_quota_err
+                    alt_prov = other_provider(active_provider)
+                    if PROVIDER == "auto" and alt_prov not in provider_quota_errors:
+                        log(f"{active_provider} hit quota during coloring; failing over to {alt_prov} for {len(wave_quota_entries)} sheet(s) in wave {w + 1}")
+                        active_provider = alt_prov
+                        retry_results = await parallel(wave_quota_entries, color_raster_one)
+                        for sid, pth, err in retry_results:
+                            if pth:
+                                newly_colored_ids.add(sid)
+                            else:
+                                failed_previews.append((sid, err))
+                                if err and "QUOTA_EXCEEDED" in str(err):
+                                    provider_quota_errors[alt_prov] = str(err)
+                                    quota_hit_preview = True
+                                    quota_error_msg = str(err)
+                    else:
+                        for entry_item in wave_quota_entries:
+                            failed_previews.append((entry_item["id"], wave_quota_err))
+                        quota_hit_preview = True
+                        if not quota_error_msg:
+                            quota_error_msg = wave_quota_err
+                log(
+                    f"Color wave {w + 1}/{total_waves} done "
+                    f"(provider={active_provider}, colored={len(newly_colored_ids)}, failed={len(failed_previews)}, quota_hit={quota_hit_preview})"
                 )
-                tmp.replace(PLANS_JSON)
-                log(f"Region-plan wave {rw + 1}/{total_reg_waves}: saved {wave_updated} plans (total {total_updated})")
+        elif ai_raster_entries and quota_hit_lineart:
+            log(f"Skipping {len(ai_raster_entries)} ai-raster previews this run because line-art hit quota; will resume after cooldown.")
 
-if not SKIP_THUMBS and ready_plan:
-    phase("Rebuild WebP thumbnails & validate daily catalog")
-    t_proc = subprocess.run(
-        ["pnpm", "run", "generate:thumbs"],
-        cwd=str(ROOT),
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    log(t_proc.stdout[-2000:] if t_proc.stdout else "")
-    c_proc = subprocess.run(
-        ["node", str(ROOT / "scripts" / "daily-sheets.mjs"), "--check"],
-        cwd=str(ROOT),
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    log(c_proc.stdout[-2000:] if c_proc.stdout else "")
-    if c_proc.returncode != 0:
-        log(c_proc.stderr[-1000:] if c_proc.stderr else "")
+        if region_plan_entries:
+            phase(f"Color {len(region_plan_entries)} region-plan sheets")
+            ids_csv = ",".join(e["id"] for e in region_plan_entries)
+            subprocess.run(
+                ["node", str(ROOT / "scripts" / "prepare-region-maps.mjs"), f"--ids={ids_csv}"],
+                cwd=str(ROOT),
+                check=False,
+            )
+            fill_schema = {
+                "type": "object",
+                "properties": {
+                    "fills": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {"id": {"type": "integer"}, "color": {"type": "string"}},
+                            "required": ["id", "color"],
+                        },
+                    }
+                },
+                "required": ["fills"],
+            }
 
-missing_preview_ids = [
-    entry["id"]
-    for entry in ready_plan
-    if not find_existing_image(AI_RASTERS_DIR, entry["id"])
-]
-status_payload = {
-    "range_tag": range_tag,
-    "provider": PROVIDER,
-    "last_active_provider": active_provider,
-    "provider_quota_errors": provider_quota_errors,
-    "total_planned": len(plan),
-    "ready_lineart": len(ready_plan),
-    "newly_generated": len(newly_generated_ids),
-    "newly_colored": len(newly_colored_ids),
-    "missing_lineart": missing_lineart_ids,
-    "missing_ai_rasters": missing_preview_ids,
-    "quota_hit": quota_hit_lineart or quota_hit_preview,
-    "quota_hit_lineart": quota_hit_lineart,
-    "quota_hit_preview": quota_hit_preview,
-    "quota_error": quota_error_msg,
-    "failed_lineart": failed_lineart,
-    "failed_previews": failed_previews,
-}
-(stage_dir / "last-run-status.json").write_text(
-    json.dumps(status_payload, indent=2, ensure_ascii=False) + "\n",
-    encoding="utf-8",
-)
+            async def color_region_one(entry):
+                sid = entry["id"]
+                meta_p = GUIDES_DIR / f"{sid}.regions.json"
+                img_p = GUIDES_DIR / f"{sid}.guide.png"
+                if not meta_p.exists() or not img_p.exists():
+                    return (sid, None)
+                meta = json.loads(meta_p.read_text(encoding="utf-8"))
+                regs = meta.get("regions", [])
+                if not regs:
+                    return (sid, None)
+                rids = [r["id"] for r in regs]
+                # Stage guide PNG in a non-gitignored path so read_file never prompts for approval
+                # and no sibling .regions.json is exposed to the coloring agent.
+                tmp_img_p = OVERRIDES_DIR / f"_tmp_guide_{sid}.png"
+                tmp_img_p.write_bytes(img_p.read_bytes())
+                prompt = f"""Color this coloring-book page by region number as a skilled illustrator.
+    1. Call `read_file` ONLY on `{tmp_img_p}` to inspect the numbered region guide. Do NOT read any other file, do NOT read `.json` files, do NOT list directories, and do NOT run commands.
+    2. Title: "{entry['title']}" (category: {entry['category']}, style: {entry.get('style')}).
+       Region IDs: 1..{rids[-1]} ({len(rids)} regions).
+       Suggested colors: {', '.join(entry.get('suggestedColors', []))}.
+    3. Return harmonious 6-digit hex colors (#RRGGBB) for EVERY region 1..{rids[-1]}.
+       Keep sky/snow/whites light and clean, avoid near-black on faces, match symmetric pairs.
+    4. Do NOT edit files. Call `finish` immediately with `fills`.
+    """
+                try:
+                    res = await asyncio.wait_for(
+                        agent(
+                            prompt,
+                            schema=fill_schema,
+                            role=f"Fill {entry['dailyDate']}: {entry['title'][:22]}",
+                            model="flash_lite",
+                            type_name="research",
+                        ),
+                        timeout=90,
+                    )
+                except Exception as exc:
+                    log(f"Region-plan coloring failed for {sid}: {exc}")
+                    return (sid, None)
+                finally:
+                    tmp_img_p.unlink(missing_ok=True)
+                by_id = {r["id"]: r for r in regs}
+                tuples = []
+                seen = set()
+                for f in res.get("fills", []):
+                    rid = f.get("id")
+                    raw = str(f.get("color", "")).strip()
+                    if rid not in by_id or rid in seen or not HEX_RE.match(raw):
+                        continue
+                    seen.add(rid)
+                    hx = (raw if raw.startswith("#") else f"#{raw}").upper()
+                    tuples.append([by_id[rid]["seedX"], by_id[rid]["seedY"], hx])
+                return (sid, tuples if tuples else None)
+
+            reg_wave_size = max(WAVE_SIZE, 8)
+            total_reg_waves = (len(region_plan_entries) + reg_wave_size - 1) // reg_wave_size
+            total_updated = 0
+            for rw in range(total_reg_waves):
+                rwave = region_plan_entries[rw * reg_wave_size : (rw + 1) * reg_wave_size]
+                reg_results = await parallel(rwave, color_region_one)
+                wave_updated = 0
+                for sid, tuples in reg_results:
+                    if tuples:
+                        existing_plans[sid] = tuples
+                        wave_updated += 1
+                        total_updated += 1
+                if wave_updated:
+                    ordered = dict(sorted(existing_plans.items()))
+                    tmp = PLANS_JSON.with_suffix(".json.tmp")
+                    tmp.write_text(
+                        json.dumps(ordered, separators=(",", ":"), ensure_ascii=False) + "\n",
+                        encoding="utf-8",
+                    )
+                    tmp.replace(PLANS_JSON)
+                    log(f"Region-plan wave {rw + 1}/{total_reg_waves}: saved {wave_updated} plans (total {total_updated})")
+
+    if not SKIP_THUMBS and ready_plan:
+        phase("Rebuild WebP thumbnails & validate daily catalog")
+        t_proc = subprocess.run(
+            ["pnpm", "run", "generate:thumbs"],
+            cwd=str(ROOT),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        log(t_proc.stdout[-2000:] if t_proc.stdout else "")
+        c_proc = subprocess.run(
+            ["node", str(ROOT / "scripts" / "daily-sheets.mjs"), "--check"],
+            cwd=str(ROOT),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        log(c_proc.stdout[-2000:] if c_proc.stdout else "")
+        if c_proc.returncode != 0:
+            log(c_proc.stderr[-1000:] if c_proc.stderr else "")
+
+    missing_preview_ids = [
+        entry["id"]
+        for entry in ready_plan
+        if not find_existing_image(AI_RASTERS_DIR, entry["id"])
+    ]
+    status_payload = {
+        "range_tag": range_tag,
+        "provider": PROVIDER,
+        "last_active_provider": active_provider,
+        "provider_quota_errors": provider_quota_errors,
+        "total_planned": len(plan),
+        "ready_lineart": len(ready_plan),
+        "newly_generated": len(newly_generated_ids),
+        "newly_colored": len(newly_colored_ids),
+        "missing_lineart": missing_lineart_ids,
+        "missing_ai_rasters": missing_preview_ids,
+        "quota_hit": quota_hit_lineart or quota_hit_preview,
+        "quota_hit_lineart": quota_hit_lineart,
+        "quota_hit_preview": quota_hit_preview,
+        "quota_error": quota_error_msg,
+        "failed_lineart": failed_lineart,
+        "failed_previews": failed_previews,
+    }
+    (stage_dir / "last-run-status.json").write_text(
+        json.dumps(status_payload, indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
+
+    if not AUTO_WAIT_COOLDOWN:
+        break
+    still_missing_lineart = len(missing_lineart_ids) if not SKIP_LINEART else 0
+    still_missing_previews = len(missing_preview_ids) if not SKIP_PREVIEWS else 0
+    if still_missing_lineart == 0 and still_missing_previews == 0:
+        log(f"All {len(plan)} planned daily sheets and AI raster previews are complete!")
+        break
+    if status_payload["quota_hit"]:
+        wait_secs, next_prov = pick_next_cooldown_wait(provider_quota_errors)
+        wake_at = datetime.datetime.now() + datetime.timedelta(seconds=wait_secs)
+        phase(f"Cooldown wait until {wake_at.strftime('%H:%M')} ({wait_secs // 60}m, next={next_prov})")
+        log(
+            f"All active providers hit quota (missing_lineart={still_missing_lineart}, "
+            f"missing_ai_rasters={still_missing_previews}). Sleeping {wait_secs}s until "
+            f"{wake_at.strftime('%Y-%m-%d %H:%M:%S')}, then resuming on {next_prov}."
+        )
+        await asyncio.sleep(wait_secs)
+        provider_quota_errors.clear()
+        active_provider = next_prov if PROVIDER == "auto" else ("codex" if PROVIDER == "codex" else "nano-banana")
+    elif status_payload["newly_generated"] == 0 and status_payload["newly_colored"] == 0:
+        log("No progress made this cycle without quota hit; stopping auto loop to avoid spinning.")
+        break
+    else:
+        log(
+            f"Cycle {cycle_num} made progress without exhausting quota "
+            f"(missing_lineart={still_missing_lineart}, missing_ai_rasters={still_missing_previews}); "
+            f"continuing immediately to next cycle."
+        )
+
 phase("Done")
 log(json.dumps(status_payload, ensure_ascii=False))

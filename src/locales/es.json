@@ -25,6 +25,8 @@
   "nav": {
     "pages": "Páginas",
     "openPages": "Abrir páginas para colorear",
+    "pagesHoldHint": "Abrir páginas (mantén pulsado o arrastra para acceso rápido)",
+    "pagesQuickMenu": "Acceso rápido a Mi libro, Mis plantillas o categorías recientes",
     "myBook": "Mi libro",
     "openMyBook": "Abrir Mi libro",
     "templateInfo": "Vista previa y detalles",

@@ -539,6 +539,14 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
       if (tab === 'sheets' && nextCategory === category) {
         scrollSheetsToTop(true);
       }
+      if (
+        nextCategory &&
+        nextCategory !== 'all' &&
+        nextCategory !== CUSTOM_TEMPLATES_CATEGORY_ID &&
+        nextCategory !== DAILY_CATEGORY_ID
+      ) {
+        setRecentCategoryUsage((prev) => recordCategoryUsage(prev, nextCategory));
+      }
       onChangeViewState({ tab: 'sheets', category: nextCategory, scrollTop: 0 });
     },
     [onChangeViewState, tab, category, scrollSheetsToTop],

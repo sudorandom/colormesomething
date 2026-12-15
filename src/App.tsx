@@ -25,12 +25,22 @@ import type { ImportStudioResult } from './components/ImportStudioModal';
 import { clearAllWebAppData, isWebBrowserRuntime } from './lib/webDataReset';
 import { clearRenderCache } from './lib/renderCache';
 import { clearLineArtMemoryCache } from './lib/lineArt';
+import {
+  readRecentCategoryUsage,
+  recordCategoryUsage,
+  type CategoryRecencyMap,
+} from './lib/categoryOrder';
 import { normalizeSheetSortMode } from './lib/sheetOrder';
 import { translate, translatePlural, useI18n } from './lib/i18n';
 import { trackActiveSheetUsage } from './lib/analytics';
 import { ColoringCanvas, type ColoringCanvasHandle } from './components/ColoringCanvas';
 import { ColorPickerPopover } from './components/ColorPickerPopover';
 import { AppOverflowMenu } from './components/AppOverflowMenu';
+import {
+  buildPagesQuickEntries,
+  PagesQuickMenu,
+  type PagesQuickEntry,
+} from './components/PagesQuickMenu';
 import { CanvasInfoPanel } from './components/CanvasInfoPanel';
 import { EyedropperFlight, type EyedropperFlightEvent } from './components/EyedropperFlight';
 import { ToolSwitchFlight, type ToolSwitchFlightEvent } from './components/ToolSwitchFlight';
@@ -141,6 +151,7 @@ import {
   readStoredPencilOnlyPreference,
   resolveNativePencilAction,
   shouldDismissPopoversOnOutsidePointerDown,
+  shouldIgnoreControlTouch,
   writeStoredPencilOnlyPreference,
   type NativePencilAction,
 } from './lib/pencilInteraction';
@@ -280,7 +291,10 @@ import {
   type EdgeSliderSide,
   type StoredStudioToolState,
 } from './lib/studioPrefs';
-import { syncDailyCompletionsFromArtworks } from './lib/dailyChallenge';
+import {
+  DAILY_CATEGORY_ID,
+  syncDailyCompletionsFromArtworks,
+} from './lib/dailyChallenge';
 import {
   ALL_RAW_COLORING_SHEETS,
   BLANK_SHEET,
@@ -292,6 +306,7 @@ import {
   resolveCanonicalSheetId,
   SHEET_CATEGORIES,
   type ColoringSheet,
+  type SheetCategory,
 } from './types/sheets';
 
 export function App() {
@@ -480,6 +495,26 @@ export function App() {
     scale: number;
   }>({ width: 1200, scale: 0.6 });
   const [menuOpen, setMenuOpen] = useState(false);
+  const [pagesQuickMenuOpen, setPagesQuickMenuOpen] = useState(false);
+  const [pagesQuickHighlightIdx, setPagesQuickHighlightIdx] = useState<number | null>(null);
+  const [pagesQuickAnchor, setPagesQuickAnchor] = useState<{ left: number; bottom: number } | null>(
+    null,
+  );
+  const [recentCategoryUsage, setRecentCategoryUsage] = useState<CategoryRecencyMap>(() =>
+    readRecentCategoryUsage(),
+  );
+  const pagesBtnRef = useRef<HTMLAnchorElement | null>(null);
+  const pagesQuickMenuRef = useRef<HTMLDivElement | null>(null);
+  const pagesQuickOpenRef = useRef(false);
+  pagesQuickOpenRef.current = pagesQuickMenuOpen;
+  const pagesQuickHighlightRef = useRef<number | null>(null);
+  pagesQuickHighlightRef.current = pagesQuickHighlightIdx;
+  const pagesQuickHoldTimerRef = useRef<number | null>(null);
+  const pagesQuickPointerIdRef = useRef<number | null>(null);
+  const pagesQuickStartPosRef = useRef<{ x: number; y: number } | null>(null);
+  const pagesQuickOpenedByDragRef = useRef(false);
+  const pagesQuickSuppressClickUntilRef = useRef(0);
+  const pagesQuickListenersCleanupRef = useRef<(() => void) | null>(null);
   const [exportMenuAnchor, setExportMenuAnchor] = useState<PopoverAnchor | null>(null);
   const [infoPanelOpen, setInfoPanelOpen] = useState(false);
   const [infoPanelAnchorRect, setInfoPanelAnchorRect] = useState<{
@@ -2141,6 +2176,8 @@ export function App() {
     setBrushPickerOpen(false);
     setSheetModeOpen(false);
     setMenuOpen(false);
+    setPagesQuickMenuOpen(false);
+    setPagesQuickHighlightIdx(null);
     setExportMenuAnchor(null);
     setPopoverAnchorPoint(null);
   }, []);
@@ -2537,12 +2574,31 @@ export function App() {
   }, [persistArtwork]);
 
   const openGallery = useCallback(
-    (tabOverride?: GalleryTab) => {
+    (tabOverride?: GalleryTab, categoryOverride?: SheetCategory) => {
       canvasRef.current?.stopReplay();
-      const targetTab = tabOverride ?? galleryView.tab;
-      if (tabOverride && tabOverride !== galleryView.tab) {
-        updateGalleryView({ tab: tabOverride });
+      closeAllPopovers();
+      const targetTab = tabOverride ?? galleryViewRef.current.tab;
+      const viewPatch: Partial<GalleryViewState> = {};
+      if (tabOverride && tabOverride !== galleryViewRef.current.tab) {
+        viewPatch.tab = tabOverride;
       }
+      if (categoryOverride !== undefined) {
+        viewPatch.tab = 'sheets';
+        viewPatch.category = categoryOverride;
+        viewPatch.scrollTop = 0;
+        viewPatch.searchQuery = '';
+        if (
+          categoryOverride !== 'all' &&
+          categoryOverride !== CUSTOM_TEMPLATES_CATEGORY_ID &&
+          categoryOverride !== DAILY_CATEGORY_ID
+        ) {
+          setRecentCategoryUsage((prev) => recordCategoryUsage(prev, categoryOverride));
+        }
+      }
+      if (Object.keys(viewPatch).length > 0) {
+        updateGalleryView(viewPatch);
+      }
+      const resolvedTab = viewPatch.tab ?? targetTab;
       setGuideOpen(false);
       setAboutOpen(false);
       setBetaOpen(false);
@@ -2553,9 +2609,9 @@ export function App() {
       settingsPushedFromCanvasRef.current = false;
       if (!galleryOpenRef.current) {
         galleryPushedFromCanvasRef.current = true;
-        pushAppRoute({ view: 'pages', tab: targetTab }, 'push');
+        pushAppRoute({ view: 'pages', tab: resolvedTab }, 'push');
       } else {
-        pushAppRoute({ view: 'pages', tab: targetTab }, 'replace');
+        pushAppRoute({ view: 'pages', tab: resolvedTab }, 'replace');
       }
       setDevLabOpen(false);
       devLabPushedFromCanvasRef.current = false;
@@ -2565,8 +2621,262 @@ export function App() {
         void flushPendingSave({ includePng: true }).then(() => refreshSavedList());
       }, 0);
     },
-    [flushPendingSave, refreshSavedList, galleryView.tab, updateGalleryView],
+    [closeAllPopovers, flushPendingSave, refreshSavedList, updateGalleryView],
   );
+
+  const myTemplatesCount = useMemo(() => {
+    const myPagesCat = customCategories.find((cat) => cat.id === CUSTOM_TEMPLATES_CATEGORY_ID);
+    return myPagesCat ? myPagesCat.sheets.length : 0;
+  }, [customCategories]);
+
+  const pagesQuickEntries = useMemo(
+    () =>
+      buildPagesQuickEntries({
+        savedCount: savedArtworksLoaded ? savedArtworks.length : (savedCountHint ?? 0),
+        myTemplatesCount,
+        customCategories,
+        savedArtworks,
+        recentCategoryUsage,
+        activeTab: galleryView.tab,
+        activeCategory: galleryView.category,
+        myBookLabel: t('nav.myBook'),
+        myTemplatesLabel: t('categories.myPages'),
+        allPagesLabel: t('categories.all'),
+        translateCategory: tCategory,
+      }),
+    [
+      savedArtworksLoaded,
+      savedArtworks,
+      savedCountHint,
+      myTemplatesCount,
+      customCategories,
+      recentCategoryUsage,
+      galleryView.tab,
+      galleryView.category,
+      t,
+      tCategory,
+    ],
+  );
+  const pagesQuickEntriesRef = useRef<readonly PagesQuickEntry[]>(pagesQuickEntries);
+  pagesQuickEntriesRef.current = pagesQuickEntries;
+
+  const clearPagesQuickHoldTimer = useCallback(() => {
+    if (pagesQuickHoldTimerRef.current !== null) {
+      window.clearTimeout(pagesQuickHoldTimerRef.current);
+      pagesQuickHoldTimerRef.current = null;
+    }
+  }, []);
+
+  const detachPagesQuickListeners = useCallback(() => {
+    pagesQuickListenersCleanupRef.current?.();
+    pagesQuickListenersCleanupRef.current = null;
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      clearPagesQuickHoldTimer();
+      detachPagesQuickListeners();
+    };
+  }, [clearPagesQuickHoldTimer, detachPagesQuickListeners]);
+
+  const hitTestPagesQuickItem = useCallback((clientX: number, clientY: number): number | null => {
+    const menuEl = pagesQuickMenuRef.current;
+    if (!menuEl) return null;
+    const menuRect = menuEl.getBoundingClientRect();
+    const padX = 10;
+    if (
+      clientX < menuRect.left - padX ||
+      clientX > menuRect.right + padX ||
+      clientY < menuRect.top - 4 ||
+      clientY > menuRect.bottom + 8
+    ) {
+      return null;
+    }
+    const items = menuEl.querySelectorAll<HTMLElement>('[data-pages-quick-idx]');
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
+      const r = item.getBoundingClientRect();
+      if (clientY >= r.top - 2 && clientY <= r.bottom + 2) {
+        const idx = Number(item.dataset.pagesQuickIdx);
+        return Number.isInteger(idx) ? idx : null;
+      }
+    }
+    return null;
+  }, []);
+
+  const handleSelectPagesQuickEntry = useCallback(
+    (entry: PagesQuickEntry) => {
+      setPagesQuickMenuOpen(false);
+      setPagesQuickHighlightIdx(null);
+      if (entry.kind === 'saved') {
+        openGallery('saved');
+      } else {
+        openGallery('sheets', entry.category ?? 'all');
+      }
+    },
+    [openGallery],
+  );
+  const handleSelectPagesQuickEntryRef = useRef(handleSelectPagesQuickEntry);
+  handleSelectPagesQuickEntryRef.current = handleSelectPagesQuickEntry;
+
+  const openPagesQuickMenu = useCallback(
+    (anchorEl: HTMLElement | null, mode: 'hold' | 'drag') => {
+      closeAllPopovers();
+      setInfoPanelOpen(false);
+      setRecentCategoryUsage(readRecentCategoryUsage());
+      pagesQuickOpenedByDragRef.current = mode === 'drag';
+      if (anchorEl) {
+        const r = anchorEl.getBoundingClientRect();
+        setPagesQuickAnchor({ left: r.left, bottom: r.bottom });
+      } else {
+        setPagesQuickAnchor(null);
+      }
+      setPagesQuickHighlightIdx(null);
+      pagesQuickOpenRef.current = true;
+      setPagesQuickMenuOpen(true);
+    },
+    [closeAllPopovers],
+  );
+
+  const handlePagesBtnPointerDown = useCallback(
+    (e: React.PointerEvent<HTMLAnchorElement>) => {
+      e.stopPropagation();
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      if (
+        shouldIgnoreControlTouch({
+          pencilOnly,
+          pointerType: e.pointerType,
+          width: e.width,
+          height: e.height,
+          penActive: penInteraction.isPenActive(),
+          lastPenUpAt: penInteraction.getLastPenUpAt(),
+          now: performance.now(),
+        })
+      ) {
+        return;
+      }
+
+      if (pagesQuickOpenRef.current) {
+        // Clicking the Pages button while the hold-opened menu is visible will close it in onClick.
+        return;
+      }
+
+      detachPagesQuickListeners();
+      clearPagesQuickHoldTimer();
+      pagesQuickOpenedByDragRef.current = false;
+      pagesQuickSuppressClickUntilRef.current = 0;
+      pagesQuickPointerIdRef.current = e.pointerId;
+      pagesQuickStartPosRef.current = { x: e.clientX, y: e.clientY };
+
+      const anchorEl = e.currentTarget;
+      try {
+        anchorEl.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore synthetic pointer capture errors
+      }
+
+      const onWindowMove = (moveEvent: PointerEvent) => {
+        if (pagesQuickPointerIdRef.current !== moveEvent.pointerId) return;
+        if (!pagesQuickOpenRef.current) {
+          const start = pagesQuickStartPosRef.current;
+          if (start && Math.hypot(moveEvent.clientX - start.x, moveEvent.clientY - start.y) >= 7) {
+            clearPagesQuickHoldTimer();
+            openPagesQuickMenu(anchorEl, 'drag');
+          }
+          return;
+        }
+        const hitIdx = hitTestPagesQuickItem(moveEvent.clientX, moveEvent.clientY);
+        if (hitIdx !== pagesQuickHighlightRef.current) {
+          pagesQuickHighlightRef.current = hitIdx;
+          setPagesQuickHighlightIdx(hitIdx);
+        }
+      };
+
+      const finishPointer = (upEvent: PointerEvent, cancelled: boolean) => {
+        if (pagesQuickPointerIdRef.current !== upEvent.pointerId) return;
+        clearPagesQuickHoldTimer();
+        detachPagesQuickListeners();
+        pagesQuickPointerIdRef.current = null;
+        pagesQuickStartPosRef.current = null;
+        try {
+          if (anchorEl.hasPointerCapture(upEvent.pointerId)) {
+            anchorEl.releasePointerCapture(upEvent.pointerId);
+          }
+        } catch {
+          // Ignore synthetic pointer capture errors
+        }
+        if (!pagesQuickOpenRef.current) return;
+        pagesQuickSuppressClickUntilRef.current = performance.now() + 450;
+        if (cancelled) {
+          setPagesQuickMenuOpen(false);
+          setPagesQuickHighlightIdx(null);
+          return;
+        }
+        const hitAtUp = hitTestPagesQuickItem(upEvent.clientX, upEvent.clientY);
+        if (hitAtUp !== null && pagesQuickEntriesRef.current[hitAtUp]) {
+          handleSelectPagesQuickEntryRef.current(pagesQuickEntriesRef.current[hitAtUp]);
+          return;
+        }
+        if (pagesQuickOpenedByDragRef.current) {
+          setPagesQuickMenuOpen(false);
+          setPagesQuickHighlightIdx(null);
+        }
+      };
+
+      const onWindowUp = (upEvent: PointerEvent) => finishPointer(upEvent, false);
+      const onWindowCancel = (cancelEvent: PointerEvent) => finishPointer(cancelEvent, true);
+
+      window.addEventListener('pointermove', onWindowMove);
+      window.addEventListener('pointerup', onWindowUp);
+      window.addEventListener('pointercancel', onWindowCancel);
+      pagesQuickListenersCleanupRef.current = () => {
+        window.removeEventListener('pointermove', onWindowMove);
+        window.removeEventListener('pointerup', onWindowUp);
+        window.removeEventListener('pointercancel', onWindowCancel);
+      };
+
+      pagesQuickHoldTimerRef.current = window.setTimeout(() => {
+        pagesQuickHoldTimerRef.current = null;
+        if (pagesQuickPointerIdRef.current !== e.pointerId) return;
+        openPagesQuickMenu(anchorEl, 'hold');
+      }, 220);
+    },
+    [
+      pencilOnly,
+      detachPagesQuickListeners,
+      clearPagesQuickHoldTimer,
+      openPagesQuickMenu,
+      hitTestPagesQuickItem,
+    ],
+  );
+
+  useEffect(() => {
+    if (!pagesQuickMenuOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const count = pagesQuickEntriesRef.current.length;
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setPagesQuickMenuOpen(false);
+        setPagesQuickHighlightIdx(null);
+        pagesBtnRef.current?.focus();
+      } else if (e.key === 'ArrowDown' && count > 0) {
+        e.preventDefault();
+        setPagesQuickHighlightIdx((prev) => (prev === null ? 0 : (prev + 1) % count));
+      } else if (e.key === 'ArrowUp' && count > 0) {
+        e.preventDefault();
+        setPagesQuickHighlightIdx((prev) => (prev === null ? count - 1 : (prev - 1 + count) % count));
+      } else if ((e.key === 'Enter' || e.key === ' ') && pagesQuickHighlightRef.current !== null) {
+        const entry = pagesQuickEntriesRef.current[pagesQuickHighlightRef.current];
+        if (entry) {
+          e.preventDefault();
+          handleSelectPagesQuickEntryRef.current(entry);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [pagesQuickMenuOpen]);
 
   const closeGallery = useCallback(() => {
     if (!galleryOpenRef.current) return;
@@ -5294,6 +5604,7 @@ export function App() {
       brushPickerOpen ||
       sheetModeOpen ||
       menuOpen ||
+      pagesQuickMenuOpen ||
       infoPanelOpen ||
       Boolean(exportMenuAnchor) ||
       eyedropperActive,
@@ -5520,7 +5831,12 @@ export function App() {
           setIsDraggingFile(false);
         }
         if (
-          (colorPickerOpen || brushPickerOpen || sheetModeOpen || menuOpen || Boolean(exportMenuAnchor)) &&
+          (colorPickerOpen ||
+            brushPickerOpen ||
+            sheetModeOpen ||
+            menuOpen ||
+            pagesQuickMenuOpen ||
+            Boolean(exportMenuAnchor)) &&
           shouldDismissPopoversOnOutsidePointerDown({
             pencilOnly,
             pointerType: e.pointerType,
@@ -5575,16 +5891,31 @@ export function App() {
             aria-label={t('nav.pages')}
           >
             <a
+              ref={pagesBtnRef}
               href="/pages"
-              className="gallery-tab notes-pages-btn"
+              draggable={false}
+              className={`gallery-tab notes-pages-btn ${pagesQuickMenuOpen ? 'is-quick-open' : ''}`}
+              onPointerDown={handlePagesBtnPointerDown}
+              onContextMenu={(e) => {
+                if (pagesQuickMenuOpen || pagesQuickPointerIdRef.current !== null) {
+                  e.preventDefault();
+                }
+              }}
               onClick={(e) => {
                 if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
                 e.preventDefault();
+                if (performance.now() < pagesQuickSuppressClickUntilRef.current) return;
+                if (pagesQuickMenuOpen) {
+                  setPagesQuickMenuOpen(false);
+                  setPagesQuickHighlightIdx(null);
+                  return;
+                }
                 openGallery();
               }}
               aria-label={t('nav.openPages')}
-              aria-haspopup="dialog"
-              aria-expanded={galleryOpen}
+              title={t('nav.pagesHoldHint')}
+              aria-haspopup="menu"
+              aria-expanded={galleryOpen || pagesQuickMenuOpen}
             >
               <BookOpen size={15} />
               <span>{t('nav.pages')}</span>
@@ -5660,7 +5991,10 @@ export function App() {
               />
             </button>
           )}
+        </div>
 
+        {/* Native iOS Notes Right Action Cluster */}
+        <div className="notes-nav-right">
           <div className="notes-undo-pill">
             <button
               type="button"
@@ -5684,10 +6018,6 @@ export function App() {
               <Redo2 size={18} strokeWidth={2.1} />
             </button>
           </div>
-        </div>
-
-        {/* Native iOS Notes Right Action Cluster */}
-        <div className="notes-nav-right">
 
           {isWeb && (
             <a
@@ -5760,7 +6090,12 @@ export function App() {
           eyedropperActive={eyedropperActive}
           pencilOnly={pencilOnly}
           controlsOpen={
-            colorPickerOpen || brushPickerOpen || sheetModeOpen || menuOpen || Boolean(exportMenuAnchor)
+            colorPickerOpen ||
+            brushPickerOpen ||
+            sheetModeOpen ||
+            menuOpen ||
+            pagesQuickMenuOpen ||
+            Boolean(exportMenuAnchor)
           }
           suspended={galleryOpen || guideOpen || aboutOpen || betaOpen || settingsOpen || devLabOpen}
           onCommitOperation={handleCommitOperation}
@@ -5972,6 +6307,19 @@ export function App() {
           onClose={() => {
             setColorPickerOpen(false);
           }}
+        />
+      )}
+
+      {/* Pages Button Hold/Drag Quick-Select Menu */}
+      {pagesQuickMenuOpen && (
+        <PagesQuickMenu
+          entries={pagesQuickEntries}
+          highlightedIndex={pagesQuickHighlightIdx}
+          anchorLeft={pagesQuickAnchor?.left ?? null}
+          anchorBottom={pagesQuickAnchor?.bottom ?? null}
+          menuRef={pagesQuickMenuRef}
+          onHighlightChange={setPagesQuickHighlightIdx}
+          onSelect={handleSelectPagesQuickEntry}
         />
       )}
 

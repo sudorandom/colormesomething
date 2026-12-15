@@ -327,6 +327,18 @@ button:disabled {
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.16);
 }
 
+.notes-nav-tabs .notes-pages-btn {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.notes-nav-tabs .notes-pages-btn.is-quick-open {
+  background: var(--control-fill-hover);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+
 /* Persistent Template Reference & Info Card */
 .canvas-info-panel {
   position: fixed;
@@ -3842,6 +3854,84 @@ button:disabled {
   display: flex;
   flex-direction: column;
   gap: 2px;
+}
+
+/* Pages Button Hold/Drag Quick-Select Menu */
+.pages-quick-menu {
+  top: calc(56px + var(--safe-top));
+  left: calc(14px + var(--safe-left));
+  width: min(232px, calc(100vw - 24px));
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  transform-origin: top left;
+  animation: gallery-menu-enter 0.15s cubic-bezier(0.16, 1, 0.3, 1);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.pages-quick-item {
+  padding: 9px 11px;
+  border-radius: 11px;
+  font-size: 0.87rem;
+  font-weight: 600;
+  gap: 9px;
+  transition: background 0.1s ease, color 0.1s ease;
+}
+
+.pages-quick-item:focus-visible {
+  outline: 2px solid var(--notes-gold);
+  outline-offset: -2px;
+}
+
+.pages-quick-item-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  color: var(--ink-muted);
+  flex-shrink: 0;
+  transition: color 0.1s ease;
+}
+
+.pages-quick-item-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pages-quick-item-check {
+  color: var(--notes-gold);
+  flex-shrink: 0;
+}
+
+.pages-quick-item.is-current .pages-quick-item-icon {
+  color: var(--notes-gold);
+}
+
+.pages-quick-item.is-highlighted,
+.pages-quick-item.is-highlighted:hover {
+  background: var(--ink);
+  color: var(--ink-on-solid);
+}
+
+.pages-quick-item.is-highlighted .pages-quick-item-icon,
+.pages-quick-item.is-highlighted .pages-quick-item-check {
+  color: var(--ink-on-solid);
+}
+
+.pages-quick-item.is-highlighted .menu-item-badge {
+  background: rgba(128, 128, 136, 0.32);
+  color: var(--ink-on-solid);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pages-quick-menu {
+    animation: none;
+  }
 }
 
 .menu-icon-row {

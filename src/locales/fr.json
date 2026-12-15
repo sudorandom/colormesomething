@@ -25,6 +25,8 @@
   "nav": {
     "pages": "Pages",
     "openPages": "Ouvrir les pages à colorier",
+    "pagesHoldHint": "Ouvrir les pages (appui long ou glisser pour l'accès rapide)",
+    "pagesQuickMenu": "Accès rapide à Mon livre, Mes modèles ou catégories récentes",
     "myBook": "Mon livre",
     "openMyBook": "Ouvrir Mon livre",
     "templateInfo": "Aperçu et détails du modèle",
