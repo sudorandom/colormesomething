@@ -6,6 +6,7 @@
   "description": "No ads, no upsells, no accounts. Fill, draw, trace, and replay every stroke across 1,000+ pages.",
   "author": "Color Me Something <hello@colormesomething.com>",
   "type": "module",
+  "packageManager": "pnpm@11.22.0",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",

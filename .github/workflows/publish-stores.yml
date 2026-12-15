@@ -56,8 +56,6 @@ jobs:
           bundler-cache: true
       - uses: pnpm/action-setup@v4
         if: inputs.ios_release
-        with:
-          version: 11
       - uses: actions/setup-node@v4
         if: inputs.ios_release
         with:
@@ -140,8 +138,6 @@ jobs:
         if: inputs.android_internal
       - uses: pnpm/action-setup@v4
         if: inputs.android_internal
-        with:
-          version: 11
       - uses: actions/setup-node@v4
         if: inputs.android_internal
         with:
