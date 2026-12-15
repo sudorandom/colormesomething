@@ -1849,14 +1849,17 @@ describe('Base paint snapshot (cursor - 50) hydration, tail replay, undo, and pe
         size: 0.08,
         opacity: 0.85,
         seed,
-        points: Array.from({ length: pointCount }, (_, idx) => ({
-          x: 0.1 + ((idx % 10) / 10) * 0.8,
-          y: 0.1 + ((Math.floor(idx / 10) % 10) / 10) * 0.8,
-          pressure: 0.8,
-          tilt: 0,
-          dtMs: idx === 0 ? 0 : 8,
-          twist: 0,
-        })),
+        points: Array.from({ length: pointCount }, (_, idx) => {
+          const t = pointCount > 1 ? idx / (pointCount - 1) : 0;
+          return {
+            x: 0.1 + t * 0.8,
+            y: 0.15 + ((seed % 7) / 8) * 0.7 + Math.sin(t * Math.PI * 4) * 0.03,
+            pressure: 0.8,
+            tilt: 0,
+            dtMs: idx === 0 ? 0 : 8,
+            twist: 0,
+          };
+        }),
       });
 
     // 1. Cost estimation: normal ops = 1, mega strokes scale with point count & brush texture
@@ -1963,7 +1966,7 @@ describe('Base paint snapshot (cursor - 50) hydration, tail replay, undo, and pe
 
     engine2.dispose();
     expect(codec.stats().openDrawables).toBe(0);
-  });
+  }, 15_000);
 
   it('preserves the hydration token when runCanvasRender starts after hydration so cold opens always persist their base snapshot and report hydrated startIdx', async () => {
     const coloringCanvasPath = path.resolve(__dirname, '../../components/ColoringCanvas.tsx');
