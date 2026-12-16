@@ -25,6 +25,7 @@ import os
 import re
 import shutil
 import subprocess
+import time
 import uuid
 from pathlib import Path
 
@@ -184,7 +185,7 @@ def parse_provider_cooldown_seconds(err_text: str):
     """
     if not err_text:
         return None
-    m_hms = re.search(r"(?:after|in)\s+(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?", err_text, re.I)
+    m_hms = re.search(r"(?:after|in)\s+(?=\d+[hms])(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?", err_text, re.I)
     if m_hms and any(m_hms.groups()):
         hrs = int(m_hms.group(1) or 0)
         mins = int(m_hms.group(2) or 0)
@@ -192,7 +193,11 @@ def parse_provider_cooldown_seconds(err_text: str):
         total = hrs * 3600 + mins * 60 + secs
         if total > 0:
             return total
-    m_clock = re.search(r"(?:try again at|resets(?:\s+at)?)\s+(\d{1,2}):(\d{2})(?:\s*(AM|PM))?", err_text, re.I)
+    m_clock = re.search(
+        r"(?:try again at|resets(?:\s+at)?)\s+(?:[A-Za-z]+\s+\d{1,2}(?:st|nd|rd|th)?,?\s+(?:\d{4}\s+)?)?(\d{1,2}):(\d{2})(?:\s*(AM|PM))?",
+        err_text,
+        re.I,
+    )
     if m_clock:
         hour = int(m_clock.group(1))
         minute = int(m_clock.group(2))
@@ -1071,7 +1076,12 @@ for cycle_num in range(1, total_cycles_limit + 1):
             f"missing_ai_rasters={still_missing_previews}). Sleeping {wait_secs}s until "
             f"{wake_at.strftime('%Y-%m-%d %H:%M:%S')}, then resuming on {next_prov}."
         )
-        await asyncio.sleep(wait_secs)
+        wake_epoch = time.time() + wait_secs
+        while True:
+            remaining = wake_epoch - time.time()
+            if remaining <= 0:
+                break
+            await asyncio.sleep(min(remaining, 30.0))
         provider_quota_errors.clear()
         active_provider = next_prov if PROVIDER == "auto" else ("codex" if PROVIDER == "codex" else "nano-banana")
     elif status_payload["newly_generated"] == 0 and status_payload["newly_colored"] == 0:
