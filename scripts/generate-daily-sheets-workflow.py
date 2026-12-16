@@ -758,8 +758,40 @@ for cycle_num in range(1, total_cycles_limit + 1):
                 return tmp_copy
             return None
 
-        def save_compact_jpeg(src_path: Path, out_jpg: Path):
+        def save_compact_webp(src_path: Path, out_webp: Path):
             res = subprocess.run(
+                [
+                    "magick",
+                    str(src_path),
+                    "-resize",
+                    "512x512>",
+                    "-strip",
+                    "-quality",
+                    "75",
+                    "-define",
+                    "webp:method=6",
+                    str(out_webp),
+                ],
+                cwd=str(ROOT),
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if res.returncode == 0 and out_webp.exists() and out_webp.stat().st_size > 1024:
+                return out_webp
+            # Fallback to cwebp if ImageMagick is unavailable
+            cwebp_res = subprocess.run(
+                ["cwebp", "-quiet", "-q", "75", "-m", "6", "-resize", "512", "0", str(src_path), "-o", str(out_webp)],
+                cwd=str(ROOT),
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if cwebp_res.returncode == 0 and out_webp.exists() and out_webp.stat().st_size > 1024:
+                return out_webp
+            # Final fallback to sips JPEG
+            fallback_jpg = out_webp.with_suffix(".jpg")
+            sips_res = subprocess.run(
                 [
                     "sips",
                     "-s",
@@ -767,22 +799,28 @@ for cycle_num in range(1, total_cycles_limit + 1):
                     "jpeg",
                     "-s",
                     "formatOptions",
-                    "86",
+                    "78",
                     "-Z",
-                    "1024",
+                    "512",
                     str(src_path),
                     "--out",
-                    str(out_jpg),
+                    str(fallback_jpg),
                 ],
                 cwd=str(ROOT),
                 capture_output=True,
                 text=True,
                 check=False,
             )
-            if res.returncode == 0 and out_jpg.exists() and out_jpg.stat().st_size > 1024:
-                return out_jpg
-            out_jpg.write_bytes(src_path.read_bytes())
-            return out_jpg
+            if sips_res.returncode == 0 and fallback_jpg.exists() and fallback_jpg.stat().st_size > 1024:
+                return fallback_jpg
+            out_webp.write_bytes(src_path.read_bytes())
+            return out_webp
+
+        def cleanup_stale_ai_rasters(sid: str, keep_path: Path):
+            for ext in (".png", ".jpg", ".jpeg", ".webp"):
+                cand = AI_RASTERS_DIR / f"{sid}{ext}"
+                if cand != keep_path and cand.exists():
+                    cand.unlink(missing_ok=True)
 
         async def color_raster_one(entry):
             sid = entry["id"]
@@ -790,7 +828,7 @@ for cycle_num in range(1, total_cycles_limit + 1):
             tmp_src = stage_lineart_for_coloring(sid)
             if not tmp_src:
                 return (sid, None, "missing source lineart and SVG")
-            out_jpg = AI_RASTERS_DIR / f"{sid}.jpg"
+            out_webp = AI_RASTERS_DIR / f"{sid}.webp"
             palette_str = ", ".join(entry.get("suggestedColors", []))
             style_instruction = resolve_coloring_instruction(entry)
             base_prompt = f"""Color this existing black-and-white coloring page while keeping EVERY black outline identical.
@@ -823,7 +861,8 @@ for cycle_num in range(1, total_cycles_limit + 1):
                                 if c_err and "QUOTA_EXCEEDED" in str(c_err):
                                     return (sid, None, c_err)
                                 if saved_p and saved_p.exists() and saved_p.stat().st_size > 1024:
-                                    saved = save_compact_jpeg(saved_p, out_jpg)
+                                    saved = save_compact_webp(saved_p, out_webp)
+                                    cleanup_stale_ai_rasters(sid, saved)
                                     return (sid, str(saved), None)
                                 if c_err:
                                     last_err = str(c_err)
@@ -852,7 +891,8 @@ for cycle_num in range(1, total_cycles_limit + 1):
                             if reported_str:
                                 reported = Path(reported_str)
                                 if reported.exists() and reported.stat().st_size > 1024:
-                                    saved = save_compact_jpeg(reported, out_jpg)
+                                    saved = save_compact_webp(reported, out_webp)
+                                    cleanup_stale_ai_rasters(sid, saved)
                                     return (sid, str(saved), None)
                             if err_text:
                                 last_err = err_text
