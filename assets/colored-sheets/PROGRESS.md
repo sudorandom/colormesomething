@@ -1,8 +1,8 @@
 # Colored Sheet Coverage Report
 
-Overall coverage: **1709 / 2662** sheets (**64.2%**) counted as covered (**8** hand-colored + **1013** already-colored source + **688** accepted auto-colored), **953** remaining.
+Overall coverage: **1709 / 2809** sheets (**60.8%**) counted as covered (**8** hand-colored + **1013** already-colored source + **688** accepted auto-colored), **1100** remaining.
 
-Bundled sheets: **679 / 898** (**75.6%**: **8** hand-colored + **1** source-colored + **670** accepted), **219** remaining.
+Bundled sheets: **679 / 1045** (**65.0%**: **8** hand-colored + **1** source-colored + **670** accepted), **366** remaining.
 
 Drop finished Color Me Something PNGs into `assets/colored-sheets/` and run `pnpm run generate:thumbs` to update thumbnails and refresh this report.
 
@@ -10,18 +10,18 @@ Drop finished Color Me Something PNGs into `assets/colored-sheets/` and run `pnp
 
 | Category | Hand-Colored | Source-Colored | Accepted | Covered | Missing | Total | Progress |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| animals | 6 | 0 | 116 | 122 | 271 | 393 | 31.0% |
-| everyday | 0 | 0 | 54 | 54 | 245 | 299 | 18.1% |
-| food | 0 | 0 | 55 | 55 | 76 | 131 | 42.0% |
-| holidays | 0 | 0 | 59 | 59 | 69 | 128 | 46.1% |
-| mythical | 0 | 0 | 55 | 55 | 22 | 77 | 71.4% |
-| nature | 0 | 1 | 53 | 54 | 87 | 141 | 38.3% |
-| patterns | 0 | 0 | 52 | 52 | 29 | 81 | 64.2% |
-| people | 2 | 0 | 82 | 84 | 24 | 108 | 77.8% |
+| animals | 6 | 0 | 116 | 122 | 281 | 403 | 30.3% |
+| everyday | 0 | 0 | 54 | 54 | 259 | 313 | 17.3% |
+| food | 0 | 0 | 55 | 55 | 90 | 145 | 37.9% |
+| holidays | 0 | 0 | 59 | 59 | 81 | 140 | 42.1% |
+| mythical | 0 | 0 | 55 | 55 | 36 | 91 | 60.4% |
+| nature | 0 | 1 | 53 | 54 | 100 | 154 | 35.1% |
+| patterns | 0 | 0 | 52 | 52 | 47 | 99 | 52.5% |
+| people | 2 | 0 | 82 | 84 | 33 | 117 | 71.8% |
 | pokemon | 0 | 1012 | 0 | 1012 | 0 | 1012 | 100.0% |
-| shapes | 0 | 0 | 53 | 53 | 25 | 78 | 67.9% |
-| space | 0 | 0 | 54 | 54 | 51 | 105 | 51.4% |
-| vehicles | 0 | 0 | 55 | 55 | 54 | 109 | 50.5% |
+| shapes | 0 | 0 | 53 | 53 | 40 | 93 | 57.0% |
+| space | 0 | 0 | 54 | 54 | 65 | 119 | 45.4% |
+| vehicles | 0 | 0 | 55 | 55 | 68 | 123 | 44.7% |
 
 ## Hand-Colored Sheets
 
@@ -41,8 +41,18 @@ Drop finished Color Me Something PNGs into `assets/colored-sheets/` and run `pnp
 
 ## Bundled Sheets Missing Hand-Colored Examples
 
-### animals (16 bundled remaining)
+### animals (26 bundled remaining)
 
+- [ ] `daily-2027-12-02-arctic-foxes-snowy-owl` - Arctic Foxes & Snowy Owl
+- [ ] `daily-2027-10-20-smiling-canopy-sloth` - Smiling Canopy Sloth
+- [ ] `daily-2027-11-08-red-fox-oak-leaves` - Red Fox & Autumn Leaves
+- [ ] `daily-2027-10-01-barn-owl-harvest-lantern` - Barn Owl Harvest Lantern
+- [ ] `daily-2027-10-08-octopus-coral-window` - Octopus Coral Window
+- [ ] `daily-2027-09-09-capybara-hot-spring` - Capybara Citrus Hot Spring
+- [ ] `daily-2027-09-14-barn-owl-moon` - Folk-Art Barn Owl & Moon
+- [ ] `daily-2027-07-22-hummingbirds-trumpet-vines` - Hummingbirds & Trumpet Vine Blossoms
+- [ ] `daily-2027-08-08-sunroom-cats-ferns` - Sunroom Cats & Ferns
+- [ ] `daily-2027-08-12-lotus-river-elephants` - Lotus River Elephant Family
 - [ ] `daily-2027-07-01-sea-otter-kelp` - Sea Otter & Kelp Ribbons
 - [ ] `daily-2027-05-20-clover-orchard-beehouse` - Clover Arch Orchard Beehouse
 - [ ] `daily-2027-06-08-humpback-whale-coral-sanctuary` - Humpback Whale Coral Sanctuary
@@ -60,8 +70,22 @@ Drop finished Color Me Something PNGs into `assets/colored-sheets/` and run `pnp
 - [ ] `daily-2027-01-14-dapper-winter-corgi-tuxedo-cat` - Dapper Corgi & Tuxedo Cat
 - [ ] `daily-2027-01-21-squirrel-acorn-apothecary` - Squirrel's Oak-Tree Apothecary
 
-### everyday (22 bundled remaining)
+### everyday (36 bundled remaining)
 
+- [ ] `daily-2027-10-27-brass-scale-apothecary-shelf` - Brass Scale Apothecary Shelf
+- [ ] `daily-2027-11-19-botanical-flower-press` - Pressed Leaf & Sketch Desk
+- [ ] `daily-2027-11-24-embroidery-hoop-yarn-basket` - Embroidery Hoop & Yarn Basket
+- [ ] `daily-2027-12-09-holiday-gift-wrapping-desk` - Holiday Gift Wrapping Desk
+- [ ] `daily-2027-11-04-beeswax-candle-workshop` - Beeswax Candle Craft Table
+- [ ] `daily-2027-10-07-sunlit-porch-potting-bench` - Sunlit Porch Potting Bench
+- [ ] `daily-2027-10-17-tulip-hoop-craft-desk` - Tulip Hoop Craft Desk
+- [ ] `daily-2027-08-24-tapestry-loom-table` - Artisan Tapestry Loom Table
+- [ ] `daily-2027-09-03-bookshop-bay-window` - Corner Bookshop Bay Window
+- [ ] `daily-2027-09-12-botanical-pressing-table` - Botanical Pressing Worktable
+- [ ] `daily-2027-09-18-rainy-porch-boots` - Rainy Porch Boots & Umbrella
+- [ ] `daily-2027-07-28-garden-hammock-lemonade` - Garden Hammock & Lemonade Pitcher
+- [ ] `daily-2027-08-07-seashell-curiosity-shelf` - Seashell Collector's Curiosity Shelf
+- [ ] `daily-2027-08-18-lantern-veranda-swing` - Lantern Veranda Porch Swing
 - [ ] `daily-2027-06-25-pressed-flower-herbarium-desk` - Pressed Flower Herbarium Desk
 - [ ] `daily-2027-07-08-lakeside-canvas-tent` - Lakeside Canvas Tent & Lantern
 - [ ] `daily-2027-07-19-seashell-curio-tray` - Seashell Collector's Curio Tray
@@ -85,8 +109,22 @@ Drop finished Color Me Something PNGs into `assets/colored-sheets/` and run `pnp
 - [ ] `daily-2027-01-15-whimsical-milliners-hat-stand` - Whimsical Milliner's Hat Stand
 - [ ] `daily-2027-01-30-clockwork-pocket-watch-garden` - Clockwork Pocket Watch Garden
 
-### food (23 bundled remaining)
+### food (37 bundled remaining)
 
+- [ ] `daily-2027-11-29-stone-baked-sourdough-honey` - Rustic Sourdough & Honey Table
+- [ ] `daily-2027-12-04-nordic-holiday-cookie-baking` - Nordic Holiday Cookie Baking
+- [ ] `daily-2027-12-12-frosted-gingerbread-village` - Frosted Gingerbread Village
+- [ ] `daily-2027-10-25-caramel-apple-fair-tray` - Caramel Apple Fair Tray
+- [ ] `daily-2027-11-02-marigold-bread-altar` - Pan de Muerto Altar Feast
+- [ ] `daily-2027-11-12-orchard-cider-press` - Orchard Cider Press & Donuts
+- [ ] `daily-2027-09-21-autumn-bento-box` - Autumn Bento & Tea Box
+- [ ] `daily-2027-10-03-spiced-apple-cider-press` - Spiced Apple Cider Press
+- [ ] `daily-2027-10-15-nordic-pear-bread-table` - Nordic Pear & Bread Table
+- [ ] `daily-2027-09-01-orchard-cider-press` - Orchard Apple Cider Press
+- [ ] `daily-2027-09-08-artisan-sourdough-loaves` - Artisan Sourdough & Harvest Loaves
+- [ ] `daily-2027-08-23-peach-orchard-baskets` - Peach Orchard Harvest Baskets
+- [ ] `daily-2027-08-03-fruit-sorbet-bar` - Summer Fruit Sorbet Bar
+- [ ] `daily-2027-08-14-mezze-courtyard-table` - Mediterranean Mezze Courtyard Table
 - [ ] `daily-2027-06-27-terracotta-mezze-mosaic-platter` - Terracotta Mezze Mosaic Platter
 - [ ] `daily-2027-07-07-cacao-chocolate-truffles` - Cacao Pods & Chocolate Truffles
 - [ ] `daily-2027-07-15-orchard-peach-stand` - Orchard Peach & Melon Stand
@@ -111,8 +149,20 @@ Drop finished Color Me Something PNGs into `assets/colored-sheets/` and run `pnp
 - [ ] `daily-2027-01-19-moroccan-tea-fig-platter` - Spiced Tea & Fig Platter
 - [ ] `daily-2027-01-23-lattice-berry-pie-windowsill` - Lattice Berry Pie Windowsill
 
-### holidays (21 bundled remaining)
+### holidays (33 bundled remaining)
 
+- [ ] `daily-2027-11-25-thanksgiving-harvest-feast` - Thanksgiving Cornucopia Feast
+- [ ] `daily-2027-12-01-evergreen-advent-wreath` - Evergreen Advent Wreath
+- [ ] `daily-2027-12-06-saint-nicholas-boots-treats` - Saint Nicholas Boots & Treats
+- [ ] `daily-2028-02-29-leap-day-frog-parade` - Leap Day Frog Party Parade
+- [ ] `daily-2027-10-31-cozy-halloween-pumpkin-porch` - Cozy Halloween Pumpkin Porch
+- [ ] `daily-2027-11-01-marigold-sugar-skull` - Marigold Sugar Skull & Candles
+- [ ] `daily-2027-11-10-mortensaften-lantern-feast` - Mortensaften Lantern & Goose
+- [ ] `daily-2027-09-22-autumn-equinox-wheel` - Autumn Equinox Harvest Wheel
+- [ ] `daily-2027-10-18-scarecrow-harvest-archway` - Scarecrow Harvest Archway
+- [ ] `daily-2027-08-21-honey-bee-festival` - Honey Bee Meadow Festival
+- [ ] `daily-2027-08-26-sunny-dog-celebration` - Sunny Park Dog Celebration
+- [ ] `daily-2027-09-19-pirate-ship-parrot` - Whimsical Pirate Ship & Parrot
 - [ ] `daily-2027-06-21-summer-solstice-sunburst-arch` - Summer Solstice Sunburst Arch
 - [ ] `daily-2027-06-23-sankt-hans-coastal-bonfire` - Sankt Hans Coastal Bonfire
 - [ ] `daily-2027-07-04-starburst-fireworks-picnic` - Starburst Fireworks & Berry Picnic
@@ -135,8 +185,22 @@ Drop finished Color Me Something PNGs into `assets/colored-sheets/` and run `pnp
 - [ ] `daily-2026-12-14-nordic-jul-candle-crown` - Nordic Jul Candle Crown
 - [ ] `daily-2026-12-15-stained-glass-hanukkah-menorah` - Stained-Glass Hanukkah Menorah
 
-### mythical (19 bundled remaining)
+### mythical (33 bundled remaining)
 
+- [ ] `daily-2027-11-17-celestial-phoenix-sunburst` - Celestial Phoenix & Sunburst
+- [ ] `daily-2027-11-27-autumn-jackalope-meadow` - Jackalope & Clover Meadow
+- [ ] `daily-2027-12-11-crystal-frost-unicorn` - Crystal Frost Unicorn
+- [ ] `daily-2027-10-19-woodland-spring-unicorn` - Woodland Spring Unicorn
+- [ ] `daily-2027-10-29-attic-ghost-teatime-window` - Attic Ghost Teatime Window
+- [ ] `daily-2027-11-09-kitsune-lantern-grove` - Kitsune & Paper Lanterns
+- [ ] `daily-2027-09-20-mermaid-spyglass-cove` - Mermaid Pearl Spyglass Cove
+- [ ] `daily-2027-09-25-kraken-tea-party` - Kraken's Ocean Tea Party
+- [ ] `daily-2027-10-11-chestnut-dragon-lanterns` - Chestnut Dragon & Lanterns
+- [ ] `daily-2027-08-27-lantern-kitsune-bridge` - Lantern Kitsune & Torii Bridge
+- [ ] `daily-2027-09-10-sunburst-phoenix-laurels` - Sunburst Phoenix & Laurels
+- [ ] `daily-2027-07-30-pearl-grotto-dragon` - Pearl Grotto & Sea Dragon
+- [ ] `daily-2027-08-04-sunburst-phoenix-lotus` - Sunburst Phoenix and Lotus
+- [ ] `daily-2027-08-17-coral-arch-mermaid` - Coral Arch Mermaid & Seahorses
 - [ ] `daily-2027-06-24-dewdrop-pond-leaf-boat` - Dewdrop Pond Leaf Boat
 - [ ] `daily-2027-07-09-radiant-sunbird-meadow` - Radiant Sunbird Over Meadow
 - [ ] `daily-2027-07-17-cloud-whale-lanterns` - Cloud Whale & Sky Lanterns
@@ -157,8 +221,21 @@ Drop finished Color Me Something PNGs into `assets/colored-sheets/` and run `pnp
 - [ ] `daily-2027-01-16-stained-glass-library-dragon` - Stained-Glass Library Dragon
 - [ ] `daily-2027-01-25-upside-down-sky-pond-opposite-day` - Upside-Down Sky Pond
 
-### nature (18 bundled remaining)
+### nature (31 bundled remaining)
 
+- [ ] `daily-2027-11-20-aspen-grove-autumn-brook` - Golden Aspen Grove & Brook
+- [ ] `daily-2027-11-30-basalt-sea-stacks-tidepool` - Basalt Sea Stacks & Tidepool
+- [ ] `daily-2027-12-05-birch-woods-snow-lanterns` - Birch Woods Snow Lanterns
+- [ ] `daily-2027-10-22-goldenrod-meadow-cranes` - Goldenrod Meadow & Cranes
+- [ ] `daily-2027-11-13-persimmon-stone-lantern` - Persimmon Tree & Stone Lantern
+- [ ] `daily-2027-09-24-terraced-fields-cranes` - Terraced Rice Fields & Cranes
+- [ ] `daily-2027-09-26-river-gorge-kingfisher` - Winding River Gorge & Kingfisher
+- [ ] `daily-2027-10-09-ginkgo-creek-stepping-stones` - Ginkgo Creek Stepping Stones
+- [ ] `daily-2027-08-31-red-canyon-agave` - Red Canyon Arches & Agave
+- [ ] `daily-2027-09-17-monarch-butterflies-milkweed` - Monarch Butterflies & Milkweed
+- [ ] `daily-2027-07-25-sunflower-trellis-arch` - Sunflower Trellis Garden Arch
+- [ ] `daily-2027-08-01-lighthouse-pier` - Lighthouse Pier at Low Tide
+- [ ] `daily-2027-08-15-sunflower-ridge-barn` - Sunflower Ridge & Stone Barn
 - [ ] `daily-2027-07-05-kelp-anemone-arch` - Kelp Forest & Anemone Arch
 - [ ] `daily-2027-07-16-tidepool-sea-stars` - Tidepool Basins & Sea Stars
 - [ ] `daily-2027-05-31-conservatory-rain-garden` - Conservatory Rain Garden Archway
@@ -178,8 +255,26 @@ Drop finished Color Me Something PNGs into `assets/colored-sheets/` and run `pnp
 - [ ] `daily-2027-01-20-antarctic-penguins-ice-arch` - Emperor Penguins & Ice Arch
 - [ ] `daily-2027-01-26-desert-conservatory-cactus-plate` - Blooming Cactus Conservatory
 
-### patterns (25 bundled remaining)
+### patterns (43 bundled remaining)
 
+- [ ] `daily-2027-11-22-pomegranate-vine-mosaic` - Pomegranate & Vine Mosaic
+- [ ] `daily-2027-11-26-autumn-moth-moonflower-mandala` - Autumn Moth & Moonflower Mandala
+- [ ] `daily-2027-12-03-holiday-glass-bauble-tiles` - Holiday Glass Bauble Tiles
+- [ ] `daily-2027-10-24-harvest-moon-quilt-pattern` - Harvest Moon Quilt Pattern
+- [ ] `daily-2027-10-30-moonlit-bat-pumpkin-tiles` - Moonlit Bat & Pumpkin Tiles
+- [ ] `daily-2027-11-03-ginkgo-art-deco-tile` - Ginkgo & Art Deco Fans
+- [ ] `daily-2027-11-15-acorn-oak-folk-mosaic` - Acorn & Oak Folk Tapestry
+- [ ] `daily-2027-09-30-ginkgo-kaleidoscope` - Stained-Glass Ginkgo Kaleidoscope
+- [ ] `daily-2027-10-02-nordic-acorn-oak-tiles` - Nordic Acorn & Oak Tiles
+- [ ] `daily-2027-10-12-pomegranate-vine-mosaic` - Pomegranate & Vine Mosaic
+- [ ] `daily-2027-08-29-monstera-hibiscus-quilt` - Monstera & Hibiscus Quilt
+- [ ] `daily-2027-09-05-acorn-oak-mosaic` - Autumn Acorn & Oak Mosaic
+- [ ] `daily-2027-09-16-azulejo-pomegranate-tilework` - Azulejo Pomegranate Tilework
+- [ ] `daily-2027-08-20-succulent-mosaic-tiles` - Desert Succulent Mosaic Tiles
+- [ ] `daily-2027-07-21-butterfly-lotus-window` - Butterfly & Lotus Rose Window
+- [ ] `daily-2027-07-29-hibiscus-monstera-mosaic` - Hibiscus & Monstera Leaf Mosaic
+- [ ] `daily-2027-08-02-sunburst-deco-fans` - Sunburst Deco Fan Pattern
+- [ ] `daily-2027-08-10-sunflower-wheat-mandala` - Golden Sunflower Mandala
 - [ ] `daily-2027-06-22-bumblebee-clover-patchwork-quilt` - Bumblebee Clover Patchwork Quilt
 - [ ] `daily-2027-06-29-floral-folding-fan-repeat` - Floral Folding Fan Repeat
 - [ ] `daily-2027-07-06-popsicle-sunburst-quilt` - Popsicle & Sunburst Tile Quilt
@@ -206,8 +301,17 @@ Drop finished Color Me Something PNGs into `assets/colored-sheets/` and run `pnp
 - [ ] `daily-2027-01-01-celestial-new-year-sunburst` - Celestial New Year Sunburst
 - [ ] `daily-2027-01-22-moroccan-courtyard-tile-fountain` - Courtyard Tile Fountain
 
-### people (12 bundled remaining)
+### people (21 bundled remaining)
 
+- [ ] `daily-2027-11-18-windy-bluff-kite-flyers` - Kite Flyers on Windy Bluff
+- [ ] `daily-2027-12-13-santa-lucia-candle-procession` - Santa Lucia Candle Procession
+- [ ] `daily-2027-10-28-porch-pumpkin-carving-fun` - Porch Pumpkin Carving Fun
+- [ ] `daily-2027-09-23-hilltop-kite-flyers` - Windy Hilltop Kite Flyers
+- [ ] `daily-2027-10-13-maple-leaf-rake-afternoon` - Maple Leaf Rake Afternoon
+- [ ] `daily-2027-08-30-orchard-fruit-pickers` - Late Summer Orchard Pickers
+- [ ] `daily-2027-09-07-autumn-mushroom-forager` - Autumn Mushroom Forager
+- [ ] `daily-2027-07-24-kayakers-sea-caves` - Kayakers Through Coastal Sea Caves
+- [ ] `daily-2027-08-11-boardwalk-kite-flyers` - Coastal Boardwalk Kite Flyers
 - [ ] `daily-2027-07-10-beachfront-sandcastle-sculptors` - Beachfront Sandcastle Sculptors
 - [ ] `daily-2027-06-20-father-kid-birdhouse-craft` - Father & Kid Birdhouse Craft
 - [ ] `daily-2027-04-14-windy-hill-kite-flyers` - Windy Hill Kite Flyers
@@ -221,8 +325,23 @@ Drop finished Color Me Something PNGs into `assets/colored-sheets/` and run `pnp
 - [ ] `daily-2027-01-24-himalayan-bridge-mountain-yaks` - Mountain Bridge & Shaggy Yaks
 - [ ] `daily-2027-01-31-blooming-painters-easel-palette` - Blooming Painter's Easel
 
-### shapes (22 bundled remaining)
+### shapes (37 bundled remaining)
 
+- [ ] `daily-2027-11-23-fibonacci-nautilus-spiral` - Fibonacci Nautilus Spiral Geometry
+- [ ] `daily-2027-12-07-tangram-polar-bear-icebergs` - Tangram Polar Bear Icebergs
+- [ ] `daily-2027-10-16-crescent-moon-prism-mandala` - Crescent Moon Prism Mandala
+- [ ] `daily-2027-10-26-geometric-folk-art-owl` - Geometric Folk Art Owl
+- [ ] `daily-2027-11-06-polygonal-mountain-prism` - Geometric Prism Mountain Valley
+- [ ] `daily-2027-11-11-origami-fox-lotus` - Origami Fox & Folded Lotus
+- [ ] `daily-2027-09-28-tessellated-pinwheel-prisms` - Tessellated Pinwheel Prisms
+- [ ] `daily-2027-10-06-geometric-pumpkin-village` - Geometric Pumpkin Village
+- [ ] `daily-2027-08-25-isometric-archway-towers` - Isometric Archway Block Towers
+- [ ] `daily-2027-09-04-isometric-arches-spheres` - Isometric Arches & Spheres
+- [ ] `daily-2027-09-11-paper-lantern-garland` - Faceted Paper Lantern Garland
+- [ ] `daily-2027-07-23-geometric-flamingo-polygons` - Geometric Flamingo & Palm Polygons
+- [ ] `daily-2027-07-27-prism-lighthouse-geometry` - Faceted Prism Lighthouse Geometry
+- [ ] `daily-2027-08-06-polygon-whale-prisms` - Polygon Whale & Wave Prisms
+- [ ] `daily-2027-08-16-bauhaus-sun-mobile` - Bauhaus Sun & Arch Mobile
 - [ ] `daily-2027-06-26-prismatic-kites-over-hills` - Prismatic Kites Over Hills
 - [ ] `daily-2027-07-02-geometric-kites-pinwheels` - Geometric Kites & Pinwheels
 - [ ] `daily-2027-07-14-impossible-staircase-courtyard` - Impossible Staircase Courtyard
@@ -246,8 +365,22 @@ Drop finished Color Me Something PNGs into `assets/colored-sheets/` and run `pnp
 - [ ] `daily-2027-01-11-origami-crane-mosaic-tessellation` - Origami Crane Mosaic
 - [ ] `daily-2027-01-29-floating-mountain-jigsaw-island` - Floating Jigsaw Mountain Island
 
-### space (20 bundled remaining)
+### space (34 bundled remaining)
 
+- [ ] `daily-2027-11-28-spiral-galaxy-comet-rings` - Spiral Galaxy & Comet Rings
+- [ ] `daily-2027-12-10-winter-constellation-sky-dome` - Winter Constellation Sky Dome
+- [ ] `daily-2027-10-21-starlight-telescope-dome` - Starlight Telescope Dome
+- [ ] `daily-2027-11-07-brass-telescope-constellations` - Brass Telescope & Star Map
+- [ ] `daily-2027-11-16-lunar-rover-crater-hills` - Lunar Rover & Crater Hills
+- [ ] `daily-2027-09-29-orbital-greenhouse` - Zero-Gravity Orbital Greenhouse
+- [ ] `daily-2027-10-04-orbital-greenhouse-satellite` - Orbital Greenhouse Satellite
+- [ ] `daily-2027-10-10-folk-art-rocket-wheel` - Folk Art Rocket Wheel
+- [ ] `daily-2027-08-22-mars-canyon-rover` - Mars Canyon Rover Expedition
+- [ ] `daily-2027-09-02-stained-glass-saturn` - Stained-Glass Saturn & Moons
+- [ ] `daily-2027-09-15-treehouse-telescope-comet` - Treehouse Telescope & Comet
+- [ ] `daily-2027-07-31-midsummer-zodiac-dome` - Midsummer Zodiac Star Dome
+- [ ] `daily-2027-08-05-solar-sail-regatta` - Solar Sail Starlight Regatta
+- [ ] `daily-2027-08-13-perseid-desert-overlook` - Perseid Shower Desert Overlook
 - [ ] `daily-2027-06-30-space-probe-crystal-asteroids` - Space Probe & Crystal Asteroids
 - [ ] `daily-2027-07-11-space-mirror-telescope` - Deep Space Mirror Telescope
 - [ ] `daily-2027-07-20-lunar-lander-earthrise` - Lunar Lander & Earthrise
@@ -269,8 +402,22 @@ Drop finished Color Me Something PNGs into `assets/colored-sheets/` and run `pnp
 - [ ] `daily-2027-01-17-brass-armillary-observatory` - Antique Armillary Observatory
 - [ ] `daily-2027-01-28-comet-rider-starlight-lighthouse` - Starlight Comet Lighthouse
 
-### vehicles (21 bundled remaining)
+### vehicles (35 bundled remaining)
 
+- [ ] `daily-2027-11-21-vintage-biplane-cloud-loops` - Vintage Biplane & Cloud Loops
+- [ ] `daily-2027-12-08-carved-wooden-winter-sleigh` - Carved Wooden Winter Sleigh
+- [ ] `daily-2027-10-23-maple-valley-locomotive` - Maple Valley Locomotive
+- [ ] `daily-2027-11-05-lighthouse-supply-tugboat` - Harbor Tugboat & Lighthouse
+- [ ] `daily-2027-11-14-autumn-hot-air-balloon` - Hot Air Balloon Over Valley
+- [ ] `daily-2027-08-09-mountain-trestle-train` - Mountain Trestle Excursion Train
+- [ ] `daily-2027-09-27-autumn-valley-biplane` - Autumn Valley Biplane
+- [ ] `daily-2027-10-05-pumpkin-orchard-cargo-bike` - Pumpkin Orchard Cargo Bike
+- [ ] `daily-2027-10-14-pumpkin-hot-air-balloon` - Pumpkin Hot Air Balloon
+- [ ] `daily-2027-08-28-patchwork-air-balloons` - Patchwork Valley Air Balloons
+- [ ] `daily-2027-09-06-hot-air-balloons` - Autumn Hot-Air Balloon Trio
+- [ ] `daily-2027-09-13-tandem-bicycle-picnic` - Park Tandem Bicycle Picnic
+- [ ] `daily-2027-07-26-seaplane-archipelago-cove` - Seaplane Over Archipelago Cove
+- [ ] `daily-2027-08-19-floatplane-harbor` - Archipelago Floatplane Harbor
 - [ ] `daily-2027-06-28-archipelago-cedar-sea-kayak` - Archipelago Cedar Sea Kayak
 - [ ] `daily-2027-07-03-harbor-tugboat-pier` - Harbor Tugboat & Lighthouse Pier
 - [ ] `daily-2027-07-13-coastal-camper-surfboards` - Coastal Camper Van & Surfboards
