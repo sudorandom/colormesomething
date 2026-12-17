@@ -23,6 +23,13 @@ import {
 } from '../lib/artworkOpPrimitives';
 import type { FloodFillResult } from '../lib/floodFill';
 import {
+  createDragFillSession,
+  markFillRegionVisited,
+  sampleDragFillSegment,
+  shouldAttemptDragFillAt,
+  type DragFillSession,
+} from '../lib/dragFill';
+import {
   CanvasEyedropperLoupe,
   CanvasPencilBadge,
   CanvasQuickShapeBadge,
@@ -595,6 +602,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       ny: number;
       dynamicBoundary: boolean;
     } | null>(null);
+    const dragFillRef = useRef<DragFillSession | null>(null);
     const pinchStartRef = useRef<{
       pointerIds: [number, number];
       dist: number;
@@ -1405,6 +1413,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         }
         activeStrokeRef.current = null;
         pendingFillTapRef.current = null;
+        dragFillRef.current = null;
         engine.scratchCtx.clearRect(0, 0, lineArt.width, lineArt.height);
         if (preserveViewOnNextSwitchRef.current) {
           preserveViewOnNextSwitchRef.current = false;
@@ -3594,6 +3603,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       suppressedTouchIdsRef.current.clear();
       pinchStartRef.current = null;
       pendingFillTapRef.current = null;
+      dragFillRef.current = null;
       maxTouchCountRef.current = 0;
       wasMultiTouchRef.current = false;
       if (panDragRef.current?.isTouch) {
@@ -3919,6 +3929,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         }
         pinchStartRef.current = null;
         pendingFillTapRef.current = null;
+        dragFillRef.current = null;
         if (touchPointersRef.current.size > 0) {
           for (const id of touchPointersRef.current.keys()) {
             suppressedTouchIdsRef.current.add(id);
@@ -3940,6 +3951,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       }
       pinchStartRef.current = null;
       pendingFillTapRef.current = null;
+      dragFillRef.current = null;
       if (touchPointersRef.current.size > 0) {
         for (const id of touchPointersRef.current.keys()) {
           suppressedTouchIdsRef.current.add(id);
@@ -4068,6 +4080,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         }
         if (pendingFillTapRef.current?.pointerId === pointerId) {
           pendingFillTapRef.current = null;
+          dragFillRef.current = null;
         }
         if (activeStrokeRef.current?.pointerId === pointerId) {
           cancelActiveStroke();
@@ -4082,6 +4095,48 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         loupeRef.current = nextLoupe;
         setLoupe(nextLoupe);
       }, HOLD_EYEDROPPER_MS);
+    };
+
+    const applyDragFillAt = (session: DragFillSession, px: number, py: number) => {
+      const engine = engineRef.current;
+      if (!engine || !lineArt || renderActiveRef.current) return;
+      if (!shouldAttemptDragFillAt(session, px, py)) return;
+      const ix = Math.floor(px);
+      const iy = Math.floor(py);
+      const mask = session.dynamicBoundary ? undefined : lineArt.boundaryMask;
+      if (mask && mask[iy * session.width + ix] !== 0) return;
+      const op = createFillOp({
+        x: clamp(px / session.width, 0, 1),
+        y: clamp(py / session.height, 0, 1),
+        color,
+        opacity,
+        dynamicBoundary: session.dynamicBoundary,
+      });
+      engine.lastAppliedFillRegion = null;
+      const applied = engine.applyOperation(op, true);
+      const region = engine.lastAppliedFillRegion;
+      engine.lastAppliedFillRegion = null;
+      if (applied && region) {
+        markFillRegionVisited(session, region);
+        session.filledCount += 1;
+        instrumentSound.playFillSound(opacity);
+        onCommitOperation(op);
+      } else {
+        // Remember misses (outlines, painted strokes) so the drag never retries the same pixel
+        session.visited[iy * session.width + ix] = 1;
+      }
+    };
+
+    const continueDragFill = (session: DragFillSession, clientX: number, clientY: number) => {
+      const coords = clientToCanvas(clientX, clientY);
+      if (!coords) return;
+      const points = sampleDragFillSegment(session.lastPx, session.lastPy, coords.px, coords.py, 2);
+      session.lastPx = coords.px;
+      session.lastPy = coords.py;
+      for (const pt of points) {
+        if (dragFillRef.current !== session) return;
+        applyDragFillAt(session, pt.x, pt.y);
+      }
     };
 
     const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -4185,6 +4240,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           }
           wasMultiTouchRef.current = true;
           pendingFillTapRef.current = null;
+          dragFillRef.current = null;
           panDragRef.current = null;
 
           // Cancel any accidental single-finger stroke that just started before the 2nd pinch finger landed
@@ -4735,14 +4791,50 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         }
       }
 
-      // Cancel pending fill tap if pointer dragged noticeably
+      // Fill tool click/drag: once the pointer travels past the tap threshold, fill the starting
+      // region and every other enclosed region the pointer passes over during the same gesture.
+      const activeDragFill = dragFillRef.current;
+      if (activeDragFill && activeDragFill.pointerId === native.pointerId) {
+        if (native.pointerType === 'touch' && wasMultiTouchRef.current) {
+          dragFillRef.current = null;
+        } else {
+          continueDragFill(activeDragFill, native.clientX, native.clientY);
+          return;
+        }
+      }
+
+      // Promote a pending fill tap into drag-to-fill once the pointer moves noticeably
       if (pendingFillTapRef.current && pendingFillTapRef.current.pointerId === native.pointerId) {
         const d = Math.hypot(
           native.clientX - pendingFillTapRef.current.startX,
           native.clientY - pendingFillTapRef.current.startY,
         );
         if (d > 14) {
+          const pending = pendingFillTapRef.current;
           pendingFillTapRef.current = null;
+          const engine = engineRef.current;
+          if (
+            engine &&
+            lineArt &&
+            !renderActiveRef.current &&
+            (native.pointerType !== 'touch' || !wasMultiTouchRef.current)
+          ) {
+            clearHoldEyedropperTimer();
+            const startPx = pending.nx * lineArt.width;
+            const startPy = pending.ny * lineArt.height;
+            const session = createDragFillSession({
+              pointerId: native.pointerId,
+              width: lineArt.width,
+              height: lineArt.height,
+              startPx,
+              startPy,
+              dynamicBoundary: pending.dynamicBoundary,
+            });
+            dragFillRef.current = session;
+            applyDragFillAt(session, startPx, startPy);
+            continueDragFill(session, native.clientX, native.clientY);
+            return;
+          }
         }
       }
 
@@ -5110,6 +5202,18 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           }
           maxTouchCountRef.current = 0;
           wasMultiTouchRef.current = false;
+        }
+      }
+
+      // End drag-to-fill (each region was already committed as it was crossed)
+      if (dragFillRef.current && dragFillRef.current.pointerId === native.pointerId) {
+        dragFillRef.current = null;
+        try {
+          if (e.currentTarget.hasPointerCapture(native.pointerId)) {
+            e.currentTarget.releasePointerCapture(native.pointerId);
+          }
+        } catch {
+          // Ignore synthetic pointer capture errors
         }
       }
 

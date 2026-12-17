@@ -36,6 +36,7 @@ import {
 import { getAdjustedTraceGuideCanvas, type PreparedLineArt } from './lineArt';
 import { renderStrokeToScratch } from './strokeRenderer';
 import type { RenderCanvas2D } from './artworkOpPrimitives';
+import type { FloodFillResult } from './floodFill';
 
 export const CHECKPOINT_INTERVAL = 50;
 export const PERSISTED_SNAPSHOT_OFFSET = 100;
@@ -1206,6 +1207,12 @@ export class ArtworkEngine {
   }
 
   /**
+   * Bounding-box region of the most recent successful fill (alpha > 0 marks filled pixels).
+   * Lets interactive drag-to-fill skip regions it already painted during the same gesture.
+   */
+  lastAppliedFillRegion: FloodFillResult | null = null;
+
+  /**
    * Applies a single FillOperation or StrokeOperation directly onto `paintCanvas`.
    */
   applyOperation(op: DrawingOperation, advanceCount = false, scratchClean = false): boolean {
@@ -1254,6 +1261,7 @@ export class ArtworkEngine {
       if (advanceCount) {
         this.finishInteractiveCommit();
       }
+      this.lastAppliedFillRegion = region;
       return true;
     }
 
