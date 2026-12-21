@@ -455,6 +455,7 @@ export function App() {
     () => initialStartup.storedToolState?.paintOverLines ?? DEFAULT_PAINT_OVER_LINES,
   );
   const [recentColors, setRecentColors] = useState<string[]>([]);
+  const dockRecentColorsRef = useRef<string[]>([]);
   const pushRecentColor = useCallback((hex: string) => {
     const norm = normalizeHex(hex);
     setRecentColors((prev) => [norm, ...prev.filter((c) => c !== norm)].slice(0, 64));
@@ -3690,10 +3691,13 @@ export function App() {
             }
           }
         }
-        if (!e.shiftKey && /^[0-9]$/.test(e.key)) {
-          const idx = e.key === '0' ? 9 : Number(e.key) - 1;
-          if (idx >= 0 && idx < activePalette.length) {
-            selectColor(activePalette[idx], true, idx);
+        if (!e.shiftKey && /^[1-4]$/.test(e.key)) {
+          const idx = Number(e.key) - 1;
+          const quickColor = dockRecentColorsRef.current[idx];
+          if (quickColor) {
+            e.preventDefault();
+            selectColor(quickColor, true);
+            instrumentSound.playColorSelectSound(quickColor);
           }
           return;
         }
@@ -3791,7 +3795,6 @@ export function App() {
     openDevLab,
     closeDevLab,
     isReplaying,
-    activePalette,
     selectColor,
   ]);
 
@@ -5759,6 +5762,7 @@ export function App() {
     () => buildDockRecentColors(color, recentColors, pictureColors, activePalette, 4),
     [color, recentColors, pictureColors, activePalette],
   );
+  dockRecentColorsRef.current = dockRecentColors;
   const colorPickerRecentAtBottom = (dockRect?.edge ?? effectiveDockAnchor.edge) !== 'top';
   const colorPickerHasTwoRecentRows = useMemo(() => {
     const maxSwatches = colorPickerRecentAtBottom ? 16 : 15;
