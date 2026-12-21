@@ -26,7 +26,7 @@ const WORKER_BUNDLE_PATH = path.join(WORKER_OUT_DIR, 'compile-sheets-worker.js')
 const STATE_PATH = path.join(CACHE_DIR, 'compiler-version.json');
 
 /** Bump whenever SheetLayer vectorization or encoding format changes. */
-const COMPILER_VERSION = 4;
+const COMPILER_VERSION = 5;
 
 function findChromeBinary() {
   const candidates = [

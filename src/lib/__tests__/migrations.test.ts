@@ -2,14 +2,17 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { create } from '@bufbuild/protobuf';
-import { SavedArtworkSchema } from '../../gen/coloring/v1/artwork_pb';
+import { SavedArtworkSchema, SheetLayerSchema } from '../../gen/coloring/v1/artwork_pb';
 import { SettingsView } from '../../components/SettingsView';
 import { I18nProvider } from '../i18n';
+import { createContourOperation } from '../sheetLayer';
 import {
   BACKGROUND_MIGRATIONS,
   getMigrationRunnerSnapshot,
+  migrateRefreshAlignedBaseSheetsMigration,
   MIGRATIONS_STORAGE_KEY,
   readMigrationState,
+  REFRESH_ALIGNED_BASE_SHEET_MIGRATION_ID,
   resetMigrationSnapshotForTests,
   runBackgroundMigrations,
   subscribeMigrationStatus,
@@ -88,7 +91,65 @@ describe('background migration framework', () => {
       'custom-templates-svg-to-protobuf-v1',
       'artworks-svg-to-base-sheet-v1',
       'journal-artworks-to-canonical-png-v1',
+      'artworks-refresh-aligned-base-sheet-v1',
     ]);
+  });
+
+  it('one-time aligned baseSheet repair skips square/matching sheets and marks completed', async () => {
+    const loopA = createContourOperation(
+      [[{ x: 10, y: 10 }, { x: 100, y: 10 }, { x: 100, y: 100 }]],
+      1200,
+      796,
+    );
+    const alignedLayer = create(SheetLayerSchema, {
+      width: 1200,
+      height: 796,
+      sheetId: 'nps-giant-orthocone-squid',
+      operations: [loopA],
+    });
+    const squareLayer = create(SheetLayerSchema, {
+      width: 1200,
+      height: 1200,
+      sheetId: 'animals-cat',
+      operations: [loopA],
+    });
+
+    const nonSquareArt = create(SavedArtworkSchema, {
+      id: 'art-ortho',
+      sheetId: 'nps-giant-orthocone-squid',
+      sheetTitle: 'Giant Orthocone Squid',
+      baseSheet: alignedLayer,
+    });
+    const squareArt = create(SavedArtworkSchema, {
+      id: 'art-square',
+      sheetId: 'animals-cat',
+      sheetTitle: 'Cat',
+      baseSheet: squareLayer,
+    });
+
+    const ctx = makeBaseContext({
+      items: [
+        { artwork: nonSquareArt, byteSize: 1024, pngFilename: 'ortho.png' },
+        { artwork: squareArt, byteSize: 1024, pngFilename: 'cat.png' },
+      ],
+      resolveCatalogBaseSheet: async () => alignedLayer,
+    });
+
+    // Only the non-square built-in sheet is counted as a candidate
+    expect(migrateRefreshAlignedBaseSheetsMigration.countPendingWork(ctx)).toBe(1);
+
+    const summary = await runBackgroundMigrations(ctx, {
+      settleDelayMs: 0,
+      migrations: [migrateRefreshAlignedBaseSheetsMigration],
+    });
+    expect(summary).toEqual({
+      ranIds: [REFRESH_ALIGNED_BASE_SHEET_MIGRATION_ID],
+      totalMigrated: 0,
+      totalRemaining: 0,
+    });
+    // Completed in localStorage so subsequent startups incur zero work
+    expect(readMigrationState()[REFRESH_ALIGNED_BASE_SHEET_MIGRATION_ID]).toBeDefined();
+    expect(migrateRefreshAlignedBaseSheetsMigration.countPendingWork(ctx)).toBe(0);
   });
 
   it('skips migrations with zero pending work and refreshes snapshot cleanly', async () => {

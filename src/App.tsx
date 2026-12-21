@@ -1129,11 +1129,20 @@ export function App() {
         resolveBaseSheet: resolveBaseSheetForArtwork,
         renderArtworkToEmbeddedPngBytes,
         onArtworkMigrated: (artworkId, baseSheet) => {
-          setArtwork((prev) =>
-            prev.id === artworkId && needsBaseSheetBackfill(prev)
-              ? withEmbeddedBaseSheet(prev, baseSheet)
-              : prev,
-          );
+          setArtwork((prev) => {
+            if (prev.id !== artworkId) return prev;
+            if (needsBaseSheetBackfill(prev)) {
+              return withEmbeddedBaseSheet(prev, baseSheet);
+            }
+            if (isNonEmptySheetLayer(baseSheet)) {
+              return create(SavedArtworkSchema, {
+                ...prev,
+                baseSheet,
+                customSheetSvg: '',
+              });
+            }
+            return prev;
+          });
         },
         onCustomCategoriesUpdated: (nextCategories) => {
           setCustomCategories(nextCategories);

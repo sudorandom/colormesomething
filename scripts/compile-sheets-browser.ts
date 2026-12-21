@@ -32,7 +32,10 @@ function prepareSvgForImageLoad(svgText: string, width: number, height: number):
       .trimEnd();
     const xmlnsAttr = hasXmlns ? '' : ' xmlns="http://www.w3.org/2000/svg"';
     const viewBoxAttr = hasViewBox ? '' : ` viewBox="0 0 ${rawW} ${rawH}"`;
-    return `<svg${stripped}${xmlnsAttr}${viewBoxAttr} width="${width}" height="${height}" preserveAspectRatio="xMidYMid meet">`;
+    // Force preserveAspectRatio="none" to match lineArt.ts prepareSvgForImageLoad exactly,
+    // mapping the viewBox linearly into the uniformly-padded draw rect without letterboxing
+    // non-square sheets (which would otherwise shift flood-fill and stroke coordinates).
+    return `<svg${stripped}${xmlnsAttr}${viewBoxAttr} width="${width}" height="${height}" preserveAspectRatio="none">`;
   });
 }
 

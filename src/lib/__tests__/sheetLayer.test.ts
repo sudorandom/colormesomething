@@ -1,4 +1,7 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { prepareSvgForImageLoad } from '../lineArt';
 import {
   computeSheetLayerFingerprint,
   createContourOperation,
@@ -206,5 +209,69 @@ describe('SheetLayer protobuf encoding, contours, and SVG reconstruction', () =>
     );
     expect(updatedCategory?.sheets[0].baseSheetB64).toBe(b64);
     expect(updatedCategory?.sheets[0].inlineSvg).toBeUndefined();
+  });
+
+  it('keeps compiled non-square .pb sheets aligned with prepareSvgForImageLoad (preserveAspectRatio="none")', async () => {
+    // 1. Runtime SVG prep must map viewBox linearly into padded rect without letterboxing
+    const sampleSvg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 796"><rect width="1200" height="796"/></svg>';
+    const preparedSvg = prepareSvgForImageLoad(sampleSvg, 1152, 748);
+    expect(preparedSvg).toContain('preserveAspectRatio="none"');
+    expect(preparedSvg).not.toContain('xMidYMid');
+
+    // 2. Build-time .pb compiler must use the exact same preserveAspectRatio="none" mapping
+    const compilerSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'scripts/compile-sheets-browser.ts'),
+      'utf8',
+    );
+    expect(compilerSrc).toContain('preserveAspectRatio="none"');
+    expect(compilerSrc).not.toContain('preserveAspectRatio="xMidYMid');
+
+    // 3. Verify a real non-square compiled sheet (1200x796) is not horizontally letterboxed
+    const pbPath = path.resolve(process.cwd(), 'public/sheets/nps-giant-orthocone-squid.pb');
+    const pbBytes = new Uint8Array(fs.readFileSync(pbPath));
+    const layer = await decodeSheetLayerBytes(pbBytes);
+    expect(layer.width).toBe(1200);
+    expect(layer.height).toBe(796);
+    expect(layer.operations[0]?.action.case).toBe('contour');
+
+    const contour = layer.operations[0].action.case === 'contour' ? layer.operations[0].action.value : null;
+    expect(contour).not.toBeNull();
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let foundBubbleContainingFillSeed = false;
+    // Recorded user fill tap inside the tiny top-left bubble on nps-giant-orthocone-squid
+    const seedX = 0.3215 * layer.width;
+    const seedY = 0.085 * layer.height;
+
+    for (const packed of contour!.loops) {
+      const pts = unpackContourLoop(packed, layer.width, layer.height);
+      let lx0 = Infinity;
+      let lx1 = -Infinity;
+      let ly0 = Infinity;
+      let ly1 = -Infinity;
+      for (const p of pts) {
+        if (p.x < minX) minX = p.x;
+        if (p.x > maxX) maxX = p.x;
+        if (p.x < lx0) lx0 = p.x;
+        if (p.x > lx1) lx1 = p.x;
+        if (p.y < ly0) ly0 = p.y;
+        if (p.y > ly1) ly1 = p.y;
+      }
+      if (
+        lx1 - lx0 < 15 &&
+        ly1 - ly0 < 15 &&
+        seedX > lx0 &&
+        seedX < lx1 &&
+        seedY > ly0 &&
+        seedY < ly1
+      ) {
+        foundBubbleContainingFillSeed = true;
+      }
+    }
+
+    // With preserveAspectRatio="none", squid art spans ~[65, 1134]; letterboxed v4 shrank it to ~[77, 1122]
+    expect(minX).toBeLessThan(70);
+    expect(maxX).toBeGreaterThan(1128);
+    expect(foundBubbleContainingFillSeed).toBe(true);
   });
 });

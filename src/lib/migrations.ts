@@ -1,10 +1,23 @@
-import type { SavedArtwork, SheetLayer } from '../gen/coloring/v1/artwork_pb';
+import { create } from '@bufbuild/protobuf';
+import {
+  SavedArtworkSchema,
+  SheetLayerSchema,
+  type SavedArtwork,
+  type SheetLayer,
+} from '../gen/coloring/v1/artwork_pb';
+import { getSheetById } from '../types/sheets';
 import {
   migrateCustomCategoriesToBaseSheet,
   type CustomCategory,
 } from './customPacks';
+import { resolveSheetLayer } from './lineArt';
 import { getArtworkDeleteEpoch } from './pngStore';
-import { isNonEmptySheetLayer } from './sheetLayer';
+import { deletePaintSnapshot } from './renderCache';
+import {
+  computeSheetLayerFingerprint,
+  isCompiledSheetUrl,
+  isNonEmptySheetLayer,
+} from './sheetLayer';
 import {
   backfillArtworkBaseSheet,
   needsBaseSheetBackfill,
@@ -64,6 +77,7 @@ export interface MigrationContext {
     artwork: SavedArtwork,
     cats: CustomCategory[],
   ) => Promise<SheetLayer | undefined>;
+  resolveCatalogBaseSheet?: (sheetId: string) => Promise<SheetLayer | undefined>;
   renderArtworkToEmbeddedPngBytes: (
     artwork: SavedArtwork,
     cats?: CustomCategory[],
@@ -350,6 +364,164 @@ export const migrateJournalArtworksToPngMigration: BackgroundMigration = {
 };
 
 /**
+ * Migration 4 (one-time repair): Refreshes non-square built-in drawings that embedded the
+ * earlier v4 letterboxed baseSheet (from preserveAspectRatio="xMidYMid meet") so both their
+ * embedded protobuf baseSheet and stored PNG pixels use the aligned v5 sheet.
+ */
+export const REFRESH_ALIGNED_BASE_SHEET_MIGRATION_ID = 'artworks-refresh-aligned-base-sheet-v1';
+
+function isNonSquareBuiltInWithBaseSheet(item: SavedArtworkListItem): boolean {
+  const art = item.artwork;
+  if (art.traceMode || !isNonEmptySheetLayer(art.baseSheet)) return false;
+  if (art.baseSheet.width === art.baseSheet.height) return false;
+  const builtIn = getSheetById(art.sheetId, { includeScheduled: true });
+  return Boolean(builtIn?.svgUrl && isCompiledSheetUrl(builtIn.svgUrl));
+}
+
+export const migrateRefreshAlignedBaseSheetsMigration: BackgroundMigration = {
+  id: REFRESH_ALIGNED_BASE_SHEET_MIGRATION_ID,
+  description: 'Refresh non-square built-in drawings to aligned v5 baseSheet and PNG pixels',
+  countPendingWork(ctx) {
+    if (readMigrationState()[REFRESH_ALIGNED_BASE_SHEET_MIGRATION_ID]) {
+      return 0;
+    }
+    let count = 0;
+    for (const item of ctx.items) {
+      if (isNonSquareBuiltInWithBaseSheet(item)) count += 1;
+    }
+    return count;
+  },
+  async run(ctx) {
+    if (readMigrationState()[REFRESH_ALIGNED_BASE_SHEET_MIGRATION_ID]) {
+      return { migrated: 0, remaining: 0, failures: [] };
+    }
+    const candidates = ctx.items.filter(isNonSquareBuiltInWithBaseSheet);
+    if (candidates.length === 0) return { migrated: 0, remaining: 0, failures: [] };
+
+    const catalogLayerBySheetId = new Map<string, Promise<SheetLayer | undefined>>();
+    const loadCatalogLayer = (sheetId: string) => {
+      let p = catalogLayerBySheetId.get(sheetId);
+      if (!p) {
+        if (ctx.resolveCatalogBaseSheet) {
+          p = ctx.resolveCatalogBaseSheet(sheetId);
+        } else {
+          const builtIn = getSheetById(sheetId, { includeScheduled: true });
+          p =
+            builtIn?.svgUrl && isCompiledSheetUrl(builtIn.svgUrl)
+              ? resolveSheetLayer(builtIn.svgUrl)
+              : Promise.resolve(undefined);
+        }
+        catalogLayerBySheetId.set(sheetId, p);
+      }
+      return p;
+    };
+
+    let migrated = 0;
+    let failed = 0;
+    const failures: MigrationItemFailure[] = [];
+
+    for (let i = 0; i < candidates.length; i++) {
+      const item = candidates[i];
+      if (!ctx.isStillActive()) {
+        const remaining = failed + (candidates.length - i);
+        ctx.onProgress?.({ migrated, remaining });
+        return { migrated, remaining, failures };
+      }
+      const startDeleteEpoch = getArtworkDeleteEpoch(item.artwork.id);
+      const current = ctx.getCurrentArtwork();
+      if (
+        current.id === item.artwork.id &&
+        (current.operations.length > item.artwork.operations.length ||
+          current.updatedAtMs > item.artwork.updatedAtMs)
+      ) {
+        ctx.onProgress?.({ migrated, remaining: failed + (candidates.length - i - 1) });
+        continue;
+      }
+      try {
+        const freshLayer = await loadCatalogLayer(item.artwork.sheetId);
+        if (!ctx.isStillActive()) {
+          const remaining = failed + (candidates.length - i);
+          ctx.onProgress?.({ migrated, remaining });
+          return { migrated, remaining, failures };
+        }
+        if (!isNonEmptySheetLayer(freshLayer)) {
+          failed += 1;
+          failures.push({
+            id: item.artwork.id,
+            label: item.artwork.sheetTitle || item.artwork.id,
+            detail: item.artwork.sheetId || undefined,
+            reason: `Could not load aligned catalog sheet "${item.artwork.sheetId}"`,
+          });
+          ctx.onProgress?.({ migrated, remaining: failed + (candidates.length - i - 1) });
+          continue;
+        }
+
+        const normalizedFresh =
+          freshLayer.sheetId || !item.artwork.sheetId
+            ? freshLayer
+            : create(SheetLayerSchema, { ...freshLayer, sheetId: item.artwork.sheetId });
+        const existingFp = item.artwork.baseSheet
+          ? computeSheetLayerFingerprint(item.artwork.baseSheet)
+          : '';
+        const freshFp = computeSheetLayerFingerprint(normalizedFresh);
+
+        if (existingFp !== freshFp) {
+          const updatedArt = create(SavedArtworkSchema, {
+            ...item.artwork,
+            baseSheet: normalizedFresh,
+            customSheetSvg: '',
+          });
+          const { artwork: enriched, pngBytes } = await ctx.renderArtworkToEmbeddedPngBytes(
+            updatedArt,
+            ctx.customCategories,
+          );
+          if (!ctx.isStillActive()) {
+            const remaining = failed + (candidates.length - i);
+            ctx.onProgress?.({ migrated, remaining });
+            return { migrated, remaining, failures };
+          }
+          if (getArtworkDeleteEpoch(item.artwork.id) !== startDeleteEpoch) {
+            ctx.onProgress?.({ migrated, remaining: failed + (candidates.length - i - 1) });
+            continue;
+          }
+          const latest = ctx.getCurrentArtwork();
+          if (
+            latest.id === item.artwork.id &&
+            (latest.operations.length > item.artwork.operations.length ||
+              latest.updatedAtMs > item.artwork.updatedAtMs)
+          ) {
+            ctx.onProgress?.({ migrated, remaining: failed + (candidates.length - i - 1) });
+            continue;
+          }
+          await saveArtworkPngFile(enriched, pngBytes, {
+            targetFilename: item.pngFilename,
+          });
+          await deletePaintSnapshot(item.artwork.id).catch(() => {});
+          migrated += 1;
+          ctx.onArtworkMigrated?.(item.artwork.id, normalizedFresh);
+        }
+      } catch (err) {
+        failed += 1;
+        failures.push({
+          id: item.artwork.id,
+          label: item.artwork.sheetTitle || item.artwork.id,
+          detail: item.artwork.sheetId || undefined,
+          reason: err instanceof Error ? err.message : String(err),
+        });
+      }
+      ctx.onProgress?.({ migrated, remaining: failed + (candidates.length - i - 1) });
+      await yieldDelay(40);
+    }
+
+    if (migrated > 0 && ctx.isStillActive() && ctx.onRefreshSavedList) {
+      ctx.items = await ctx.onRefreshSavedList();
+    }
+
+    return { migrated, remaining: failed, failures };
+  },
+};
+
+/**
  * Ordered list of background migrations executed automatically on app startup.
  * Add future storage/format migrations here; remove retired ones once users have upgraded.
  */
@@ -357,6 +529,7 @@ export const BACKGROUND_MIGRATIONS: readonly BackgroundMigration[] = [
   migrateCustomTemplatesToBaseSheetMigration,
   migrateArtworksToBaseSheetMigration,
   migrateJournalArtworksToPngMigration,
+  migrateRefreshAlignedBaseSheetsMigration,
 ];
 
 type MigrationStatusListener = (snapshot: MigrationRunnerSnapshot) => void;
