@@ -545,7 +545,7 @@ try {
 
   await dragDockSmooth(VIEW_W - 44, VIEW_H * 0.5, 7);
   await dragDockSmooth(44, VIEW_H * 0.5, 8);
-  await dragDockSmooth(VIEW_W * 0.5, VIEW_H - 42, 7);
+  await dragDockSmooth(VIEW_W * 0.5 - 220, VIEW_H - 42, 7);
   buildAnimatedWebp(dockFrames, 'dock-move.webp', 'dock-move-static.webp');
 
   // --- 1c. Static Screenshot & Animated WebP: Color Picker + Eyedropper ---
@@ -630,7 +630,7 @@ try {
   // Close popover & draw a smooth, multi-point marker stroke across the face to show Inside clipping live
   await clickSelector('button[aria-label="Close sheet mode options"]');
   await sleep(160);
-  await selectBrush(3, 0); // Paint -> Marker
+  await selectBrush(2, 3); // Ink -> Marker
   await setEdgeSlider('size', 0.34);
   await pickSwatch(2, 4); // sunny yellow so clipping against the orange bear face is crystal clear
   modeFrames.push(await grabFrame(320));
@@ -931,18 +931,36 @@ try {
   // --- 3. Static Screenshots: My Book (/saved) and Pages (/pages) ---
   console.log('8) Capturing pages-book.webp & pages-browse.webp...');
   await sleep(1200);
-  await clickSelector('[aria-label="Open My Book"]');
+  await clickSelector('.notes-pages-btn');
+  await sleep(700);
+  await cdp.eval(`(() => {
+    const bookBtn =
+      document.querySelector('.gallery-view .category-pill-my-book') ||
+      Array.from(document.querySelectorAll('.gallery-tab, button[role="tab"]')).find((b) =>
+        /my book/i.test(b.textContent || ''),
+      );
+    bookBtn?.click();
+  })()`);
   await sleep(1400);
   const bookPng = path.join(TMP_DIR, 'pages-book.png');
   await cdp.screenshotPng(bookPng);
   saveStaticWebp(bookPng, 'pages-book.webp');
 
   await cdp.eval(`(() => {
+    const pills = Array.from(document.querySelectorAll('.gallery-view .category-pill'));
+    const allPill = pills.find((el) => {
+      const label = el.querySelector('.category-pill-label');
+      return /^all$/i.test(((label ? label.textContent : el.textContent) || '').trim());
+    });
+    if (allPill) {
+      allPill.click();
+      return;
+    }
     const tabs = Array.from(document.querySelectorAll('.gallery-tab, button[role="tab"]'));
     const pagesTab = tabs.find((b) => /pages/i.test(b.textContent || ''));
     pagesTab?.click();
   })()`);
-  await sleep(1600);
+  await sleep(1800);
   // Keep guide screenshots free of third-party Pokémon trademarks
   await cdp.eval(`(() => {
     const btns = Array.from(document.querySelectorAll('button'));

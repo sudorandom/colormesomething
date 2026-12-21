@@ -66,6 +66,8 @@ const MIME = {
   '.css': 'text/css; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
+  '.webp': 'image/webp',
+  '.pb': 'application/octet-stream',
   '.ico': 'image/x-icon',
   '.json': 'application/json',
   '.webmanifest': 'application/manifest+json',
@@ -535,11 +537,17 @@ async function waitForGalleryThumbsReady(cdp, minImages = 4) {
       `(() => {
         const root = document.querySelector('.gallery-view');
         if (!root) return false;
-        const placeholders = root.querySelectorAll('.thumb-placeholder');
-        if (placeholders.length > 0) return false;
-        const imgs = Array.from(root.querySelectorAll('img'));
-        if (imgs.length < ${minImages}) return false;
-        return imgs.every((img) => img.complete && img.naturalWidth > 0);
+        const vw = window.innerWidth;
+        const vh = window.innerHeight;
+        const isVisible = (el) => {
+          const r = el.getBoundingClientRect();
+          return r.width > 0 && r.height > 0 && r.bottom > -80 && r.top < vh + 160 && r.right > 0 && r.left < vw;
+        };
+        const visiblePlaceholders = Array.from(root.querySelectorAll('.thumb-placeholder')).filter(isVisible);
+        if (visiblePlaceholders.length > 0) return false;
+        const visibleImgs = Array.from(root.querySelectorAll('img')).filter(isVisible);
+        if (visibleImgs.length < ${minImages}) return false;
+        return visibleImgs.every((img) => img.complete && img.naturalWidth > 0);
       })()`,
     );
     if (ready) {
@@ -722,14 +730,86 @@ async function readCornerAlpha(cdp) {
   );
 }
 
+const SQUIRREL_PALETTE = ['#C46B34', '#E6A85C', '#7C4A2D', '#4F9D4A', '#E63946', '#F4C430'];
+const SPACE_PUP_PALETTE = ['#38BDF8', '#FBBF24', '#FB7185', '#A78BFA', '#94A3B8', '#34D399'];
+const DRAGON_PALETTE = ['#2B9348', '#9333EA', '#F77F00', '#FFE14D', '#38BDF8', '#EC4899'];
+
+async function selectHexColor(cdp, hex) {
+  const norm = hex.trim().toUpperCase();
+  const quickHit = await evalJs(
+    cdp,
+    `(() => {
+      const target = ${JSON.stringify(norm)};
+      const wheel = document.querySelector('.pk-wheel-btn');
+      const wheelLabel = (wheel?.getAttribute('aria-label') || '').toUpperCase();
+      if (wheelLabel.includes(target)) return 'already';
+      const recent = Array.from(document.querySelectorAll('.pk-recent-swatch')).find((el) =>
+        (el.getAttribute('aria-label') || '').toUpperCase().includes(target),
+      );
+      if (recent) {
+        recent.click();
+        return 'recent';
+      }
+      if (!document.querySelector('.color-picker-popover') && wheel) {
+        wheel.click();
+      }
+      return 'opened';
+    })()`,
+  );
+  if (quickHit === 'already') return;
+  if (quickHit === 'recent') {
+    await sleep(30);
+    return;
+  }
+  await sleep(140);
+  const swatchHit = await evalJs(
+    cdp,
+    `(() => {
+      const target = ${JSON.stringify(norm)};
+      const swatch = Array.from(document.querySelectorAll('.color-disc-swatch')).find(
+        (el) => (el.getAttribute('title') || '').toUpperCase() === target,
+      );
+      if (swatch) {
+        swatch.click();
+        return true;
+      }
+      const hexBtn = document.querySelector('.color-header-hex-btn');
+      if (hexBtn) hexBtn.click();
+      return false;
+    })()`,
+  );
+  if (swatchHit) {
+    await sleep(100);
+    return;
+  }
+  await sleep(60);
+  await evalJs(
+    cdp,
+    `(() => {
+      const target = ${JSON.stringify(norm)};
+      const input = document.querySelector('.color-header-hex-input');
+      if (input) {
+        const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set;
+        if (setter) setter.call(input, target);
+        else input.value = target;
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        input.blur();
+      }
+      const closeBtn = document.querySelector('button[aria-label="Close color palette"]');
+      if (closeBtn) closeBtn.click();
+    })()`,
+  );
+  await sleep(100);
+}
+
 /**
  * Clicks an interior region safely: if a hairline SVG gap causes the flood fill
  * to leak into the canvas corner background, immediately clicks Undo so interior
  * coloring never accidentally floods the outer background.
  */
-async function fillInteriorSafely(cdp, colorKey, x, y) {
+async function fillInteriorSafely(cdp, hexColor, x, y) {
   const before = await readCornerAlpha(cdp);
-  await pressKey(cdp, colorKey);
+  await selectHexColor(cdp, hexColor);
   await clickPoint(cdp, x, y);
   await sleep(16);
   if (before === 0) {
@@ -877,27 +957,31 @@ async function paintSpacePupBrushShowcase(cdp, name) {
     `  [${name}] Filling & painting Space Pup Brush Showcase (${pupTargets.interior.length} cells + ${pupTargets.background.length} bg)`,
   );
   await selectFillTool(cdp);
-  for (let i = 0; i < pupTargets.interior.length; i++) {
-    const r = pupTargets.interior[i];
+  const pupColorFor = (r, i) => {
     const dist = Math.hypot(r.gx - 0.5, r.gy - 0.46);
-    const key =
+    const idx =
       dist < 0.22
         ? i % 3 === 0
-          ? '3'
-          : '4'
+          ? 2
+          : 3
         : r.gy > 0.62
           ? i % 3 === 0
-            ? '6'
-            : '5'
+            ? 5
+            : 4
           : i % 2 === 0
-            ? '1'
-            : '5';
-    await pressKey(cdp, key);
+            ? 0
+            : 4;
+    return SPACE_PUP_PALETTE[idx];
+  };
+  const pupPlan = pupTargets.interior.map((r, i) => ({ r, hex: pupColorFor(r, i) }));
+  pupPlan.sort((a, b) => a.hex.localeCompare(b.hex));
+  for (const { r, hex } of pupPlan) {
+    await selectHexColor(cdp, hex);
     await clickPoint(cdp, r.x, r.y);
     await sleep(11);
   }
   // Fill deep cosmic sky background with swatch 2
-  await pressKey(cdp, '2');
+  await selectHexColor(cdp, SPACE_PUP_PALETTE[1]);
   await sleep(60);
   for (const bg of pupTargets.background) {
     await clickPoint(cdp, bg.x, bg.y);
@@ -911,27 +995,27 @@ async function paintSpacePupBrushShowcase(cdp, name) {
     await selectBrushFromPicker(cdp, 3, 1);
     await setEdgeSlider(cdp, 'size', 0.62);
     await setEdgeSlider(cdp, 'opacity', 0.62);
-    await pressKey(cdp, '1');
+    await selectHexColor(cdp, SPACE_PUP_PALETTE[0]);
     await drawArcStroke(cdp, paper, 0.08, 0.24, 0.40, 0.14, -0.05, 16);
 
     // 2. Luminous Neon orbital arc framing upper sky (Fun tab 4, card 1 = Neon)
     await selectBrushFromPicker(cdp, 4, 1);
     await setEdgeSlider(cdp, 'size', 0.34);
     await setEdgeSlider(cdp, 'opacity', 0.95);
-    await pressKey(cdp, '4');
+    await selectHexColor(cdp, SPACE_PUP_PALETTE[3]);
     await drawArcStroke(cdp, paper, 0.10, 0.17, 0.88, 0.15, -0.08, 18);
 
     // 3. Sparkling Glitter stardust swoop across upper-right sky (Fun tab 4, card 0 = Glitter)
     await selectBrushFromPicker(cdp, 4, 0);
     await setEdgeSlider(cdp, 'size', 0.44);
     await setEdgeSlider(cdp, 'opacity', 0.95);
-    await pressKey(cdp, '4');
+    await selectHexColor(cdp, SPACE_PUP_PALETTE[3]);
     await drawArcStroke(cdp, paper, 0.58, 0.14, 0.92, 0.30, -0.04, 16);
 
     // 4. Warm Oil Pastel glow near lower-left ground (Sketch tab 1, card 3 = Oil Pastel)
     await selectBrushFromPicker(cdp, 1, 3);
     await setEdgeSlider(cdp, 'size', 0.36);
-    await pressKey(cdp, '6');
+    await selectHexColor(cdp, SPACE_PUP_PALETTE[5]);
     await drawArcStroke(cdp, paper, 0.10, 0.84, 0.34, 0.88, -0.03, 14);
   }
   await sleep(220);
@@ -1015,20 +1099,21 @@ async function captureViewportSuite(cdp, baseUrl, profile) {
   await waitForCanvasReady(cdp);
 
   const squirrelTargets = await findFillTargetsWithBg(cdp, 80);
-  const squirrelColorKey = (r, i) => {
-    if (r.gy > 0.72) return r.count < 40 ? '5' : '4';
-    if (r.gx > 0.55 && r.gy > 0.40 && r.gy < 0.72) return i % 2 === 0 ? '3' : '2';
-    return i % 3 === 0 ? '2' : '1';
+  const squirrelColorHex = (r, i) => {
+    if (r.gy > 0.72) return SQUIRREL_PALETTE[r.count < 40 ? 4 : 3];
+    if (r.gx > 0.55 && r.gy > 0.40 && r.gy < 0.72) return SQUIRREL_PALETTE[i % 2 === 0 ? 2 : 1];
+    return SQUIRREL_PALETTE[i % 3 === 0 ? 1 : 0];
   };
   console.log(
     `  [${name}] Seeding completed Squirrel (${squirrelTargets.interior.length} cells + ${squirrelTargets.background.length} bg)`,
   );
-  for (let i = 0; i < squirrelTargets.interior.length; i++) {
-    const r = squirrelTargets.interior[i];
-    await fillInteriorSafely(cdp, squirrelColorKey(r, i), r.x, r.y);
+  const squirrelPlan = squirrelTargets.interior.map((r, i) => ({ r, hex: squirrelColorHex(r, i) }));
+  squirrelPlan.sort((a, b) => a.hex.localeCompare(b.hex));
+  for (const { r, hex } of squirrelPlan) {
+    await fillInteriorSafely(cdp, hex, r.x, r.y);
   }
+  await selectHexColor(cdp, SQUIRREL_PALETTE[5]);
   for (const bg of squirrelTargets.background) {
-    await pressKey(cdp, '6');
     await clickPoint(cdp, bg.x, bg.y);
     await sleep(14);
   }
@@ -1049,22 +1134,25 @@ async function captureViewportSuite(cdp, baseUrl, profile) {
   console.log(
     `  [${name}] Seeding completed Dragon (${dragonTargets.interior.length} cells + ${dragonTargets.background.length} bg)`,
   );
-  for (let i = 0; i < dragonTargets.interior.length; i++) {
-    const r = dragonTargets.interior[i];
-    let key;
+  const dragonPlan = dragonTargets.interior.map((r, i) => {
+    let idx;
     if (r.gy > 0.58) {
-      key = r.count > 80 ? '4' : i % 3 === 0 ? '3' : '4';
+      idx = r.count > 80 ? 3 : i % 3 === 0 ? 2 : 3;
     } else if (Math.abs(r.gx - 0.5) > 0.24) {
-      key = i % 2 === 0 ? '2' : '6';
+      idx = i % 2 === 0 ? 1 : 5;
     } else if (r.count < 28) {
-      key = i % 3 === 0 ? '3' : i % 3 === 1 ? '6' : '4';
+      idx = i % 3 === 0 ? 2 : i % 3 === 1 ? 5 : 3;
     } else {
-      key = i % 4 === 0 ? '3' : '1';
+      idx = i % 4 === 0 ? 2 : 0;
     }
-    await fillInteriorSafely(cdp, key, r.x, r.y);
+    return { r, hex: DRAGON_PALETTE[idx] };
+  });
+  dragonPlan.sort((a, b) => a.hex.localeCompare(b.hex));
+  for (const { r, hex } of dragonPlan) {
+    await fillInteriorSafely(cdp, hex, r.x, r.y);
   }
+  await selectHexColor(cdp, DRAGON_PALETTE[4]);
   for (const bg of dragonTargets.background) {
-    await pressKey(cdp, '5');
     await clickPoint(cdp, bg.x, bg.y);
     await sleep(14);
   }
@@ -1176,7 +1264,7 @@ async function captureViewportSuite(cdp, baseUrl, profile) {
       ? { rx: 1, ry: 0.5, edge: 'right', orientation: 'vertical' }
       : bottomDock,
   );
-  await pressKey(cdp, '5'); // Select vivid sky-cyan (#38BDF8) so Glitter/Neon/Splatter previews pop
+  await selectHexColor(cdp, '#38BDF8'); // Select vivid sky-cyan so Glitter/Neon/Splatter previews pop
   await sleep(120);
   await openBrushPicker(cdp, 4);
   await moveMouseOffCanvas(cdp);
@@ -1235,9 +1323,12 @@ async function captureViewportSuite(cdp, baseUrl, profile) {
   await evalJs(
     cdp,
     `(() => {
-      const tabs = Array.from(document.querySelectorAll('.gallery-view .gallery-tab'));
-      const bookTab = tabs.find((el) => /my book/i.test(el.textContent || ''));
-      if (bookTab) bookTab.click();
+      const bookBtn =
+        document.querySelector('.gallery-view .category-pill-my-book') ||
+        Array.from(document.querySelectorAll('.gallery-view .gallery-tab')).find((el) =>
+          /my book/i.test(el.textContent || ''),
+        );
+      if (bookBtn) bookBtn.click();
     })()`,
   );
   await sleep(450);
