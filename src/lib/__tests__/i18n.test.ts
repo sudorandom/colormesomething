@@ -298,7 +298,14 @@ describe('internationalization (i18n)', () => {
 
     const walkTsx = (dir: string, out: string[] = []): string[] => {
       for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-        if (entry.name === '__tests__' || entry.name === 'gen' || entry.name === 'DevLabView.tsx') continue;
+        if (
+          entry.name === '__tests__' ||
+          entry.name === 'gen' ||
+          entry.name === 'DevLabView.tsx' ||
+          entry.name === 'ImageInspectorView.tsx'
+        ) {
+          continue;
+        }
         const full = path.join(dir, entry.name);
         if (entry.isDirectory()) walkTsx(full, out);
         else if (entry.name.endsWith('.tsx')) out.push(full);

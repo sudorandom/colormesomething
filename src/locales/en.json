@@ -1009,6 +1009,9 @@
     "copyDiagnosticsBtn": "Copy Report",
     "copiedDiagnostics": "Copied",
     "copyDiagnosticsFailed": "Could not copy report to clipboard.",
+    "inspectorTitle": "Image Data Inspector",
+    "inspectorDesc": "Upload a PNG or .pb file to inspect chunks, headers, and embedded raw protobuf data",
+    "openInspectorBtn": "Open Inspector",
     "advancedToggle": "Advanced",
     "eraseAllHeading": "Erase Everything",
     "eraseAllDesc": "Permanently deletes {drawings} saved drawings, {templates} custom templates, all render caches, and all local preferences. There is no undo.",
@@ -1069,5 +1072,28 @@
     "balancedAccent": "Balanced accent",
     "lightTintOf": "Light tint ({relation})",
     "deepShadeOf": "Deep shade ({relation})"
+  },
+  "inspector": {
+    "title": "Image Data Inspector",
+    "regionAria": "Image Data Inspector",
+    "dropTitle": "Drop an image or .pb file here, or paste from clipboard",
+    "dropSubtitle": "Inspects PNG chunks, CRC32 checksums, and embedded Color Me Something protobuf data locally in your browser.",
+    "chooseFile": "Choose File",
+    "inspecting": "Inspecting...",
+    "clear": "Clear",
+    "overviewHeading": "Overview",
+    "copyJson": "Copy JSON",
+    "copied": "Copied",
+    "downloadJson": "Download JSON",
+    "downloadPb": "Download .pb",
+    "downloadBaseSheet": "Download Base Sheet",
+    "downloadStrippedPng": "Image-Only PNG",
+    "downloadReport": "Full Report",
+    "tabSummary": "Summary",
+    "tabRawJson": "Raw JSON",
+    "tabPngChunks": "PNG Chunks",
+    "tabHex": "Hex Header",
+    "keepPackedPoints": "Keep raw packedPoints",
+    "showFullJson": "Show Full JSON"
   }
 }

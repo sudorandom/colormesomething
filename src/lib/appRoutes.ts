@@ -8,6 +8,7 @@ export type AppRoute =
   | { view: 'credits' }
   | { view: 'about' }
   | { view: 'settings' }
+  | { view: 'inspector' }
   | { view: 'beta' }
   | { view: 'guide' }
   | { view: 'dev'; section: DevLabSection }
@@ -26,6 +27,9 @@ export function formatAppRouteUrl(route: AppRoute): string {
   }
   if (route.view === 'settings') {
     return '/settings';
+  }
+  if (route.view === 'inspector') {
+    return '/inspector';
   }
   if (route.view === 'beta') {
     return '/beta';
@@ -78,6 +82,10 @@ export function parseAppRoute(pathname: string, search = ''): AppRoute {
 
   if (cleanPath === '/settings') {
     return { view: 'settings' };
+  }
+
+  if (cleanPath === '/inspector') {
+    return { view: 'inspector' };
   }
 
   if (cleanPath === '/beta' || cleanPath === '/install') {
@@ -142,7 +150,12 @@ export function resolveCanonicalPath(route: AppRoute): string {
 }
 
 export function isNoIndexRoute(route: AppRoute): boolean {
-  if (route.view === 'drawing' || route.view === 'settings' || route.view === 'dev') {
+  if (
+    route.view === 'drawing' ||
+    route.view === 'settings' ||
+    route.view === 'inspector' ||
+    route.view === 'dev'
+  ) {
     return true;
   }
   if (route.view === 'pages' && route.tab === 'saved') {
@@ -182,6 +195,7 @@ export type NativeBackAction =
   | 'dismiss-confirm'
   | 'dismiss-import-studio'
   | 'close-dev-lab'
+  | 'close-inspector'
   | 'close-settings'
   | 'close-beta'
   | 'close-about'
@@ -195,6 +209,7 @@ export function resolveNativeBackAction(state: {
   hasPendingConfirm: boolean;
   hasImportStudio: boolean;
   devLabOpen: boolean;
+  inspectorOpen?: boolean;
   settingsOpen: boolean;
   betaOpen: boolean;
   aboutOpen: boolean;
@@ -206,6 +221,7 @@ export function resolveNativeBackAction(state: {
   if (state.hasPendingConfirm) return 'dismiss-confirm';
   if (state.hasImportStudio) return 'dismiss-import-studio';
   if (state.devLabOpen) return 'close-dev-lab';
+  if (state.inspectorOpen) return 'close-inspector';
   if (state.settingsOpen) return 'close-settings';
   if (state.betaOpen) return 'close-beta';
   if (state.aboutOpen) return 'close-about';

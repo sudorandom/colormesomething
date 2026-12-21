@@ -140,6 +140,9 @@ const AboutView = lazy(() =>
 const SettingsView = lazy(() =>
   import('./components/SettingsView').then((m) => ({ default: m.SettingsView })),
 );
+const ImageInspectorView = lazy(() =>
+  import('./components/ImageInspectorView').then((m) => ({ default: m.ImageInspectorView })),
+);
 const BetaInstallView = lazy(() =>
   import('./components/BetaInstallView').then((m) => ({ default: m.BetaInstallView })),
 );
@@ -610,6 +613,11 @@ export function App() {
       typeof window !== 'undefined' &&
       parseAppRoute(window.location.pathname, window.location.search).view === 'settings',
   );
+  const [inspectorOpen, setInspectorOpen] = useState(
+    () =>
+      typeof window !== 'undefined' &&
+      parseAppRoute(window.location.pathname, window.location.search).view === 'inspector',
+  );
   const [devLabOpen, setDevLabOpen] = useState(
     () =>
       import.meta.env.DEV &&
@@ -635,6 +643,8 @@ export function App() {
   betaOpenRef.current = betaOpen;
   const settingsOpenRef = useRef(settingsOpen);
   settingsOpenRef.current = settingsOpen;
+  const inspectorOpenRef = useRef(inspectorOpen);
+  inspectorOpenRef.current = inspectorOpen;
   const devLabOpenRef = useRef(devLabOpen);
   devLabOpenRef.current = devLabOpen;
   const devLabPushedFromCanvasRef = useRef(false);
@@ -643,6 +653,7 @@ export function App() {
   const aboutPushedFromCanvasRef = useRef(false);
   const betaPushedFromCanvasRef = useRef(false);
   const settingsPushedFromCanvasRef = useRef(false);
+  const inspectorPushedFromCanvasRef = useRef(false);
   const artworkRef = useRef(artwork);
   artworkRef.current = artwork;
   const userInteractedRef = useRef(false);
@@ -1449,6 +1460,7 @@ export function App() {
           initialRoute.view !== 'credits' &&
           initialRoute.view !== 'about' &&
           initialRoute.view !== 'settings' &&
+          initialRoute.view !== 'inspector' &&
           initialRoute.view !== 'beta' &&
           initialRoute.view !== 'dev'
         ) {
@@ -1474,6 +1486,9 @@ export function App() {
       } else if (initialRoute.view === 'settings') {
         settingsPushedFromCanvasRef.current = false;
         setSettingsOpen(true);
+      } else if (initialRoute.view === 'inspector') {
+        inspectorPushedFromCanvasRef.current = false;
+        setInspectorOpen(true);
       } else if (import.meta.env.DEV && initialRoute.view === 'dev') {
         devLabPushedFromCanvasRef.current = false;
         setDevLabSection(initialRoute.section);
@@ -1917,6 +1932,7 @@ export function App() {
         !aboutOpenRef.current &&
         !betaOpenRef.current &&
         !settingsOpenRef.current &&
+        !inspectorOpenRef.current &&
         (typeof window === 'undefined' || window.location.pathname !== targetPath)
       ) {
         pushAppRoute({ view: 'drawing', artworkId: enrichedNext.id }, 'replace');
@@ -2358,7 +2374,8 @@ export function App() {
           !guideOpenRef.current &&
           !aboutOpenRef.current &&
           !betaOpenRef.current &&
-          !settingsOpenRef.current
+          !settingsOpenRef.current &&
+          !inspectorOpenRef.current
         ) {
           pushAppRoute({ view: 'sheet', sheetId: prev.sheetId, traceMode: wantsTrace }, 'replace');
         }
@@ -3153,10 +3170,12 @@ export function App() {
     setGuideOpen(false);
     setAboutOpen(false);
     setBetaOpen(false);
+    setInspectorOpen(false);
     galleryPushedFromCanvasRef.current = false;
     guidePushedFromCanvasRef.current = false;
     aboutPushedFromCanvasRef.current = false;
     betaPushedFromCanvasRef.current = false;
+    inspectorPushedFromCanvasRef.current = false;
     if (!settingsOpenRef.current) {
       settingsPushedFromCanvasRef.current = true;
       pushAppRoute({ view: 'settings' }, 'push');
@@ -3181,6 +3200,47 @@ export function App() {
     }
     settingsPushedFromCanvasRef.current = false;
     setSettingsOpen(false);
+    const curr = artworkRef.current;
+    const isSaved =
+      curr.operations.length > 0 ||
+      isNonEmptySheetLayer(curr.baseSheet) ||
+      Boolean(curr.customSheetSvg);
+    pushAppRoute(
+      isSaved
+        ? { view: 'drawing', artworkId: curr.id }
+        : { view: 'sheet', sheetId: curr.sheetId, traceMode: curr.traceMode },
+      'push',
+    );
+  }, []);
+
+  const openInspector = useCallback(() => {
+    canvasRef.current?.stopReplay();
+    setMenuOpen(false);
+    setGalleryOpen(false);
+    setGuideOpen(false);
+    setAboutOpen(false);
+    setBetaOpen(false);
+    setSettingsOpen(false);
+    setDevLabOpen(false);
+    galleryPushedFromCanvasRef.current = false;
+    guidePushedFromCanvasRef.current = false;
+    aboutPushedFromCanvasRef.current = false;
+    betaPushedFromCanvasRef.current = false;
+    settingsPushedFromCanvasRef.current = false;
+    devLabPushedFromCanvasRef.current = false;
+    if (!inspectorOpenRef.current) {
+      inspectorPushedFromCanvasRef.current = true;
+      pushAppRoute({ view: 'inspector' }, 'push');
+    } else {
+      pushAppRoute({ view: 'inspector' }, 'replace');
+    }
+    setInspectorOpen(true);
+  }, []);
+
+  const closeInspector = useCallback(() => {
+    if (!inspectorOpenRef.current) return;
+    inspectorPushedFromCanvasRef.current = false;
+    setInspectorOpen(false);
     const curr = artworkRef.current;
     const isSaved =
       curr.operations.length > 0 ||
@@ -3304,6 +3364,8 @@ export function App() {
       if (route.view === 'settings') {
         devLabPushedFromCanvasRef.current = false;
         setDevLabOpen(false);
+        inspectorPushedFromCanvasRef.current = false;
+        setInspectorOpen(false);
         galleryPushedFromCanvasRef.current = false;
         guidePushedFromCanvasRef.current = false;
         aboutPushedFromCanvasRef.current = false;
@@ -3317,16 +3379,36 @@ export function App() {
         return;
       }
 
+      if (route.view === 'inspector') {
+        devLabPushedFromCanvasRef.current = false;
+        setDevLabOpen(false);
+        galleryPushedFromCanvasRef.current = false;
+        guidePushedFromCanvasRef.current = false;
+        aboutPushedFromCanvasRef.current = false;
+        betaPushedFromCanvasRef.current = false;
+        settingsPushedFromCanvasRef.current = false;
+        inspectorPushedFromCanvasRef.current = false;
+        setGalleryOpen(false);
+        setGuideOpen(false);
+        setAboutOpen(false);
+        setBetaOpen(false);
+        setSettingsOpen(false);
+        setInspectorOpen(true);
+        return;
+      }
+
       if (route.view === 'guide') {
         galleryPushedFromCanvasRef.current = false;
         guidePushedFromCanvasRef.current = false;
         aboutPushedFromCanvasRef.current = false;
         betaPushedFromCanvasRef.current = false;
         settingsPushedFromCanvasRef.current = false;
+        inspectorPushedFromCanvasRef.current = false;
         setGalleryOpen(false);
         setAboutOpen(false);
         setBetaOpen(false);
         setSettingsOpen(false);
+        setInspectorOpen(false);
         setGuideOpen(true);
         return;
       }
@@ -3337,10 +3419,12 @@ export function App() {
         aboutPushedFromCanvasRef.current = false;
         betaPushedFromCanvasRef.current = false;
         settingsPushedFromCanvasRef.current = false;
+        inspectorPushedFromCanvasRef.current = false;
         setGalleryOpen(false);
         setGuideOpen(false);
         setBetaOpen(false);
         setSettingsOpen(false);
+        setInspectorOpen(false);
         setAboutInitialSection(route.view === 'credits' ? 'credits' : undefined);
         setAboutOpen(true);
         return;
@@ -3352,10 +3436,12 @@ export function App() {
         aboutPushedFromCanvasRef.current = false;
         betaPushedFromCanvasRef.current = false;
         settingsPushedFromCanvasRef.current = false;
+        inspectorPushedFromCanvasRef.current = false;
         setGalleryOpen(false);
         setGuideOpen(false);
         setAboutOpen(false);
         setSettingsOpen(false);
+        setInspectorOpen(false);
         setBetaOpen(true);
         return;
       }
@@ -3366,10 +3452,12 @@ export function App() {
         aboutPushedFromCanvasRef.current = false;
         betaPushedFromCanvasRef.current = false;
         settingsPushedFromCanvasRef.current = false;
+        inspectorPushedFromCanvasRef.current = false;
         setGuideOpen(false);
         setAboutOpen(false);
         setBetaOpen(false);
         setSettingsOpen(false);
+        setInspectorOpen(false);
         setGalleryView((prev) => ({ ...prev, tab: route.tab }));
         setGalleryOpen(true);
         window.setTimeout(() => {
@@ -3383,12 +3471,14 @@ export function App() {
       aboutPushedFromCanvasRef.current = false;
       betaPushedFromCanvasRef.current = false;
       settingsPushedFromCanvasRef.current = false;
+      inspectorPushedFromCanvasRef.current = false;
       devLabPushedFromCanvasRef.current = false;
       setGalleryOpen(false);
       setGuideOpen(false);
       setAboutOpen(false);
       setBetaOpen(false);
       setSettingsOpen(false);
+      setInspectorOpen(false);
       setDevLabOpen(false);
 
       const navSeq = ++navigationSeqRef.current;
@@ -3548,7 +3638,13 @@ export function App() {
         return;
       }
       const modalBlocking =
-        galleryOpen || guideOpen || aboutOpen || betaOpen || settingsOpen || devLabOpen;
+        galleryOpen ||
+        guideOpen ||
+        aboutOpen ||
+        betaOpen ||
+        settingsOpen ||
+        inspectorOpen ||
+        devLabOpen;
       if (mod && e.key.toLowerCase() === 'z') {
         if (modalBlocking || isReplaying) return;
         e.preventDefault();
@@ -3580,6 +3676,11 @@ export function App() {
         if (devLabOpenRef.current) {
           e.preventDefault();
           closeDevLab();
+          return;
+        }
+        if (inspectorOpenRef.current) {
+          e.preventDefault();
+          openSettings();
           return;
         }
         if (settingsOpenRef.current) {
@@ -3617,6 +3718,8 @@ export function App() {
           setEyedropperActive(false);
           if (devLabOpenRef.current) {
             closeDevLab();
+          } else if (inspectorOpenRef.current) {
+            closeInspector();
           } else if (settingsOpenRef.current) {
             closeSettings();
           } else if (betaOpenRef.current) {
@@ -5446,6 +5549,7 @@ export function App() {
   // Global clipboard paste (Cmd+V / Ctrl+V / Edit > Paste) works just like drag-and-drop
   useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {
+      if (inspectorOpenRef.current) return;
       const target = e.target;
       if (
         target instanceof HTMLInputElement ||
@@ -5490,6 +5594,7 @@ export function App() {
         aboutOpenRef.current ||
         betaOpenRef.current ||
         settingsOpenRef.current ||
+        inspectorOpenRef.current ||
         isReplaying
       ) {
         return;
@@ -5835,6 +5940,7 @@ export function App() {
         hasPendingConfirm: s.hasPendingConfirm,
         hasImportStudio: s.hasImportStudio,
         devLabOpen: devLabOpenRef.current,
+        inspectorOpen: inspectorOpenRef.current,
         settingsOpen: settingsOpenRef.current,
         betaOpen: betaOpenRef.current,
         aboutOpen: aboutOpenRef.current,
@@ -5853,6 +5959,9 @@ export function App() {
           return;
         case 'close-dev-lab':
           closeDevLab();
+          return;
+        case 'close-inspector':
+          openSettings();
           return;
         case 'close-settings':
           closeSettings();
@@ -6049,17 +6158,20 @@ export function App() {
         }
       }}
       onDragEnter={(e) => {
+        if (inspectorOpenRef.current) return;
         if (!isLikelyImportableDrag(e.dataTransfer)) return;
         e.preventDefault();
         dragDepthRef.current += 1;
         setIsDraggingFile(true);
       }}
       onDragOver={(e) => {
+        if (inspectorOpenRef.current) return;
         if (!isLikelyImportableDrag(e.dataTransfer)) return;
         e.preventDefault();
         e.dataTransfer.dropEffect = 'copy';
       }}
       onDragLeave={(e) => {
+        if (inspectorOpenRef.current) return;
         if (!isLikelyImportableDrag(e.dataTransfer)) return;
         e.preventDefault();
         dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
@@ -6068,6 +6180,7 @@ export function App() {
         }
       }}
       onDrop={(e) => {
+        if (inspectorOpenRef.current) return;
         e.preventDefault();
         dragDepthRef.current = 0;
         setIsDraggingFile(false);
@@ -6295,7 +6408,15 @@ export function App() {
             pagesQuickMenuOpen ||
             Boolean(exportMenuAnchor)
           }
-          suspended={galleryOpen || guideOpen || aboutOpen || betaOpen || settingsOpen || devLabOpen}
+          suspended={
+            galleryOpen ||
+            guideOpen ||
+            aboutOpen ||
+            betaOpen ||
+            settingsOpen ||
+            inspectorOpen ||
+            devLabOpen
+          }
           suppressLoadingOverlay={Boolean(sheetOpenFlight)}
           onCommitOperation={handleCommitOperation}
           onPickColor={handleEyedropperPick}
@@ -6692,9 +6813,17 @@ export function App() {
                 scheduleBackgroundMigrations(latestItems, customCategoriesRef.current, () => true);
               });
             }}
+            onOpenInspector={openInspector}
             onEraseEverything={handleEraseEverything}
             onClose={closeSettings}
           />
+        </Suspense>
+      )}
+
+      {/* Standalone Image Data Inspector View (/inspector, linked from Settings only) */}
+      {inspectorOpen && (
+        <Suspense fallback={null}>
+          <ImageInspectorView onBackToSettings={openSettings} onClose={closeInspector} />
         </Suspense>
       )}
 

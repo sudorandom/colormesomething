@@ -1009,6 +1009,9 @@
     "copyDiagnosticsBtn": "Copier le rapport",
     "copiedDiagnostics": "Copié",
     "copyDiagnosticsFailed": "Impossible de copier le rapport dans le presse-papiers.",
+    "inspectorTitle": "Inspecteur de données d'image",
+    "inspectorDesc": "Importez un fichier PNG ou .pb pour inspecter les blocs, en-têtes et données protobuf brutes",
+    "openInspectorBtn": "Ouvrir l'inspecteur",
     "advancedToggle": "Avancé",
     "eraseAllHeading": "Tout effacer",
     "eraseAllDesc": "Supprime définitivement {drawings} dessins enregistrés, {templates} modèles personnalisés, tout le cache et tous les réglages locaux. Action irréversible.",
@@ -1069,5 +1072,28 @@
     "balancedAccent": "Accent équilibré",
     "lightTintOf": "Teinte claire ({relation})",
     "deepShadeOf": "Nuance sombre ({relation})"
+  },
+  "inspector": {
+    "title": "Inspecteur de données d'image",
+    "regionAria": "Inspecteur de données d'image",
+    "dropTitle": "Déposez une image ou un fichier .pb ici, ou collez depuis le presse-papiers",
+    "dropSubtitle": "Inspecte les blocs PNG, sommes CRC32 et données protobuf Color Me Something localement dans votre navigateur.",
+    "chooseFile": "Choisir un fichier",
+    "inspecting": "Inspection...",
+    "clear": "Effacer",
+    "overviewHeading": "Aperçu",
+    "copyJson": "Copier le JSON",
+    "copied": "Copié",
+    "downloadJson": "Télécharger JSON",
+    "downloadPb": "Télécharger .pb",
+    "downloadBaseSheet": "Télécharger la base",
+    "downloadStrippedPng": "PNG image seule",
+    "downloadReport": "Rapport complet",
+    "tabSummary": "Résumé",
+    "tabRawJson": "JSON brut",
+    "tabPngChunks": "Blocs PNG",
+    "tabHex": "En-tête Hex",
+    "keepPackedPoints": "Garder packedPoints bruts",
+    "showFullJson": "Afficher le JSON complet"
   }
 }

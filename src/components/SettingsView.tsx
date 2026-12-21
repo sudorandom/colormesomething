@@ -10,6 +10,7 @@ import {
   ChevronRight,
   ClipboardCopy,
   Database,
+  FileSearch,
   FolderHeart,
   FolderOpen,
   Globe,
@@ -77,6 +78,7 @@ export interface SettingsViewProps {
   onExportArchive: (anchor?: PopoverAnchor) => Promise<void> | void;
   onAfterClearCache?: () => void;
   onRunMigrations?: () => void;
+  onOpenInspector?: () => void;
   onEraseEverything: () => Promise<void>;
   onClose: () => void;
 }
@@ -106,6 +108,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onExportArchive,
   onAfterClearCache,
   onRunMigrations,
+  onOpenInspector,
   onEraseEverything,
   onClose,
 }) => {
@@ -1118,6 +1121,28 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <div className="settings-status-banner warning" role="alert">
                   <AlertTriangle size={15} aria-hidden="true" />
                   <span>{diagnosticsError}</span>
+                </div>
+              )}
+
+              {onOpenInspector && (
+                <div className="settings-row settings-action-row">
+                  <div className="settings-row-leading">
+                    <span className="settings-row-icon" aria-hidden="true">
+                      <FileSearch size={16} />
+                    </span>
+                    <div className="settings-row-copy">
+                      <span className="settings-row-title">{t('settings.inspectorTitle')}</span>
+                      <span className="settings-row-sub">{t('settings.inspectorDesc')}</span>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="settings-action-btn"
+                    onClick={onOpenInspector}
+                  >
+                    <FileSearch size={14} aria-hidden="true" />
+                    <span>{t('settings.openInspectorBtn')}</span>
+                  </button>
                 </div>
               )}
             </div>

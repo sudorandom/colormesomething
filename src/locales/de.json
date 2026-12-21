@@ -1009,6 +1009,9 @@
     "copyDiagnosticsBtn": "Bericht kopieren",
     "copiedDiagnostics": "Kopiert",
     "copyDiagnosticsFailed": "Bericht konnte nicht in die Zwischenablage kopiert werden.",
+    "inspectorTitle": "Bilddaten-Inspektor",
+    "inspectorDesc": "PNG- oder .pb-Datei hochladen, um Chunks, Header und eingebettete Protobuf-Rohdaten zu prüfen",
+    "openInspectorBtn": "Inspektor öffnen",
     "advancedToggle": "Erweitert",
     "eraseAllHeading": "Alles löschen",
     "eraseAllDesc": "Löscht dauerhaft {drawings} gespeicherte Zeichnungen, {templates} eigene Vorlagen, alle Caches und alle lokalen Einstellungen. Nicht rückgängig zu machen.",
@@ -1069,5 +1072,28 @@
     "balancedAccent": "Ausgewogener Akzent",
     "lightTintOf": "Helle Tönung ({relation})",
     "deepShadeOf": "Tiefe Schattierung ({relation})"
+  },
+  "inspector": {
+    "title": "Bilddaten-Inspektor",
+    "regionAria": "Bilddaten-Inspektor",
+    "dropTitle": "Bild oder .pb-Datei hier ablegen oder aus der Zwischenablage einfügen",
+    "dropSubtitle": "Prüft PNG-Chunks, CRC32-Prüfsummen und eingebettete Color-Me-Something-Protobuf-Daten lokal im Browser.",
+    "chooseFile": "Datei wählen",
+    "inspecting": "Prüfe...",
+    "clear": "Leeren",
+    "overviewHeading": "Übersicht",
+    "copyJson": "JSON kopieren",
+    "copied": "Kopiert",
+    "downloadJson": "JSON laden",
+    "downloadPb": ".pb laden",
+    "downloadBaseSheet": "Vorlage laden",
+    "downloadStrippedPng": "Reines Bild-PNG",
+    "downloadReport": "Vollbericht",
+    "tabSummary": "Übersicht",
+    "tabRawJson": "Roh-JSON",
+    "tabPngChunks": "PNG-Chunks",
+    "tabHex": "Hex-Header",
+    "keepPackedPoints": "Rohe packedPoints behalten",
+    "showFullJson": "Volles JSON zeigen"
   }
 }

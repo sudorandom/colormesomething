@@ -1009,6 +1009,9 @@
     "copyDiagnosticsBtn": "Kopiér rapport",
     "copiedDiagnostics": "Kopieret",
     "copyDiagnosticsFailed": "Kunne ikke kopiere rapporten til udklipsholderen.",
+    "inspectorTitle": "Billeddatainspektør",
+    "inspectorDesc": "Upload en PNG- eller .pb-fil for at inspicere chunks, headere og indlejrede rå protobuf-data",
+    "openInspectorBtn": "Åbn inspektør",
     "advancedToggle": "Avanceret",
     "eraseAllHeading": "Slet alt",
     "eraseAllDesc": "Sletter permanent {drawings} gemte tegninger, {templates} egne skabeloner, al cache og alle lokale indstillinger. Kan ikke fortrydes.",
@@ -1069,5 +1072,28 @@
     "balancedAccent": "Afbalanceret accent",
     "lightTintOf": "Lys tone ({relation})",
     "deepShadeOf": "Dyb nuance ({relation})"
+  },
+  "inspector": {
+    "title": "Billeddatainspektør",
+    "regionAria": "Billeddatainspektør",
+    "dropTitle": "Slip et billede eller en .pb-fil her, eller indsæt fra udklipsholderen",
+    "dropSubtitle": "Inspicerer PNG-chunks, CRC32-kontrolsummer og indlejrede Color Me Something protobuf-data lokalt i browseren.",
+    "chooseFile": "Vælg fil",
+    "inspecting": "Inspicerer...",
+    "clear": "Ryd",
+    "overviewHeading": "Oversigt",
+    "copyJson": "Kopiér JSON",
+    "copied": "Kopieret",
+    "downloadJson": "Download JSON",
+    "downloadPb": "Download .pb",
+    "downloadBaseSheet": "Download grundark",
+    "downloadStrippedPng": "Kun billede-PNG",
+    "downloadReport": "Fuld rapport",
+    "tabSummary": "Oversigt",
+    "tabRawJson": "Rå JSON",
+    "tabPngChunks": "PNG-chunks",
+    "tabHex": "Hex-header",
+    "keepPackedPoints": "Behold rå packedPoints",
+    "showFullJson": "Vis fuld JSON"
   }
 }
