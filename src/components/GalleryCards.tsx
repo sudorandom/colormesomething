@@ -3,7 +3,7 @@ import { Check, Clock, Download, Info, Trash2 } from 'lucide-react';
 import type { SavedArtwork } from '../gen/coloring/v1/artwork_pb';
 import { renderArtworkPreviewCanvasAsync } from '../lib/artworkEngine';
 import { translate, useI18n } from '../lib/i18n';
-import { prepareLineArt, resolveLineArtCacheSpec } from '../lib/lineArt';
+import { prefetchLineArt, prepareLineArt, resolveLineArtCacheSpec } from '../lib/lineArt';
 import {
   decodeAndCacheSheetThumbPair,
   getCachedSheetThumbPair,
@@ -692,6 +692,18 @@ export const SheetCardItem: React.FC<SheetCardItemProps> = React.memo(
       };
     };
 
+    const warmUpSheet = () => {
+      prefetchLineArt(
+        resolveLineArtCacheSpec({
+          sheetId: sheet.id,
+          sheetBaseSheet: sheet.baseSheet,
+          sheetSvgUrl: sheet.svgUrl,
+          sheetInlineSvg: sheet.inlineSvg,
+          cropPreset: sheet.cropPreset,
+        }),
+      );
+    };
+
     const cardBody = (
       <>
         <div ref={thumbBoxRef} className="sheet-card-thumb">
@@ -772,6 +784,7 @@ export const SheetCardItem: React.FC<SheetCardItemProps> = React.memo(
         <a
           href={`/sheet/${encodeURIComponent(sheet.id)}`}
           className={`sheet-card${isTodayDaily ? ' is-today-daily' : ''}`}
+          onPointerDown={warmUpSheet}
           onClick={(e) => {
             if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
             e.preventDefault();
@@ -784,6 +797,7 @@ export const SheetCardItem: React.FC<SheetCardItemProps> = React.memo(
         <button
           type="button"
           className={`sheet-card${isTodayDaily ? ' is-today-daily' : ''}`}
+          onPointerDown={warmUpSheet}
           onClick={() => onSelectSheet(sheet, captureCardOrigin())}
         >
           {cardBody}
@@ -1479,11 +1493,28 @@ export const SavedGridCardItem: React.FC<SavedGridCardItemProps> = React.memo(
       };
     };
 
+    const warmUpSavedSheet = () => {
+      const sheet = sheetLookup.get(artwork.sheetId) ?? getSheetById(artwork.sheetId, { includeScheduled: true });
+      prefetchLineArt(
+        resolveLineArtCacheSpec({
+          sheetId: artwork.sheetId,
+          baseSheet: artwork.baseSheet,
+          sheetBaseSheet: sheet?.baseSheet,
+          customSheetSvg: artwork.customSheetSvg,
+          sheetSvgUrl: sheet?.svgUrl,
+          sheetInlineSvg: sheet?.inlineSvg,
+          cropPreset: sheet?.cropPreset,
+          traceMode: artwork.traceMode,
+        }),
+      );
+    };
+
     return (
       <div className="sheet-card-wrap">
         <button
           type="button"
           className={`sheet-card sheet-card-saved ${isCurrent ? 'sheet-card-current' : ''}`}
+          onPointerDown={warmUpSavedSheet}
           onClick={() => onSelectSaved(artwork, captureSavedOrigin())}
         >
           <div ref={thumbBoxRef} className="sheet-card-thumb">

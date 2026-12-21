@@ -266,9 +266,9 @@ button:disabled {
   top: 0;
   left: 0;
   right: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 8px;
   padding: calc(12px + var(--safe-top)) calc(18px + var(--safe-right)) 8px
     calc(18px + var(--safe-left));
@@ -1166,8 +1166,21 @@ button:disabled {
   will-change: left, top;
 }
 
+.pk-dock-wrap.flicking {
+  transition:
+    left var(--pk-flick-ms, 260ms) cubic-bezier(0.18, 0.92, 0.28, 1),
+    top var(--pk-flick-ms, 260ms) cubic-bezier(0.18, 0.92, 0.28, 1);
+}
+
 .pk-dock-wrap.dragging {
   transition: none;
+}
+
+.pk-dock-wrap.is-summoned .pk-capsule {
+  box-shadow:
+    0 12px 34px rgba(0, 0, 0, 0.2),
+    0 0 0 1.5px var(--accent),
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.5);
 }
 
 .pk-capsule {
@@ -1636,6 +1649,57 @@ button:disabled {
   box-shadow: inset 0 0 0 1.5px var(--swatch-border);
 }
 
+/* 4 Most Recent Color Swatches (tap to switch, hold/drag for brightness radial arc) */
+.pk-recent-swatches {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.pk-capsule.vertical .pk-recent-swatches {
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pk-recent-swatch {
+  position: relative;
+  flex-shrink: 0;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 2px solid var(--surface);
+  box-shadow:
+    inset 0 0 0 1px var(--swatch-border),
+    0 1px 3px rgba(0, 0, 0, 0.14);
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: transform 0.15s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.15s ease;
+}
+
+.pk-recent-swatch:hover {
+  transform: scale(1.13);
+}
+
+.pk-recent-swatch:active {
+  transform: scale(0.92);
+}
+
+.pk-recent-swatch:focus-visible {
+  outline: 2.5px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.pk-recent-swatch.active {
+  transform: scale(1.08);
+  box-shadow:
+    inset 0 0 0 1px var(--swatch-border),
+    0 0 0 2px var(--surface),
+    0 0 0 4px var(--ink);
+}
+
 /* Live Brush Size & Opacity Dock Buttons (radial drag-release + tap arcs) */
 .pk-value-btn {
   position: relative;
@@ -1773,6 +1837,12 @@ button:disabled {
   touch-action: none;
   transition: left 0.22s cubic-bezier(0.22, 1, 0.36, 1), top 0.22s cubic-bezier(0.22, 1, 0.36, 1);
   will-change: left, top;
+}
+
+.pk-dock-minimized-wrap.flicking {
+  transition:
+    left var(--pk-flick-ms, 260ms) cubic-bezier(0.18, 0.92, 0.28, 1),
+    top var(--pk-flick-ms, 260ms) cubic-bezier(0.18, 0.92, 0.28, 1);
 }
 
 .pk-dock-minimized-wrap.dragging {
@@ -8479,10 +8549,6 @@ a.about-version-badge:hover {
     max-height: 196px;
   }
 
-  .notes-nav {
-    grid-template-columns: auto minmax(0, 1fr) auto;
-  }
-
   .notes-nav-left,
   .notes-nav-center,
   .notes-nav-right {
@@ -8627,13 +8693,26 @@ a.about-version-badge:hover {
   }
 
   .pk-capsule.horizontal .pk-wheel-btn {
-    width: 44px;
-    height: 44px;
+    width: 38px;
+    height: 38px;
   }
 
   .pk-capsule.horizontal .pk-wheel-center {
-    width: 31px;
-    height: 31px;
+    width: 27px;
+    height: 27px;
+  }
+
+  .pk-capsule.horizontal .pk-recent-swatches {
+    gap: 5px;
+  }
+
+  .pk-capsule.horizontal .pk-recent-swatch {
+    width: 24px;
+    height: 24px;
+  }
+
+  .pk-capsule.horizontal .pk-tail-actions {
+    gap: 5px;
   }
 
   .pk-capsule.horizontal .pk-value-btn {
@@ -9031,6 +9110,51 @@ a.about-version-badge:hover {
 
   .pk-capsule.horizontal .pk-colors-group {
     width: auto;
+  }
+
+  .pk-capsule.horizontal .pk-recent-swatches {
+    gap: 4px;
+  }
+
+  .pk-capsule.horizontal .pk-recent-swatch {
+    width: 22px;
+    height: 22px;
+  }
+}
+
+@media (max-width: 420px) {
+  .pk-capsule.horizontal {
+    padding: 0 8px;
+    gap: 5px;
+  }
+
+  .pk-capsule.horizontal .pk-tool-slot {
+    width: 38px;
+  }
+
+  .pk-capsule.horizontal .pk-wheel-btn {
+    width: 36px;
+    height: 36px;
+  }
+
+  .pk-capsule.horizontal .pk-wheel-center {
+    width: 25px;
+    height: 25px;
+  }
+
+  .pk-capsule.horizontal .pk-recent-swatches {
+    gap: 4px;
+  }
+
+  .pk-capsule.horizontal .pk-recent-swatch {
+    width: 22px;
+    height: 22px;
+  }
+
+  .pk-capsule.horizontal .pk-mini-btn,
+  .pk-capsule.horizontal .pk-utility-btn {
+    width: 27px;
+    height: 27px;
   }
 }
 
@@ -12167,14 +12291,25 @@ a.about-version-badge:hover {
   overflow: hidden;
 }
 
+.sheet-open-flight-backdrop {
+  position: absolute;
+  inset: 0;
+  background: var(--surface-grouped);
+  opacity: 0.72;
+  will-change: opacity;
+}
+
 .sheet-open-flight-paper {
   position: fixed;
   top: 0;
   left: 0;
+  transform-origin: 0 0;
   background: #ffffff;
   box-shadow: var(--shadow-paper);
   overflow: hidden;
-  will-change: transform, width, height, opacity;
+  will-change: transform, opacity;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
 }
 
 .sheet-open-flight-img {

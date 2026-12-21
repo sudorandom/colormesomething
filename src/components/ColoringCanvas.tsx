@@ -103,6 +103,14 @@ import {
 import { reportAppError } from '../lib/errorReporter';
 import { exportArtworkToSvg } from '../lib/svgExport';
 import {
+  createTripleTapState,
+  handleTripleTapDown,
+  handleTripleTapUp,
+  recordTripleTapOp,
+  resetTripleTapState,
+  type TripleTapState,
+} from '../lib/dockLayout';
+import {
   canStartHoldEyedropper,
   computePenTiltAndAzimuth,
   HOLD_EYEDROPPER_MAX_TRAVEL_PX,
@@ -179,6 +187,8 @@ interface ColoringCanvasProps {
   pencilOnly: boolean;
   controlsOpen?: boolean;
   suspended?: boolean;
+  /** Suppresses the centered loading spinner briefly while a shared-element SheetOpenFlight covers the canvas. */
+  suppressLoadingOverlay?: boolean;
   onCommitOperation: (op: DrawingOperation) => void;
   onPickColor: (hex: string, origin?: { x: number; y: number }) => void;
   onUndoGesture: () => void;
@@ -189,6 +199,9 @@ interface ColoringCanvasProps {
   onOpenPages?: () => void;
   onDismissPopovers?: () => void;
   onCanvasDisplayMetrics?: (metrics: { width: number; scale: number }) => void;
+  onCanvasReady?: (artworkId: string) => void;
+  onSummonDock?: (point: { x: number; y: number }, rollbackOpIds: string[]) => void;
+  onCanvasSurfaceTouch?: () => void;
   onToast?: (message: string) => void;
 }
 
@@ -262,6 +275,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       pencilOnly,
       controlsOpen = false,
       suspended = false,
+      suppressLoadingOverlay = false,
       onCommitOperation,
       onPickColor,
       onUndoGesture,
@@ -272,6 +286,9 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       onOpenPages,
       onDismissPopovers,
       onCanvasDisplayMetrics,
+      onCanvasReady,
+      onSummonDock,
+      onCanvasSurfaceTouch,
       onToast,
     },
     ref,
@@ -303,9 +320,19 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
     const [engineVersion, setEngineVersion] = useState(0);
     const [canvasRestoreGen, setCanvasRestoreGen] = useState(0);
     const [loading, setLoading] = useState(true);
+    const [showLoadingOverlay, setShowLoadingOverlay] = useState(false);
     const [slowLoad, setSlowLoad] = useState(false);
     const [loadError, setLoadError] = useState<string | null>(null);
     const [loadRetryCount, setLoadRetryCount] = useState(0);
+    const onCanvasReadyRef = useRef(onCanvasReady);
+    onCanvasReadyRef.current = onCanvasReady;
+    const lastReadySignatureRef = useRef('');
+    const emitCanvasReady = useCallback((readyArtworkId: string, readySheetKey: string) => {
+      const sig = `${readyArtworkId}|${readySheetKey}`;
+      if (lastReadySignatureRef.current === sig) return;
+      lastReadySignatureRef.current = sig;
+      onCanvasReadyRef.current?.(readyArtworkId);
+    }, []);
 
     // Off-main-thread render progress & cancellation refs
     const renderJobRef = useRef<AsyncRenderHandle<unknown> | null>(null);
@@ -442,8 +469,12 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       : sheetCacheKey;
     const snapshotSheetKeyRef = useRef(snapshotSheetKey);
     snapshotSheetKeyRef.current = snapshotSheetKey;
+    const syncCachedLineArt = getCachedLineArt(sheetCacheKey, lineArtSourceFingerprint) ?? null;
     const lineArt =
-      loadedLineArt && loadedLineArt.key === sheetCacheKey ? loadedLineArt.art : null;
+      loadedLineArt && loadedLineArt.key === sheetCacheKey
+        ? loadedLineArt.art
+        : syncCachedLineArt;
+    const isSheetLoading = !loadError && (!lineArt || (loading && !syncCachedLineArt));
 
     // Viewport pan/zoom/rotate transform (CSS pixels inside stageRef)
     const [view, setView] = useState<CanvasView>({ x: 0, y: 0, scale: 1, rotation: 0 });
@@ -451,6 +482,30 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
     const viewRafRef = useRef<number | null>(null);
     const viewSyncTimerRef = useRef<number | null>(null);
     const fitScaleRef = useRef(1);
+    const lastFittedSheetKeyRef = useRef<string>('');
+
+    // Synchronously compute fitted view before first paint whenever a cached sheet swaps in,
+    // preventing any 1-frame flash at the previous sheet's pan/zoom or unscaled (0,0,1) transform.
+    if (lineArt && lastFittedSheetKeyRef.current !== sheetCacheKey) {
+      const stageRect = stageRectRef.current;
+      if (stageRect && stageRect.width > 40 && stageRect.height > 40) {
+        const isCompact = stageRect.width <= 680;
+        const padX = isCompact ? 14 : 36;
+        const padTop = isCompact ? 68 : 74;
+        const padBottom = isCompact ? 136 : 108;
+        const availW = Math.max(120, stageRect.width - padX * 2);
+        const availH = Math.max(120, stageRect.height - padTop - padBottom);
+        const scale = Math.min(availW / lineArt.width, availH / lineArt.height);
+        fitScaleRef.current = scale;
+        viewRef.current = {
+          x: (stageRect.width - lineArt.width * scale) * 0.5,
+          y: padTop + (availH - lineArt.height * scale) * 0.5,
+          scale,
+          rotation: 0,
+        };
+        lastFittedSheetKeyRef.current = sheetCacheKey;
+      }
+    }
 
     const applyPaperTransformDom = useCallback((v: CanvasView, snapToDevicePixel: boolean) => {
       const el = paperTransformRef.current;
@@ -620,9 +675,16 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       viewY: number;
       activated: boolean;
       isTouch: boolean;
+      isRightClick?: boolean;
+      startedAt?: number;
     } | null>(null);
     const eyedropperPointerRef = useRef<number | null>(null);
     const penSeenRef = useRef(false);
+    const tripleTapRef = useRef<TripleTapState>(createTripleTapState());
+
+    useEffect(() => {
+      resetTripleTapState(tripleTapRef.current);
+    }, [artwork.id, controlsOpen, eyedropperActive]);
 
     const clearHoldEyedropperTimer = useCallback(() => {
       if (holdEyedropperTimerRef.current !== null) {
@@ -648,11 +710,20 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
     const isPaintOverLines = !isTraceMode && !isBlankPage && paintOverLines;
     const effectiveGuideOpacity = guideVisible ? guideOpacity : 0;
 
-    // Compute fit-to-stage view transform with comfortable breathing room for floating iOS Notes chrome
-    const fitToStage = useCallback((art: PreparedLineArt) => {
+    const computeFitView = useCallback((art: PreparedLineArt): CanvasView | null => {
       const stage = stageRef.current;
-      if (!stage) return;
-      const rect = stage.getBoundingClientRect();
+      let rect: { width: number; height: number } | null = null;
+      if (stage) {
+        const r = stage.getBoundingClientRect();
+        if (r.width > 40 && r.height > 40) {
+          stageRectRef.current = { left: r.left, top: r.top, width: r.width, height: r.height };
+          rect = r;
+        }
+      }
+      if (!rect && stageRectRef.current && stageRectRef.current.width > 40 && stageRectRef.current.height > 40) {
+        rect = stageRectRef.current;
+      }
+      if (!rect) return null;
       const isCompact = rect.width <= 680;
       const padX = isCompact ? 14 : 36;
       const padTop = isCompact ? 68 : 74;
@@ -660,11 +731,21 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       const availW = Math.max(120, rect.width - padX * 2);
       const availH = Math.max(120, rect.height - padTop - padBottom);
       const scale = Math.min(availW / art.width, availH / art.height);
-      fitScaleRef.current = scale;
       const x = (rect.width - art.width * scale) * 0.5;
       const y = padTop + (availH - art.height * scale) * 0.5;
-      commitLiveView({ x, y, scale, rotation: 0 });
-    }, [commitLiveView]);
+      return { x, y, scale, rotation: 0 };
+    }, []);
+
+    // Compute fit-to-stage view transform with comfortable breathing room for floating iOS Notes chrome
+    const fitToStage = useCallback(
+      (art: PreparedLineArt) => {
+        const fitted = computeFitView(art);
+        if (!fitted) return;
+        fitScaleRef.current = fitted.scale;
+        commitLiveView(fitted);
+      },
+      [computeFitView, commitLiveView],
+    );
 
     // Load & rasterize line art when the underlying sheet changes (avoid reloading or resetting
     // pan/zoom when background base-SVG backfill populates `artwork.customSheetSvg` on catalog sheets)
@@ -674,25 +755,46 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
 
       const cached = getCachedLineArt(sheetCacheKey, lineArtSourceFingerprint);
       if (cached) {
+        const fitted = computeFitView(cached);
+        if (fitted) {
+          fitScaleRef.current = fitted.scale;
+          viewRef.current = fitted;
+          lastFittedSheetKeyRef.current = sheetCacheKey;
+          applyPaperTransformDom(fitted, true);
+          setView((prev) =>
+            Math.abs(prev.x - fitted.x) < 0.01 &&
+            Math.abs(prev.y - fitted.y) < 0.01 &&
+            Math.abs(prev.scale - fitted.scale) < 1e-4 &&
+            Math.abs(prev.rotation) < 1e-4
+              ? prev
+              : fitted,
+          );
+        }
         setLoadedLineArt((prev) =>
           prev && prev.key === sheetCacheKey && prev.art === cached
             ? prev
             : { key: sheetCacheKey, art: cached },
         );
         setLoading(false);
-        requestAnimationFrame(() => fitToStage(cached));
         return;
       }
 
+      lastReadySignatureRef.current = '';
       setLoading(true);
       engineRef.current = null;
 
       prepareLineArt(sheetCacheKey, lineArtSourceRef.current)
         .then((prepared) => {
           if (cancelled) return;
+          const fitted = computeFitView(prepared);
+          if (fitted) {
+            fitScaleRef.current = fitted.scale;
+            viewRef.current = fitted;
+            lastFittedSheetKeyRef.current = sheetCacheKey;
+            setView(fitted);
+          }
           setLoadedLineArt({ key: sheetCacheKey, art: prepared });
           setLoading(false);
-          requestAnimationFrame(() => fitToStage(prepared));
         })
         .catch((err) => {
           if (cancelled) return;
@@ -700,25 +802,44 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           reportAppError('Sheet load', err);
           setLoadError(message);
           setLoading(false);
+          emitCanvasReady(latestArtworkRef.current.id, sheetCacheKey);
         });
 
       return () => {
         cancelled = true;
       };
-    }, [sheetCacheKey, lineArtSourceFingerprint, fitToStage, loadRetryCount]);
+    }, [
+      sheetCacheKey,
+      lineArtSourceFingerprint,
+      computeFitView,
+      applyPaperTransformDom,
+      emitCanvasReady,
+      loadRetryCount,
+    ]);
+
+    // Delay showing the centered loading spinner so fast / animated transitions never flash it
+    useEffect(() => {
+      if (!isSheetLoading) {
+        setShowLoadingOverlay(false);
+        return;
+      }
+      const delayMs = suppressLoadingOverlay ? 950 : 320;
+      const timer = window.setTimeout(() => setShowLoadingOverlay(true), delayMs);
+      return () => window.clearTimeout(timer);
+    }, [isSheetLoading, suppressLoadingOverlay, sheetCacheKey, loadRetryCount]);
 
     useEffect(() => {
-      if (!loading) {
+      if (!isSheetLoading) {
         setSlowLoad(false);
         return;
       }
       const timer = window.setTimeout(() => setSlowLoad(true), 3000);
       return () => window.clearTimeout(timer);
-    }, [loading, sheetCacheKey, loadRetryCount]);
+    }, [isSheetLoading, sheetCacheKey, loadRetryCount]);
 
     // Bind ArtworkEngine directly to the visible GPU-composited paint, scratch, and over-paint <canvas> elements
     useEffect(() => {
-      if (!lineArt || loading) return;
+      if (!lineArt || isSheetLoading) return;
       const paintEl = paintCanvasRef.current;
       const scratchEl = scratchCanvasRef.current;
       const overPaintEl = overPaintCanvasRef.current;
@@ -754,7 +875,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       };
     }, [
       lineArt,
-      loading,
+      isSheetLoading,
       canvasRestoreGen,
       cancelPendingRender,
       clearPaintSnapshotTimer,
@@ -770,7 +891,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
 
     // Recover automatically if iOS/iPadOS/Android or desktop evicts GPU-backed 2D canvas surfaces across sleep
     useEffect(() => {
-      if (!lineArt || loading) return;
+      if (!lineArt || isSheetLoading) return;
       const canvases = [
         paintCanvasRef.current,
         scratchCanvasRef.current,
@@ -804,11 +925,11 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           el.removeEventListener('contextrestored', onContextRestored);
         }
       };
-    }, [lineArt, loading]);
+    }, [lineArt, isSheetLoading]);
 
     // Draw line overlay / trace guide canvas whenever artwork, sheet, mode, or guide line thickness changes
     useEffect(() => {
-      if (!lineArt || loading) return;
+      if (!lineArt || isSheetLoading) return;
       const lineEl = lineCanvasRef.current;
       if (!lineEl) return;
       const ctx = lineEl.getContext('2d');
@@ -819,7 +940,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         ? getAdjustedTraceGuideCanvas(lineArt, guideStrokeDelta)
         : lineArt.lineOverlayCanvas;
       ctx.drawImage(source, 0, 0);
-    }, [artwork.id, lineArt, loading, isTraceMode, guideStrokeDelta, canvasRestoreGen]);
+    }, [artwork.id, lineArt, isSheetLoading, isTraceMode, guideStrokeDelta, canvasRestoreGen]);
 
     // Check quickly whether any active stroke uses Glitter so non-glitter pages never allocate a shimmer GPU canvas
     const hasActiveGlitter = useMemo(() => {
@@ -835,7 +956,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
 
     // Ephemeral live shimmer animation for committed Glitter strokes (0 GPU memory & 0 CPU when page has no glitter)
     useEffect(() => {
-      if (!hasActiveGlitter || !lineArt || loading) {
+      if (!hasActiveGlitter || !lineArt || isSheetLoading) {
         glitterSparklesRef.current = [];
         return;
       }
@@ -908,7 +1029,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       artwork.operations,
       artwork.cursor,
       lineArt,
-      loading,
+      isSheetLoading,
       suspended,
       replayProgress.active,
       renderProgress.active,
@@ -1301,7 +1422,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
 
     useEffect(() => {
       const engine = engineRef.current;
-      if (!engine || !lineArt || loading || replayProgress.active) return;
+      if (!engine || !lineArt || isSheetLoading || replayProgress.active) return;
 
       const switchedArtwork = lastArtworkIdRef.current !== artwork.id;
       const artworkChanged = switchedArtwork;
@@ -1419,7 +1540,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         if (preserveViewOnNextSwitchRef.current) {
           preserveViewOnNextSwitchRef.current = false;
         } else {
-          requestAnimationFrame(() => fitToStage(lineArt));
+          fitToStage(lineArt);
         }
       }
 
@@ -1452,6 +1573,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
             !backgroundCatchupRef.current));
 
       if (isInitialOpen) {
+        lastReadySignatureRef.current = '';
         cancelPendingRender();
         engine.clear();
         const token = ++paintHydrationTokenRef.current;
@@ -1516,6 +1638,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
                   lastSavedPaintFingerprintRef.current = `${artwork.id}|${cached.baseFingerprint ?? ''}|exact:${cached.fingerprint}`;
                   hydratingSnapshotRef.current = false;
                   renderActiveRef.current = false;
+                  emitCanvasReady(artwork.id, sheetCacheKey);
 
                   // Silently warm up undo checkpoints in the background if undoing from baseSeed would be async
                   const warmupStart = baseSeed ? baseSeed.step : 0;
@@ -1605,13 +1728,14 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
               engine.renderUpTo(artwork.operations, clampedCursor, hydratedStep === 0);
               hydratingSnapshotRef.current = false;
               renderActiveRef.current = false;
+              emitCanvasReady(artwork.id, sheetCacheKey);
               schedulePaintSnapshotSave(
                 engine,
                 artwork.id,
                 snapshotSheetKey,
                 artwork.operations,
                 clampedCursor,
-                0,
+                600,
               );
               return;
             }
@@ -1682,6 +1806,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
               hydratingSnapshotRef.current = false;
               renderActiveRef.current = true;
               renderJobKindRef.current = 'render';
+              emitCanvasReady(artwork.id, sheetCacheKey);
 
               const shadowEngine = new ArtworkEngine(lineArt);
               if (cached && baseStep > 0) {
@@ -1763,6 +1888,9 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
               label: translate('canvas.renderingArtwork'),
               preserveHydrationToken: true,
             });
+            if (!isStale()) {
+              emitCanvasReady(artwork.id, sheetCacheKey);
+            }
             if (completed && !isStale() && clampedCursor >= 1) {
               schedulePaintSnapshotSave(
                 engine,
@@ -1770,13 +1898,14 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
                 snapshotSheetKey,
                 artwork.operations,
                 clampedCursor,
-                0,
+                600,
               );
             }
           } catch {
             if (!isStale()) {
               hydratingSnapshotRef.current = false;
               renderActiveRef.current = false;
+              emitCanvasReady(artwork.id, sheetCacheKey);
             }
           }
         })();
@@ -1792,12 +1921,19 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       }
 
       const directStartedAt = import.meta.env.DEV ? performance.now() : 0;
-      void runCanvasRender(engine, artwork.operations, clampedCursor, {
+      const directPromise = runCanvasRender(engine, artwork.operations, clampedCursor, {
         forceFull: artworkChanged,
         label: switchedArtwork
           ? translate('canvas.renderingArtwork')
           : translate('canvas.updatingCanvas'),
-      }).then((completed) => {
+      });
+      if (clampedCursor === 0) {
+        emitCanvasReady(artwork.id, sheetCacheKey);
+      }
+      void directPromise.then((completed) => {
+        if (engineRef.current === engine && latestArtworkRef.current.id === artwork.id) {
+          emitCanvasReady(artwork.id, sheetCacheKey);
+        }
         if (import.meta.env.DEV && completed && switchedArtwork) {
           const elapsedMs = Math.round(performance.now() - directStartedAt);
           console.debug(
@@ -1820,7 +1956,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       artwork.operations,
       artwork.cursor,
       lineArt,
-      loading,
+      isSheetLoading,
       engineVersion,
       replayProgress.active,
       fitToStage,
@@ -1833,6 +1969,8 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       flushPendingPaintSnapshot,
       schedulePaintSnapshotSave,
       snapshotSheetKey,
+      sheetCacheKey,
+      emitCanvasReady,
     ]);
 
     // Flush queued Apple Pencil / finger points to scratchCanvas (or directly via destination-out for Eraser)
@@ -2991,7 +3129,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         },
         capturePngBlob: async (expectedArtworkId, expectedCursor, options) => {
           const engine = engineRef.current;
-          if (!engine || loading || replayProgress.active || renderActiveRef.current) return null;
+          if (!engine || isSheetLoading || replayProgress.active || renderActiveRef.current) return null;
           if (artwork.id !== expectedArtworkId) return null;
           const clampedExpected = Math.min(expectedCursor, artwork.operations.length);
           if (engine.renderedCount !== clampedExpected) return null;
@@ -3019,7 +3157,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         },
         captureThumbnailDataUrl: (expectedArtworkId, maxDim = 720) => {
           const engine = engineRef.current;
-          if (!engine || loading || replayProgress.active || renderActiveRef.current) return null;
+          if (!engine || isSheetLoading || replayProgress.active || renderActiveRef.current) return null;
           if (artwork.id !== expectedArtworkId) return null;
           const expectedCursor = Math.min(artwork.cursor, artwork.operations.length);
           if (engine.renderedCount !== expectedCursor) return null;
@@ -3033,7 +3171,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           const engine = engineRef.current;
           if (
             !engine ||
-            loading ||
+            isSheetLoading ||
             replayProgress.active ||
             renderActiveRef.current ||
             backgroundCatchupRef.current?.mode === 'cold-rebuild'
@@ -3053,7 +3191,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           );
         },
         isDrawingActive: () => Boolean(activeStrokeRef.current),
-        isRenderActive: () => Boolean(renderActiveRef.current || loading),
+        isRenderActive: () => Boolean(renderActiveRef.current || isSheetLoading),
         startReplay,
         stopReplay,
         resetView: () => {
@@ -3061,7 +3199,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         },
         regenerateFromScratch: async () => {
           const engine = engineRef.current;
-          if (!engine || !lineArt || loading) return false;
+          if (!engine || !lineArt || isSheetLoading) return false;
           if (replayActiveRef.current) {
             cancelReplayExport();
             cancelReplayFilmstrip(true);
@@ -3126,7 +3264,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         isPaintOverLines,
         effectiveGuideOpacity,
         guideStrokeDelta,
-        loading,
+        isSheetLoading,
         replayProgress.active,
         startReplay,
         stopReplay,
@@ -3965,7 +4103,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
 
     const showBrushCursor = Boolean(
       lineArt &&
-        !loading &&
+        !isSheetLoading &&
         !eyedropperActive &&
         !holdEyedropperActive &&
         !spacePressed &&
@@ -4235,6 +4373,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         }
 
         if (touchPointersRef.current.size >= 2) {
+          resetTripleTapState(tripleTapRef.current);
           clearHoldEyedropperTimer();
           if (holdEyedropperRef.current) {
             exitHoldEyedropper(true);
@@ -4285,7 +4424,26 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         // Single-finger gesture suppressed (e.g. popover open or brief post-pen lockout in Pencil Only),
         // while keeping this finger tracked so a 2nd finger can still start a 2-finger pinch immediately.
         if (suppressSingleTouch) {
+          resetTripleTapState(tripleTapRef.current);
           return;
+        }
+
+        if (onSummonDock && !eyedropperActive && !controlsOpen) {
+          const tripleRes = handleTripleTapDown(tripleTapRef.current, {
+            pointerId: native.pointerId,
+            pointerType: native.pointerType,
+            x: native.clientX,
+            y: native.clientY,
+            now,
+          });
+          if (tripleRes.triggered) {
+            clearHoldEyedropperTimer();
+            pendingFillTapRef.current = null;
+            dragFillRef.current = null;
+            panDragRef.current = null;
+            onSummonDock({ x: tripleRes.x, y: tripleRes.y }, tripleRes.rollbackOpIds);
+            return;
+          }
         }
 
         // Start 1-finger press-and-hold eyedropper timer (cancels if moved > 9px, 2nd finger lands, or pen touches down).
@@ -4317,16 +4475,22 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
 
       if (native.button === 1 || native.button === 2 || spacePressed) {
         clearHoldEyedropperTimer();
+        resetTripleTapState(tripleTapRef.current);
+        const isRightClickCandidate = native.button === 2 && !spacePressed;
         panDragRef.current = {
           pointerId: native.pointerId,
           startX: native.clientX,
           startY: native.clientY,
           viewX: viewRef.current.x,
           viewY: viewRef.current.y,
-          activated: true,
+          activated: !isRightClickCandidate,
           isTouch: false,
+          isRightClick: isRightClickCandidate,
+          startedAt: performance.now(),
         };
-        setIsPanning(true);
+        if (!isRightClickCandidate) {
+          setIsPanning(true);
+        }
         try {
           e.currentTarget.setPointerCapture(native.pointerId);
         } catch {
@@ -4340,12 +4504,35 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         e.preventDefault();
       }
 
+      if (
+        native.pointerType !== 'touch' &&
+        onSummonDock &&
+        !eyedropperActive &&
+        !controlsOpen
+      ) {
+        const tripleRes = handleTripleTapDown(tripleTapRef.current, {
+          pointerId: native.pointerId,
+          pointerType: native.pointerType,
+          x: native.clientX,
+          y: native.clientY,
+          now: performance.now(),
+        });
+        if (tripleRes.triggered) {
+          clearHoldEyedropperTimer();
+          pendingFillTapRef.current = null;
+          dragFillRef.current = null;
+          panDragRef.current = null;
+          onSummonDock({ x: tripleRes.x, y: tripleRes.y }, tripleRes.rollbackOpIds);
+          return;
+        }
+      }
+
       const coords = clientToCanvas(native.clientX, native.clientY);
       if (!coords) return;
 
       if (eyedropperActive) {
         if (!coords.inside) return;
-      if (renderActiveRef.current) return;
+        if (renderActiveRef.current) return;
         eyedropperPointerRef.current = native.pointerId;
         try {
           e.currentTarget.setPointerCapture(native.pointerId);
@@ -4361,6 +4548,8 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
 
       if (!coords.inside) return;
       if (renderActiveRef.current) return;
+
+      onCanvasSurfaceTouch?.();
 
       // Press-and-hold on a single spot switches to the eyedropper loupe for mouse and Apple Pencil too.
       if (
@@ -4870,6 +5059,16 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
             activePan.viewX = viewRef.current.x;
             activePan.viewY = viewRef.current.y;
           }
+        } else if (activePan.isRightClick && !activePan.activated) {
+          const dist = Math.hypot(
+            native.clientX - activePan.startX,
+            native.clientY - activePan.startY,
+          );
+          if (dist < 6) {
+            return;
+          }
+          activePan.activated = true;
+          setIsPanning(true);
         }
         const nextX = activePan.viewX + (native.clientX - activePan.startX);
         const nextY = activePan.viewY + (native.clientY - activePan.startY);
@@ -5118,6 +5317,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
 
     const finishPointer = (e: React.PointerEvent<HTMLDivElement>, cancelled: boolean) => {
       const native = e.nativeEvent;
+      const wasMultiTouchForTap = wasMultiTouchRef.current;
 
       const domQuickKey = `dom:${native.pointerId}`;
       if (quickShapeConstraintTouchesRef.current.has(domQuickKey)) {
@@ -5206,8 +5406,16 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         }
       }
 
+      const wasHoldEyedropperForTap = holdEyedropperRef.current;
+      const wasPanActivatedForTap = Boolean(
+        panDragRef.current &&
+          panDragRef.current.pointerId === native.pointerId &&
+          panDragRef.current.activated,
+      );
+
       // End drag-to-fill (each region was already committed as it was crossed)
       if (dragFillRef.current && dragFillRef.current.pointerId === native.pointerId) {
+        resetTripleTapState(tripleTapRef.current);
         dragFillRef.current = null;
         try {
           if (e.currentTarget.hasPointerCapture(native.pointerId)) {
@@ -5243,6 +5451,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           });
           const applied = engineRef.current.applyOperation(op, true);
           if (applied) {
+            recordTripleTapOp(tripleTapRef.current, native.pointerId, op.id);
             instrumentSound.playFillSound(opacity);
             onCommitOperation(op);
           }
@@ -5250,15 +5459,31 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       }
 
       if (panDragRef.current && panDragRef.current.pointerId === native.pointerId) {
-        const wasActivated = panDragRef.current.activated;
+        const finishedPan = panDragRef.current;
         panDragRef.current = null;
         setIsPanning(false);
-        if (wasActivated) {
+        try {
+          if (e.currentTarget.hasPointerCapture(native.pointerId)) {
+            e.currentTarget.releasePointerCapture(native.pointerId);
+          }
+        } catch {
+          // Ignore synthetic pointer capture errors
+        }
+        if (finishedPan.activated) {
           commitLiveView();
+        } else if (
+          !cancelled &&
+          finishedPan.isRightClick &&
+          !controlsOpen &&
+          !eyedropperActive &&
+          performance.now() - (finishedPan.startedAt ?? 0) < 350
+        ) {
+          onSummonDock?.({ x: native.clientX, y: native.clientY }, []);
         }
       }
 
       if (eyedropperPointerRef.current === native.pointerId) {
+        resetTripleTapState(tripleTapRef.current);
         eyedropperPointerRef.current = null;
         exitHoldEyedropper(false);
         try {
@@ -5301,6 +5526,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           strokeRafRef.current = null;
         }
         if (cancelled) {
+          resetTripleTapState(tripleTapRef.current);
           const usedLiveComposite = active.usesLiveComposite;
           const brushSpec = getBrushRuntimeSpec(active.tool);
           if (active.brushState) {
@@ -5399,8 +5625,20 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           clipToRegion: didClipToRegion,
           paintOverLines: active.paintOverLines,
         });
+        recordTripleTapOp(tripleTapRef.current, native.pointerId, op.id);
         onCommitOperation(op);
       }
+      handleTripleTapUp(tripleTapRef.current, {
+        pointerId: native.pointerId,
+        x: native.clientX,
+        y: native.clientY,
+        now: performance.now(),
+        cancelled:
+          cancelled ||
+          wasMultiTouchForTap ||
+          wasHoldEyedropperForTap ||
+          wasPanActivatedForTap,
+      });
       if (native.pointerType === 'pen' || native.pointerType === 'touch') {
         hideBrushCursor();
       }
@@ -5450,7 +5688,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         }}
       >
         <CanvasStatusOverlay
-          loading={loading}
+          loading={showLoadingOverlay}
           slowLoad={slowLoad}
           loadError={loadError}
           isBlankPage={isBlankPage}
@@ -5463,7 +5701,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           onOpenPages={onOpenPages}
         />
 
-        {lineArt && !loading && (
+        {lineArt && !isSheetLoading && (
           <div
             ref={paperTransformRef}
             className="paper-transform"
@@ -5553,7 +5791,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         )}
 
         {/* Off-main-thread render progress pill (only shown when rendering takes >140ms) */}
-        {renderProgress.visible && !loading && (
+        {renderProgress.visible && !isSheetLoading && (
           <CanvasRenderProgressPill
             progress={renderProgress}
             onResume={handleResumeCancelledRender}

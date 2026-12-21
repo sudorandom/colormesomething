@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 
 export interface SheetOpenOriginRect {
   left: number;
@@ -26,12 +26,15 @@ export interface SheetOpenFlightEvent extends SheetOpenOrigin {
 
 interface SheetOpenFlightProps {
   flight: SheetOpenFlightEvent;
+  /** True once the live ColoringCanvas underneath has painted the target sheet & initial paint layer */
+  canvasReady?: boolean;
   onComplete: (id: number) => void;
 }
 
-const EXPAND_DURATION_MS = 340;
-const SETTLE_HOLD_MS = 45;
-const DISSOLVE_DURATION_MS = 140;
+const EXPAND_DURATION_MS = 300;
+const SETTLE_HOLD_MS = 24;
+const DISSOLVE_DURATION_MS = 120;
+const MAX_READY_WAIT_MS = 1400;
 
 /**
  * Pure mirror of `ColoringCanvas.fitToStage` so the flying sheet lands pixel-exact
@@ -81,19 +84,30 @@ function measureStageRect(): SheetOpenOriginRect {
   return { left: 0, top: 0, width: w, height: h };
 }
 
-export const SheetOpenFlight: React.FC<SheetOpenFlightProps> = ({ flight, onComplete }) => {
+export const SheetOpenFlight: React.FC<SheetOpenFlightProps> = ({
+  flight,
+  canvasReady = true,
+  onComplete,
+}) => {
   const cardRef = useRef<HTMLDivElement>(null);
+  const backdropRef = useRef<HTMLDivElement>(null);
   const startImgRef = useRef<HTMLImageElement>(null);
   const onCompleteRef = useRef(onComplete);
   onCompleteRef.current = onComplete;
+  const canvasReadyRef = useRef(canvasReady);
+  canvasReadyRef.current = canvasReady;
 
-  const [resolvedRatio, setResolvedRatio] = useState<number>(() =>
+  const initialRatio =
     flight.aspectRatio && Number.isFinite(flight.aspectRatio) && flight.aspectRatio > 0.1
       ? flight.aspectRatio
-      : 1,
-  );
-  const ratioRef = useRef(resolvedRatio);
-  ratioRef.current = resolvedRatio;
+      : 1;
+  const ratioRef = useRef<number>(initialRatio);
+
+  const stageRectRef = useRef<SheetOpenOriginRect | null>(null);
+  if (!stageRectRef.current) {
+    stageRectRef.current = measureStageRect();
+  }
+  const initialTarget = computeCanvasPaperTargetRect(stageRectRef.current, initialRatio);
 
   const hasCrossfade = Boolean(
     flight.startImageUrl && flight.imageUrl && flight.startImageUrl !== flight.imageUrl,
@@ -109,17 +123,48 @@ export const SheetOpenFlight: React.FC<SheetOpenFlightProps> = ({ flight, onComp
     }
 
     const from = flight.rect;
-    const fromRadius = flight.borderRadius ?? 12;
-    const toRadius = 8;
     const stageRect = measureStageRect();
-    const startTime = performance.now();
+    stageRectRef.current = stageRect;
+
+    let startTime: number | null = null;
+    let dissolveStartTime: number | null = null;
+    let readyPaintedFrames = 0;
     let rafId = 0;
+    let lastTargetW = 0;
+    let lastTargetH = 0;
+
+    const syncTargetSize = (card: HTMLDivElement, target: SheetOpenOriginRect) => {
+      if (Math.abs(target.width - lastTargetW) > 0.25 || Math.abs(target.height - lastTargetH) > 0.25) {
+        lastTargetW = target.width;
+        lastTargetH = target.height;
+        card.style.width = `${target.width.toFixed(2)}px`;
+        card.style.height = `${target.height.toFixed(2)}px`;
+      }
+    };
+
+    const paintInitial = () => {
+      const card = cardRef.current;
+      if (!card) return;
+      const target = computeCanvasPaperTargetRect(stageRect, ratioRef.current);
+      syncTargetSize(card, target);
+      const sx = target.width > 0 ? from.width / target.width : 1;
+      const sy = target.height > 0 ? from.height / target.height : 1;
+      card.style.transform = `translate3d(${from.left.toFixed(2)}px, ${from.top.toFixed(2)}px, 0) scale(${sx.toFixed(5)}, ${sy.toFixed(5)})`;
+      card.style.opacity = '1';
+      if (backdropRef.current) {
+        backdropRef.current.style.opacity = '0.7';
+      }
+    };
 
     const applyFrame = (now: number) => {
       const card = cardRef.current;
       if (!card) return;
-      const elapsed = now - startTime;
+      if (startTime === null) {
+        startTime = now;
+      }
+      const elapsed = Math.max(0, now - startTime);
       const target = computeCanvasPaperTargetRect(stageRect, ratioRef.current);
+      syncTargetSize(card, target);
 
       if (elapsed < EXPAND_DURATION_MS) {
         const rawT = Math.min(1, elapsed / EXPAND_DURATION_MS);
@@ -128,17 +173,21 @@ export const SheetOpenFlight: React.FC<SheetOpenFlightProps> = ({ flight, onComp
         const curTop = from.top + (target.top - from.top) * t;
         const curW = from.width + (target.width - from.width) * t;
         const curH = from.height + (target.height - from.height) * t;
-        const curRadius = fromRadius + (toRadius - fromRadius) * t;
+        const sx = target.width > 0 ? curW / target.width : 1;
+        const sy = target.height > 0 ? curH / target.height : 1;
 
-        card.style.transform = `translate3d(${curLeft.toFixed(2)}px, ${curTop.toFixed(2)}px, 0)`;
-        card.style.width = `${curW.toFixed(2)}px`;
-        card.style.height = `${curH.toFixed(2)}px`;
-        card.style.borderRadius = `${curRadius.toFixed(1)}px`;
+        card.style.transform = `translate3d(${curLeft.toFixed(2)}px, ${curTop.toFixed(2)}px, 0) scale(${sx.toFixed(5)}, ${sy.toFixed(5)})`;
         card.style.opacity = '1';
+
+        if (backdropRef.current) {
+          // Softly clear the gallery veil as the card lifts toward the desk
+          const veilOpacity = 0.7 * Math.max(0, 1 - Math.min(1, rawT / 0.6));
+          backdropRef.current.style.opacity = veilOpacity.toFixed(3);
+        }
 
         if (startImgRef.current && hasCrossfade) {
           // Crossfade cleanly from colored card thumbnail to fresh B&W outline mid-flight
-          const fadeT = Math.max(0, Math.min(1, (rawT - 0.12) / 0.58));
+          const fadeT = Math.max(0, Math.min(1, (rawT - 0.12) / 0.56));
           startImgRef.current.style.opacity = String(1 - fadeT);
         }
 
@@ -147,22 +196,31 @@ export const SheetOpenFlight: React.FC<SheetOpenFlightProps> = ({ flight, onComp
       }
 
       // Snap pixel-exact to target paper frame
-      card.style.transform = `translate3d(${target.left.toFixed(2)}px, ${target.top.toFixed(2)}px, 0)`;
-      card.style.width = `${target.width.toFixed(2)}px`;
-      card.style.height = `${target.height.toFixed(2)}px`;
-      card.style.borderRadius = `${toRadius}px`;
+      card.style.transform = `translate3d(${target.left.toFixed(2)}px, ${target.top.toFixed(2)}px, 0) scale(1, 1)`;
+      if (backdropRef.current) {
+        backdropRef.current.style.opacity = '0';
+      }
       if (startImgRef.current && hasCrossfade) {
         startImgRef.current.style.opacity = '0';
       }
 
       const afterLand = elapsed - EXPAND_DURATION_MS;
-      if (afterLand < SETTLE_HOLD_MS) {
-        card.style.opacity = '1';
-        rafId = requestAnimationFrame(applyFrame);
-        return;
+      const timedOutWaiting = afterLand >= MAX_READY_WAIT_MS;
+      if (canvasReadyRef.current) {
+        readyPaintedFrames += 1;
       }
 
-      const dissolveT = Math.min(1, (afterLand - SETTLE_HOLD_MS) / DISSOLVE_DURATION_MS);
+      // Hold cleanly over the paper frame until the live canvas has painted at least one ready frame
+      if (dissolveStartTime === null) {
+        if (afterLand < SETTLE_HOLD_MS || (!timedOutWaiting && readyPaintedFrames < 2)) {
+          card.style.opacity = '1';
+          rafId = requestAnimationFrame(applyFrame);
+          return;
+        }
+        dissolveStartTime = now;
+      }
+
+      const dissolveT = Math.min(1, (now - dissolveStartTime) / DISSOLVE_DURATION_MS);
       card.style.opacity = String(Math.max(0, 1 - dissolveT));
       if (dissolveT < 1) {
         rafId = requestAnimationFrame(applyFrame);
@@ -171,25 +229,34 @@ export const SheetOpenFlight: React.FC<SheetOpenFlightProps> = ({ flight, onComp
       }
     };
 
-    // Paint initial frame synchronously so the sheet lifts seamlessly off the origin card
-    applyFrame(startTime);
+    // Paint initial frame synchronously at the origin rect, then anchor clock to the first rAF
+    paintInitial();
     rafId = requestAnimationFrame(applyFrame);
     return () => cancelAnimationFrame(rafId);
   }, [flight, hasCrossfade]);
+
+  const initialCardStyle = useMemo<React.CSSProperties>(() => {
+    const sx = initialTarget.width > 0 ? flight.rect.width / initialTarget.width : 1;
+    const sy = initialTarget.height > 0 ? flight.rect.height / initialTarget.height : 1;
+    return {
+      width: initialTarget.width,
+      height: initialTarget.height,
+      borderRadius: 8,
+      transform: `translate3d(${flight.rect.left}px, ${flight.rect.top}px, 0) scale(${sx}, ${sy})`,
+    };
+    // Keyed only on `flight` so prop updates like `canvasReady` never stomp on rAF-driven styles
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [flight]);
 
   if (!flight.imageUrl) return null;
 
   return (
     <div className="sheet-open-flight-layer" aria-hidden="true">
+      <div ref={backdropRef} className="sheet-open-flight-backdrop" />
       <div
         ref={cardRef}
         className="sheet-open-flight-paper"
-        style={{
-          transform: `translate3d(${flight.rect.left}px, ${flight.rect.top}px, 0)`,
-          width: flight.rect.width,
-          height: flight.rect.height,
-          borderRadius: flight.borderRadius ?? 12,
-        }}
+        style={initialCardStyle}
       >
         <img
           src={flight.imageUrl}
@@ -202,7 +269,6 @@ export const SheetOpenFlight: React.FC<SheetOpenFlightProps> = ({ flight, onComp
               const nextRatio = im.naturalWidth / im.naturalHeight;
               if (Number.isFinite(nextRatio) && nextRatio > 0.1 && nextRatio < 10) {
                 ratioRef.current = nextRatio;
-                setResolvedRatio(nextRatio);
               }
             }
           }}

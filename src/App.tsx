@@ -64,6 +64,7 @@ import {
 import {
   computePopoverStyleForDock,
   computePopoverStyleForPoint,
+  computeSummonedDockAnchor,
   readStoredDockAnchor,
   readViewportRect,
   writeStoredDockAnchor,
@@ -156,7 +157,7 @@ import {
   type NativePencilAction,
 } from './lib/pencilInteraction';
 import { hasPaintOverLineOps, renderArtworkPreviewCanvasAsync } from './lib/artworkEngine';
-import { buildAutoPaletteSwatches, normalizeHex } from './lib/color';
+import { buildAutoPaletteSwatches, buildDockRecentColors, isValidHex, normalizeHex } from './lib/color';
 import {
   extractFileFromClipboardData,
   extractFilesFromTransferData,
@@ -454,6 +455,10 @@ export function App() {
     () => initialStartup.storedToolState?.paintOverLines ?? DEFAULT_PAINT_OVER_LINES,
   );
   const [recentColors, setRecentColors] = useState<string[]>([]);
+  const pushRecentColor = useCallback((hex: string) => {
+    const norm = normalizeHex(hex);
+    setRecentColors((prev) => [norm, ...prev.filter((c) => c !== norm)].slice(0, 64));
+  }, []);
 
   // Remember coloring vs tracing defaults when toggling Color | Trace
   const savedColorModePrefs = useRef<{
@@ -481,7 +486,10 @@ export function App() {
   const toolFlightIdRef = useRef(0);
   const pendingToolFlightIdRef = useRef<number | null>(null);
   const [sheetOpenFlight, setSheetOpenFlight] = useState<SheetOpenFlightEvent | null>(null);
+  const sheetOpenFlightRef = useRef<SheetOpenFlightEvent | null>(null);
+  sheetOpenFlightRef.current = sheetOpenFlight;
   const sheetOpenFlightIdRef = useRef(0);
+  const [canvasReadyArtworkId, setCanvasReadyArtworkId] = useState<string>('');
   const triggerSheetOpenFlight = useCallback((origin?: SheetOpenOrigin) => {
     if (!origin || !origin.imageUrl || origin.rect.width <= 0 || origin.rect.height <= 0) {
       return;
@@ -498,7 +506,35 @@ export function App() {
   const infoPanelBtnRef = useRef<HTMLButtonElement | null>(null);
   const [dockCollapsed, setDockCollapsed] = useState(false);
   const [dockAnchor, setDockAnchor] = useState<DockAnchor>(() => readStoredDockAnchor());
+  const dockAnchorRef = useRef<DockAnchor>(dockAnchor);
+  dockAnchorRef.current = dockAnchor;
   const [dockRect, setDockRect] = useState<ClampedDockRect | null>(null);
+  const dockRectRef = useRef<ClampedDockRect | null>(null);
+  dockRectRef.current = dockRect;
+  const [summonedDockAnchor, setSummonedDockAnchor] = useState<DockAnchor | null>(null);
+  const summonedDockAnchorRef = useRef<DockAnchor | null>(null);
+  summonedDockAnchorRef.current = summonedDockAnchor;
+  const lastPointerPosRef = useRef<{ x: number; y: number } | null>(null);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onPointerMove = (e: PointerEvent) => {
+      if (e.pointerType === 'mouse' || e.pointerType === 'pen') {
+        lastPointerPosRef.current = { x: e.clientX, y: e.clientY };
+      }
+    };
+    window.addEventListener('pointermove', onPointerMove, { passive: true });
+    return () => window.removeEventListener('pointermove', onPointerMove);
+  }, []);
+
+  const returnSummonedDock = useCallback(() => {
+    if (!summonedDockAnchorRef.current) return;
+    summonedDockAnchorRef.current = null;
+    setSummonedDockAnchor(null);
+  }, []);
+
+  const effectiveDockAnchor = summonedDockAnchor ?? dockAnchor;
+  const effectiveDockCollapsed = summonedDockAnchor ? false : dockCollapsed;
   const [popoverAnchorPoint, setPopoverAnchorPoint] = useState<{ x: number; y: number } | null>(
     null,
   );
@@ -537,6 +573,8 @@ export function App() {
   } | null>(null);
 
   const handleChangeDockAnchor = useCallback((next: DockAnchor) => {
+    summonedDockAnchorRef.current = null;
+    setSummonedDockAnchor(null);
     setDockAnchor(next);
     writeStoredDockAnchor(next);
   }, []);
@@ -1165,7 +1203,11 @@ export function App() {
           isStillActive,
           getCurrentArtwork: () => artworkRef.current,
           isUserBusy: () =>
-            Boolean(canvasRef.current?.isDrawingActive() || canvasRef.current?.isRenderActive()),
+            Boolean(
+              canvasRef.current?.isDrawingActive() ||
+                canvasRef.current?.isRenderActive() ||
+                sheetOpenFlightRef.current !== null,
+            ),
         });
       });
     },
@@ -2529,6 +2571,16 @@ export function App() {
   const handleCommitOperation = useCallback(
     (op: DrawingOperation) => {
       userInteractedRef.current = true;
+      returnSummonedDock();
+      if (op.action.case === 'fill' && isValidHex(op.action.value.color)) {
+        pushRecentColor(op.action.value.color);
+      } else if (
+        op.action.case === 'stroke' &&
+        op.action.value.tool !== StrokeTool.ERASER &&
+        isValidHex(op.action.value.color)
+      ) {
+        pushRecentColor(op.action.value.color);
+      }
       setArtwork((prev) => {
         const baseOps = prev.operations.slice(0, prev.cursor);
         const nextOps = [...baseOps, op];
@@ -2556,7 +2608,56 @@ export function App() {
         return next;
       });
     },
-    [traceMode, persistArtwork],
+    [traceMode, persistArtwork, returnSummonedDock, pushRecentColor],
+  );
+
+  const handleSummonDock = useCallback(
+    (point: { x: number; y: number }, rollbackOpIds: string[]) => {
+      if (rollbackOpIds.length > 0) {
+        const rollbackSet = new Set(rollbackOpIds);
+        setArtwork((prev) => {
+          let nextCursor = prev.cursor;
+          while (nextCursor > 0 && rollbackSet.has(prev.operations[nextCursor - 1]?.id ?? '')) {
+            nextCursor -= 1;
+          }
+          if (nextCursor === prev.cursor) return prev;
+          const trimmedOps = prev.operations.slice(0, nextCursor);
+          const next = stampArtworkWrite(
+            create(SavedArtworkSchema, {
+              ...prev,
+              operations: trimmedOps,
+              cursor: nextCursor,
+              updatedAtMs: BigInt(Date.now()),
+            }),
+          );
+          artworkRef.current = next;
+          persistArtwork(next);
+          return next;
+        });
+      }
+      closeAllPopovers();
+      setEyedropperActive(false);
+      const baseAnchor = dockAnchorRef.current;
+      const curRect = dockRectRef.current;
+      const isVert = baseAnchor.orientation === 'vertical';
+      const rectMatchesOrientation =
+        curRect &&
+        curRect.width > 0 &&
+        curRect.height > 0 &&
+        (isVert ? curRect.height > curRect.width : curRect.width > curRect.height);
+      const estW = rectMatchesOrientation ? curRect.width : isVert ? 66 : 360;
+      const estH = rectMatchesOrientation ? curRect.height : isVert ? 360 : 66;
+      const nextSummoned = computeSummonedDockAnchor(
+        point,
+        estW,
+        estH,
+        baseAnchor,
+        readViewportRect(),
+      );
+      summonedDockAnchorRef.current = nextSummoned;
+      setSummonedDockAnchor(nextSummoned);
+    },
+    [closeAllPopovers, persistArtwork],
   );
 
   const canUndo = artwork.cursor > 0 && !isReplaying;
@@ -3395,25 +3496,34 @@ export function App() {
       ? artwork.paletteColors
       : getDefaultPaletteForSheet(artwork.sheetId);
 
-  const pushRecentColor = useCallback((hex: string) => {
-    const norm = normalizeHex(hex);
-    setRecentColors((prev) => [norm, ...prev.filter((c) => c !== norm)].slice(0, 16));
-  }, []);
-
+  const prePickerColorRef = useRef<string | null>(null);
   useEffect(() => {
     if (colorPickerOpen) {
       colorChangedInPickerRef.current = false;
+      prePickerColorRef.current = normalizeHex(colorRef.current);
     } else if (wasColorPickerOpenRef.current && colorChangedInPickerRef.current) {
-      pushRecentColor(colorRef.current);
+      const prevHex = prePickerColorRef.current;
+      const nextHex = normalizeHex(colorRef.current);
+      setRecentColors((prev) => {
+        const seed = prevHex && prevHex !== nextHex ? [nextHex, prevHex] : [nextHex];
+        return [...seed, ...prev].filter((c, i, arr) => arr.indexOf(c) === i).slice(0, 64);
+      });
       colorChangedInPickerRef.current = false;
     }
     wasColorPickerOpenRef.current = colorPickerOpen;
-  }, [colorPickerOpen, pushRecentColor]);
+  }, [colorPickerOpen]);
+
+  useEffect(() => {
+    if (galleryOpen || guideOpen || aboutOpen || betaOpen || settingsOpen || devLabOpen) {
+      returnSummonedDock();
+    }
+  }, [galleryOpen, guideOpen, aboutOpen, betaOpen, settingsOpen, devLabOpen, returnSummonedDock]);
 
   const selectColor = useCallback(
     (hex: string, addToRecent = false, swatchIndex?: number | null) => {
       userInteractedRef.current = true;
       pendingEyedropperFlightIdRef.current = null;
+      const prevHex = normalizeHex(colorRef.current);
       const norm = normalizeHex(hex);
       setColor(norm);
       setEyedropperActive(false);
@@ -3428,10 +3538,13 @@ export function App() {
         prev === 'eraser' ? strokeToolToLegacyDockTool(activeBrushRef.current) : prev,
       );
       if (addToRecent) {
-        pushRecentColor(norm);
+        setRecentColors((prev) => {
+          const seed = prevHex && prevHex !== norm ? [norm, prevHex] : [norm];
+          return [...seed, ...prev].filter((c, i, arr) => arr.indexOf(c) === i).slice(0, 64);
+        });
       }
     },
-    [activePalette, traceMode, pushRecentColor],
+    [activePalette, traceMode],
   );
 
   // Keyboard shortcuts
@@ -3521,6 +3634,7 @@ export function App() {
         if (k === 'escape') {
           if (handlingNativeBackRef.current) return;
           closeAllPopovers();
+          returnSummonedDock();
           setEyedropperActive(false);
           if (devLabOpenRef.current) {
             closeDevLab();
@@ -3627,6 +3741,16 @@ export function App() {
         }
         else if (k === 'g' && traceMode && !isBlankPage) setGuideVisible((prev) => !prev);
         else if (k === 'i') setEyedropperActive((prev) => !prev);
+        else if (k === 'd' && !e.shiftKey) {
+          e.preventDefault();
+          if (summonedDockAnchorRef.current) {
+            returnSummonedDock();
+          } else {
+            const vp = readViewportRect();
+            const pt = lastPointerPosRef.current ?? { x: vp.width * 0.5, y: vp.height * 0.5 };
+            handleSummonDock(pt, []);
+          }
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -3637,6 +3761,8 @@ export function App() {
     handleSelectDockTool,
     handleSelectBrush,
     handleTapActiveTool,
+    handleSummonDock,
+    returnSummonedDock,
     handleChangeCurrentToolSize,
     handleChangeCurrentToolOpacity,
     activeDockTool,
@@ -3926,10 +4052,13 @@ export function App() {
       canvasRef.current?.stopReplay();
       void flushPendingSave({ includePng: true });
       const opened = stampArtworkRead(saved);
-      void touchArtworkRead(opened).catch(() => {
-        // Ignore private browsing quota errors gracefully
-      });
-      backfillSingleArtworkInBackground(opened);
+      // Defer non-critical read-timestamp persistence & baseSheet backfill until after the page transition settles
+      window.setTimeout(() => {
+        void touchArtworkRead(opened).catch(() => {
+          // Ignore private browsing quota errors gracefully
+        });
+        backfillSingleArtworkInBackground(opened);
+      }, 450);
       galleryPushedFromCanvasRef.current = false;
       pushAppRoute({ view: 'drawing', artworkId: opened.id }, 'push');
       setArtwork(opened);
@@ -4113,6 +4242,7 @@ export function App() {
 
   const handleClearPage = useCallback(() => {
     setMenuOpen(false);
+    returnSummonedDock();
     if (artwork.cursor === 0) return;
     setPendingConfirm({
       title: translate('confirm.clearPageTitle'),
@@ -5564,7 +5694,7 @@ export function App() {
           const rect = target.getBoundingClientRect();
           const toX = rect.left + rect.width * 0.5;
           const toY = rect.top + rect.height * 0.5;
-          const edge = dockRect?.edge ?? dockAnchor.edge;
+          const edge = dockRect?.edge ?? effectiveDockAnchor.edge;
           const targetRotationDeg =
             edge === 'top'
               ? 180
@@ -5603,7 +5733,7 @@ export function App() {
         handleSelectBrush(choice.brush);
       }
     },
-    [color, activeOpacity, dockRect?.edge, dockAnchor.edge, handleSelectDockTool, handleSelectBrush],
+    [color, activeOpacity, dockRect?.edge, effectiveDockAnchor.edge, handleSelectDockTool, handleSelectBrush],
   );
 
   const handleToolFlightArrive = useCallback(
@@ -5625,7 +5755,11 @@ export function App() {
     () => extractArtworkUsedColors(artwork),
     [artwork.operations, artwork.cursor],
   );
-  const colorPickerRecentAtBottom = (dockRect?.edge ?? dockAnchor.edge) !== 'top';
+  const dockRecentColors = useMemo(
+    () => buildDockRecentColors(color, recentColors, pictureColors, activePalette, 4),
+    [color, recentColors, pictureColors, activePalette],
+  );
+  const colorPickerRecentAtBottom = (dockRect?.edge ?? effectiveDockAnchor.edge) !== 'top';
   const colorPickerHasTwoRecentRows = useMemo(() => {
     const maxSwatches = colorPickerRecentAtBottom ? 16 : 15;
     const firstRowCapacity = colorPickerRecentAtBottom ? 8 : 7;
@@ -5799,8 +5933,8 @@ export function App() {
       minLeft,
       popoverViewport.width - width - 12 - (popoverViewport.safeRight ?? 0),
     );
-    const centeredLeft = (popoverViewport.width - width) / 2;
-    const left = Math.round(Math.min(Math.max(centeredLeft, minLeft), maxLeft));
+    const anchoredLeft = btnRect.left;
+    const left = Math.round(Math.min(Math.max(anchoredLeft, minLeft), maxLeft));
     const top = Math.round(untransformedBottom + 8);
     return {
       left,
@@ -6005,9 +6139,7 @@ export function App() {
               <span>{t('nav.pages')}</span>
             </a>
           </div>
-        </div>
 
-        <div className="notes-nav-center">
           <button
             ref={infoPanelBtnRef}
             type="button"
@@ -6182,6 +6314,7 @@ export function App() {
             Boolean(exportMenuAnchor)
           }
           suspended={galleryOpen || guideOpen || aboutOpen || betaOpen || settingsOpen || devLabOpen}
+          suppressLoadingOverlay={Boolean(sheetOpenFlight)}
           onCommitOperation={handleCommitOperation}
           onPickColor={handleEyedropperPick}
           onUndoGesture={() => {
@@ -6203,6 +6336,7 @@ export function App() {
             setIsReplaying(active);
             if (active) {
               closeAllPopovers();
+              returnSummonedDock();
               setEyedropperActive(false);
             }
           }}
@@ -6210,6 +6344,9 @@ export function App() {
           onOpenPages={() => openGallery('sheets')}
           onDismissPopovers={closeAllPopovers}
           onCanvasDisplayMetrics={setCanvasDisplayMetrics}
+          onCanvasReady={setCanvasReadyArtworkId}
+          onSummonDock={handleSummonDock}
+          onCanvasSurfaceTouch={returnSummonedDock}
           onToast={showToast}
         />
       ) : (
@@ -6262,18 +6399,21 @@ export function App() {
           activeTool={activeDockTool}
           activeBrush={activeBrush}
           color={color}
+          recentColors={dockRecentColors}
           opacity={activeOpacity}
           colorPickerOpen={colorPickerOpen}
           brushPickerOpen={brushPickerOpen}
           eyedropperActive={eyedropperActive}
-          collapsed={dockCollapsed}
-          dockAnchor={dockAnchor}
+          collapsed={effectiveDockCollapsed}
+          dockAnchor={effectiveDockAnchor}
           canUndo={canUndo}
           canRedo={canRedo}
           canClearPage={artwork.cursor > 0}
           pencilOnly={pencilOnly}
+          isSummoned={Boolean(summonedDockAnchor)}
           dismissArcsSeq={dockArcDismissSeq}
           onDismissPopovers={dismissPopoversOnly}
+          onDismissSummoned={returnSummonedDock}
           onChangeDockAnchor={handleChangeDockAnchor}
           onDockRectChange={setDockRect}
           onSelectTool={handleSelectDockTool}
@@ -6313,6 +6453,10 @@ export function App() {
           }}
           onToggleCollapsed={() => {
             closeAllPopovers();
+            if (summonedDockAnchorRef.current) {
+              returnSummonedDock();
+              return;
+            }
             setDockCollapsed((prev) => !prev);
           }}
           onUndo={handleUndo}
@@ -6719,6 +6863,7 @@ export function App() {
         <SheetOpenFlight
           key={sheetOpenFlight.id}
           flight={sheetOpenFlight}
+          canvasReady={canvasReadyArtworkId === artwork.id}
           onComplete={(id) =>
             setSheetOpenFlight((curr) => (curr && curr.id === id ? null : curr))
           }

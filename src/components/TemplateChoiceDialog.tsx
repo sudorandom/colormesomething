@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef } from 'react';
 import { Check, Clock, FilePlus2, X } from 'lucide-react';
 import type { SavedArtwork } from '../gen/coloring/v1/artwork_pb';
 import { formatLocalizedNumber, useI18n } from '../lib/i18n';
+import { prefetchLineArt, resolveLineArtCacheSpec } from '../lib/lineArt';
 import {
   getCachedSheetThumbPair,
   resolvePrecomputedSheetThumbUrl,
@@ -106,7 +107,16 @@ export const TemplateChoiceDialog: React.FC<TemplateChoiceDialogProps> = ({
 
   useEffect(() => {
     latestCardRef.current?.focus();
-  }, [sheet.id]);
+    prefetchLineArt(
+      resolveLineArtCacheSpec({
+        sheetId: sheet.id,
+        sheetBaseSheet: sheet.baseSheet,
+        sheetSvgUrl: sheet.svgUrl,
+        sheetInlineSvg: sheet.inlineSvg,
+        cropPreset: sheet.cropPreset,
+      }),
+    );
+  }, [sheet]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {

@@ -1,21 +1,31 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
-import { prepareSvgForImageLoad } from '../lineArt';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { afterEach, describe, expect, it } from 'vitest';
+import { SheetOpenFlight } from '../../components/SheetOpenFlight';
+import { clearLineArtMemoryCache, prepareLineArt, prepareSvgForImageLoad } from '../lineArt';
 import {
+  computeCanonicalSheetDimensions,
   computeSheetLayerFingerprint,
   createContourOperation,
   decodeSheetLayerBytes,
   decodeSheetLayerFromBase64,
+  decodeSheetLayerWithRawPbBytes,
   encodeSheetLayerBytes,
   encodeSheetLayerToBase64,
   isCompiledSheetUrl,
   packContourLoop,
   PB_BASE64_SRC_PREFIX,
+  renderSheetLayerToCanvas,
   renderSheetLayerToSvg,
   unpackContourLoop,
   vectorizeInkFieldToSheetLayer,
 } from '../sheetLayer';
+import {
+  rasterizeSheetLayerOffMainThread,
+  setSheetLayerWorkerFactoryForTests,
+} from '../sheetLayerWorkerClient';
 import {
   customSheetToColoringSheet,
   updateSheetInCustomCategory,
@@ -273,5 +283,192 @@ describe('SheetLayer protobuf encoding, contours, and SVG reconstruction', () =>
     expect(minX).toBeLessThan(70);
     expect(maxX).toBeGreaterThan(1128);
     expect(foundBubbleContainingFillSeed).toBe(true);
+  });
+
+  afterEach(() => {
+    setSheetLayerWorkerFactoryForTests(null);
+    clearLineArtMemoryCache();
+  });
+
+  it('computes canonical dimensions and renders flat-array contours cleanly onto Canvas2D', () => {
+    expect(computeCanonicalSheetDimensions(1200, 796)).toEqual({ width: 1200, height: 796 });
+    expect(computeCanonicalSheetDimensions(2400, 1200)).toEqual({ width: 1200, height: 600 });
+    expect(computeCanonicalSheetDimensions(800, 1600)).toEqual({ width: 600, height: 1200 });
+
+    const layer = vectorizeInkFieldToSheetLayer(new Float32Array(100), 10, 10);
+    layer.width = 100;
+    layer.height = 100;
+    layer.operations = [
+      createContourOperation(
+        [
+          [
+            { x: 10, y: 10 },
+            { x: 90, y: 10 },
+            { x: 90, y: 90 },
+            { x: 10, y: 90 },
+          ],
+        ],
+        100,
+        100,
+        { smoothCurves: true },
+      ),
+    ];
+
+    const calls: string[] = [];
+    const mockCtx = {
+      save: () => calls.push('save'),
+      restore: () => calls.push('restore'),
+      beginPath: () => calls.push('beginPath'),
+      moveTo: () => calls.push('moveTo'),
+      lineTo: () => calls.push('lineTo'),
+      quadraticCurveTo: () => calls.push('quadraticCurveTo'),
+      closePath: () => calls.push('closePath'),
+      fill: (rule?: string) => calls.push(`fill:${rule ?? ''}`),
+      globalCompositeOperation: 'source-over',
+      globalAlpha: 1,
+      fillStyle: '#000000',
+    };
+
+    renderSheetLayerToCanvas(layer, mockCtx as unknown as CanvasRenderingContext2D, 100, 100);
+    expect(calls[0]).toBe('save');
+    expect(calls.filter((c) => c === 'quadraticCurveTo')).toHaveLength(4);
+    expect(calls).toContain('fill:evenodd');
+    expect(calls[calls.length - 1]).toBe('restore');
+  });
+
+  it('offloads .pb SheetLayer rasterization to worker, transfers mask & bitmap, and lazily decodes baseSheet', async () => {
+    const layer = vectorizeInkFieldToSheetLayer(new Float32Array(100), 10, 10);
+    layer.width = 64;
+    layer.height = 48;
+    layer.sheetId = 'worker-test-sheet';
+    layer.operations = [
+      createContourOperation(
+        [
+          [
+            { x: 8, y: 8 },
+            { x: 56, y: 8 },
+            { x: 56, y: 40 },
+            { x: 8, y: 40 },
+          ],
+        ],
+        64,
+        48,
+      ),
+    ];
+
+    const encoded = await encodeSheetLayerBytes(layer);
+    const { pbBytes } = await decodeSheetLayerWithRawPbBytes(encoded);
+    let workerInvocations = 0;
+    let bitmapClosed = false;
+
+    setSheetLayerWorkerFactoryForTests(() => {
+      const fakeWorker = {
+        onmessage: null as ((e: MessageEvent) => void) | null,
+        onerror: null as ((e: Event) => void) | null,
+        postMessage(req: { jobId: number; bytes: ArrayBuffer }) {
+          workerInvocations += 1;
+          const mask = new Uint8Array(64 * 48);
+          mask[0] = 1;
+          const pbCopy = new Uint8Array(pbBytes.byteLength);
+          pbCopy.set(pbBytes);
+          const fakeBitmap = {
+            width: 64,
+            height: 48,
+            close() {
+              bitmapClosed = true;
+            },
+          };
+          queueMicrotask(() => {
+            fakeWorker.onmessage?.({
+              data: {
+                type: 'done',
+                jobId: req.jobId,
+                width: 64,
+                height: 48,
+                bitmap: fakeBitmap,
+                boundaryMask: mask.buffer,
+                pbBytes: pbCopy.buffer,
+              },
+            } as MessageEvent);
+          });
+        },
+        terminate() {},
+      };
+      return fakeWorker as unknown as Worker;
+    });
+
+    const directResult = await rasterizeSheetLayerOffMainThread(encoded);
+    expect(directResult).not.toBeNull();
+    expect(directResult!.width).toBe(64);
+    expect(directResult!.height).toBe(48);
+    expect(directResult!.boundaryMask[0]).toBe(1);
+    directResult!.bitmap.close();
+    expect(bitmapClosed).toBe(true);
+    expect(workerInvocations).toBe(1);
+
+    // Now test prepareLineArt with mocked document + fetch so it blits bitmap onto GPU canvas and lazily decodes baseSheet
+    bitmapClosed = false;
+    let drawImageCalls = 0;
+    let requestedWillReadFrequently: boolean | undefined;
+    const origDocument = globalThis.document;
+    const origFetch = globalThis.fetch;
+    try {
+      (globalThis as unknown as { document: unknown }).document = {
+        createElement: () => ({
+          width: 0,
+          height: 0,
+          getContext: (_type: string, opts?: { willReadFrequently?: boolean }) => {
+            requestedWillReadFrequently = opts?.willReadFrequently;
+            return {
+              drawImage: () => {
+                drawImageCalls += 1;
+              },
+            };
+          },
+        }),
+      };
+      (globalThis as unknown as { fetch: unknown }).fetch = async () => ({
+        ok: true,
+        status: 200,
+        arrayBuffer: async () => encoded.slice().buffer,
+      });
+
+      const prepared = await prepareLineArt('sheet:worker-test', {
+        svgUrl: '/sheets/worker-test.pb',
+      });
+      expect(prepared.width).toBe(64);
+      expect(prepared.height).toBe(48);
+      expect(prepared.boundaryMask[0]).toBe(1);
+      expect(drawImageCalls).toBe(1);
+      expect(requestedWillReadFrequently).toBeUndefined();
+      expect(bitmapClosed).toBe(true);
+      expect(workerInvocations).toBe(2);
+
+      // baseSheet is lazily decoded on first access and matches original layer
+      const lazyBase = prepared.baseSheet;
+      expect(lazyBase?.sheetId).toBe('worker-test-sheet');
+      expect(lazyBase?.operations).toHaveLength(1);
+    } finally {
+      (globalThis as unknown as { document: unknown }).document = origDocument;
+      (globalThis as unknown as { fetch: unknown }).fetch = origFetch;
+    }
+  });
+
+  it('renders SheetOpenFlight with GPU transform scaling and backdrop veil', () => {
+    const html = renderToStaticMarkup(
+      createElement(SheetOpenFlight, {
+        flight: {
+          id: 1,
+          rect: { left: 40, top: 80, width: 160, height: 160 },
+          imageUrl: '/sheet-thumbs/alpaca.webp',
+          aspectRatio: 1,
+        },
+        canvasReady: false,
+        onComplete: () => {},
+      }),
+    );
+    expect(html).toContain('sheet-open-flight-backdrop');
+    expect(html).toContain('scale(');
+    expect(html).toContain('translate3d(40px, 80px, 0)');
   });
 });

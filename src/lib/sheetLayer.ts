@@ -12,6 +12,7 @@ import {
 import { normalizeHex } from './color';
 import { PACKED_COORD_SCALE, unpackStrokePoints } from './strokeCompression';
 import { renderStrokeToScratch } from './strokeRenderer';
+import type { RenderContext2D } from './artworkOpPrimitives';
 import {
   extractSimplifiedContours,
   loopToSmoothSvgPath,
@@ -24,6 +25,27 @@ export const SHEET_LAYER_MAGIC = new Uint8Array([0x43, 0x4d, 0x53, 0x31]);
 
 const MAX_BEZIER_FILLET_REF_PX = 2.5;
 const REF_CANONICAL_DIM = 1200;
+
+/**
+ * Computes canonical pixel dimensions for a `SheetLayer`, capping the longest edge at `maxDim`
+ * while preserving aspect ratio.
+ */
+export function computeCanonicalSheetDimensions(
+  rawWidth: number,
+  rawHeight: number,
+  maxDim = REF_CANONICAL_DIM,
+): { width: number; height: number } {
+  const rawW = Math.max(1, rawWidth || maxDim);
+  const rawH = Math.max(1, rawHeight || maxDim);
+  if (rawW <= maxDim && rawH <= maxDim) {
+    return { width: rawW, height: rawH };
+  }
+  const ratio = rawW / rawH;
+  if (ratio >= 1) {
+    return { width: maxDim, height: Math.round(maxDim / ratio) };
+  }
+  return { width: Math.round(maxDim * ratio), height: maxDim };
+}
 
 function hasSheetLayerMagic(bytes: Uint8Array): boolean {
   return (
@@ -77,13 +99,27 @@ export async function encodeSheetLayerBytes(layer: SheetLayer): Promise<Uint8Arr
 }
 
 /**
- * Decodes a `SheetLayer` from either a `CMS1`-framed zlib-deflated buffer or raw protobuf bytes.
+ * Decodes a `SheetLayer` from either a `CMS1`-framed zlib-deflated buffer or raw protobuf bytes,
+ * returning both the decoded message and the raw uncompressed protobuf bytes.
  */
-export async function decodeSheetLayerBytes(bytes: Uint8Array): Promise<SheetLayer> {
+export async function decodeSheetLayerWithRawPbBytes(
+  bytes: Uint8Array,
+): Promise<{ layer: SheetLayer; pbBytes: Uint8Array }> {
   const pbBytes = hasSheetLayerMagic(bytes)
     ? await inflateSheetBytes(bytes.subarray(SHEET_LAYER_MAGIC.length))
     : bytes;
-  return fromBinary(SheetLayerSchema, pbBytes);
+  return {
+    layer: fromBinary(SheetLayerSchema, pbBytes),
+    pbBytes,
+  };
+}
+
+/**
+ * Decodes a `SheetLayer` from either a `CMS1`-framed zlib-deflated buffer or raw protobuf bytes.
+ */
+export async function decodeSheetLayerBytes(bytes: Uint8Array): Promise<SheetLayer> {
+  const { layer } = await decodeSheetLayerWithRawPbBytes(bytes);
+  return layer;
 }
 
 export const PB_BASE64_SRC_PREFIX = 'pb-b64:';
@@ -325,22 +361,23 @@ export function vectorizeCanvasToSheetLayer(
 }
 
 /**
- * Traces a closed contour loop onto a Canvas2D path using the same C1 fillet quadratic Beziers
- * as `loopToSmoothSvgPath`, so live Canvas2D rendering matches SVG export pixel-for-pixel.
+ * Traces a closed contour loop directly from a flat `Float64Array` (`x0, y0, x1, y1, ...`)
+ * using the same C1 fillet quadratic Beziers as `loopToSmoothSvgPath`, avoiding thousands of
+ * temporary `{x, y}` allocations while matching SVG export pixel-for-pixel.
  */
-function traceContourLoop(
-  ctx: CanvasRenderingContext2D,
-  pts: readonly Point2D[],
+function traceFlatContourLoop(
+  ctx: RenderContext2D,
+  xy: Float64Array,
+  n: number,
   smoothCurves: boolean,
   maxFilletPx: number,
 ): void {
-  const n = pts.length;
   if (n < 3) return;
 
   if (!smoothCurves) {
-    ctx.moveTo(pts[0].x, pts[0].y);
+    ctx.moveTo(xy[0], xy[1]);
     for (let i = 1; i < n; i++) {
-      ctx.lineTo(pts[i].x, pts[i].y);
+      ctx.lineTo(xy[i * 2], xy[i * 2 + 1]);
     }
     ctx.closePath();
     return;
@@ -350,19 +387,30 @@ function traceContourLoop(
   let firstInY = 0;
 
   for (let i = 0; i < n; i++) {
-    const prev = pts[(i - 1 + n) % n];
-    const curr = pts[i];
-    const next = pts[(i + 1) % n];
+    const prevIdx = (i === 0 ? n - 1 : i - 1) * 2;
+    const currIdx = i * 2;
+    const nextIdx = (i === n - 1 ? 0 : i + 1) * 2;
 
-    const lenIn = Math.hypot(prev.x - curr.x, prev.y - curr.y);
+    const prevX = xy[prevIdx];
+    const prevY = xy[prevIdx + 1];
+    const currX = xy[currIdx];
+    const currY = xy[currIdx + 1];
+    const nextX = xy[nextIdx];
+    const nextY = xy[nextIdx + 1];
+
+    const dxIn = prevX - currX;
+    const dyIn = prevY - currY;
+    const lenIn = Math.hypot(dxIn, dyIn);
     const fIn = lenIn > 1e-6 ? Math.min(0.5, maxFilletPx / lenIn) : 0.5;
-    const inX = curr.x + (prev.x - curr.x) * fIn;
-    const inY = curr.y + (prev.y - curr.y) * fIn;
+    const inX = currX + dxIn * fIn;
+    const inY = currY + dyIn * fIn;
 
-    const lenOut = Math.hypot(next.x - curr.x, next.y - curr.y);
+    const dxOut = nextX - currX;
+    const dyOut = nextY - currY;
+    const lenOut = Math.hypot(dxOut, dyOut);
     const fOut = lenOut > 1e-6 ? Math.min(0.5, maxFilletPx / lenOut) : 0.5;
-    const outX = curr.x + (next.x - curr.x) * fOut;
-    const outY = curr.y + (next.y - curr.y) * fOut;
+    const outX = currX + dxOut * fOut;
+    const outY = currY + dyOut * fOut;
 
     if (i === 0) {
       firstInX = inX;
@@ -371,7 +419,7 @@ function traceContourLoop(
     } else {
       ctx.lineTo(inX, inY);
     }
-    ctx.quadraticCurveTo(curr.x, curr.y, outX, outY);
+    ctx.quadraticCurveTo(currX, currY, outX, outY);
   }
 
   ctx.lineTo(firstInX, firstInY);
@@ -380,7 +428,7 @@ function traceContourLoop(
 
 function renderContourOperationToCanvas(
   contour: ContourOperation,
-  ctx: CanvasRenderingContext2D,
+  ctx: RenderContext2D,
   width: number,
   height: number,
 ): void {
@@ -397,11 +445,43 @@ function renderContourOperationToCanvas(
   ctx.fillStyle = color;
   ctx.beginPath();
 
+  let scratchXY = new Float64Array(512);
+
   for (const packedLoop of contour.loops) {
-    const pts = unpackContourLoop(packedLoop, width, height);
-    if (pts.length >= 3) {
-      traceContourLoop(ctx, pts, contour.smoothCurves, maxFilletPx);
+    const ddx = packedLoop.ddx;
+    const ddy = packedLoop.ddy;
+    const count = Math.min(packedLoop.count || ddx.length, ddx.length, ddy.length);
+    if (count < 3) continue;
+
+    if (scratchXY.length < count * 2) {
+      let nextCap = scratchXY.length;
+      while (nextCap < count * 2) nextCap *= 2;
+      scratchXY = new Float64Array(nextCap);
     }
+
+    const coordScale = packedLoop.coordScale > 0 ? packedLoop.coordScale : PACKED_COORD_SCALE;
+    const scaleX = width / coordScale;
+    const scaleY = height / coordScale;
+
+    let qx = ddx[0];
+    let qy = ddy[0];
+    let prevDx = 0;
+    let prevDy = 0;
+    scratchXY[0] = qx * scaleX;
+    scratchXY[1] = qy * scaleY;
+
+    for (let i = 1; i < count; i++) {
+      const dx = prevDx + ddx[i];
+      const dy = prevDy + ddy[i];
+      qx += dx;
+      qy += dy;
+      prevDx = dx;
+      prevDy = dy;
+      scratchXY[i * 2] = qx * scaleX;
+      scratchXY[i * 2 + 1] = qy * scaleY;
+    }
+
+    traceFlatContourLoop(ctx, scratchXY, count, contour.smoothCurves, maxFilletPx);
   }
 
   ctx.fill('evenodd');
@@ -409,11 +489,11 @@ function renderContourOperationToCanvas(
 }
 
 /**
- * Deterministically renders all operations in a `SheetLayer` onto a Canvas2D context.
+ * Deterministically renders all operations in a `SheetLayer` onto a Canvas2D or OffscreenCanvas2D context.
  */
 export function renderSheetLayerToCanvas(
   sheetLayer: SheetLayer,
-  ctx: CanvasRenderingContext2D,
+  ctx: RenderContext2D,
   width: number,
   height: number,
 ): void {

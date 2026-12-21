@@ -62,6 +62,8 @@ import {
 import {
   convertSvgTextToSheetLayer,
   convertUploadedFileToLineArt,
+  prefetchLineArt,
+  resolveLineArtCacheSpec,
 } from '../lib/lineArt';
 import {
   encodeSheetLayerToBase64,
@@ -552,7 +554,11 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
         nextCategory !== CUSTOM_TEMPLATES_CATEGORY_ID &&
         nextCategory !== DAILY_CATEGORY_ID
       ) {
-        setRecentCategoryUsage((prev) => recordCategoryUsage(prev, nextCategory));
+        // Persist recency without reshuffling the sidebar mid-session; order updates on re-entering Pages
+        latestCategoryUsageRef.current = recordCategoryUsage(
+          latestCategoryUsageRef.current,
+          nextCategory,
+        );
       }
       onChangeViewState({ tab: 'sheets', category: nextCategory, scrollTop: 0 });
     },
@@ -650,16 +656,19 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
       onCancelExternalImport?.();
     }
   }, [externalImportProgress, onCancelExternalImport]);
-  const [recentCategoryUsage, setRecentCategoryUsage] = useState<CategoryRecencyMap>(() =>
-    readRecentCategoryUsage(),
-  );
+  // Snapshot category recency once when entering Pages so clicking categories never jumps them mid-browse
+  const [initialCategoryUsage] = useState<CategoryRecencyMap>(() => readRecentCategoryUsage());
+  const latestCategoryUsageRef = useRef<CategoryRecencyMap>(initialCategoryUsage);
   const [recentSheetUsage, setRecentSheetUsage] = useState<SheetRecencyMap>(() =>
     readRecentSheetUsage(),
   );
   const handleSelectSheetWithRecency = useCallback(
     (sheet: ColoringSheet, origin?: SheetOpenOrigin) => {
       if (sheet.category && sheet.category !== 'all' && sheet.category !== CUSTOM_TEMPLATES_CATEGORY_ID) {
-        setRecentCategoryUsage((prev) => recordCategoryUsage(prev, sheet.category));
+        latestCategoryUsageRef.current = recordCategoryUsage(
+          latestCategoryUsageRef.current,
+          sheet.category,
+        );
       }
       setRecentSheetUsage((prev) => recordSheetUsage(prev, sheet.id));
       onSelectSheet(sheet, origin);
@@ -1209,7 +1218,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
   }, [recentSheetUsage, savedArtworks]);
 
   const effectiveCategoryRecency = useMemo(() => {
-    const merged: CategoryRecencyMap = { ...recentCategoryUsage };
+    const merged: CategoryRecencyMap = { ...initialCategoryUsage };
     for (const item of savedArtworks) {
       const sheet = getSheetById(item.artwork.sheetId) ?? customSheetLookup.get(item.artwork.sheetId);
       const catId = sheet?.category;
@@ -1220,7 +1229,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
       }
     }
     return merged;
-  }, [recentCategoryUsage, savedArtworks, customSheetLookup]);
+  }, [initialCategoryUsage, savedArtworks, customSheetLookup]);
 
   const orderedSidebarCategories = useMemo(() => {
     const items: Array<{ id: string; label: string; count: number; isRemoteCustom?: boolean }> = [
@@ -1298,7 +1307,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
             s.author.toLowerCase().includes(normalizedQuery)
           );
         });
-    if (category === DAILY_CATEGORY_ID && sheetSort === 'recent') {
+    if (category === DAILY_CATEGORY_ID) {
       return matched;
     }
     return sortColoringSheets(matched, sheetSort, {
@@ -2307,30 +2316,34 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                   ariaLabel={t('gallery.filterProgressAria')}
                   onChange={setSheetProgressFilter}
                 />
-                <GallerySelectMenu
-                  value={sheetSort}
-                  options={sheetSortOptions}
-                  ariaLabel={t('gallery.sortPagesAria')}
-                  onChange={setSheetSort}
-                />
-                {sheetSort === 'mixed' && (
-                  <button
-                    type="button"
-                    className="gallery-reshuffle-btn"
-                    onClick={() => {
-                      setMixedShuffleSpin((n) => n + 1);
-                      setSheetSort('mixed');
-                    }}
-                    aria-label={t('gallery.reshuffleMixed')}
-                    title={t('gallery.reshuffleMixed')}
-                  >
-                    <RefreshCw
-                      key={mixedShuffleSpin}
-                      size={14}
-                      strokeWidth={2.2}
-                      className={mixedShuffleSpin > 0 ? 'gallery-reshuffle-icon is-spinning' : 'gallery-reshuffle-icon'}
+                {category !== DAILY_CATEGORY_ID && (
+                  <>
+                    <GallerySelectMenu
+                      value={sheetSort}
+                      options={sheetSortOptions}
+                      ariaLabel={t('gallery.sortPagesAria')}
+                      onChange={setSheetSort}
                     />
-                  </button>
+                    {sheetSort === 'mixed' && (
+                      <button
+                        type="button"
+                        className="gallery-reshuffle-btn"
+                        onClick={() => {
+                          setMixedShuffleSpin((n) => n + 1);
+                          setSheetSort('mixed');
+                        }}
+                        aria-label={t('gallery.reshuffleMixed')}
+                        title={t('gallery.reshuffleMixed')}
+                      >
+                        <RefreshCw
+                          key={mixedShuffleSpin}
+                          size={14}
+                          strokeWidth={2.2}
+                          className={mixedShuffleSpin > 0 ? 'gallery-reshuffle-icon is-spinning' : 'gallery-reshuffle-icon'}
+                        />
+                      </button>
+                    )}
+                  </>
                 )}
                 {activeCustomCategory && (
                   <>
@@ -2552,6 +2565,17 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                         className={`daily-spotlight-main${
                           touchPeekId === DAILY_SPOTLIGHT_PEEK_ID ? ' is-touch-peeking' : ''
                         }`}
+                        onPointerDown={() => {
+                          prefetchLineArt(
+                            resolveLineArtCacheSpec({
+                              sheetId: todayDailySheet.id,
+                              sheetBaseSheet: todayDailySheet.baseSheet,
+                              sheetSvgUrl: todayDailySheet.svgUrl,
+                              sheetInlineSvg: todayDailySheet.inlineSvg,
+                              cropPreset: todayDailySheet.cropPreset,
+                            }),
+                          );
+                        }}
                         onClick={(e) => {
                           const thumbBox = e.currentTarget.querySelector<HTMLElement>(
                             '.daily-spotlight-thumb',
@@ -3165,6 +3189,23 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                             '--collage-z': pose.zIndex,
                           } as React.CSSProperties
                         }
+                        onPointerDown={() => {
+                          const sheet =
+                            customSheetLookup.get(artwork.sheetId) ??
+                            getSheetById(artwork.sheetId, { includeScheduled: true });
+                          prefetchLineArt(
+                            resolveLineArtCacheSpec({
+                              sheetId: artwork.sheetId,
+                              baseSheet: artwork.baseSheet,
+                              sheetBaseSheet: sheet?.baseSheet,
+                              customSheetSvg: artwork.customSheetSvg,
+                              sheetSvgUrl: sheet?.svgUrl,
+                              sheetInlineSvg: sheet?.inlineSvg,
+                              cropPreset: sheet?.cropPreset,
+                              traceMode: artwork.traceMode,
+                            }),
+                          );
+                        }}
                         onClick={(e) => {
                           const rect = e.currentTarget.getBoundingClientRect();
                           const im = e.currentTarget.querySelector<HTMLImageElement>('img');
@@ -3389,7 +3430,10 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
               targetSheet.category !== 'all' &&
               targetSheet.category !== CUSTOM_TEMPLATES_CATEGORY_ID
             ) {
-              setRecentCategoryUsage((prev) => recordCategoryUsage(prev, targetSheet.category));
+              latestCategoryUsageRef.current = recordCategoryUsage(
+                latestCategoryUsageRef.current,
+                targetSheet.category,
+              );
             }
             setRecentSheetUsage((prev) => recordSheetUsage(prev, targetSheet.id));
             onSelectSaved(chosenArtwork, origin);

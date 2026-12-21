@@ -1,5 +1,9 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { create } from '@bufbuild/protobuf';
+import { GalleryModal } from '../../components/GalleryModal';
+import { I18nProvider } from '../i18n';
 import {
   CompletionStatus,
   SavedArtworkSchema,
@@ -9,6 +13,7 @@ import type { SavedArtworkListItem } from '../storage';
 import {
   addDaysToIsoDate,
   computeDailyCompletionStats,
+  DAILY_CATEGORY_ID,
   filterAvailableSheets,
   getDailySheetForDate,
   getLocalDateIso,
@@ -231,5 +236,70 @@ describe('dailyChallenge', () => {
         todayIso: '2026-12-15',
       }),
     ).toBe(true);
+  });
+
+  it('hides the sort selector on the Daily category and keeps sort visible on other categories', () => {
+    const baseProps = {
+      onChangeViewState: () => {},
+      savedArtworks: [],
+      savedArtworksLoaded: true,
+      customCategories: [],
+      customCategoriesLoaded: true,
+      activeArtworkId: '',
+      onSelectSheet: () => {},
+      onDownloadSheet: async () => {},
+      onStartBlankPage: () => {},
+      onSelectSaved: () => {},
+      onDownloadSaved: async () => {},
+      onRenameSaved: async () => {},
+      onToggleSavedCompleted: () => {},
+      onDeleteSaved: () => {},
+      onUploadCustomSheet: () => {},
+      onSaveCustomCategory: async () => {},
+      onDeleteCustomCategory: async () => {},
+      onExportArchive: () => {},
+      onImportArchive: () => {},
+      onImportFiles: () => {},
+      onCacheThumbnail: () => {},
+      onClose: () => {},
+    };
+
+    const dailyHtml = renderToStaticMarkup(
+      createElement(
+        I18nProvider,
+        null,
+        createElement(GalleryModal, {
+          ...baseProps,
+          viewState: {
+            tab: 'sheets',
+            category: DAILY_CATEGORY_ID,
+            searchQuery: '',
+            scrollTop: 0,
+            sheetSort: 'mixed',
+          },
+        }),
+      ),
+    );
+    expect(dailyHtml).not.toContain('Sort coloring pages');
+    expect(dailyHtml).not.toContain('gallery-reshuffle-btn');
+
+    const allHtml = renderToStaticMarkup(
+      createElement(
+        I18nProvider,
+        null,
+        createElement(GalleryModal, {
+          ...baseProps,
+          viewState: {
+            tab: 'sheets',
+            category: 'all',
+            searchQuery: '',
+            scrollTop: 0,
+            sheetSort: 'mixed',
+          },
+        }),
+      ),
+    );
+    expect(allHtml).toContain('Sort coloring pages');
+    expect(allHtml).toContain('gallery-reshuffle-btn');
   });
 });

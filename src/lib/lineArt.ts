@@ -1,7 +1,8 @@
-import { create } from '@bufbuild/protobuf';
+import { create, fromBinary, toBinary } from '@bufbuild/protobuf';
 import { SheetLayerSchema, type SheetLayer } from '../gen/coloring/v1/artwork_pb';
 import { getSheetById, isBlankSheetId, type CardCropPreset } from '../types/sheets';
 import {
+  computeCanonicalSheetDimensions,
   computeSheetLayerFingerprint,
   decodeSheetLayerBytes,
   decodeSheetLayerFromBase64,
@@ -12,6 +13,10 @@ import {
   renderSheetLayerToSvg,
   vectorizeCanvasToSheetLayer,
 } from './sheetLayer';
+import {
+  isSheetLayerWorkerSupported,
+  rasterizeSheetLayerOffMainThread,
+} from './sheetLayerWorkerClient';
 import { translate } from './i18n';
 import {
   decodeHeicToPngBlob,
@@ -92,7 +97,7 @@ export interface PreparedLineArt {
 }
 
 const CANONICAL_MAX_DIM = 1200;
-const MAX_CACHED_SHEETS = 8;
+const MAX_CACHED_SHEETS = 16;
 const SHEET_FETCH_TIMEOUT_MS = 15_000;
 const IMAGE_LOAD_TIMEOUT_MS = 12_000;
 const IMAGE_DECODE_TIMEOUT_MS = 1500;
@@ -249,6 +254,8 @@ function createPreparedLineArt(params: {
   lineOverlayCanvas: HTMLCanvasElement;
   boundaryMask: Uint8Array;
   baseSheet?: SheetLayer;
+  lazyPbBytes?: Uint8Array;
+  lazyPbUrl?: string;
   sourceSvg?: string;
 }): PreparedLineArt {
   const art = {
@@ -256,9 +263,38 @@ function createPreparedLineArt(params: {
     height: params.height,
     lineOverlayCanvas: params.lineOverlayCanvas,
     boundaryMask: params.boundaryMask,
-    baseSheet: params.baseSheet,
     sourceSvg: params.sourceSvg,
   } as PreparedLineArt;
+
+  if (params.baseSheet || !params.lazyPbBytes) {
+    art.baseSheet = params.baseSheet;
+  } else {
+    let decodedLayer: SheetLayer | undefined;
+    let rawBytes: Uint8Array | undefined = params.lazyPbBytes;
+    const pbUrl = params.lazyPbUrl;
+    Object.defineProperty(art, 'baseSheet', {
+      enumerable: true,
+      configurable: true,
+      get(): SheetLayer | undefined {
+        if (!decodedLayer && rawBytes) {
+          try {
+            decodedLayer = fromBinary(SheetLayerSchema, rawBytes);
+            if (pbUrl && isNonEmptySheetLayer(decodedLayer)) {
+              storeSheetLayerCache(pbUrl, decodedLayer);
+            }
+          } catch {
+            decodedLayer = undefined;
+          }
+          rawBytes = undefined;
+        }
+        return decodedLayer;
+      },
+      set(next: SheetLayer | undefined) {
+        decodedLayer = next;
+        rawBytes = undefined;
+      },
+    });
+  }
 
   Object.defineProperty(art, 'traceGuideCanvas', {
     enumerable: true,
@@ -377,22 +413,11 @@ export async function convertSvgTextToSheetLayer(
  * using pure Canvas2D (no SVG decoding or browser SVG renderer quirks).
  */
 export function prepareLineArtFromSheetLayer(sheetLayer: SheetLayer): PreparedLineArt {
-  const rawW = Math.max(1, sheetLayer.width || CANONICAL_MAX_DIM);
-  const rawH = Math.max(1, sheetLayer.height || CANONICAL_MAX_DIM);
-  const ratio = rawW / rawH;
-
-  let width: number;
-  let height: number;
-  if (rawW <= CANONICAL_MAX_DIM && rawH <= CANONICAL_MAX_DIM) {
-    width = rawW;
-    height = rawH;
-  } else if (ratio >= 1) {
-    width = CANONICAL_MAX_DIM;
-    height = Math.round(CANONICAL_MAX_DIM / ratio);
-  } else {
-    height = CANONICAL_MAX_DIM;
-    width = Math.round(CANONICAL_MAX_DIM * ratio);
-  }
+  const { width, height } = computeCanonicalSheetDimensions(
+    sheetLayer.width,
+    sheetLayer.height,
+    CANONICAL_MAX_DIM,
+  );
 
   const lineOverlayCanvas = document.createElement('canvas');
   lineOverlayCanvas.width = width;
@@ -416,6 +441,80 @@ export function prepareLineArtFromSheetLayer(sheetLayer: SheetLayer): PreparedLi
     lineOverlayCanvas,
     boundaryMask,
     baseSheet: sheetLayer,
+  });
+}
+
+async function prepareLineArtFromCompiledBytesAsync(
+  bytes: Uint8Array,
+  options?: { baseSheet?: SheetLayer; pbUrl?: string },
+): Promise<PreparedLineArt> {
+  if (typeof document !== 'undefined' && isSheetLayerWorkerSupported()) {
+    const workerResult = await rasterizeSheetLayerOffMainThread(bytes, CANONICAL_MAX_DIM);
+    if (workerResult) {
+      try {
+        const lineOverlayCanvas = document.createElement('canvas');
+        lineOverlayCanvas.width = workerResult.width;
+        lineOverlayCanvas.height = workerResult.height;
+        // Keep lineOverlayCanvas GPU-accelerated (no willReadFrequently) so blitting to the live canvas is <0.5ms
+        const lineCtx = getSrgb2dContext(lineOverlayCanvas, false);
+        if (lineCtx) {
+          lineCtx.drawImage(workerResult.bitmap, 0, 0, workerResult.width, workerResult.height);
+          return createPreparedLineArt({
+            width: workerResult.width,
+            height: workerResult.height,
+            lineOverlayCanvas,
+            boundaryMask: workerResult.boundaryMask,
+            baseSheet: options?.baseSheet,
+            lazyPbBytes: options?.baseSheet ? undefined : workerResult.pbBytes,
+            lazyPbUrl: options?.pbUrl,
+          });
+        }
+      } finally {
+        workerResult.bitmap.close();
+      }
+    }
+  }
+
+  const layer = options?.baseSheet ?? (await decodeSheetLayerBytes(bytes));
+  if (options?.pbUrl && isNonEmptySheetLayer(layer)) {
+    storeSheetLayerCache(options.pbUrl, layer);
+  }
+  return prepareLineArtFromSheetLayer(layer);
+}
+
+async function prepareLineArtFromSheetLayerAsync(
+  sheetLayer: SheetLayer,
+): Promise<PreparedLineArt> {
+  if (typeof document !== 'undefined' && isSheetLayerWorkerSupported()) {
+    const rawPbBytes = toBinary(SheetLayerSchema, sheetLayer);
+    return prepareLineArtFromCompiledBytesAsync(rawPbBytes, { baseSheet: sheetLayer });
+  }
+  return prepareLineArtFromSheetLayer(sheetLayer);
+}
+
+/**
+ * Fires a low-friction off-main-thread warm-up of a local sheet's line art (e.g. on pointerdown
+ * or when opening TemplateChoiceDialog) so clicking into the canvas hits the in-memory cache.
+ */
+export function prefetchLineArt(spec: {
+  cacheKey: string;
+  source: LineArtSourceSpec;
+}): void {
+  if (spec.source.blank) return;
+  // Never prefetch arbitrary remote HTTP raster URLs eagerly on hover/pointerdown
+  if (
+    spec.source.svgUrl &&
+    !isCompiledSheetUrl(spec.source.svgUrl) &&
+    /^https?:\/\//i.test(spec.source.svgUrl)
+  ) {
+    return;
+  }
+  const sourceFingerprint = computeLineArtSourceFingerprint(spec.source);
+  if (getCachedLineArt(spec.cacheKey, sourceFingerprint)) return;
+  const existing = preparedCache.get(spec.cacheKey);
+  if (existing && existing.sourceFingerprint === sourceFingerprint) return;
+  void prepareLineArt(spec.cacheKey, spec.source).catch(() => {
+    // Best-effort prefetch
   });
 }
 
@@ -840,8 +939,14 @@ export async function prepareLineArt(
 
   let promise!: Promise<PreparedLineArt>;
   promise = (async () => {
-    // Fast path: hydrate pre-rasterized line art & packed boundary mask from IndexedDB cache
-    if (typeof document !== 'undefined') {
+    const isDirectProtobufSheet =
+      isNonEmptySheetLayer(source.baseSheet) ||
+      isCompiledSheetUrl(source.svgUrl) ||
+      (!source.inlineSvg && !source.svgUrl && isNonEmptySheetLayer(source.fallbackBaseSheet));
+
+    // Fast path: hydrate pre-rasterized SVG line art & packed boundary mask from IndexedDB cache.
+    // Skip for native protobuf `.pb` sheets (which are rasterized off-main-thread and never stored in IDB).
+    if (typeof document !== 'undefined' && !isDirectProtobufSheet) {
       const cachedRecord = await readCachedLineArt(cacheKey, sourceFingerprint);
       if (cachedRecord) {
         const decoded = await decodePngBlobToDrawable(cachedRecord.overlayPngBlob);
@@ -873,27 +978,54 @@ export async function prepareLineArt(
       }
     }
 
-    // Native protobuf SheetLayer path: deterministic pure Canvas2D rendering (zero SVG decode)
-    let resolvedBaseSheet: SheetLayer | undefined = isNonEmptySheetLayer(source.baseSheet)
-      ? source.baseSheet
-      : undefined;
-    if (!resolvedBaseSheet && isCompiledSheetUrl(source.svgUrl) && source.svgUrl) {
+    // Native protobuf SheetLayer path: deterministic off-main-thread Canvas2D rendering (zero SVG decode)
+    if (isNonEmptySheetLayer(source.baseSheet)) {
+      const prepared = await prepareLineArtFromSheetLayerAsync(source.baseSheet);
+      if (preparedCache.get(cacheKey)?.promise === promise) {
+        storeCachedLineArt(cacheKey, prepared, sourceFingerprint);
+      }
+      return prepared;
+    }
+
+    if (isCompiledSheetUrl(source.svgUrl) && source.svgUrl) {
+      const cachedLayer = sheetLayerCache.get(source.svgUrl);
+      if (cachedLayer) {
+        const prepared = await prepareLineArtFromSheetLayerAsync(cachedLayer);
+        if (preparedCache.get(cacheKey)?.promise === promise) {
+          storeCachedLineArt(cacheKey, prepared, sourceFingerprint);
+        }
+        return prepared;
+      }
+
       try {
-        resolvedBaseSheet = await resolveSheetLayer(source.svgUrl);
+        const res = await fetchWithTimeout(source.svgUrl);
+        if (!res.ok) {
+          throw new Error(translate('importStudio.errorSheetLoadStatus', { status: res.status }));
+        }
+        const bytes = new Uint8Array(await res.arrayBuffer());
+        const prepared = await prepareLineArtFromCompiledBytesAsync(bytes, {
+          pbUrl: source.svgUrl,
+        });
+        if (preparedCache.get(cacheKey)?.promise === promise) {
+          storeCachedLineArt(cacheKey, prepared, sourceFingerprint);
+        }
+        return prepared;
       } catch (err) {
         if (isNonEmptySheetLayer(source.fallbackBaseSheet)) {
-          resolvedBaseSheet = source.fallbackBaseSheet;
-        } else if (!source.fallbackInlineSvg) {
+          const prepared = await prepareLineArtFromSheetLayerAsync(source.fallbackBaseSheet);
+          if (preparedCache.get(cacheKey)?.promise === promise) {
+            storeCachedLineArt(cacheKey, prepared, sourceFingerprint);
+          }
+          return prepared;
+        }
+        if (!source.fallbackInlineSvg) {
           throw err;
         }
       }
     }
-    if (!resolvedBaseSheet && !source.inlineSvg && !source.svgUrl && isNonEmptySheetLayer(source.fallbackBaseSheet)) {
-      resolvedBaseSheet = source.fallbackBaseSheet;
-    }
 
-    if (resolvedBaseSheet) {
-      const prepared = prepareLineArtFromSheetLayer(resolvedBaseSheet);
+    if (!source.inlineSvg && !source.svgUrl && isNonEmptySheetLayer(source.fallbackBaseSheet)) {
+      const prepared = await prepareLineArtFromSheetLayerAsync(source.fallbackBaseSheet);
       if (preparedCache.get(cacheKey)?.promise === promise) {
         storeCachedLineArt(cacheKey, prepared, sourceFingerprint);
       }
@@ -906,7 +1038,7 @@ export async function prepareLineArt(
         svgText = await resolveSheetSvgText(source.svgUrl, source.cropPreset);
       } catch (err) {
         if (isNonEmptySheetLayer(source.fallbackBaseSheet)) {
-          const prepared = prepareLineArtFromSheetLayer(source.fallbackBaseSheet);
+          const prepared = await prepareLineArtFromSheetLayerAsync(source.fallbackBaseSheet);
           if (preparedCache.get(cacheKey)?.promise === promise) {
             storeCachedLineArt(cacheKey, prepared, sourceFingerprint);
           }

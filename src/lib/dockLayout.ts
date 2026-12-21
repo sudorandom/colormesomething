@@ -593,3 +593,375 @@ export function writeStoredDockAnchor(anchor: DockAnchor): void {
     // Ignore storage quota errors
   }
 }
+
+/**
+ * Computes a temporary DockAnchor right beside a triple-click/tap screen point while
+ * preserving the dock's current orientation and clamping cleanly inside safe viewport bounds.
+ */
+export function computeSummonedDockAnchor(
+  point: { x: number; y: number },
+  dockWidth: number,
+  dockHeight: number,
+  currentAnchor: DockAnchor,
+  vp: ViewportRect,
+): DockAnchor {
+  const { minX, maxX, minY, maxY } = getSafeBounds(vp);
+  const safeW = Math.max(1, maxX - minX);
+  const safeH = Math.max(1, maxY - minY);
+  const w = Math.min(Math.max(48, dockWidth), safeW);
+  const h = Math.min(Math.max(48, dockHeight), safeH);
+  const gap = 24;
+
+  let left: number;
+  let top: number;
+  let edge: DockEdge;
+
+  if (currentAnchor.orientation === 'vertical') {
+    top = point.y - h / 2;
+    const fitsRight = point.x + gap + w <= maxX;
+    const fitsLeft = point.x - gap - w >= minX;
+    if (fitsRight && (!fitsLeft || currentAnchor.edge !== 'left')) {
+      left = point.x + gap;
+      edge = 'right';
+    } else if (fitsLeft) {
+      left = point.x - gap - w;
+      edge = 'left';
+    } else {
+      left = point.x + gap;
+      edge = point.x >= (minX + maxX) / 2 ? 'left' : 'right';
+    }
+  } else {
+    left = point.x - w / 2;
+    const fitsBelow = point.y + gap + h <= maxY;
+    const fitsAbove = point.y - gap - h >= minY;
+    if (fitsBelow) {
+      top = point.y + gap;
+      edge = 'bottom';
+    } else if (fitsAbove) {
+      top = point.y - gap - h;
+      edge = 'top';
+    } else {
+      top = point.y + gap;
+      edge = point.y < (minY + maxY) / 2 ? 'top' : 'bottom';
+    }
+  }
+
+  const clampedLeft = Math.min(Math.max(left, minX), Math.max(minX, maxX - w));
+  const clampedTop = Math.min(Math.max(top, minY), Math.max(minY, maxY - h));
+  return anchorFromDockRect(clampedLeft, clampedTop, w, h, edge, vp, false);
+}
+
+export interface PointerTrailSample {
+  x: number;
+  y: number;
+  t: number;
+}
+
+export interface DockFlickVelocity {
+  vx: number;
+  vy: number;
+  speed: number;
+}
+
+export const DOCK_FLICK_MIN_DIST_PX = 20;
+export const DOCK_FLICK_MIN_SPEED_PX_PER_MS = 0.55;
+export const DOCK_FLICK_MAX_SETTLE_MS = 65;
+export const DOCK_FLICK_WINDOW_MS = 85;
+
+/**
+ * Measures trailing release velocity right before `pointerup` to distinguish a true
+ * flick gesture from a deliberate drag where the user lets the dock settle before
+ * releasing.
+ *
+ * Returns `{ vx, vy, speed }` (px/ms) ONLY when the pointer was still moving rapidly
+ * right up to release; returns `null` when paused/settled or decelerated to a stop.
+ */
+export function computeDockFlickVelocity(params: {
+  trail: readonly PointerTrailSample[];
+  releaseX: number;
+  releaseY: number;
+  releaseAt: number;
+}): DockFlickVelocity | null {
+  const { trail, releaseX, releaseY, releaseAt } = params;
+  if (trail.length === 0) return null;
+
+  const last = trail[trail.length - 1];
+  const settleMs = releaseAt - last.t;
+  if (settleMs >= DOCK_FLICK_MAX_SETTLE_MS) {
+    return null;
+  }
+
+  const windowStart = releaseAt - DOCK_FLICK_WINDOW_MS;
+  let ref = trail[0];
+  for (let i = trail.length - 1; i >= 0; i--) {
+    if (trail[i].t <= windowStart) {
+      ref = trail[i];
+      break;
+    }
+    ref = trail[i];
+  }
+
+  const dx = releaseX - ref.x;
+  const dy = releaseY - ref.y;
+  const dist = Math.hypot(dx, dy);
+  if (dist < DOCK_FLICK_MIN_DIST_PX) {
+    return null;
+  }
+  const dt = Math.max(16, releaseAt - ref.t);
+  const speed = dist / dt;
+  if (speed < DOCK_FLICK_MIN_SPEED_PX_PER_MS) {
+    return null;
+  }
+  return { vx: dx / dt, vy: dy / dt, speed };
+}
+
+/**
+ * Returns `true` when the release motion qualifies as a fast flick rather than a settled drop.
+ */
+export function isDockDismissFlick(params: {
+  trail: readonly PointerTrailSample[];
+  releaseX: number;
+  releaseY: number;
+  releaseAt: number;
+}): boolean {
+  return computeDockFlickVelocity(params) !== null;
+}
+
+/**
+ * Decides whether dropping a dragged dock should stay where it settled (`true`)
+ * or launch along its flick trajectory (`false`).
+ */
+export function shouldKeepSummonedDockOnDrop(params: {
+  trail: readonly PointerTrailSample[];
+  releaseX: number;
+  releaseY: number;
+  releaseAt: number;
+}): boolean {
+  return computeDockFlickVelocity(params) === null;
+}
+
+/**
+ * Ray-casts from the dock's release center along the flick velocity vector `(vx, vy)`
+ * to find which viewport edge the path hits first, returning a DockAnchor flush against
+ * that edge at the exact projected intersection coordinate.
+ */
+export function computeFlickEdgeAnchor(params: {
+  centerX: number;
+  centerY: number;
+  vx: number;
+  vy: number;
+  vp: ViewportRect;
+  horizontalSize: { width: number; height: number };
+  verticalSize: { width: number; height: number };
+  collapsed?: boolean;
+}): DockAnchor {
+  const { centerX, centerY, vx, vy, vp, horizontalSize, verticalSize, collapsed = false } = params;
+  const { minX, maxX, minY, maxY } = getSafeBounds(vp);
+  const safeW = Math.max(1, maxX - minX);
+  const safeH = Math.max(1, maxY - minY);
+
+  const horizH = Math.min(collapsed ? 52 : Math.max(48, horizontalSize.height), safeH);
+  const vertW = Math.min(collapsed ? 52 : Math.max(48, verticalSize.width), safeW);
+
+  const leftWall = minX + vertW / 2;
+  const rightWall = maxX - vertW / 2;
+  const topWall = minY + horizH / 2;
+  const bottomWall = maxY - horizH / 2;
+
+  const minWallX = Math.min(leftWall, rightWall);
+  const maxWallX = Math.max(leftWall, rightWall);
+  const minWallY = Math.min(topWall, bottomWall);
+  const maxWallY = Math.max(topWall, bottomWall);
+
+  const ox = Math.min(Math.max(centerX, minWallX), maxWallX);
+  const oy = Math.min(Math.max(centerY, minWallY), maxWallY);
+
+  const eps = 1e-6;
+  const wallTol = 2;
+  const candidates: Array<{ edge: DockEdge; t: number }> = [];
+
+  if (vx < -eps) {
+    const targetX = ox > minWallX + wallTol ? minWallX : minX;
+    const t = (targetX - ox) / vx;
+    if (t > 0) candidates.push({ edge: 'left', t });
+  } else if (vx > eps) {
+    const targetX = ox < maxWallX - wallTol ? maxWallX : maxX;
+    const t = (targetX - ox) / vx;
+    if (t > 0) candidates.push({ edge: 'right', t });
+  }
+
+  if (vy < -eps) {
+    const targetY = oy > minWallY + wallTol ? minWallY : minY;
+    const t = (targetY - oy) / vy;
+    if (t > 0) candidates.push({ edge: 'top', t });
+  } else if (vy > eps) {
+    const targetY = oy < maxWallY - wallTol ? maxWallY : maxY;
+    const t = (targetY - oy) / vy;
+    if (t > 0) candidates.push({ edge: 'bottom', t });
+  }
+
+  if (candidates.length === 0) {
+    return anchorFromDragCenter(ox, oy, vp, 'bottom', true);
+  }
+
+  let best = candidates[0];
+  for (let i = 1; i < candidates.length; i++) {
+    if (candidates[i].t < best.t) {
+      best = candidates[i];
+    }
+  }
+
+  const hitX = ox + vx * best.t;
+  const hitY = oy + vy * best.t;
+  const orientation = orientationForEdge(best.edge);
+
+  let rx = Math.min(1, Math.max(0, (hitX - minX) / safeW));
+  let ry = Math.min(1, Math.max(0, (hitY - minY) / safeH));
+
+  if (best.edge === 'left') {
+    rx = 0;
+  } else if (best.edge === 'right') {
+    rx = 1;
+  } else if (best.edge === 'top') {
+    ry = 0;
+  } else {
+    ry = 1;
+  }
+
+  return { rx, ry, edge: best.edge, orientation };
+}
+
+export const TRIPLE_TAP_MAX_GAP_MS = 380;
+export const TRIPLE_TAP_MAX_SPAN_MS = 820;
+export const TRIPLE_TAP_MAX_HOLD_MS = 260;
+export const TRIPLE_TAP_MAX_MOVE_PX = 14;
+export const TRIPLE_TAP_MAX_RADIUS_PX = 36;
+
+export interface TripleTapState {
+  completedTaps: number;
+  firstDownAt: number;
+  lastUpAt: number;
+  originX: number;
+  originY: number;
+  pointerType: string;
+  activePointerId: number | null;
+  activeDownAt: number;
+  activeDownX: number;
+  activeDownY: number;
+  rollbackOpIds: string[];
+}
+
+export function createTripleTapState(): TripleTapState {
+  return {
+    completedTaps: 0,
+    firstDownAt: 0,
+    lastUpAt: 0,
+    originX: 0,
+    originY: 0,
+    pointerType: '',
+    activePointerId: null,
+    activeDownAt: 0,
+    activeDownX: 0,
+    activeDownY: 0,
+    rollbackOpIds: [],
+  };
+}
+
+export function resetTripleTapState(state: TripleTapState): void {
+  state.completedTaps = 0;
+  state.firstDownAt = 0;
+  state.lastUpAt = 0;
+  state.originX = 0;
+  state.originY = 0;
+  state.pointerType = '';
+  state.activePointerId = null;
+  state.activeDownAt = 0;
+  state.activeDownX = 0;
+  state.activeDownY = 0;
+  state.rollbackOpIds = [];
+}
+
+/**
+ * Advances the triple-click/triple-tap detector on `pointerdown`.
+ * Returns `{ triggered: true, x, y, rollbackOpIds }` immediately on the 3rd rapid tap in place
+ * so tap 3 never draws on the canvas and any accidental tap 1/2 marks can be rolled back.
+ */
+export function handleTripleTapDown(
+  state: TripleTapState,
+  params: {
+    pointerId: number;
+    pointerType: string;
+    x: number;
+    y: number;
+    now: number;
+  },
+): { triggered: false } | { triggered: true; x: number; y: number; rollbackOpIds: string[] } {
+  const { pointerId, pointerType, x, y, now } = params;
+  const continuesSequence =
+    state.completedTaps > 0 &&
+    state.pointerType === pointerType &&
+    now - state.lastUpAt <= TRIPLE_TAP_MAX_GAP_MS &&
+    now - state.firstDownAt <= TRIPLE_TAP_MAX_SPAN_MS &&
+    Math.hypot(x - state.originX, y - state.originY) <= TRIPLE_TAP_MAX_RADIUS_PX;
+
+  if (!continuesSequence) {
+    resetTripleTapState(state);
+    state.firstDownAt = now;
+    state.originX = x;
+    state.originY = y;
+    state.pointerType = pointerType;
+    state.activePointerId = pointerId;
+    state.activeDownAt = now;
+    state.activeDownX = x;
+    state.activeDownY = y;
+    return { triggered: false };
+  }
+
+  if (state.completedTaps >= 2) {
+    const rollbackOpIds = [...state.rollbackOpIds];
+    resetTripleTapState(state);
+    return { triggered: true, x, y, rollbackOpIds };
+  }
+
+  state.activePointerId = pointerId;
+  state.activeDownAt = now;
+  state.activeDownX = x;
+  state.activeDownY = y;
+  return { triggered: false };
+}
+
+/**
+ * Records a DrawingOperation ID committed during an active candidate tap so it can be
+ * rolled back cleanly if a 3rd tap turns the sequence into a dock-summon triple-click.
+ */
+export function recordTripleTapOp(state: TripleTapState, pointerId: number, opId: string): void {
+  if (!opId || state.activePointerId !== pointerId) return;
+  if (!state.rollbackOpIds.includes(opId)) {
+    state.rollbackOpIds.push(opId);
+  }
+}
+
+/**
+ * Completes a candidate tap on `pointerup` (or resets on drag, hold, or cancel).
+ */
+export function handleTripleTapUp(
+  state: TripleTapState,
+  params: {
+    pointerId: number;
+    x: number;
+    y: number;
+    now: number;
+    cancelled: boolean;
+  },
+): void {
+  if (state.activePointerId !== params.pointerId) return;
+  const holdMs = params.now - state.activeDownAt;
+  const movePx = Math.hypot(params.x - state.activeDownX, params.y - state.activeDownY);
+  state.activePointerId = null;
+  if (params.cancelled || holdMs > TRIPLE_TAP_MAX_HOLD_MS || movePx > TRIPLE_TAP_MAX_MOVE_PX) {
+    resetTripleTapState(state);
+    return;
+  }
+  state.completedTaps += 1;
+  state.lastUpAt = params.now;
+}

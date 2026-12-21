@@ -45,6 +45,8 @@ import {
   anchorFromDockRect,
   computeClampedDockRect,
   computeCrossOrientationPressure,
+  computeDockFlickVelocity,
+  computeFlickEdgeAnchor,
   DEFAULT_DOCK_ANCHOR,
   detectDockEdgeForDrag,
   getSafeBounds,
@@ -57,6 +59,7 @@ import {
   type DockAnchor,
   type DockEdge,
   type DockEdgePressure,
+  type PointerTrailSample,
   type ViewportRect,
 } from '../lib/dockLayout';
 
@@ -66,6 +69,7 @@ interface PencilKitDockProps {
   activeTool: DockToolId;
   activeBrush: ConcreteStrokeTool;
   color: string;
+  recentColors?: readonly string[];
   opacity: number;
   colorPickerOpen: boolean;
   brushPickerOpen: boolean;
@@ -76,8 +80,10 @@ interface PencilKitDockProps {
   canRedo: boolean;
   canClearPage?: boolean;
   pencilOnly?: boolean;
+  isSummoned?: boolean;
   dismissArcsSeq?: number;
   onDismissPopovers?: () => void;
+  onDismissSummoned?: () => void;
   onChangeDockAnchor: (next: DockAnchor) => void;
   onDockRectChange?: (rect: ClampedDockRect) => void;
   onSelectTool: (tool: DockToolId) => void;
@@ -253,6 +259,7 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
   activeTool,
   activeBrush,
   color,
+  recentColors = [],
   opacity,
   colorPickerOpen,
   brushPickerOpen,
@@ -263,8 +270,10 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
   canRedo,
   canClearPage = false,
   pencilOnly = false,
+  isSummoned = false,
   dismissArcsSeq = 0,
   onDismissPopovers,
+  onDismissSummoned,
   onChangeDockAnchor,
   onDockRectChange,
   onSelectTool,
@@ -299,6 +308,8 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
   }, [activeTool, activeBrush]);
 
   const [quickArcLayout, setQuickArcLayout] = useState<QuickColorArcLayout | null>(null);
+  const [quickArcBaseColor, setQuickArcBaseColor] = useState<string | null>(null);
+  const [quickArcSourceKey, setQuickArcSourceKey] = useState<string | null>(null);
   const [quickArcT, setQuickArcT] = useState<number | null>(null);
   const quickArcHoldTimerRef = useRef<number | null>(null);
   const quickArcPointerIdRef = useRef<number | null>(null);
@@ -310,10 +321,16 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
   const quickArcTickBucketRef = useRef<number | null>(null);
   const quickArcLayoutRef = useRef<QuickColorArcLayout | null>(null);
   quickArcLayoutRef.current = quickArcLayout;
+  const quickArcBaseColorRef = useRef<string | null>(null);
+  quickArcBaseColorRef.current = quickArcBaseColor;
   const wheelListenersCleanupRef = useRef<(() => void) | null>(null);
   const normalizedColorRef = useRef(normalizedColor);
   normalizedColorRef.current = normalizedColor;
   const wheelBtnRef = useRef<HTMLButtonElement | null>(null);
+  const dockRecentSwatches = useMemo(
+    () => recentColors.slice(0, 4).map((hex) => normalizeHex(hex)),
+    [recentColors],
+  );
 
   const [quickToolArcLayout, setQuickToolArcLayout] = useState<QuickToolArcLayout | null>(null);
   const [quickToolArcIdx, setQuickToolArcIdx] = useState<number | null>(null);
@@ -367,8 +384,8 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
     horizontal: { width: number; height: number };
     vertical: { width: number; height: number };
   }>({
-    horizontal: { width: 430, height: 66 },
-    vertical: { width: 66, height: 420 },
+    horizontal: { width: 468, height: 66 },
+    vertical: { width: 66, height: 456 },
   });
   const collapseTailOffsetRef = useRef<{ rightFromBtnCx: number; bottomFromBtnCy: number }>({
     rightFromBtnCx: 29,
@@ -379,8 +396,8 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
     collapsed
       ? { width: 52, height: 52 }
       : dockAnchor.orientation === 'vertical'
-        ? { width: 66, height: 420 }
-        : { width: 430, height: 66 },
+        ? { width: 66, height: 456 }
+        : { width: 468, height: 66 },
   );
 
   // Live pixel drag state (1:1 locked to the exact point the user grabbed, zero center jump!)
@@ -395,11 +412,16 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
     pressRatio: number;
   } | null>(null);
   const [isDragging, setIsDragging] = useState(false);
+  const [flickGlideMs, setFlickGlideMs] = useState<number | null>(null);
+  const flickHandoffRaf1Ref = useRef<number | null>(null);
+  const flickHandoffRaf2Ref = useRef<number | null>(null);
+  const flickGlideTimerRef = useRef<number | null>(null);
   const dragRef = useRef<{
     pointerId: number;
     pointerType: string;
     startX: number;
     startY: number;
+    startedAt: number;
     offsetX: number;
     offsetY: number;
     grabRatioAlongMain: number;
@@ -415,8 +437,188 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
     lastFlipX: number;
     lastFlipY: number;
     suppressProximityFlip: boolean;
+    trail: PointerTrailSample[];
   } | null>(null);
   const suppressClickRef = useRef(false);
+  const summonSwipeCleanupRef = useRef<(() => void) | null>(null);
+  const summonSwipeSuppressClickUntilRef = useRef(0);
+
+  const clearSummonSwipeListeners = useCallback(() => {
+    summonSwipeCleanupRef.current?.();
+    summonSwipeCleanupRef.current = null;
+  }, []);
+
+  const clearFlickGlide = useCallback(() => {
+    if (flickHandoffRaf1Ref.current !== null) {
+      window.cancelAnimationFrame(flickHandoffRaf1Ref.current);
+      flickHandoffRaf1Ref.current = null;
+    }
+    if (flickHandoffRaf2Ref.current !== null) {
+      window.cancelAnimationFrame(flickHandoffRaf2Ref.current);
+      flickHandoffRaf2Ref.current = null;
+    }
+    if (flickGlideTimerRef.current !== null) {
+      window.clearTimeout(flickGlideTimerRef.current);
+      flickGlideTimerRef.current = null;
+    }
+    setFlickGlideMs(null);
+  }, []);
+
+  useEffect(
+    () => () => {
+      clearSummonSwipeListeners();
+      clearFlickGlide();
+    },
+    [clearSummonSwipeListeners, clearFlickGlide],
+  );
+
+  useEffect(() => {
+    if (!isSummoned) {
+      clearSummonSwipeListeners();
+    }
+  }, [isSummoned, clearSummonSwipeListeners]);
+
+  const launchDockFlick = useCallback(
+    (params: {
+      startLeft: number;
+      startTop: number;
+      width: number;
+      height: number;
+      currentOrientation: 'horizontal' | 'vertical';
+      vx: number;
+      vy: number;
+      speed: number;
+      vp: ViewportRect;
+    }) => {
+      const { startLeft, startTop, width, height, currentOrientation, vx, vy, speed, vp } = params;
+      clearFlickGlide();
+      const centerX = startLeft + width / 2;
+      const centerY = startTop + height / 2;
+      const flickAnchor = computeFlickEdgeAnchor({
+        centerX,
+        centerY,
+        vx,
+        vy,
+        vp,
+        horizontalSize: lastExpandedSizeRef.current.horizontal,
+        verticalSize: lastExpandedSizeRef.current.vertical,
+        collapsed,
+      });
+
+      const commitGlide = (fromLeft: number, fromTop: number, targetW: number, targetH: number) => {
+        const targetRect = computeClampedDockRect(flickAnchor, targetW, targetH, vp);
+        const travelDist = Math.hypot(targetRect.left - fromLeft, targetRect.top - fromTop);
+        const glideMs = Math.round(
+          Math.min(340, Math.max(180, (travelDist / Math.max(0.8, speed)) * 0.55)),
+        );
+        setFlickGlideMs(glideMs);
+        flickGlideTimerRef.current = window.setTimeout(() => {
+          flickGlideTimerRef.current = null;
+          setFlickGlideMs(null);
+        }, glideMs + 50);
+        setIsDragging(false);
+        setLiveDragPos(null);
+        onChangeDockAnchor(flickAnchor);
+      };
+
+      if (!collapsed && flickAnchor.orientation !== currentOrientation) {
+        const { minX, maxX, minY, maxY } = getSafeBounds(vp);
+        const est = lastExpandedSizeRef.current[flickAnchor.orientation];
+        const targetW = Math.min(est.width, Math.max(66, maxX - minX));
+        const targetH = Math.min(est.height, Math.max(66, maxY - minY));
+        const pivotLeft = Math.min(
+          Math.max(centerX - targetW / 2, minX),
+          Math.max(minX, maxX - targetW),
+        );
+        const pivotTop = Math.min(
+          Math.max(centerY - targetH / 2, minY),
+          Math.max(minY, maxY - targetH),
+        );
+        // Pivot around the release center on Frame 1 without transitioning, then glide cleanly to the hit edge.
+        setIsDragging(true);
+        setMeasuredSize({ width: targetW, height: targetH });
+        setLiveDragPos({
+          left: pivotLeft,
+          top: pivotTop,
+          width: targetW,
+          height: targetH,
+          edge: flickAnchor.edge,
+          orientation: flickAnchor.orientation,
+          pressEdge: null,
+          pressRatio: 0,
+        });
+        flickHandoffRaf1Ref.current = window.requestAnimationFrame(() => {
+          flickHandoffRaf1Ref.current = null;
+          flickHandoffRaf2Ref.current = window.requestAnimationFrame(() => {
+            flickHandoffRaf2Ref.current = null;
+            commitGlide(pivotLeft, pivotTop, targetW, targetH);
+          });
+        });
+        return;
+      }
+
+      commitGlide(startLeft, startTop, width, height);
+    },
+    [clearFlickGlide, collapsed, onChangeDockAnchor],
+  );
+
+  const startSummonButtonSwipeWatch = useCallback(
+    (e: React.PointerEvent<HTMLElement>) => {
+      if (!isSummoned) return;
+      const target = e.target as HTMLElement | null;
+      if (!target?.closest('.pk-mini-btn, .pk-collapse-btn')) return;
+      clearSummonSwipeListeners();
+      const pointerId = e.pointerId;
+      const startX = e.clientX;
+      const startY = e.clientY;
+      const startedAt = performance.now();
+      const onMove = (ev: PointerEvent) => {
+        if (ev.pointerId !== pointerId) return;
+        const dx = ev.clientX - startX;
+        const dy = ev.clientY - startY;
+        const dist = Math.hypot(dx, dy);
+        const elapsed = Math.max(16, performance.now() - startedAt);
+        if (dist >= 28 && elapsed <= 220 && dist / elapsed >= 0.45) {
+          summonSwipeSuppressClickUntilRef.current = performance.now() + 400;
+          clearSummonSwipeListeners();
+          const vp = readViewportRect();
+          if (vp.width <= 680) {
+            onDismissSummoned?.();
+            return;
+          }
+          const rect = dockRef.current?.getBoundingClientRect();
+          if (!rect || rect.width <= 0 || rect.height <= 0) {
+            onDismissSummoned?.();
+            return;
+          }
+          launchDockFlick({
+            startLeft: rect.left,
+            startTop: rect.top,
+            width: rect.width,
+            height: rect.height,
+            currentOrientation: dockAnchor.orientation,
+            vx: dx / elapsed,
+            vy: dy / elapsed,
+            speed: dist / elapsed,
+            vp,
+          });
+        }
+      };
+      const onEnd = (ev: PointerEvent) => {
+        if (ev.pointerId !== pointerId) return;
+        clearSummonSwipeListeners();
+      };
+      window.addEventListener('pointermove', onMove, { passive: true });
+      window.addEventListener('pointerup', onEnd);
+      window.addEventListener('pointercancel', onEnd);
+      summonSwipeCleanupRef.current = () => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onEnd);
+        window.removeEventListener('pointercancel', onEnd);
+      };
+    },
+    [isSummoned, onDismissSummoned, clearSummonSwipeListeners, dockAnchor.orientation, launchDockFlick],
+  );
 
   const clearQuickToolTimer = useCallback(() => {
     if (quickToolHoldTimerRef.current !== null) {
@@ -473,7 +675,10 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
     quickArcTRef.current = null;
     quickArcTickBucketRef.current = null;
     quickArcLayoutRef.current = null;
+    quickArcBaseColorRef.current = null;
     setQuickArcT(null);
+    setQuickArcBaseColor(null);
+    setQuickArcSourceKey(null);
     setQuickArcLayout(null);
   }, [clearQuickArcTimer, detachWheelListeners]);
 
@@ -771,6 +976,8 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
   const openQuickArc = useCallback(
     (
       anchorBtn: HTMLElement | null,
+      baseHex: string,
+      sourceKey: string,
       mode: 'hold' | 'drag',
       clientX?: number,
       clientY?: number,
@@ -779,8 +986,9 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
       onDismissPopoversRef.current?.();
       closeQuickToolArc();
       closeQuickEraserArc();
-      const rect = (wheelBtnRef.current ?? anchorBtn)?.getBoundingClientRect();
+      const rect = anchorBtn?.getBoundingClientRect();
       if (!rect) return;
+      const normBase = normalizeHex(baseHex);
       const vp = readViewportRect();
       const layout = computeQuickColorArcLayout({
         anchorX: rect.left + rect.width / 2,
@@ -793,8 +1001,11 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
       quickArcOpenedByDragRef.current = mode === 'drag';
       quickArcSuppressClickUntilRef.current = performance.now() + 450;
       quickArcLayoutRef.current = layout;
+      quickArcBaseColorRef.current = normBase;
       quickArcTRef.current = null;
       quickArcTickBucketRef.current = null;
+      setQuickArcBaseColor(normBase);
+      setQuickArcSourceKey(sourceKey);
       setQuickArcLayout(layout);
       instrumentSound.playMenuClickSound(1.22);
 
@@ -804,11 +1015,11 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
         setQuickArcT(null);
       }
     },
-    [closeQuickToolArc, effectiveEdge, updateQuickArcT],
+    [closeQuickToolArc, closeQuickEraserArc, effectiveEdge, updateQuickArcT],
   );
 
-  const handleWheelPointerDown = useCallback(
-    (e: React.PointerEvent<HTMLButtonElement>) => {
+  const startQuickColorArcPointer = useCallback(
+    (e: React.PointerEvent<HTMLButtonElement>, baseHex: string, sourceKey: string) => {
       if (e.pointerType === 'mouse' && e.button !== 0) return;
       if (
         shouldIgnoreControlTouch({
@@ -833,6 +1044,7 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
       clearQuickArcTimer();
 
       const btn = e.currentTarget;
+      const normBase = normalizeHex(baseHex);
       try {
         btn.setPointerCapture(e.pointerId);
       } catch {
@@ -846,7 +1058,7 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
           const start = quickArcStartPosRef.current;
           if (start && Math.hypot(moveEvent.clientX - start.x, moveEvent.clientY - start.y) >= 7) {
             clearQuickArcTimer();
-            openQuickArc(btn, 'drag', moveEvent.clientX, moveEvent.clientY);
+            openQuickArc(btn, normBase, sourceKey, 'drag', moveEvent.clientX, moveEvent.clientY);
           }
           return;
         }
@@ -883,7 +1095,7 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
         const finalT = resolvedAtUp !== null ? resolvedAtUp : quickArcTRef.current;
         if (finalT !== null) {
           handleSelectQuickArcColorRef.current(
-            sampleQuickShadeColor(normalizedColorRef.current, finalT),
+            sampleQuickShadeColor(quickArcBaseColorRef.current ?? normBase, finalT),
           );
           return;
         }
@@ -909,7 +1121,7 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
       quickArcHoldTimerRef.current = window.setTimeout(() => {
         quickArcHoldTimerRef.current = null;
         if (quickArcPointerIdRef.current !== e.pointerId) return;
-        openQuickArc(btn, 'hold');
+        openQuickArc(btn, normBase, sourceKey, 'hold');
       }, 220);
     },
     [
@@ -920,6 +1132,13 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
       updateQuickArcT,
       closeQuickArc,
     ],
+  );
+
+  const handleWheelPointerDown = useCallback(
+    (e: React.PointerEvent<HTMLButtonElement>) => {
+      startQuickColorArcPointer(e, normalizedColorRef.current, 'wheel');
+    },
+    [startQuickColorArcPointer],
   );
 
   const handleSelectQuickEraserAction = useCallback(
@@ -1181,6 +1400,7 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
       }, 260);
     };
     const resetTransientPointerState = () => {
+      clearFlickGlide();
       dragRef.current = null;
       setIsDragging(false);
       setLiveDragPos(null);
@@ -1219,7 +1439,7 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
       window.removeEventListener('blur', resetTransientPointerState);
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
-  }, [closeQuickArc, closeQuickToolArc]);
+  }, [clearFlickGlide, closeQuickArc, closeQuickToolArc]);
 
   const clampedRestRect = computeClampedDockRect(
     resolvedAnchor,
@@ -1283,6 +1503,7 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
       ) {
         return;
       }
+      clearFlickGlide();
       const el = dockRef.current;
       const rect = el?.getBoundingClientRect() ?? e.currentTarget.getBoundingClientRect();
       const offsetX = e.clientX - rect.left;
@@ -1292,11 +1513,13 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
         ? Math.min(1, Math.max(0, offsetY / Math.max(1, rect.height)))
         : Math.min(1, Math.max(0, offsetX / Math.max(1, rect.width)));
 
+      const startedAt = performance.now();
       dragRef.current = {
         pointerId: e.pointerId,
         pointerType: e.pointerType,
         startX: e.clientX,
         startY: e.clientY,
+        startedAt,
         offsetX,
         offsetY,
         grabRatioAlongMain,
@@ -1312,6 +1535,7 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
         lastFlipX: e.clientX,
         lastFlipY: e.clientY,
         suppressProximityFlip: false,
+        trail: [{ x: e.clientX, y: e.clientY, t: startedAt }],
       };
       suppressClickRef.current = false;
       try {
@@ -1320,7 +1544,7 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
         // Ignore synthetic pointer capture errors
       }
     },
-    [dockAnchor, pencilOnly, viewport.width],
+    [clearFlickGlide, dockAnchor, pencilOnly, viewport.width],
   );
 
   const moveDockDrag = useCallback((e: React.PointerEvent<HTMLElement>) => {
@@ -1401,6 +1625,17 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
     }
 
     const now = performance.now();
+    // Record recent pointer motion samples to measure release velocity cleanly on pointerup
+    const prevSample = drag.trail[drag.trail.length - 1];
+    if (
+      !prevSample ||
+      Math.hypot(e.clientX - prevSample.x, e.clientY - prevSample.y) >= 1.5
+    ) {
+      drag.trail.push({ x: e.clientX, y: e.clientY, t: now });
+      while (drag.trail.length > 2 && now - drag.trail[0].t > 160) {
+        drag.trail.shift();
+      }
+    }
     // Clear the wall-pressure rebound guard once the pointer moves out of the opposite axis zone
     if (
       drag.suppressProximityFlip &&
@@ -1483,12 +1718,20 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
       pressEdge: press.edge,
       pressRatio: press.ratio,
     });
-  }, [collapsed]);
+  }, [collapsed, isSummoned]);
 
   const endDockDrag = useCallback(
     (e: React.PointerEvent<HTMLElement>) => {
       const drag = dragRef.current;
       if (!drag || drag.pointerId !== e.pointerId) return;
+      dragRef.current = null;
+      try {
+        if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+          e.currentTarget.releasePointerCapture(e.pointerId);
+        }
+      } catch {
+        // Ignore synthetic pointer capture errors
+      }
       if (drag.moved) {
         suppressClickRef.current = true;
         const vp = readViewportRect();
@@ -1502,6 +1745,32 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
             (finalOrientation === 'vertical' ? rect.height >= rect.width : rect.width >= rect.height));
         const finalW = rectMatchesOrientation ? rect.width : drag.width;
         const finalH = rectMatchesOrientation ? rect.height : drag.height;
+        const releaseAt = performance.now();
+        const flick =
+          e.type !== 'pointercancel'
+            ? computeDockFlickVelocity({
+                trail: drag.trail,
+                releaseX: e.clientX,
+                releaseY: e.clientY,
+                releaseAt,
+              })
+            : null;
+
+        if (flick) {
+          launchDockFlick({
+            startLeft: drag.lastLeft,
+            startTop: drag.lastTop,
+            width: finalW,
+            height: finalH,
+            currentOrientation: finalOrientation,
+            vx: flick.vx,
+            vy: flick.vy,
+            speed: flick.speed,
+            vp,
+          });
+          return;
+        }
+
         const nextAnchor = anchorFromDockRect(
           drag.lastLeft,
           drag.lastTop,
@@ -1513,18 +1782,10 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
         );
         onChangeDockAnchor(nextAnchor);
       }
-      dragRef.current = null;
       setIsDragging(false);
       setLiveDragPos(null);
-      try {
-        if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-          e.currentTarget.releasePointerCapture(e.pointerId);
-        }
-      } catch {
-        // Ignore synthetic pointer capture errors
-      }
     },
-    [collapsed, onChangeDockAnchor],
+    [collapsed, launchDockFlick, onChangeDockAnchor],
   );
 
   const collapseIcon =
@@ -1568,13 +1829,21 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
     };
   })();
 
+  const dockWrapStyle: React.CSSProperties = {
+    left: clampedRect.left,
+    top: clampedRect.top,
+    ...(flickGlideMs !== null
+      ? ({ '--pk-flick-ms': `${flickGlideMs}ms` } as React.CSSProperties)
+      : {}),
+  };
+
   if (collapsed) {
     return (
       <div
         ref={dockRef}
-        className={`pk-dock-minimized-wrap ${isDragging ? 'dragging' : ''}`}
+        className={`pk-dock-minimized-wrap ${isDragging ? 'dragging' : ''} ${flickGlideMs !== null && !isDragging ? 'flicking' : ''}`}
         data-edge={effectiveEdge}
-        style={{ left: clampedRect.left, top: clampedRect.top }}
+        style={dockWrapStyle}
         onPointerDown={(e) => e.stopPropagation()}
       >
         <button
@@ -1641,14 +1910,21 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
   return (
     <div
       ref={dockRef}
-      className={`pk-dock-wrap ${isVertical ? 'vertical' : 'horizontal'} ${isDragging ? 'dragging' : ''}`}
+      className={`pk-dock-wrap ${isVertical ? 'vertical' : 'horizontal'} ${isDragging ? 'dragging' : ''} ${flickGlideMs !== null && !isDragging ? 'flicking' : ''} ${isSummoned ? 'is-summoned' : ''}`}
       data-edge={effectiveEdge}
       data-orientation={effectiveOrientation}
-      style={{ left: clampedRect.left, top: clampedRect.top }}
+      style={dockWrapStyle}
+      onPointerDownCapture={startSummonButtonSwipeWatch}
+      onClickCapture={(e) => {
+        if (performance.now() < summonSwipeSuppressClickUntilRef.current) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+      }}
       onPointerDown={(e) => e.stopPropagation()}
     >
       <div
-        className={`pk-capsule ${isVertical ? 'vertical' : 'horizontal'} ${isDragging ? 'dragging' : ''}`}
+        className={`pk-capsule ${isVertical ? 'vertical' : 'horizontal'} ${isDragging ? 'dragging' : ''} ${isSummoned ? 'is-summoned' : ''}`}
         style={pressStyle}
         role="toolbar"
         aria-label={t('tools.dockAria')}
@@ -1817,7 +2093,7 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
             <button
               ref={wheelBtnRef}
               type="button"
-              className={`pk-wheel-btn ${colorPickerOpen || Boolean(quickArcLayout) ? 'active' : ''}`}
+              className={`pk-wheel-btn ${colorPickerOpen || quickArcSourceKey === 'wheel' ? 'active' : ''}`}
               onPointerDown={handleWheelPointerDown}
               onContextMenu={(e) => e.preventDefault()}
               onClick={() => {
@@ -1836,7 +2112,7 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
               }}
               aria-label={t('tools.colorsAria', { color })}
               aria-haspopup="dialog"
-              aria-expanded={colorPickerOpen || Boolean(quickArcLayout)}
+              aria-expanded={colorPickerOpen || quickArcSourceKey === 'wheel'}
               title={t('tools.colorsTitle', { color })}
             >
               <span className="pk-wheel-ring" aria-hidden="true" />
@@ -1846,6 +2122,47 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
                 aria-hidden="true"
               />
             </button>
+
+            {dockRecentSwatches.length > 0 && (
+              <div
+                className="pk-recent-swatches"
+                role="group"
+                aria-label={t('colorPicker.recentColors')}
+              >
+                {dockRecentSwatches.map((swatchHex, idx) => {
+                  const sourceKey = `recent-${idx}`;
+                  const isArcOpen = quickArcSourceKey === sourceKey;
+                  return (
+                    <button
+                      key={`${idx}-${swatchHex}`}
+                      type="button"
+                      className={`pk-recent-swatch ${isArcOpen ? 'active' : ''}`}
+                      style={{ backgroundColor: swatchHex }}
+                      aria-label={t('tools.recentColorAria', { color: swatchHex })}
+                      aria-haspopup="dialog"
+                      aria-expanded={isArcOpen}
+                      title={t('tools.recentColorTitle', { color: swatchHex })}
+                      onPointerDown={(e) => startQuickColorArcPointer(e, swatchHex, sourceKey)}
+                      onContextMenu={(e) => e.preventDefault()}
+                      onClick={() => {
+                        if (
+                          quickArcOpenedByHoldRef.current ||
+                          performance.now() < quickArcSuppressClickUntilRef.current
+                        ) {
+                          quickArcOpenedByHoldRef.current = false;
+                          return;
+                        }
+                        if (quickArcLayout) {
+                          closeQuickArc();
+                          return;
+                        }
+                        onQuickSelectColor?.(swatchHex);
+                      }}
+                    />
+                  );
+                })}
+              </div>
+            )}
 
             <div className="pk-divider pk-tail-divider" aria-hidden="true" />
 
@@ -1879,6 +2196,10 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
               type="button"
               className="pk-utility-btn pk-collapse-btn"
               onClick={() => {
+                if (isSummoned && onDismissSummoned) {
+                  onDismissSummoned();
+                  return;
+                }
                 const btnRect = collapseBtnRef.current?.getBoundingClientRect();
                 const barRect = dockRef.current?.getBoundingClientRect();
                 if (btnRect && btnRect.width > 0 && btnRect.height > 0) {
@@ -1931,7 +2252,7 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
       {quickArcLayout && (
         <QuickColorArc
           layout={quickArcLayout}
-          baseColor={normalizedColor}
+          baseColor={quickArcBaseColor ?? normalizedColor}
           activeT={quickArcT}
           onChangeT={updateQuickArcT}
           onSelectColor={handleSelectQuickArcColor}

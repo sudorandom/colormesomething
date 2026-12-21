@@ -599,15 +599,114 @@ export function ringPointToHue(dx: number, dy: number): number {
   return ((deg % 360) + 360) % 360;
 }
 
+export interface OklchColor {
+  L: number; // 0..1 perceptual lightness
+  C: number; // ~0..0.37 perceptual chroma
+  h: number; // 0..360 perceptual hue angle
+}
+
+function srgbByteToLinear(channel: number): number {
+  const c = clamp(channel, 0, 255) / 255;
+  return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+}
+
+/**
+ * Converts sRGB bytes to OKLCH (Björn Ottosson's perceptually uniform color space),
+ * where hue angles are evenly spaced (e.g. Orange vs Yellow is ~28 deg instead of
+ * HSL's compressed ~13 deg).
+ */
+export function rgbToOklch(r: number, g: number, b: number): OklchColor {
+  const lr = srgbByteToLinear(r);
+  const lg = srgbByteToLinear(g);
+  const lb = srgbByteToLinear(b);
+  const l = Math.cbrt(0.4122214708 * lr + 0.5363325363 * lg + 0.0514459929 * lb);
+  const m = Math.cbrt(0.2119034982 * lr + 0.6806995451 * lg + 0.1073969566 * lb);
+  const s = Math.cbrt(0.0883024619 * lr + 0.2817188376 * lg + 0.6299787005 * lb);
+  const L = 0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s;
+  const a = 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s;
+  const bb = 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s;
+  const C = Math.hypot(a, bb);
+  const h = ((Math.atan2(bb, a) * 180) / Math.PI + 360) % 360;
+  return { L, C, h };
+}
+
+export function hexToOklch(hex: string): OklchColor {
+  const { r, g, b } = hexToRgb(hex);
+  return rgbToOklch(r, g, b);
+}
+
+/**
+ * Thresholds defining when two colors count as "similar shades of the same color":
+ * - Chromatic colors: OKLCH perceptual hue within 22 deg and HSL saturation within 32 pts
+ *   (covers the full brightness radial arc while keeping neighboring hues like red/orange,
+ *   orange/yellow, cyan/blue, and muted vs vivid tones distinct).
+ * - Neutral / achromatic colors (HSL saturation < 12%, OKLCH chroma < 0.025, or extreme
+ *   near-black/near-white OKLCH L <= 0.08 / >= 0.97): OKLCH lightness within 0.22 (so
+ *   near-identical grays collapse while black, mid-gray, and white remain distinct).
+ */
+export const SIMILAR_SHADE_HUE_THRESHOLD_DEG = 22;
+export const SIMILAR_SHADE_SAT_THRESHOLD = 32;
+export const SIMILAR_SHADE_NEUTRAL_SAT_MAX = 12;
+export const SIMILAR_SHADE_NEUTRAL_CHROMA_MAX = 0.025;
+export const SIMILAR_SHADE_NEUTRAL_LIGHTNESS_THRESHOLD = 0.22;
+
+export const DOCK_RECENT_SIMILAR_SHADE_CAP = 1;
+export const FULL_PICKER_RECENT_SIMILAR_SHADE_CAP = 3;
+
+export function areSimilarColorShades(hexA: string, hexB: string): boolean {
+  const normA = normalizeHex(hexA);
+  const normB = normalizeHex(hexB);
+  if (normA === normB) return true;
+
+  const hslA = hexToHsl(normA);
+  const hslB = hexToHsl(normB);
+  const okA = hexToOklch(normA);
+  const okB = hexToOklch(normB);
+
+  const aNeutral =
+    hslA.s < SIMILAR_SHADE_NEUTRAL_SAT_MAX ||
+    okA.C < SIMILAR_SHADE_NEUTRAL_CHROMA_MAX ||
+    okA.L <= 0.08 ||
+    okA.L >= 0.97;
+  const bNeutral =
+    hslB.s < SIMILAR_SHADE_NEUTRAL_SAT_MAX ||
+    okB.C < SIMILAR_SHADE_NEUTRAL_CHROMA_MAX ||
+    okB.L <= 0.08 ||
+    okB.L >= 0.97;
+
+  if (aNeutral || bNeutral) {
+    if (!aNeutral || !bNeutral) return false;
+    return Math.abs(okA.L - okB.L) <= SIMILAR_SHADE_NEUTRAL_LIGHTNESS_THRESHOLD;
+  }
+
+  const rawHueDiff = Math.abs(okA.h - okB.h);
+  const hueDiff = Math.min(rawHueDiff, 360 - rawHueDiff);
+  if (hueDiff > SIMILAR_SHADE_HUE_THRESHOLD_DEG) return false;
+
+  return Math.abs(hslA.s - hslB.s) <= SIMILAR_SHADE_SAT_THRESHOLD;
+}
+
+function countSimilarShades(list: readonly string[], candidate: string): number {
+  let count = 0;
+  for (let i = 0; i < list.length; i++) {
+    if (areSimilarColorShades(list[i], candidate)) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
 /**
  * Builds an auto-populated, deduplicated swatch tray combining recent colors,
- * colors already used on the page, and the sheet's curated palette.
+ * colors already used on the page, and the sheet's curated palette, capping how many
+ * similar shades of the same color can appear (defaults to 3 for the full color picker).
  */
 export function buildAutoPaletteSwatches(
   recentColors: readonly string[],
   sheetPalette: readonly string[],
   pictureColors: readonly string[] = [],
   maxCount = 12,
+  maxSimilarShades = FULL_PICKER_RECENT_SIMILAR_SHADE_CAP,
 ): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
@@ -617,7 +716,52 @@ export function buildAutoPaletteSwatches(
       if (!raw || !isValidHex(raw)) continue;
       const norm = normalizeHex(raw);
       if (seen.has(norm)) continue;
+      if (maxSimilarShades > 0 && countSimilarShades(out, norm) >= maxSimilarShades) {
+        continue;
+      }
       seen.add(norm);
+      out.push(norm);
+    }
+  };
+  push(recentColors);
+  push(pictureColors);
+  push(sheetPalette);
+  return out;
+}
+
+/**
+ * Builds up to `maxCount` deduplicated recent color swatches for the floating dock,
+ * excluding the currently active color (which is already shown in the Color Wheel)
+ * and capping similar shades of the same color (defaults to 1 across the quick palette,
+ * including the active color in the wheel).
+ */
+export function buildDockRecentColors(
+  activeColor: string,
+  recentColors: readonly string[],
+  pictureColors: readonly string[] = [],
+  sheetPalette: readonly string[] = [],
+  maxCount = 4,
+  maxSimilarShades = DOCK_RECENT_SIMILAR_SHADE_CAP,
+): string[] {
+  const seen = new Set<string>();
+  const accepted: string[] = [];
+  if (activeColor && isValidHex(activeColor)) {
+    const normActive = normalizeHex(activeColor);
+    seen.add(normActive);
+    accepted.push(normActive);
+  }
+  const out: string[] = [];
+  const push = (list: readonly string[]) => {
+    for (const raw of list) {
+      if (out.length >= maxCount) return;
+      if (!raw || !isValidHex(raw)) continue;
+      const norm = normalizeHex(raw);
+      if (seen.has(norm)) continue;
+      if (maxSimilarShades > 0 && countSimilarShades(accepted, norm) >= maxSimilarShades) {
+        continue;
+      }
+      seen.add(norm);
+      accepted.push(norm);
       out.push(norm);
     }
   };
