@@ -41,7 +41,7 @@ import {
 } from '../src/lib/vectorizeLineArt';
 
 const REPO_ROOT = path.resolve(__dirname, '..');
-const SHEETS_DIR = path.join(REPO_ROOT, 'public', 'sheets');
+const SHEETS_DIR = path.join(REPO_ROOT, 'assets', 'sheets');
 const SHEETS_JSON_PATH = path.join(REPO_ROOT, 'src', 'data', 'sheets.json');
 const CREDITS_PATH = path.join(REPO_ROOT, 'CREDITS.md');
 
@@ -770,7 +770,7 @@ function runImportMode(
       category: s.category,
       difficulty: s.difficulty,
       suggestedColors: s.suggestedColors,
-      svgUrl: `/sheets/${s.id}.svg`,
+      svgUrl: `/sheets/${s.id}.pb`,
       addedAt: s.addedAt ?? s.dailyDate ?? todayIso,
       ...(s.dailyDate ? { dailyDate: s.dailyDate } : {}),
       sourceName: s.sourceName ?? 'colormesomething.com Original',

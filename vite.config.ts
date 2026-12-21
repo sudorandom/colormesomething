@@ -240,7 +240,7 @@ function devLabTestdataPlugin(): Plugin {
                   svgUrl?: string;
                 }>;
                 const sheet = manifest.find((s) => s.id === sheetId);
-                const svgMatch = sheet?.svgUrl?.match(/\/sheets\/([^/?#]+)\.svg$/i);
+                const svgMatch = sheet?.svgUrl?.match(/\/sheets\/([^/?#]+)\.(?:svg|pb)$/i);
                 if (!sheet || !svgMatch) {
                   res.statusCode = 404;
                   res.setHeader('Content-Type', 'application/json; charset=utf-8');

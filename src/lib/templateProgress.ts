@@ -6,6 +6,7 @@ import {
   resolveCanonicalSheetId,
   type ColoringSheet,
 } from '../types/sheets';
+import { isNonEmptySheetLayer } from './sheetLayer';
 import type { SavedArtworkListItem } from './storage';
 
 export type ArtworkCompletionState = 'none' | 'in_progress' | 'completed';
@@ -268,7 +269,7 @@ export function isOrphanedTemplateArtwork(
   artwork: SavedArtwork,
   customSheetLookup?: ReadonlyMap<string, ColoringSheet>,
 ): boolean {
-  if (!artwork.customSheetSvg && isBlankSheetId(artwork.sheetId)) {
+  if (!isNonEmptySheetLayer(artwork.baseSheet) && !artwork.customSheetSvg && isBlankSheetId(artwork.sheetId)) {
     return false;
   }
   if (isBlankSheetId(artwork.sheetId)) {

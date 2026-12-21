@@ -8,7 +8,7 @@
  *   5. C1-continuous midpoint quadratic Bezier (`Q`) path emission with `fill-rule="evenodd"`
  */
 
-interface Point2D {
+export interface Point2D {
   x: number;
   y: number;
 }
@@ -156,18 +156,18 @@ export function extractMarchingSquaresLoops(
 
       const ensureEdge = (edgeIdx: number): number => {
         if (edgeIdx === 0) {
-          recordEdgePoint(topKey, x + interpEdge(v0, v1, iso) - 1, y - 1);
+          recordEdgePoint(topKey, x + interpEdge(v0, v1, iso) - 0.5, y - 0.5);
           return topKey;
         }
         if (edgeIdx === 1) {
-          recordEdgePoint(rightKey, x, y + interpEdge(v1, v2, iso) - 1);
+          recordEdgePoint(rightKey, x + 0.5, y + interpEdge(v1, v2, iso) - 0.5);
           return rightKey;
         }
         if (edgeIdx === 2) {
-          recordEdgePoint(bottomKey, x + interpEdge(v3, v2, iso) - 1, y);
+          recordEdgePoint(bottomKey, x + interpEdge(v3, v2, iso) - 0.5, y + 0.5);
           return bottomKey;
         }
-        recordEdgePoint(leftKey, x - 1, y + interpEdge(v0, v3, iso) - 1);
+        recordEdgePoint(leftKey, x - 0.5, y + interpEdge(v0, v3, iso) - 0.5);
         return leftKey;
       };
 
@@ -574,6 +574,37 @@ export interface VectorizeOptions {
 }
 
 /**
+ * Vectorizes a normalized `[0..1]` scalar ink field into smoothed, simplified closed
+ * contour loops suitable for `fill-rule="evenodd"` rendering or protobuf packing.
+ */
+export function extractSimplifiedContours(
+  inkField: Float32Array,
+  w: number,
+  h: number,
+  options?: VectorizeOptions,
+): Point2D[][] {
+  const blurPasses = options?.blurPasses ?? 2;
+  const isoLevel = options?.isoLevel ?? 0.47;
+  const simplifyEpsilon = options?.simplifyEpsilon ?? 0.6;
+  const fairingPasses = options?.fairingPasses ?? 2;
+  const minAreaPx = options?.minAreaPx ?? 2.0;
+
+  const { field, pw, ph } = buildSmoothedPaddedField(inkField, w, h, blurPasses);
+  const loops = extractMarchingSquaresLoops(field, pw, ph, isoLevel);
+
+  const simplifiedLoops: Point2D[][] = [];
+  for (const rawLoop of loops) {
+    if (polygonAreaAbs(rawLoop) < minAreaPx) continue;
+    const faired = smoothClosedLoop(rawLoop, fairingPasses);
+    const simplified = simplifyClosedLoop(faired, simplifyEpsilon);
+    if (simplified.length < 3) continue;
+    simplifiedLoops.push(simplified);
+  }
+
+  return simplifiedLoops;
+}
+
+/**
  * Vectorizes a normalized `[0..1]` scalar ink field into a compound SVG path `d` string
  * using smooth C1 quadratic Bezier curves suitable for `fill-rule="evenodd"`.
  */
@@ -583,23 +614,12 @@ export function vectorizeInkFieldToPathD(
   h: number,
   options?: VectorizeOptions,
 ): string {
-  const blurPasses = options?.blurPasses ?? 2;
-  const isoLevel = options?.isoLevel ?? 0.47;
-  const simplifyEpsilon = options?.simplifyEpsilon ?? 0.6;
-  const fairingPasses = options?.fairingPasses ?? 2;
-  const minAreaPx = options?.minAreaPx ?? 2.0;
   const offsetX = options?.offsetX ?? 0;
   const offsetY = options?.offsetY ?? 0;
-
-  const { field, pw, ph } = buildSmoothedPaddedField(inkField, w, h, blurPasses);
-  const loops = extractMarchingSquaresLoops(field, pw, ph, isoLevel);
+  const simplifiedLoops = extractSimplifiedContours(inkField, w, h, options);
 
   const subpaths: string[] = [];
-  for (const rawLoop of loops) {
-    if (polygonAreaAbs(rawLoop) < minAreaPx) continue;
-    const faired = smoothClosedLoop(rawLoop, fairingPasses);
-    const simplified = simplifyClosedLoop(faired, simplifyEpsilon);
-    if (simplified.length < 3) continue;
+  for (const simplified of simplifiedLoops) {
     const d = loopToSmoothSvgPath(simplified, w, h, offsetX, offsetY);
     if (d) subpaths.push(d);
   }

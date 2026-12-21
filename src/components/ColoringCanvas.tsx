@@ -426,6 +426,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
     // base-SVG backfill populates `artwork.customSheetSvg` for built-in catalog sheets.
     const lineArtSpec = resolveLineArtCacheSpec({
       sheetId: artwork.sheetId,
+      baseSheet: artwork.baseSheet,
       customSheetSvg: artwork.customSheetSvg,
       sheetSvgUrl,
       cropPreset: sheetCropPreset,

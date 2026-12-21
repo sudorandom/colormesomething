@@ -649,7 +649,7 @@ for cycle_num in range(1, total_cycles_limit + 1):
         sid = entry["id"]
         src = find_existing_image(lineart_dir, sid)
         svg_rel = entry.get("svgPath")
-        svg_path = (ROOT / svg_rel) if svg_rel else (ROOT / "public" / "sheets" / f"{sid}.svg")
+        svg_path = (ROOT / svg_rel) if svg_rel else (ROOT / "assets" / "sheets" / f"{sid}.svg")
         svg_exists = svg_path.exists()
         if not src:
             missing_lineart_ids.append(sid)
@@ -729,7 +729,7 @@ for cycle_num in range(1, total_cycles_limit + 1):
             sid = entry["id"]
             tmp_png = OVERRIDES_DIR / f"_tmp_lineart_{sid}.png"
             svg_rel = entry.get("svgPath")
-            svg_path = (ROOT / svg_rel) if svg_rel else (ROOT / "public" / "sheets" / f"{sid}.svg")
+            svg_path = (ROOT / svg_rel) if svg_rel else (ROOT / "assets" / "sheets" / f"{sid}.svg")
             if svg_path.exists():
                 res = subprocess.run(
                     [

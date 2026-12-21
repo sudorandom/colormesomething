@@ -8,6 +8,7 @@ import {
   HOLD_EYEDROPPER_MS,
   isWithinHoldEyedropperTolerance,
 } from '../lib/pencilInteraction';
+import { isNonEmptySheetLayer, renderSheetLayerToSvg } from '../lib/sheetLayer';
 import {
   decodeAndCacheSheetThumbPair,
   getCachedSheetThumbPair,
@@ -229,12 +230,20 @@ export const CanvasInfoPanel: React.FC<CanvasInfoPanelProps> = ({
   const originalPreviewSrc = useMemo(() => {
     if (isBlankPage) return null;
     if (sheet?.svgUrl) return sheet.svgUrl;
+    if (isNonEmptySheetLayer(sheet?.baseSheet)) {
+      const svg = renderSheetLayerToSvg(sheet.baseSheet, { includeWhiteBackground: true });
+      return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+    }
+    if (isNonEmptySheetLayer(artwork.baseSheet)) {
+      const svg = renderSheetLayerToSvg(artwork.baseSheet, { includeWhiteBackground: true });
+      return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+    }
     const rawSvg = sheet?.inlineSvg || artwork.customSheetSvg;
     if (rawSvg) {
       return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(rawSvg)}`;
     }
     return null;
-  }, [isBlankPage, sheet?.svgUrl, sheet?.inlineSvg, artwork.customSheetSvg]);
+  }, [isBlankPage, sheet?.svgUrl, sheet?.baseSheet, sheet?.inlineSvg, artwork.baseSheet, artwork.customSheetSvg]);
 
   const previewSheetId = sheet?.id ?? artwork.sheetId;
   const precomputedColoredUrl = useMemo(
@@ -833,7 +842,7 @@ export const CanvasInfoPanel: React.FC<CanvasInfoPanelProps> = ({
                   <Archive size={12} strokeWidth={2.1} aria-hidden="true" />
                   <span>{t('info.archivedTemplateNote')}</span>
                 </span>
-                {artwork.customSheetSvg && onSaveOrphanedOutline && (
+                {(isNonEmptySheetLayer(artwork.baseSheet) || Boolean(artwork.customSheetSvg)) && onSaveOrphanedOutline && (
                   <button
                     type="button"
                     className="orphan-template-save-btn"

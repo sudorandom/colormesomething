@@ -21,7 +21,7 @@ import {
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
-const SHEETS_DIR = path.join(ROOT, 'public', 'sheets');
+const SHEETS_DIR = path.join(ROOT, 'assets', 'sheets');
 const MANIFEST_PATH = path.join(ROOT, 'src', 'data', 'sheets.json');
 const OUT_DIR = path.join(ROOT, '.cache', 'region-guides');
 const TMP_PROFILE_DIR = path.join(ROOT, '.cache', 'region-map-chrome');
@@ -67,10 +67,10 @@ function loadTargetSheets() {
   const items = [];
   for (const sheet of manifest) {
     if (typeof sheet?.svgUrl !== 'string') continue;
-    const m = sheet.svgUrl.match(/\/sheets\/([^/?#]+\.svg)$/i);
+    const m = sheet.svgUrl.match(/\/sheets\/([^/?#]+)\.(?:svg|pb)$/i);
     if (!m) continue;
-    const svgName = m[1];
-    const stem = svgName.replace(/\.svg$/i, '');
+    const stem = m[1];
+    const svgName = `${stem}.svg`;
     if (wantedIds && !wantedIds.has(sheet.id)) continue;
     if (!wantedIds && !wantAll && !wantMissing) continue;
 

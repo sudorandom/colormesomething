@@ -11,6 +11,13 @@
 
 import { renderBwAndColoredCanvases } from './coloredPreviewCorner';
 import { convertColoredSvgToLineArt, parseSvgAspectRatio } from './svgLineArt';
+import {
+  decodeSheetLayerBytes,
+  decodeSheetLayerFromBase64,
+  isCompiledSheetUrl,
+  PB_BASE64_SRC_PREFIX,
+  renderSheetLayerToCanvas,
+} from './sheetLayer';
 
 export const MAX_RASTER_THUMB_CACHE = 1500;
 export const FAST_SCROLL_VELOCITY_PX_PER_MS = 2.8;
@@ -91,7 +98,7 @@ export function isPrecomputedExternalSheetId(sheetId?: string | null): boolean {
  */
 export function resolvePrecomputedSheetThumbUrl(src: string, sheetId?: string): string | null {
   if (src && !src.startsWith('data:') && !/^https?:\/\//i.test(src)) {
-    const match = src.match(/^(?:\.\/|\/)?sheets\/([^/?#]+)\.svg(?:[?#].*)?$/i);
+    const match = src.match(/^(?:\.\/|\/)?sheets\/([^/?#]+)\.(?:svg|pb)(?:[?#].*)?$/i);
     if (match) {
       const prefix = src.startsWith('./') ? './sheet-thumbs/' : '/sheet-thumbs/';
       return `${prefix}${match[1]}.webp`;
@@ -113,7 +120,7 @@ export function resolvePrecomputedColoredSheetThumbUrl(
   sheetId?: string,
 ): string | null {
   if (src && !src.startsWith('data:') && !/^https?:\/\//i.test(src)) {
-    const match = src.match(/^(?:\.\/|\/)?sheets\/([^/?#]+)\.svg(?:[?#].*)?$/i);
+    const match = src.match(/^(?:\.\/|\/)?sheets\/([^/?#]+)\.(?:svg|pb)(?:[?#].*)?$/i);
     if (match) {
       const prefix = src.startsWith('./') ? './sheet-thumbs-colored/' : '/sheet-thumbs-colored/';
       return `${prefix}${match[1]}.webp`;
@@ -694,6 +701,58 @@ export function decodeAndCacheSheetThumbPair(
           URL.revokeObjectURL(bwBlobUrl);
           if (colorBlobUrl) URL.revokeObjectURL(colorBlobUrl);
         }
+      }
+    }
+
+    // Fallback for compiled protobuf `.pb` or inline `pb-b64:` base sheets without precomputed WebP thumbnails
+    if (
+      (isCompiledSheetUrl(src) || src.startsWith(PB_BASE64_SRC_PREFIX)) &&
+      typeof document !== 'undefined'
+    ) {
+      try {
+        let layer = null;
+        if (src.startsWith(PB_BASE64_SRC_PREFIX)) {
+          layer = decodeSheetLayerFromBase64(src.slice(PB_BASE64_SRC_PREFIX.length));
+        } else {
+          const res = await fetch(src);
+          if (res.ok) {
+            layer = await decodeSheetLayerBytes(new Uint8Array(await res.arrayBuffer()));
+          }
+        }
+        if (layer) {
+          const rawW = Math.max(1, layer.width || RASTER_THUMB_SIZE_PX);
+          const rawH = Math.max(1, layer.height || RASTER_THUMB_SIZE_PX);
+          const scale = Math.min(RASTER_THUMB_SIZE_PX / rawW, RASTER_THUMB_SIZE_PX / rawH);
+          const w = Math.max(1, Math.round(rawW * scale));
+          const h = Math.max(1, Math.round(rawH * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          if (ctx) {
+            ctx.fillStyle = '#FFFFFF';
+            ctx.fillRect(0, 0, w, h);
+            renderSheetLayerToCanvas(layer, ctx, w, h);
+            const blob = await new Promise<Blob | null>((resolve) =>
+              canvas.toBlob((b) => resolve(b), 'image/webp', 0.8),
+            );
+            canvas.width = 0;
+            canvas.height = 0;
+            if (blob) {
+              const url = URL.createObjectURL(blob);
+              setCachedSheetThumbPair(src, {
+                url,
+                isObjectUrl: true,
+                coloredUrl: null,
+                isColoredObjectUrl: false,
+                isCssFallback: false,
+              });
+              return { bwUrl: url, coloredUrl: null, isCssFallback: false };
+            }
+          }
+        }
+      } catch {
+        // Fall through
       }
     }
 

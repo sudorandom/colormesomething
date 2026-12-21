@@ -3,6 +3,7 @@ node_modules/
 .cache/
 dist/
 dist-app/
+dist-cli/
 release/
 fastlane/metadata/android/*/images/
 *.tsbuildinfo

@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file coloring/v1/artwork.proto.
  */
 export const file_coloring_v1_artwork: GenFile = /*@__PURE__*/
-  fileDesc("Chljb2xvcmluZy92MS9hcnR3b3JrLnByb3RvEgtjb2xvcmluZy52MSJyCgtTdHJva2VQb2ludBIJCgF4GAEgASgCEgkKAXkYAiABKAISEAoIcHJlc3N1cmUYAyABKAISDAoEdGlsdBgEIAEoAhINCgVkdF9tcxgFIAEoAhINCgV0d2lzdBgGIAEoAhIPCgdhemltdXRoGAcgASgCIpICChJQYWNrZWRTdHJva2VQb2ludHMSEwoLY29vcmRfc2NhbGUYASABKA0SEgoKYXR0cl9zY2FsZRgCIAEoDRINCgVjb3VudBgDIAEoDRILCgNkZHgYBCADKBESCwoDZGR5GAUgAygREgoKAmRwGAYgAygREg0KBWR0aWx0GAcgAygREg0KBWR0X21zGAggAygNEg4KBmR0d2lzdBgJIAMoERIYChBkZWZhdWx0X3ByZXNzdXJlGAogASgNEhQKDGRlZmF1bHRfdGlsdBgLIAEoDRIVCg1kZWZhdWx0X3R3aXN0GAwgASgNEhAKCGRhemltdXRoGA0gAygREhcKD2RlZmF1bHRfYXppbXV0aBgOIAEoDSKIAgoPU3Ryb2tlT3BlcmF0aW9uEiUKBHRvb2wYASABKA4yFy5jb2xvcmluZy52MS5TdHJva2VUb29sEg0KBWNvbG9yGAIgASgJEg8KB29wYWNpdHkYAyABKAISDAoEc2l6ZRgEIAEoAhIMCgRzZWVkGAUgASgNEigKBnBvaW50cxgGIAMoCzIYLmNvbG9yaW5nLnYxLlN0cm9rZVBvaW50EjYKDXBhY2tlZF9wb2ludHMYByABKAsyHy5jb2xvcmluZy52MS5QYWNrZWRTdHJva2VQb2ludHMSFgoOY2xpcF90b19yZWdpb24YCCABKAgSGAoQcGFpbnRfb3Zlcl9saW5lcxgJIAEoCCJfCg1GaWxsT3BlcmF0aW9uEgkKAXgYASABKAISCQoBeRgCIAEoAhINCgVjb2xvchgDIAEoCRIPCgdvcGFjaXR5GAQgASgCEhgKEGR5bmFtaWNfYm91bmRhcnkYBSABKAgimgEKEERyYXdpbmdPcGVyYXRpb24SCgoCaWQYASABKAkSFAoMdGltZXN0YW1wX21zGAIgASgDEi4KBnN0cm9rZRgDIAEoCzIcLmNvbG9yaW5nLnYxLlN0cm9rZU9wZXJhdGlvbkgAEioKBGZpbGwYBCABKAsyGi5jb2xvcmluZy52MS5GaWxsT3BlcmF0aW9uSABCCAoGYWN0aW9uIswBCgxTYXZlTWV0YWRhdGESGgoSY3JlYXRlZF9ieV92ZXJzaW9uGAEgASgJEh8KF2xhc3Rfd3JpdHRlbl9ieV92ZXJzaW9uGAIgASgJEhwKFGxhc3RfcmVhZF9ieV92ZXJzaW9uGAMgASgJEhcKD2xhc3RfcmVhZF9hdF9tcxgEIAEoAxISCgpzYXZlX2NvdW50GAUgASgNEh0KFWxhc3Rfd3JpdHRlbl9wbGF0Zm9ybRgGIAEoCRIVCg1zZWVuX3ZlcnNpb25zGAcgAygJIlkKEVRvb2xCcnVzaFNldHRpbmdzEiUKBHRvb2wYASABKA4yFy5jb2xvcmluZy52MS5TdHJva2VUb29sEgwKBHNpemUYAiABKAISDwoHb3BhY2l0eRgDIAEoAiK+BAoJVG9vbFN0YXRlEioKC2FjdGl2ZV90b29sGAEgASgOMhUuY29sb3JpbmcudjEuRG9ja1Rvb2wSDQoFY29sb3IYAiABKAkSEwoLcGVuY2lsX3NpemUYAyABKAISEAoIcGVuX3NpemUYBCABKAISEwoLbWFya2VyX3NpemUYBSABKAISEwoLY3JheW9uX3NpemUYBiABKAISEwoLZXJhc2VyX3NpemUYByABKAISFAoMZmlsbF9vcGFjaXR5GAggASgCEhYKDnBlbmNpbF9vcGFjaXR5GAkgASgCEhMKC3Blbl9vcGFjaXR5GAogASgCEhYKDm1hcmtlcl9vcGFjaXR5GAsgASgCEhYKDmNyYXlvbl9vcGFjaXR5GAwgASgCEhYKDmVyYXNlcl9vcGFjaXR5GA0gASgCEhUKDWd1aWRlX29wYWNpdHkYDiABKAISFAoMZ3VpZGVfaGlkZGVuGA8gASgIEhoKEmd1aWRlX3N0cm9rZV9kZWx0YRgQIAEoAhIVCg1zdGF5X2luX2xpbmVzGBEgASgIEhgKEHBhaW50X292ZXJfbGluZXMYEiABKAgSLQoMYWN0aXZlX2JydXNoGBMgASgOMhcuY29sb3JpbmcudjEuU3Ryb2tlVG9vbBITCgtmaWxsX2FjdGl2ZRgUIAEoCBIVCg1lcmFzZXJfYWN0aXZlGBUgASgIEjAKCHNldHRpbmdzGBYgAygLMh4uY29sb3JpbmcudjEuVG9vbEJydXNoU2V0dGluZ3MivwMKDFNhdmVkQXJ0d29yaxIKCgJpZBgBIAEoCRIQCghzaGVldF9pZBgCIAEoCRITCgtzaGVldF90aXRsZRgDIAEoCRIYChBjdXN0b21fc2hlZXRfc3ZnGAQgASgJEjEKCm9wZXJhdGlvbnMYBSADKAsyHS5jb2xvcmluZy52MS5EcmF3aW5nT3BlcmF0aW9uEg4KBmN1cnNvchgGIAEoDRIVCg1jcmVhdGVkX2F0X21zGAcgASgDEhUKDXVwZGF0ZWRfYXRfbXMYCCABKAMSEgoKdHJhY2VfbW9kZRgJIAEoCBIWCg5wYWxldHRlX2NvbG9ycxgKIAMoCRIrCghtZXRhZGF0YRgLIAEoCzIZLmNvbG9yaW5nLnYxLlNhdmVNZXRhZGF0YRIqCgp0b29sX3N0YXRlGAwgASgLMhYuY29sb3JpbmcudjEuVG9vbFN0YXRlEjgKEWNvbXBsZXRpb25fc3RhdHVzGA0gASgOMh0uY29sb3JpbmcudjEuQ29tcGxldGlvblN0YXR1cxIaChJwYWludF9jb3ZlcmFnZV9wY3QYDiABKA0SFgoOc2hlZXRfY2F0ZWdvcnkYDyABKAkijwEKE0NvbG9yaW5nQm9va0FyY2hpdmUSFgoOc2NoZW1hX3ZlcnNpb24YASABKA0SKwoIYXJ0d29ya3MYAiADKAsyGS5jb2xvcmluZy52MS5TYXZlZEFydHdvcmsSGwoTZXhwb3J0ZWRfYnlfdmVyc2lvbhgDIAEoCRIWCg5leHBvcnRlZF9hdF9tcxgEIAEoAyq5AwoKU3Ryb2tlVG9vbBIbChdTVFJPS0VfVE9PTF9VTlNQRUNJRklFRBAAEhYKElNUUk9LRV9UT09MX01BUktFUhABEhYKElNUUk9LRV9UT09MX0NSQVlPThACEhYKElNUUk9LRV9UT09MX0VSQVNFUhADEhYKElNUUk9LRV9UT09MX1BFTkNJTBAEEhMKD1NUUk9LRV9UT09MX1BFThAFEhgKFFNUUk9LRV9UT09MX0NIQVJDT0FMEAYSGgoWU1RST0tFX1RPT0xfT0lMX1BBU1RFTBAHEhkKFVNUUk9LRV9UT09MX0JSVVNIX1BFThAIEhgKFFNUUk9LRV9UT09MX01PTk9MSU5FEAkSGgoWU1RST0tFX1RPT0xfV0FURVJDT0xPUhAKEhgKFFNUUk9LRV9UT09MX0FJUkJSVVNIEAsSFgoSU1RST0tFX1RPT0xfU01VREdFEAwSFwoTU1RST0tFX1RPT0xfR0xJVFRFUhANEhQKEFNUUk9LRV9UT09MX05FT04QDhIXChNTVFJPS0VfVE9PTF9SQUlOQk9XEA8SGAoUU1RST0tFX1RPT0xfU1BMQVRURVIQECqkAQoIRG9ja1Rvb2wSGQoVRE9DS19UT09MX1VOU1BFQ0lGSUVEEAASEgoORE9DS19UT09MX0ZJTEwQARIUChBET0NLX1RPT0xfUEVOQ0lMEAISEQoNRE9DS19UT09MX1BFThADEhQKEERPQ0tfVE9PTF9NQVJLRVIQBBIUChBET0NLX1RPT0xfQ1JBWU9OEAUSFAoQRE9DS19UT09MX0VSQVNFUhAGKnkKEENvbXBsZXRpb25TdGF0dXMSIQodQ09NUExFVElPTl9TVEFUVVNfVU5TUEVDSUZJRUQQABIhCh1DT01QTEVUSU9OX1NUQVRVU19JTl9QUk9HUkVTUxABEh8KG0NPTVBMRVRJT05fU1RBVFVTX0NPTVBMRVRFRBACYgZwcm90bzM");
+  fileDesc("Chljb2xvcmluZy92MS9hcnR3b3JrLnByb3RvEgtjb2xvcmluZy52MSJyCgtTdHJva2VQb2ludBIJCgF4GAEgASgCEgkKAXkYAiABKAISEAoIcHJlc3N1cmUYAyABKAISDAoEdGlsdBgEIAEoAhINCgVkdF9tcxgFIAEoAhINCgV0d2lzdBgGIAEoAhIPCgdhemltdXRoGAcgASgCIpICChJQYWNrZWRTdHJva2VQb2ludHMSEwoLY29vcmRfc2NhbGUYASABKA0SEgoKYXR0cl9zY2FsZRgCIAEoDRINCgVjb3VudBgDIAEoDRILCgNkZHgYBCADKBESCwoDZGR5GAUgAygREgoKAmRwGAYgAygREg0KBWR0aWx0GAcgAygREg0KBWR0X21zGAggAygNEg4KBmR0d2lzdBgJIAMoERIYChBkZWZhdWx0X3ByZXNzdXJlGAogASgNEhQKDGRlZmF1bHRfdGlsdBgLIAEoDRIVCg1kZWZhdWx0X3R3aXN0GAwgASgNEhAKCGRhemltdXRoGA0gAygREhcKD2RlZmF1bHRfYXppbXV0aBgOIAEoDSKIAgoPU3Ryb2tlT3BlcmF0aW9uEiUKBHRvb2wYASABKA4yFy5jb2xvcmluZy52MS5TdHJva2VUb29sEg0KBWNvbG9yGAIgASgJEg8KB29wYWNpdHkYAyABKAISDAoEc2l6ZRgEIAEoAhIMCgRzZWVkGAUgASgNEigKBnBvaW50cxgGIAMoCzIYLmNvbG9yaW5nLnYxLlN0cm9rZVBvaW50EjYKDXBhY2tlZF9wb2ludHMYByABKAsyHy5jb2xvcmluZy52MS5QYWNrZWRTdHJva2VQb2ludHMSFgoOY2xpcF90b19yZWdpb24YCCABKAgSGAoQcGFpbnRfb3Zlcl9saW5lcxgJIAEoCCJfCg1GaWxsT3BlcmF0aW9uEgkKAXgYASABKAISCQoBeRgCIAEoAhINCgVjb2xvchgDIAEoCRIPCgdvcGFjaXR5GAQgASgCEhgKEGR5bmFtaWNfYm91bmRhcnkYBSABKAgieQoQQ29udG91ck9wZXJhdGlvbhIuCgVsb29wcxgBIAMoCzIfLmNvbG9yaW5nLnYxLlBhY2tlZFN0cm9rZVBvaW50cxINCgVjb2xvchgCIAEoCRIPCgdvcGFjaXR5GAMgASgCEhUKDXNtb290aF9jdXJ2ZXMYBCABKAgizAEKEERyYXdpbmdPcGVyYXRpb24SCgoCaWQYASABKAkSFAoMdGltZXN0YW1wX21zGAIgASgDEi4KBnN0cm9rZRgDIAEoCzIcLmNvbG9yaW5nLnYxLlN0cm9rZU9wZXJhdGlvbkgAEioKBGZpbGwYBCABKAsyGi5jb2xvcmluZy52MS5GaWxsT3BlcmF0aW9uSAASMAoHY29udG91chgFIAEoCzIdLmNvbG9yaW5nLnYxLkNvbnRvdXJPcGVyYXRpb25IAEIICgZhY3Rpb24icAoKU2hlZXRMYXllchINCgV3aWR0aBgBIAEoDRIOCgZoZWlnaHQYAiABKA0SMQoKb3BlcmF0aW9ucxgDIAMoCzIdLmNvbG9yaW5nLnYxLkRyYXdpbmdPcGVyYXRpb24SEAoIc2hlZXRfaWQYBCABKAkizAEKDFNhdmVNZXRhZGF0YRIaChJjcmVhdGVkX2J5X3ZlcnNpb24YASABKAkSHwoXbGFzdF93cml0dGVuX2J5X3ZlcnNpb24YAiABKAkSHAoUbGFzdF9yZWFkX2J5X3ZlcnNpb24YAyABKAkSFwoPbGFzdF9yZWFkX2F0X21zGAQgASgDEhIKCnNhdmVfY291bnQYBSABKA0SHQoVbGFzdF93cml0dGVuX3BsYXRmb3JtGAYgASgJEhUKDXNlZW5fdmVyc2lvbnMYByADKAkiWQoRVG9vbEJydXNoU2V0dGluZ3MSJQoEdG9vbBgBIAEoDjIXLmNvbG9yaW5nLnYxLlN0cm9rZVRvb2wSDAoEc2l6ZRgCIAEoAhIPCgdvcGFjaXR5GAMgASgCIr4ECglUb29sU3RhdGUSKgoLYWN0aXZlX3Rvb2wYASABKA4yFS5jb2xvcmluZy52MS5Eb2NrVG9vbBINCgVjb2xvchgCIAEoCRITCgtwZW5jaWxfc2l6ZRgDIAEoAhIQCghwZW5fc2l6ZRgEIAEoAhITCgttYXJrZXJfc2l6ZRgFIAEoAhITCgtjcmF5b25fc2l6ZRgGIAEoAhITCgtlcmFzZXJfc2l6ZRgHIAEoAhIUCgxmaWxsX29wYWNpdHkYCCABKAISFgoOcGVuY2lsX29wYWNpdHkYCSABKAISEwoLcGVuX29wYWNpdHkYCiABKAISFgoObWFya2VyX29wYWNpdHkYCyABKAISFgoOY3JheW9uX29wYWNpdHkYDCABKAISFgoOZXJhc2VyX29wYWNpdHkYDSABKAISFQoNZ3VpZGVfb3BhY2l0eRgOIAEoAhIUCgxndWlkZV9oaWRkZW4YDyABKAgSGgoSZ3VpZGVfc3Ryb2tlX2RlbHRhGBAgASgCEhUKDXN0YXlfaW5fbGluZXMYESABKAgSGAoQcGFpbnRfb3Zlcl9saW5lcxgSIAEoCBItCgxhY3RpdmVfYnJ1c2gYEyABKA4yFy5jb2xvcmluZy52MS5TdHJva2VUb29sEhMKC2ZpbGxfYWN0aXZlGBQgASgIEhUKDWVyYXNlcl9hY3RpdmUYFSABKAgSMAoIc2V0dGluZ3MYFiADKAsyHi5jb2xvcmluZy52MS5Ub29sQnJ1c2hTZXR0aW5ncyLwAwoMU2F2ZWRBcnR3b3JrEgoKAmlkGAEgASgJEhAKCHNoZWV0X2lkGAIgASgJEhMKC3NoZWV0X3RpdGxlGAMgASgJEhwKEGN1c3RvbV9zaGVldF9zdmcYBCABKAlCAhgBEjEKCm9wZXJhdGlvbnMYBSADKAsyHS5jb2xvcmluZy52MS5EcmF3aW5nT3BlcmF0aW9uEg4KBmN1cnNvchgGIAEoDRIVCg1jcmVhdGVkX2F0X21zGAcgASgDEhUKDXVwZGF0ZWRfYXRfbXMYCCABKAMSEgoKdHJhY2VfbW9kZRgJIAEoCBIWCg5wYWxldHRlX2NvbG9ycxgKIAMoCRIrCghtZXRhZGF0YRgLIAEoCzIZLmNvbG9yaW5nLnYxLlNhdmVNZXRhZGF0YRIqCgp0b29sX3N0YXRlGAwgASgLMhYuY29sb3JpbmcudjEuVG9vbFN0YXRlEjgKEWNvbXBsZXRpb25fc3RhdHVzGA0gASgOMh0uY29sb3JpbmcudjEuQ29tcGxldGlvblN0YXR1cxIaChJwYWludF9jb3ZlcmFnZV9wY3QYDiABKA0SFgoOc2hlZXRfY2F0ZWdvcnkYDyABKAkSKwoKYmFzZV9zaGVldBgQIAEoCzIXLmNvbG9yaW5nLnYxLlNoZWV0TGF5ZXIijwEKE0NvbG9yaW5nQm9va0FyY2hpdmUSFgoOc2NoZW1hX3ZlcnNpb24YASABKA0SKwoIYXJ0d29ya3MYAiADKAsyGS5jb2xvcmluZy52MS5TYXZlZEFydHdvcmsSGwoTZXhwb3J0ZWRfYnlfdmVyc2lvbhgDIAEoCRIWCg5leHBvcnRlZF9hdF9tcxgEIAEoAyq5AwoKU3Ryb2tlVG9vbBIbChdTVFJPS0VfVE9PTF9VTlNQRUNJRklFRBAAEhYKElNUUk9LRV9UT09MX01BUktFUhABEhYKElNUUk9LRV9UT09MX0NSQVlPThACEhYKElNUUk9LRV9UT09MX0VSQVNFUhADEhYKElNUUk9LRV9UT09MX1BFTkNJTBAEEhMKD1NUUk9LRV9UT09MX1BFThAFEhgKFFNUUk9LRV9UT09MX0NIQVJDT0FMEAYSGgoWU1RST0tFX1RPT0xfT0lMX1BBU1RFTBAHEhkKFVNUUk9LRV9UT09MX0JSVVNIX1BFThAIEhgKFFNUUk9LRV9UT09MX01PTk9MSU5FEAkSGgoWU1RST0tFX1RPT0xfV0FURVJDT0xPUhAKEhgKFFNUUk9LRV9UT09MX0FJUkJSVVNIEAsSFgoSU1RST0tFX1RPT0xfU01VREdFEAwSFwoTU1RST0tFX1RPT0xfR0xJVFRFUhANEhQKEFNUUk9LRV9UT09MX05FT04QDhIXChNTVFJPS0VfVE9PTF9SQUlOQk9XEA8SGAoUU1RST0tFX1RPT0xfU1BMQVRURVIQECqkAQoIRG9ja1Rvb2wSGQoVRE9DS19UT09MX1VOU1BFQ0lGSUVEEAASEgoORE9DS19UT09MX0ZJTEwQARIUChBET0NLX1RPT0xfUEVOQ0lMEAISEQoNRE9DS19UT09MX1BFThADEhQKEERPQ0tfVE9PTF9NQVJLRVIQBBIUChBET0NLX1RPT0xfQ1JBWU9OEAUSFAoQRE9DS19UT09MX0VSQVNFUhAGKnkKEENvbXBsZXRpb25TdGF0dXMSIQodQ09NUExFVElPTl9TVEFUVVNfVU5TUEVDSUZJRUQQABIhCh1DT01QTEVUSU9OX1NUQVRVU19JTl9QUk9HUkVTUxABEh8KG0NPTVBMRVRJT05fU1RBVFVTX0NPTVBMRVRFRBACYgZwcm90bzM");
 
 /**
  * Normalized point along a freehand stroke.
@@ -306,6 +306,49 @@ export const FillOperationSchema: GenMessage<FillOperation> = /*@__PURE__*/
   messageDesc(file_coloring_v1_artwork, 3);
 
 /**
+ * Closed vector ink silhouette(s) rendered with the evenodd fill rule.
+ * Supports holes, variable-width outlines, and solid ink regions without embedded SVG XML.
+ *
+ * @generated from message coloring.v1.ContourOperation
+ */
+export type ContourOperation = Message<"coloring.v1.ContourOperation"> & {
+  /**
+   * Each loop reuses PackedStrokePoints (2nd-order delta-encoded normalized coordinates in [0, 1]).
+   *
+   * @generated from field: repeated coloring.v1.PackedStrokePoints loops = 1;
+   */
+  loops: PackedStrokePoints[];
+
+  /**
+   * Hex color string like "#000000" (defaults to "#000000" when empty).
+   *
+   * @generated from field: string color = 2;
+   */
+  color: string;
+
+  /**
+   * Opacity in (0, 1] (defaults to 1.0 when 0).
+   *
+   * @generated from field: float opacity = 3;
+   */
+  opacity: number;
+
+  /**
+   * When true, loops are rendered as C1-continuous closed midpoint quadratic Beziers.
+   *
+   * @generated from field: bool smooth_curves = 4;
+   */
+  smoothCurves: boolean;
+};
+
+/**
+ * Describes the message coloring.v1.ContourOperation.
+ * Use `create(ContourOperationSchema)` to create a new message.
+ */
+export const ContourOperationSchema: GenMessage<ContourOperation> = /*@__PURE__*/
+  messageDesc(file_coloring_v1_artwork, 4);
+
+/**
  * @generated from message coloring.v1.DrawingOperation
  */
 export type DrawingOperation = Message<"coloring.v1.DrawingOperation"> & {
@@ -334,6 +377,12 @@ export type DrawingOperation = Message<"coloring.v1.DrawingOperation"> & {
      */
     value: FillOperation;
     case: "fill";
+  } | {
+    /**
+     * @generated from field: coloring.v1.ContourOperation contour = 5;
+     */
+    value: ContourOperation;
+    case: "contour";
   } | { case: undefined; value?: undefined };
 };
 
@@ -342,7 +391,49 @@ export type DrawingOperation = Message<"coloring.v1.DrawingOperation"> & {
  * Use `create(DrawingOperationSchema)` to create a new message.
  */
 export const DrawingOperationSchema: GenMessage<DrawingOperation> = /*@__PURE__*/
-  messageDesc(file_coloring_v1_artwork, 4);
+  messageDesc(file_coloring_v1_artwork, 5);
+
+/**
+ * Native vector representation of a base coloring sheet, reusing DrawingOperation.
+ *
+ * @generated from message coloring.v1.SheetLayer
+ */
+export type SheetLayer = Message<"coloring.v1.SheetLayer"> & {
+  /**
+   * Canonical logical canvas width (determines aspect ratio without SVG viewBox).
+   *
+   * @generated from field: uint32 width = 1;
+   */
+  width: number;
+
+  /**
+   * Canonical logical canvas height.
+   *
+   * @generated from field: uint32 height = 2;
+   */
+  height: number;
+
+  /**
+   * Ordered operations forming the base coloring sheet line art.
+   *
+   * @generated from field: repeated coloring.v1.DrawingOperation operations = 3;
+   */
+  operations: DrawingOperation[];
+
+  /**
+   * Template / sheet identifier (e.g. "mythical-classic-dragon").
+   *
+   * @generated from field: string sheet_id = 4;
+   */
+  sheetId: string;
+};
+
+/**
+ * Describes the message coloring.v1.SheetLayer.
+ * Use `create(SheetLayerSchema)` to create a new message.
+ */
+export const SheetLayerSchema: GenMessage<SheetLayer> = /*@__PURE__*/
+  messageDesc(file_coloring_v1_artwork, 6);
 
 /**
  * Debugging and provenance metadata recorded alongside a saved artwork.
@@ -405,7 +496,7 @@ export type SaveMetadata = Message<"coloring.v1.SaveMetadata"> & {
  * Use `create(SaveMetadataSchema)` to create a new message.
  */
 export const SaveMetadataSchema: GenMessage<SaveMetadata> = /*@__PURE__*/
-  messageDesc(file_coloring_v1_artwork, 5);
+  messageDesc(file_coloring_v1_artwork, 7);
 
 /**
  * Per-brush size and opacity setting persisted inside ToolState.
@@ -434,7 +525,7 @@ export type ToolBrushSettings = Message<"coloring.v1.ToolBrushSettings"> & {
  * Use `create(ToolBrushSettingsSchema)` to create a new message.
  */
 export const ToolBrushSettingsSchema: GenMessage<ToolBrushSettings> = /*@__PURE__*/
-  messageDesc(file_coloring_v1_artwork, 6);
+  messageDesc(file_coloring_v1_artwork, 8);
 
 /**
  * Per-drawing active tool, color, brush size, and opacity state persisted with SavedArtwork.
@@ -576,7 +667,7 @@ export type ToolState = Message<"coloring.v1.ToolState"> & {
  * Use `create(ToolStateSchema)` to create a new message.
  */
 export const ToolStateSchema: GenMessage<ToolState> = /*@__PURE__*/
-  messageDesc(file_coloring_v1_artwork, 7);
+  messageDesc(file_coloring_v1_artwork, 9);
 
 /**
  * Persisted coloring artwork. Stores only the ordered sequence of strokes and fills,
@@ -601,9 +692,11 @@ export type SavedArtwork = Message<"coloring.v1.SavedArtwork"> & {
   sheetTitle: string;
 
   /**
-   * Optional inline SVG markup if the user imported a custom coloring sheet.
+   * Legacy inline SVG markup kept read-only for backward compatibility with older PNGs.
+   * New saves embed `base_sheet` instead and leave this empty.
    *
-   * @generated from field: string custom_sheet_svg = 4;
+   * @generated from field: string custom_sheet_svg = 4 [deprecated = true];
+   * @deprecated
    */
   customSheetSvg: string;
 
@@ -680,6 +773,13 @@ export type SavedArtwork = Message<"coloring.v1.SavedArtwork"> & {
    * @generated from field: string sheet_category = 15;
    */
   sheetCategory: string;
+
+  /**
+   * Native protobuf base coloring sheet (replaces legacy custom_sheet_svg).
+   *
+   * @generated from field: coloring.v1.SheetLayer base_sheet = 16;
+   */
+  baseSheet?: SheetLayer | undefined;
 };
 
 /**
@@ -687,7 +787,7 @@ export type SavedArtwork = Message<"coloring.v1.SavedArtwork"> & {
  * Use `create(SavedArtworkSchema)` to create a new message.
  */
 export const SavedArtworkSchema: GenMessage<SavedArtwork> = /*@__PURE__*/
-  messageDesc(file_coloring_v1_artwork, 8);
+  messageDesc(file_coloring_v1_artwork, 10);
 
 /**
  * Container message for exporting/importing a user's local coloring book archive.
@@ -725,7 +825,7 @@ export type ColoringBookArchive = Message<"coloring.v1.ColoringBookArchive"> & {
  * Use `create(ColoringBookArchiveSchema)` to create a new message.
  */
 export const ColoringBookArchiveSchema: GenMessage<ColoringBookArchive> = /*@__PURE__*/
-  messageDesc(file_coloring_v1_artwork, 9);
+  messageDesc(file_coloring_v1_artwork, 11);
 
 /**
  * @generated from enum coloring.v1.StrokeTool

@@ -27,13 +27,8 @@ export const DAILY_BANNER_DISMISSED_STORAGE_KEY = 'colormesomething:daily-banner
 
 /**
  * Feature flag gating the public Daily Challenge UI (spotlight card + Daily sidebar tab).
- * Enabled in local dev for review; keep false in production until a full offline year
- * of daily coloring sheets is populated and audited.
  */
-export const DAILY_CHALLENGE_UI_ENABLED: boolean = Boolean(
-  typeof import.meta !== 'undefined' &&
-    (import.meta as { env?: { DEV?: boolean } }).env?.DEV,
-);
+export const DAILY_CHALLENGE_UI_ENABLED = true;
 
 const ISO_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 

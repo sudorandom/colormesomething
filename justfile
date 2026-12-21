@@ -19,6 +19,14 @@ test:
 build-web:
     pnpm build
 
+# Build standalone Go metadata extraction CLI binary (dist-cli/)
+build-cli:
+    go build -o dist-cli/color-me-something-extract ./cli/cmd/extract-metadata
+
+# Compile source SVGs (assets/sheets/*.svg) into protobuf base sheets (public/sheets/*.pb)
+compile-sheets *args:
+    node scripts/compile-sheets.mjs {{args}}
+
 # Build store-safe app bundle (zero analytics, excludes third-party catalogs, dist-app/)
 build-app-web:
     ./node_modules/.bin/tsc -b

@@ -13,6 +13,7 @@ import {
 } from '../lib/i18n';
 import { measureCompressedArtworkMetadataBytes } from '../lib/pngArtwork';
 import { computeAnchoredPopoverPosition } from '../lib/popoverPosition';
+import { isNonEmptySheetLayer } from '../lib/sheetLayer';
 import {
   countArtworkOps,
   MAX_ARTWORK_TITLE_LENGTH,
@@ -100,7 +101,8 @@ export const ArtworkInfoPopover: React.FC<ArtworkInfoPopoverProps> = ({
   const [draftTitle, setDraftTitle] = useState(item.artwork.sheetTitle);
 
   const { artwork } = item;
-  const isBlank = !artwork.customSheetSvg && isBlankSheetId(artwork.sheetId);
+  const hasBaseArt = isNonEmptySheetLayer(artwork.baseSheet) || Boolean(artwork.customSheetSvg);
+  const isBlank = !hasBaseArt && isBlankSheetId(artwork.sheetId);
   const completionState = resolveArtworkCompletionState(artwork);
   const coveragePct = decodePaintCoveragePct(artwork.paintCoveragePct);
   const isCompleted = completionState === 'completed';
@@ -367,7 +369,7 @@ export const ArtworkInfoPopover: React.FC<ArtworkInfoPopoverProps> = ({
                 <Archive size={12} strokeWidth={2.1} aria-hidden="true" />
                 <span>{t('info.archivedTemplateNote')}</span>
               </span>
-              {artwork.customSheetSvg && onSaveOrphanedOutline && (
+              {hasBaseArt && onSaveOrphanedOutline && (
                 <button
                   type="button"
                   className="orphan-template-save-btn"

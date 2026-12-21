@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
 const MANIFEST_PATH = path.join(ROOT, 'src', 'data', 'sheets.json');
-const SHEETS_DIR = path.join(ROOT, 'public', 'sheets');
+const SHEETS_DIR = path.join(ROOT, 'assets', 'sheets');
 const THUMBS_DIR = path.join(ROOT, 'public', 'sheet-thumbs');
 const COLORED_THUMBS_DIR = path.join(ROOT, 'public', 'sheet-thumbs-colored');
 const REGION_PLANS_PATH = path.join(ROOT, 'assets', 'colored-sheets', 'region-plans.json');
@@ -189,7 +189,7 @@ function runCheck() {
     }
 
     const svgName = path.basename(s.svgUrl || '');
-    const stem = svgName.replace(/\.svg$/i, '');
+    const stem = svgName.replace(/\.(?:svg|pb)$/i, '');
     const svgPath = path.join(SHEETS_DIR, svgName);
     const bwThumbPath = path.join(THUMBS_DIR, `${stem}.webp`);
     const colThumbPath = path.join(COLORED_THUMBS_DIR, `${stem}.webp`);

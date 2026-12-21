@@ -8,7 +8,7 @@ import { loadExternalCatalogs } from './fetch-catalogs.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
-const SHEETS_DIR = path.join(ROOT, 'public', 'sheets');
+const SHEETS_DIR = path.join(ROOT, 'assets', 'sheets');
 const THUMBS_DIR = path.join(ROOT, 'public', 'sheet-thumbs');
 const COLORED_THUMBS_DIR = path.join(ROOT, 'public', 'sheet-thumbs-colored');
 const COLORED_OVERRIDES_DIR = path.join(ROOT, 'assets', 'colored-sheets');
@@ -527,10 +527,10 @@ export async function buildColoredCoverageReport({
 
   for (const sheet of manifest) {
     if (typeof sheet?.svgUrl !== 'string') continue;
-    const m = sheet.svgUrl.match(/\/sheets\/([^/?#]+\.svg)$/i);
+    const m = sheet.svgUrl.match(/\/sheets\/([^/?#]+)\.(?:svg|pb)$/i);
     if (!m) continue;
-    const svgName = m[1];
-    const stem = svgName.replace(/\.svg$/i, '');
+    const stem = m[1];
+    const svgName = `${stem}.svg`;
     const id = typeof sheet.id === 'string' ? sheet.id : stem;
     const title = typeof sheet.title === 'string' ? sheet.title : id;
     const category = typeof sheet.category === 'string' ? sheet.category : 'other';
@@ -773,11 +773,12 @@ function collectPendingSheets(force) {
   const manifestBySvg = new Map();
   for (const sheet of manifest) {
     if (typeof sheet?.svgUrl !== 'string') continue;
-    const m = sheet.svgUrl.match(/\/sheets\/([^/?#]+\.svg)$/i);
+    const m = sheet.svgUrl.match(/\/sheets\/([^/?#]+)\.(?:svg|pb)$/i);
     if (!m) continue;
-    const id = typeof sheet.id === 'string' ? sheet.id : m[1].replace(/\.svg$/i, '');
+    const id = typeof sheet.id === 'string' ? sheet.id : m[1];
+    const svgName = `${m[1]}.svg`;
     const curated = paletteReg.resolveForSheet(id);
-    manifestBySvg.set(m[1], {
+    manifestBySvg.set(svgName, {
       id,
       suggestedColors:
         curated && Array.isArray(curated.colors) && curated.colors.length >= 3

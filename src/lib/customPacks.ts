@@ -8,6 +8,7 @@ import {
 } from './importFormats';
 import {
   convertCanvasToLineArt,
+  convertSvgTextToSheetLayer,
   convertUploadedFileToLineArt,
   createImportAbortError,
   isImportAbortError,
@@ -18,6 +19,12 @@ import {
 } from './lineArt';
 import type { VectorizeTuning } from './rasterLineArtCore';
 import { extractArtworkFromPng, isPngBytes } from './pngArtwork';
+import {
+  decodeSheetLayerFromBase64,
+  encodeSheetLayerToBase64,
+  isNonEmptySheetLayer,
+  PB_BASE64_SRC_PREFIX,
+} from './sheetLayer';
 import {
   FALLBACK_QUICK_COLORS,
   INCLUDE_POKEMON,
@@ -99,13 +106,26 @@ export function formatTemplateImportProgressLabel(progress: TemplateImportProgre
     : `${stageLabel}...`;
 }
 
+async function svgToCustomSheetPayload(
+  svg: string,
+  sheetId: string,
+): Promise<Pick<CustomCategorySheet, 'baseSheetB64' | 'inlineSvg'>> {
+  if (typeof document !== 'undefined' && typeof Image !== 'undefined') {
+    const baseSheet = await convertSvgTextToSheetLayer(svg, sheetId);
+    return { baseSheetB64: encodeSheetLayerToBase64(baseSheet) };
+  }
+  return { inlineSvg: svg };
+}
+
 export interface CustomCategorySheet {
   id: string;
   title: string;
   difficulty: SheetDifficulty;
   /** Remote URL (for GitHub/manifest packs) or empty for local uploads */
   svgUrl: string;
-  /** Cached or locally uploaded inline SVG markup */
+  /** Base64-encoded native protobuf SheetLayer (replaces legacy inlineSvg) */
+  baseSheetB64?: string;
+  /** Legacy inline SVG markup (read-only fallback, auto-migrated to baseSheetB64) */
   inlineSvg?: string;
   /** Optional crop preset for remote card illustrations (full art vs standard art box) */
   cropPreset?: CardCropPreset;
@@ -876,12 +896,14 @@ export async function buildTemplateSheetsFromFiles(
               signal,
             });
             if (signal?.aborted) throw createImportAbortError();
+            const sheetId = `${categoryId}:pdf-${stamp}-${i}-p${pageNumber}`;
+            const payload = await svgToCustomSheetPayload(svg, sheetId);
             const sheet: CustomCategorySheet = {
-              id: `${categoryId}:pdf-${stamp}-${i}-p${pageNumber}`,
+              id: sheetId,
               title: pageTitle,
               difficulty: 'medium',
               svgUrl: '',
-              inlineSvg: svg,
+              ...payload,
               suggestedColors:
                 suggestedColors.length >= 2 ? suggestedColors : [...FALLBACK_QUICK_COLORS],
             };
@@ -943,19 +965,27 @@ export async function buildTemplateSheetsFromFiles(
       if (maybePng && isPngBytes(header)) {
         try {
           const embedded = await extractArtworkFromPng(bytes);
-          if (embedded?.customSheetSvg) {
-            const title = embedded.sheetTitle?.trim() || fallbackTitle;
-            createdSheet = {
-              id: `${categoryId}:tpl-${stamp}-${i}`,
-              title,
-              difficulty: 'medium',
-              svgUrl: '',
-              inlineSvg: embedded.customSheetSvg,
-              suggestedColors:
-                embedded.paletteColors.length >= 2
-                  ? [...embedded.paletteColors].slice(0, 6)
-                  : undefined,
-            };
+          if (embedded) {
+            const sheetId = `${categoryId}:tpl-${stamp}-${i}`;
+            const baseSheet = isNonEmptySheetLayer(embedded.baseSheet)
+              ? embedded.baseSheet
+              : embedded.customSheetSvg
+                ? await convertSvgTextToSheetLayer(embedded.customSheetSvg, sheetId)
+                : null;
+            if (baseSheet) {
+              const title = embedded.sheetTitle?.trim() || fallbackTitle;
+              createdSheet = {
+                id: sheetId,
+                title,
+                difficulty: 'medium',
+                svgUrl: '',
+                baseSheetB64: encodeSheetLayerToBase64(baseSheet),
+                suggestedColors:
+                  embedded.paletteColors.length >= 2
+                    ? [...embedded.paletteColors].slice(0, 6)
+                    : undefined,
+              };
+            }
           }
         } catch (err) {
           if (isImportAbortError(err)) throw err;
@@ -982,12 +1012,14 @@ export async function buildTemplateSheetsFromFiles(
           signal,
         });
         if (signal?.aborted) throw createImportAbortError();
+        const sheetId = `${categoryId}:local-${stamp}-${i}`;
+        const payload = await svgToCustomSheetPayload(svg, sheetId);
         createdSheet = {
-          id: `${categoryId}:local-${stamp}-${i}`,
+          id: sheetId,
           title: fallbackTitle,
           difficulty: 'medium',
           svgUrl: '',
-          inlineSvg: svg,
+          ...payload,
           suggestedColors:
             suggestedColors.length >= 2 ? suggestedColors : [...FALLBACK_QUICK_COLORS],
         };
@@ -1133,12 +1165,14 @@ export async function buildTemplateSheetsFromStudioItems(
                   },
                 });
                 if (signal?.aborted) throw createImportAbortError();
+                const sheetId = `${categoryId}:studio-${stamp}-${i}-p${pageNumber}`;
+                const payload = await svgToCustomSheetPayload(res.svg, sheetId);
                 const pageSheet: CustomCategorySheet = {
-                  id: `${categoryId}:studio-${stamp}-${i}-p${pageNumber}`,
+                  id: sheetId,
                   title: pageTitle,
                   difficulty: 'medium',
                   svgUrl: '',
-                  inlineSvg: res.svg,
+                  ...payload,
                   suggestedColors:
                     res.suggestedColors.length >= 2
                       ? res.suggestedColors
@@ -1189,12 +1223,14 @@ export async function buildTemplateSheetsFromStudioItems(
       }
 
       if (signal?.aborted) throw createImportAbortError();
+      const sheetId = `${categoryId}:studio-${stamp}-${i}`;
+      const payload = await svgToCustomSheetPayload(svg, sheetId);
       const sheet: CustomCategorySheet = {
-        id: `${categoryId}:studio-${stamp}-${i}`,
+        id: sheetId,
         title: itemTitle,
         difficulty: 'medium',
         svgUrl: '',
-        inlineSvg: svg,
+        ...payload,
         suggestedColors:
           suggestedColors.length >= 2 ? suggestedColors : [...FALLBACK_QUICK_COLORS],
       };
@@ -1294,7 +1330,7 @@ export function updateSheetInCustomCategory(
   existingCategories: CustomCategory[],
   categoryId: string,
   sheetId: string,
-  patch: Partial<Pick<CustomCategorySheet, 'title' | 'svgUrl' | 'inlineSvg' | 'suggestedColors'>>,
+  patch: Partial<Pick<CustomCategorySheet, 'title' | 'svgUrl' | 'baseSheetB64' | 'inlineSvg' | 'suggestedColors'>>,
   nowMs: number = Date.now(),
 ): { updatedCategory: CustomCategory | null; nextCategories: CustomCategory[] } {
   const existing = existingCategories.find((cat) => cat.id === categoryId);
@@ -1303,7 +1339,11 @@ export function updateSheetInCustomCategory(
   const nextSheets = existing.sheets.map((s) => {
     if (s.id !== sheetId) return s;
     matched = true;
-    return { ...s, ...patch };
+    const next = { ...s, ...patch };
+    if (patch.baseSheetB64) {
+      delete next.inlineSvg;
+    }
+    return next;
   });
   if (!matched) return { updatedCategory: null, nextCategories: existingCategories };
   const updatedCategory: CustomCategory = {
@@ -1362,7 +1402,7 @@ export async function mergeImportedCustomCategories(
             Boolean(s) &&
             typeof s.id === 'string' &&
             s.id.trim().length > 0 &&
-            (typeof s.inlineSvg === 'string' || typeof s.svgUrl === 'string'),
+            (typeof s.baseSheetB64 === 'string' || typeof s.inlineSvg === 'string' || typeof s.svgUrl === 'string'),
         )
       : [];
     if (validSheets.length === 0) continue;
@@ -1405,23 +1445,96 @@ export async function mergeImportedCustomCategories(
 }
 
 /**
+ * Migrates any legacy `inlineSvg` custom template sheets inside `categories` to native
+ * protobuf `baseSheetB64`, removes `inlineSvg`, and persists updated categories.
+ */
+export async function migrateCustomCategoriesToBaseSheet(
+  categories: readonly CustomCategory[],
+): Promise<{ nextCategories: CustomCategory[]; migratedSheets: number }> {
+  let migratedSheets = 0;
+  const nextCategories: CustomCategory[] = [];
+
+  for (const cat of categories) {
+    let catChanged = false;
+    const nextSheets: CustomCategorySheet[] = [];
+
+    for (const sheet of cat.sheets) {
+      if (sheet.baseSheetB64) {
+        if (sheet.inlineSvg) {
+          const cleaned: CustomCategorySheet = { ...sheet };
+          delete cleaned.inlineSvg;
+          nextSheets.push(cleaned);
+          catChanged = true;
+          migratedSheets += 1;
+        } else {
+          nextSheets.push(sheet);
+        }
+        continue;
+      }
+
+      if (sheet.inlineSvg) {
+        try {
+          const layer = await convertSvgTextToSheetLayer(sheet.inlineSvg, sheet.id);
+          const migrated: CustomCategorySheet = {
+            ...sheet,
+            baseSheetB64: encodeSheetLayerToBase64(layer),
+          };
+          delete migrated.inlineSvg;
+          nextSheets.push(migrated);
+          catChanged = true;
+          migratedSheets += 1;
+          continue;
+        } catch {
+          // Keep unreadable legacy sheet untouched rather than losing it
+        }
+      }
+
+      nextSheets.push(sheet);
+    }
+
+    if (catChanged) {
+      const updatedCat: CustomCategory = {
+        ...cat,
+        sheets: nextSheets,
+      };
+      try {
+        await saveCustomCategory(updatedCat);
+      } catch {
+        // Ignore storage write errors in private/restricted environments
+      }
+      nextCategories.push(updatedCat);
+    } else {
+      nextCategories.push(cat);
+    }
+  }
+
+  return { nextCategories, migratedSheets };
+}
+
+/**
  * Converts a CustomCategorySheet into the standard ColoringSheet shape used by the gallery.
  */
 export function customSheetToColoringSheet(
   category: CustomCategory,
   sheet: CustomCategorySheet,
 ): ColoringSheet {
+  const baseSheet = sheet.baseSheetB64
+    ? decodeSheetLayerFromBase64(sheet.baseSheetB64) ?? undefined
+    : undefined;
   const previewSrc =
-    sheet.inlineSvg && !sheet.svgUrl
-      ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(sheet.inlineSvg)}`
-      : sheet.svgUrl;
+    baseSheet && sheet.baseSheetB64 && !sheet.svgUrl
+      ? `${PB_BASE64_SRC_PREFIX}${sheet.baseSheetB64}`
+      : sheet.inlineSvg && !sheet.svgUrl
+        ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(sheet.inlineSvg)}`
+        : sheet.svgUrl;
   return {
     id: sheet.id,
     title: sheet.title,
     category: category.id,
     difficulty: sheet.difficulty,
     svgUrl: previewSrc,
-    inlineSvg: sheet.inlineSvg,
+    baseSheet,
+    inlineSvg: baseSheet ? undefined : sheet.inlineSvg,
     cropPreset: sheet.cropPreset,
     suggestedColors: sheet.suggestedColors ?? [...FALLBACK_QUICK_COLORS],
     ...(category.updatedAtMs > 0

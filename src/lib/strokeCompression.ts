@@ -3,6 +3,7 @@ import {
   DrawingOperationSchema,
   PackedStrokePointsSchema,
   SavedArtworkSchema,
+  SheetLayerSchema,
   StrokeOperationSchema,
   StrokePointSchema,
   StrokeTool,
@@ -529,17 +530,12 @@ export function compactArtworkForStorage(artwork: SavedArtwork): SavedArtwork {
   });
 }
 
-/**
- * Hydrates any `PackedStrokePoints` strokes back into runtime `StrokePoint[]`
- * so renderers and replay code always see a uniform `stroke.points` array.
- */
-export function hydrateArtworkFromStorage(artwork: SavedArtwork): SavedArtwork {
-  if (artwork.operations.length === 0) {
-    return artwork;
-  }
-
+function hydrateOperations(operations: readonly DrawingOperation[]): {
+  ops: DrawingOperation[];
+  changed: boolean;
+} {
   let needsHydration = false;
-  for (const op of artwork.operations) {
+  for (const op of operations) {
     if (
       op.action.case === 'stroke' &&
       op.action.value.points.length === 0 &&
@@ -550,10 +546,10 @@ export function hydrateArtworkFromStorage(artwork: SavedArtwork): SavedArtwork {
     }
   }
   if (!needsHydration) {
-    return artwork;
+    return { ops: operations as DrawingOperation[], changed: false };
   }
 
-  const ops: DrawingOperation[] = artwork.operations.map((op) => {
+  const ops: DrawingOperation[] = operations.map((op) => {
     if (op.action.case !== 'stroke') return op;
     const stroke = op.action.value;
     if (stroke.points.length > 0 || !stroke.packedPoints) return op;
@@ -576,8 +572,31 @@ export function hydrateArtworkFromStorage(artwork: SavedArtwork): SavedArtwork {
     });
   });
 
+  return { ops, changed: true };
+}
+
+/**
+ * Hydrates any `PackedStrokePoints` strokes back into runtime `StrokePoint[]`
+ * so renderers and replay code always see a uniform `stroke.points` array.
+ */
+export function hydrateArtworkFromStorage(artwork: SavedArtwork): SavedArtwork {
+  const main = hydrateOperations(artwork.operations);
+  const baseSheet = artwork.baseSheet;
+  const baseHydrated = baseSheet ? hydrateOperations(baseSheet.operations) : null;
+
+  if (!main.changed && !baseHydrated?.changed) {
+    return artwork;
+  }
+
   return create(SavedArtworkSchema, {
     ...artwork,
-    operations: ops,
+    operations: main.ops,
+    baseSheet:
+      baseSheet && baseHydrated?.changed
+        ? create(SheetLayerSchema, {
+            ...baseSheet,
+            operations: baseHydrated.ops,
+          })
+        : baseSheet,
   });
 }

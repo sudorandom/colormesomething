@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '../..');
-const SHEETS_DIR = path.join(REPO_ROOT, 'public', 'sheets');
+const SHEETS_DIR = path.join(REPO_ROOT, 'assets', 'sheets');
 const SHEETS_JSON_PATH = path.join(REPO_ROOT, 'src', 'data', 'sheets.json');
 const CREDITS_PATH = path.join(REPO_ROOT, 'CREDITS.md');
 
@@ -40,7 +40,7 @@ for (const spec of specs) {
     category: spec.category,
     difficulty: spec.difficulty || 'medium',
     suggestedColors: spec.suggestedColors,
-    svgUrl: `/sheets/${spec.id}.svg`,
+    svgUrl: `/sheets/${spec.id}.pb`,
     addedAt: spec.addedAt || new Date().toISOString().slice(0, 10),
     sourceName: spec.sourceName,
     author: spec.author,

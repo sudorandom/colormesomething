@@ -6,7 +6,12 @@ import { renderArtworkPreviewCanvas } from './artworkEngine';
 import { CUSTOM_TEMPLATES_BACKUP_FILENAME } from './backupImport';
 import { translate, translatePlural } from './i18n';
 import { customSheetToColoringSheet, type CustomCategory } from './customPacks';
-import { prepareLineArt, resolveLineArtCacheSpec } from './lineArt';
+import { prepareLineArt, resolveLineArtCacheSpec, resolveSheetLayer } from './lineArt';
+import {
+  isCompiledSheetUrl,
+  isNonEmptySheetLayer,
+  renderSheetLayerToSvg,
+} from './sheetLayer';
 import {
   shareFileIfSupported,
   sharePngIfSupported,
@@ -24,7 +29,9 @@ import {
   shareStoredPngNatively,
 } from './pngStore';
 import {
+  backfillArtworkBaseSheet,
   backfillArtworkBaseSvg,
+  needsBaseSheetBackfill,
   needsBaseSvgBackfill,
   saveArtworkPngFile,
   type SavedArtworkListItem,
@@ -162,7 +169,11 @@ export async function exportCanvasArtwork(options: {
           toolState: buildProtoToolState(currentTool),
         });
   const artworkToEmbed = await attachBaseSvgForPersistence(artworkWithSettings);
-  if (needsBaseSvgBackfill(artwork) && artworkToEmbed.customSheetSvg) {
+  if (needsBaseSheetBackfill(artwork) && isNonEmptySheetLayer(artworkToEmbed.baseSheet)) {
+    void backfillArtworkBaseSheet(artwork.id, artworkToEmbed.baseSheet).catch(() => {
+      // Ignore background backfill errors gracefully
+    });
+  } else if (needsBaseSvgBackfill(artwork) && artworkToEmbed.customSheetSvg) {
     void backfillArtworkBaseSvg(artwork.id, artworkToEmbed.customSheetSvg).catch(() => {
       // Ignore background backfill errors gracefully
     });
@@ -312,8 +323,17 @@ export async function exportSheetDownload(options: {
       let blob: Blob | null = null;
       let ext = 'svg';
 
-      if (sheet.inlineSvg && (!sheet.svgUrl || sheet.svgUrl.startsWith('data:'))) {
+      if (isNonEmptySheetLayer(sheet.baseSheet)) {
+        const svgText = renderSheetLayerToSvg(sheet.baseSheet, { includeWhiteBackground: true });
+        blob = new Blob([svgText], { type: 'image/svg+xml;charset=utf-8' });
+        ext = 'svg';
+      } else if (sheet.inlineSvg && (!sheet.svgUrl || sheet.svgUrl.startsWith('data:'))) {
         blob = new Blob([sheet.inlineSvg], { type: 'image/svg+xml;charset=utf-8' });
+        ext = 'svg';
+      } else if (sheet.svgUrl && isCompiledSheetUrl(sheet.svgUrl)) {
+        const layer = await resolveSheetLayer(sheet.svgUrl);
+        const svgText = renderSheetLayerToSvg(layer, { includeWhiteBackground: true });
+        blob = new Blob([svgText], { type: 'image/svg+xml;charset=utf-8' });
         ext = 'svg';
       } else if (sheet.svgUrl) {
         const urlPath = sheet.svgUrl.split('?')[0].split('#')[0].toLowerCase();
@@ -369,6 +389,7 @@ export async function exportSheetDownload(options: {
 
     const spec = resolveLineArtCacheSpec({
       sheetId: sheet.id,
+      sheetBaseSheet: sheet.baseSheet,
       sheetSvgUrl: sheet.svgUrl,
       sheetInlineSvg: sheet.inlineSvg,
       cropPreset: sheet.cropPreset,
@@ -441,7 +462,10 @@ export async function exportSavedArtworkDownload(options: {
     const slug = slugifyExportFilename(item.artwork.sheetTitle || item.artwork.sheetId, 'drawing');
 
     if (format === 'svg') {
-      const isBlank = !item.artwork.customSheetSvg && isBlankSheetId(item.artwork.sheetId);
+      const isBlank =
+        !isNonEmptySheetLayer(item.artwork.baseSheet) &&
+        !item.artwork.customSheetSvg &&
+        isBlankSheetId(item.artwork.sheetId);
       let sheet = getSheetById(item.artwork.sheetId);
       if (!sheet) {
         for (const cat of customCategories) {
@@ -454,6 +478,8 @@ export async function exportSavedArtworkDownload(options: {
       }
       const spec = resolveLineArtCacheSpec({
         sheetId: item.artwork.sheetId,
+        baseSheet: item.artwork.baseSheet,
+        sheetBaseSheet: sheet?.baseSheet,
         customSheetSvg: item.artwork.customSheetSvg,
         sheetSvgUrl: sheet?.svgUrl,
         sheetInlineSvg: sheet?.inlineSvg,

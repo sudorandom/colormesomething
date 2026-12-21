@@ -23,7 +23,7 @@ import { createServer } from 'vite';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TESTDATA_DIR = path.join(ROOT, 'testdata');
-const SHEETS_DIR = path.join(ROOT, 'public', 'sheets');
+const SHEETS_DIR = path.join(ROOT, 'assets', 'sheets');
 
 const CATALOG_SHEETS = [
   { id: 'nps-ancient-stromatolite-reef', minIoU: 0.99 },

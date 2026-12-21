@@ -15,10 +15,11 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { generateSheetThumbs, loadSemanticRegionPlans } from './generate-sheet-thumbs.mjs';
+import { compileSheets } from './compile-sheets.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
-const SHEETS_DIR = path.join(ROOT, 'public', 'sheets');
+const SHEETS_DIR = path.join(ROOT, 'assets', 'sheets');
 const MANIFEST_PATH = path.join(ROOT, 'src', 'data', 'sheets.json');
 const CARD_MANIFEST_PATH = path.join(ROOT, 'src', 'data', 'card-sheets.json');
 const CREDITS_PATH = path.join(ROOT, 'CREDITS.md');
@@ -3900,7 +3901,14 @@ async function main() {
     ...pavelEntries,
   ];
 
-  // Remove any stale .svg files in public/sheets/ not in the manifest
+  // Normalize bundled local sheet URLs to compiled protobuf base sheets (`/sheets/<id>.pb`)
+  for (const entry of manifest) {
+    if (typeof entry.svgUrl === 'string' && /^\/sheets\/[^/?#]+\.svg$/i.test(entry.svgUrl)) {
+      entry.svgUrl = entry.svgUrl.replace(/\.svg$/i, '.pb');
+    }
+  }
+
+  // Remove any stale .svg source files in assets/sheets/ not in the manifest
   const validFilenames = new Set(manifest.map((s) => `${s.id}.svg`));
   const existingFiles = await fs.readdir(SHEETS_DIR);
   for (const file of existingFiles) {
@@ -3935,8 +3943,9 @@ async function main() {
   for (const s of manifest) {
     counts[s.category] = (counts[s.category] || 0) + 1;
   }
-  console.log(`Done! Saved ${manifest.length} coloring sheets to public/sheets/ and src/data/sheets.json.`);
+  console.log(`Done! Saved ${manifest.length} coloring sheets to assets/sheets/ and src/data/sheets.json.`);
   console.log('Category counts:', counts);
+  await compileSheets();
   await generateSheetThumbs();
 
   const { plans } = loadSemanticRegionPlans();
@@ -3944,7 +3953,7 @@ async function main() {
     (s) =>
       s.id !== 'color-me-something-logo' &&
       typeof s.svgUrl === 'string' &&
-      /\/sheets\/[^/?#]+\.svg$/i.test(s.svgUrl) &&
+      /\/sheets\/[^/?#]+\.(?:svg|pb)$/i.test(s.svgUrl) &&
       (!Array.isArray(plans[s.id]) || plans[s.id].length === 0),
   );
   if (missingRegionPlans.length > 0) {

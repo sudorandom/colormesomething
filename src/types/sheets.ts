@@ -1,3 +1,4 @@
+import type { SheetLayer } from '../gen/coloring/v1/artwork_pb';
 import rawSheets from '../data/sheets.json';
 import {
   filterAvailableSheets,
@@ -41,7 +42,9 @@ export interface ColoringSheet {
   category: Exclude<SheetCategory, 'all'>;
   difficulty: SheetDifficulty;
   svgUrl: string;
-  /** Optional inline SVG for locally uploaded custom category sheets */
+  /** Native protobuf base sheet for locally uploaded custom category sheets */
+  baseSheet?: SheetLayer;
+  /** Legacy inline SVG fallback for unmigrated custom sheets (read-only) */
   inlineSvg?: string;
   /** Optional crop preset for remote trading card images (standard art window vs full art) */
   cropPreset?: CardCropPreset;

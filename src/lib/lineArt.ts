@@ -1,4 +1,17 @@
+import { create } from '@bufbuild/protobuf';
+import { SheetLayerSchema, type SheetLayer } from '../gen/coloring/v1/artwork_pb';
 import { getSheetById, isBlankSheetId, type CardCropPreset } from '../types/sheets';
+import {
+  computeSheetLayerFingerprint,
+  decodeSheetLayerBytes,
+  decodeSheetLayerFromBase64,
+  isCompiledSheetUrl,
+  isNonEmptySheetLayer,
+  PB_BASE64_SRC_PREFIX,
+  renderSheetLayerToCanvas,
+  renderSheetLayerToSvg,
+  vectorizeCanvasToSheetLayer,
+} from './sheetLayer';
 import { translate } from './i18n';
 import {
   decodeHeicToPngBlob,
@@ -72,7 +85,9 @@ export interface PreparedLineArt {
   traceGuideCanvas: HTMLCanvasElement;
   /** Binary boundary mask for flood-fill (1 = outline boundary, 0 = fillable region) */
   boundaryMask: Uint8Array;
-  /** Canonical SVG markup of the base line-art sheet (for self-contained protobuf saves) */
+  /** Native protobuf representation of the base coloring sheet */
+  baseSheet?: SheetLayer;
+  /** Legacy canonical SVG markup of the base line-art sheet (read-only fallback) */
   sourceSvg?: string;
 }
 
@@ -94,6 +109,7 @@ const resolvedCache = new Map<
   { art: PreparedLineArt; sourceFingerprint: string }
 >();
 const svgTextCache = new Map<string, string>();
+const sheetLayerCache = new Map<string, SheetLayer>();
 const materializedTraceGuides = new WeakMap<PreparedLineArt, HTMLCanvasElement>();
 
 /**
@@ -104,12 +120,15 @@ export function clearLineArtMemoryCache(): void {
   preparedCache.clear();
   resolvedCache.clear();
   svgTextCache.clear();
+  sheetLayerCache.clear();
 }
 
 export interface LineArtSourceSpec {
   svgUrl?: string;
   inlineSvg?: string;
   fallbackInlineSvg?: string;
+  baseSheet?: SheetLayer;
+  fallbackBaseSheet?: SheetLayer;
   blank?: boolean;
   cropPreset?: CardCropPreset;
 }
@@ -120,6 +139,8 @@ export interface LineArtSourceSpec {
  */
 export function resolveLineArtCacheSpec(params: {
   sheetId: string;
+  baseSheet?: SheetLayer;
+  sheetBaseSheet?: SheetLayer;
   customSheetSvg?: string;
   sheetSvgUrl?: string;
   sheetInlineSvg?: string;
@@ -130,8 +151,16 @@ export function resolveLineArtCacheSpec(params: {
   isBlankPage: boolean;
   source: LineArtSourceSpec;
 } {
+  const effectiveBaseSheet = isNonEmptySheetLayer(params.baseSheet)
+    ? params.baseSheet
+    : isNonEmptySheetLayer(params.sheetBaseSheet)
+      ? params.sheetBaseSheet
+      : params.sheetSvgUrl?.startsWith(PB_BASE64_SRC_PREFIX)
+        ? decodeSheetLayerFromBase64(params.sheetSvgUrl.slice(PB_BASE64_SRC_PREFIX.length)) ?? undefined
+        : undefined;
+  const hasBaseSheet = isNonEmptySheetLayer(effectiveBaseSheet);
   const isBlankPage =
-    !params.customSheetSvg && !params.sheetInlineSvg && isBlankSheetId(params.sheetId);
+    !hasBaseSheet && !params.customSheetSvg && !params.sheetInlineSvg && isBlankSheetId(params.sheetId);
   if (isBlankPage) {
     return {
       cacheKey: 'sheet:blank',
@@ -146,7 +175,18 @@ export function resolveLineArtCacheSpec(params: {
       isBlankPage: false,
       source: {
         svgUrl: params.sheetSvgUrl,
+        fallbackBaseSheet: hasBaseSheet ? effectiveBaseSheet : undefined,
         fallbackInlineSvg: params.customSheetSvg || undefined,
+        cropPreset: params.cropPreset,
+      },
+    };
+  }
+  if (hasBaseSheet) {
+    return {
+      cacheKey: `sheet-pb:${computeSheetLayerFingerprint(effectiveBaseSheet!)}`,
+      isBlankPage: false,
+      source: {
+        baseSheet: effectiveBaseSheet,
         cropPreset: params.cropPreset,
       },
     };
@@ -206,6 +246,7 @@ function createPreparedLineArt(params: {
   height: number;
   lineOverlayCanvas: HTMLCanvasElement;
   boundaryMask: Uint8Array;
+  baseSheet?: SheetLayer;
   sourceSvg?: string;
 }): PreparedLineArt {
   const art = {
@@ -213,6 +254,7 @@ function createPreparedLineArt(params: {
     height: params.height,
     lineOverlayCanvas: params.lineOverlayCanvas,
     boundaryMask: params.boundaryMask,
+    baseSheet: params.baseSheet,
     sourceSvg: params.sourceSvg,
   } as PreparedLineArt;
 
@@ -268,6 +310,113 @@ function storeSvgTextCache(key: string, svg: string): void {
   }
 }
 
+function storeSheetLayerCache(key: string, layer: SheetLayer): void {
+  if (sheetLayerCache.has(key)) {
+    sheetLayerCache.delete(key);
+  }
+  sheetLayerCache.set(key, layer);
+  while (sheetLayerCache.size > MAX_CACHED_SHEETS * 2) {
+    const oldest = sheetLayerCache.keys().next().value;
+    if (!oldest) break;
+    sheetLayerCache.delete(oldest);
+  }
+}
+
+/**
+ * Fetches and decodes a precompiled protobuf `.pb` base sheet.
+ */
+export async function resolveSheetLayer(pbUrl: string): Promise<SheetLayer> {
+  const cached = sheetLayerCache.get(pbUrl);
+  if (cached) return cached;
+
+  const res = await fetchWithTimeout(pbUrl);
+  if (!res.ok) {
+    throw new Error(translate('importStudio.errorSheetLoadStatus', { status: res.status }));
+  }
+  const bytes = new Uint8Array(await res.arrayBuffer());
+  const layer = await decodeSheetLayerBytes(bytes);
+  storeSheetLayerCache(pbUrl, layer);
+  return layer;
+}
+
+/**
+ * Ensures a `PreparedLineArt` has a native protobuf `SheetLayer`, vectorizing its
+ * `lineOverlayCanvas` lazily if it came from a legacy or remote SVG source.
+ */
+export function ensurePreparedBaseSheet(prepared: PreparedLineArt, sheetId?: string): SheetLayer {
+  if (isNonEmptySheetLayer(prepared.baseSheet)) {
+    if (sheetId && !prepared.baseSheet.sheetId) {
+      prepared.baseSheet = create(SheetLayerSchema, { ...prepared.baseSheet, sheetId });
+    }
+    return prepared.baseSheet;
+  }
+  const layer = vectorizeCanvasToSheetLayer(prepared.lineOverlayCanvas);
+  if (sheetId) {
+    layer.sheetId = sheetId;
+  }
+  prepared.baseSheet = layer;
+  return layer;
+}
+
+/**
+ * Converts an SVG string (from a user upload or legacy template) into a native protobuf `SheetLayer`.
+ */
+export async function convertSvgTextToSheetLayer(
+  svgText: string,
+  sheetId?: string,
+): Promise<SheetLayer> {
+  const key = `convert-svg:${fnv1a32(svgText)}:${svgText.length}`;
+  const prepared = await prepareLineArt(key, { inlineSvg: svgText });
+  return ensurePreparedBaseSheet(prepared, sheetId);
+}
+
+/**
+ * Deterministically renders a native protobuf `SheetLayer` into a `PreparedLineArt`
+ * using pure Canvas2D (no SVG decoding or browser SVG renderer quirks).
+ */
+export function prepareLineArtFromSheetLayer(sheetLayer: SheetLayer): PreparedLineArt {
+  const rawW = Math.max(1, sheetLayer.width || CANONICAL_MAX_DIM);
+  const rawH = Math.max(1, sheetLayer.height || CANONICAL_MAX_DIM);
+  const ratio = rawW / rawH;
+
+  let width: number;
+  let height: number;
+  if (rawW <= CANONICAL_MAX_DIM && rawH <= CANONICAL_MAX_DIM) {
+    width = rawW;
+    height = rawH;
+  } else if (ratio >= 1) {
+    width = CANONICAL_MAX_DIM;
+    height = Math.round(CANONICAL_MAX_DIM / ratio);
+  } else {
+    height = CANONICAL_MAX_DIM;
+    width = Math.round(CANONICAL_MAX_DIM * ratio);
+  }
+
+  const lineOverlayCanvas = document.createElement('canvas');
+  lineOverlayCanvas.width = width;
+  lineOverlayCanvas.height = height;
+  const lineCtx = getSrgb2dContext(lineOverlayCanvas, true);
+  if (!lineCtx) throw new Error('2D canvas context unavailable');
+
+  renderSheetLayerToCanvas(sheetLayer, lineCtx, width, height);
+
+  const rgba = lineCtx.getImageData(0, 0, width, height).data;
+  const boundaryMask = new Uint8Array(width * height);
+  for (let p = 0, i = 3; p < boundaryMask.length; p++, i += 4) {
+    if (rgba[i] >= 128) {
+      boundaryMask[p] = 1;
+    }
+  }
+
+  return createPreparedLineArt({
+    width,
+    height,
+    lineOverlayCanvas,
+    boundaryMask,
+    baseSheet: sheetLayer,
+  });
+}
+
 export async function resolveSheetSvgText(
   svgUrl: string,
   cropPreset?: CardCropPreset,
@@ -277,7 +426,10 @@ export async function resolveSheetSvgText(
   if (cached) return cached;
 
   let svgText: string;
-  if (/^https?:\/\//i.test(svgUrl) || /^data:image\/(?!svg\+xml)/i.test(svgUrl)) {
+  if (isCompiledSheetUrl(svgUrl)) {
+    const layer = await resolveSheetLayer(svgUrl);
+    svgText = renderSheetLayerToSvg(layer, { includeWhiteBackground: true });
+  } else if (/^https?:\/\//i.test(svgUrl) || /^data:image\/(?!svg\+xml)/i.test(svgUrl)) {
     const remote = await fetchRemoteSheetAsLineArt(svgUrl, cropPreset);
     svgText = remote.svg;
   } else {
@@ -719,11 +871,45 @@ export async function prepareLineArt(
       }
     }
 
+    // Native protobuf SheetLayer path: deterministic pure Canvas2D rendering (zero SVG decode)
+    let resolvedBaseSheet: SheetLayer | undefined = isNonEmptySheetLayer(source.baseSheet)
+      ? source.baseSheet
+      : undefined;
+    if (!resolvedBaseSheet && isCompiledSheetUrl(source.svgUrl) && source.svgUrl) {
+      try {
+        resolvedBaseSheet = await resolveSheetLayer(source.svgUrl);
+      } catch (err) {
+        if (isNonEmptySheetLayer(source.fallbackBaseSheet)) {
+          resolvedBaseSheet = source.fallbackBaseSheet;
+        } else if (!source.fallbackInlineSvg) {
+          throw err;
+        }
+      }
+    }
+    if (!resolvedBaseSheet && !source.inlineSvg && !source.svgUrl && isNonEmptySheetLayer(source.fallbackBaseSheet)) {
+      resolvedBaseSheet = source.fallbackBaseSheet;
+    }
+
+    if (resolvedBaseSheet) {
+      const prepared = prepareLineArtFromSheetLayer(resolvedBaseSheet);
+      if (preparedCache.get(cacheKey)?.promise === promise) {
+        storeCachedLineArt(cacheKey, prepared, sourceFingerprint);
+      }
+      return prepared;
+    }
+
     let svgText = source.inlineSvg;
     if (!svgText && source.svgUrl) {
       try {
         svgText = await resolveSheetSvgText(source.svgUrl, source.cropPreset);
       } catch (err) {
+        if (isNonEmptySheetLayer(source.fallbackBaseSheet)) {
+          const prepared = prepareLineArtFromSheetLayer(source.fallbackBaseSheet);
+          if (preparedCache.get(cacheKey)?.promise === promise) {
+            storeCachedLineArt(cacheKey, prepared, sourceFingerprint);
+          }
+          return prepared;
+        }
         if (source.fallbackInlineSvg) {
           svgText = source.fallbackInlineSvg;
         } else {

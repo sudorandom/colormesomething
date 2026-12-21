@@ -1,4 +1,5 @@
-import type { DrawingOperation } from '../gen/coloring/v1/artwork_pb';
+import type { DrawingOperation, SheetLayer } from '../gen/coloring/v1/artwork_pb';
+import { computeSheetLayerFingerprint, isNonEmptySheetLayer } from './sheetLayer';
 import { SVG_LINE_ART_VERSION } from './svgLineArt';
 
 export const RENDER_CACHE_DB_NAME = 'squirrel-coloring-render-cache-db';
@@ -319,6 +320,8 @@ export function computeLineArtSourceFingerprint(source: {
   svgUrl?: string;
   inlineSvg?: string;
   fallbackInlineSvg?: string;
+  baseSheet?: SheetLayer;
+  fallbackBaseSheet?: SheetLayer;
   blank?: boolean;
   cropPreset?: string;
 }): string {
@@ -326,11 +329,17 @@ export function computeLineArtSourceFingerprint(source: {
   if (source.blank) {
     return `${versionTag}|blank`;
   }
+  if (isNonEmptySheetLayer(source.baseSheet)) {
+    return `${versionTag}|${computeSheetLayerFingerprint(source.baseSheet)}`;
+  }
   if (source.inlineSvg) {
     return `${versionTag}|svg:${source.inlineSvg.length}:${fnv1a32(source.inlineSvg)}`;
   }
   if (source.svgUrl) {
     return `${versionTag}|url:${source.svgUrl}|crop:${source.cropPreset ?? ''}`;
+  }
+  if (isNonEmptySheetLayer(source.fallbackBaseSheet)) {
+    return `${versionTag}|${computeSheetLayerFingerprint(source.fallbackBaseSheet)}`;
   }
   if (source.fallbackInlineSvg) {
     return `${versionTag}|svg:${source.fallbackInlineSvg.length}:${fnv1a32(source.fallbackInlineSvg)}`;

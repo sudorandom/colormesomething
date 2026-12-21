@@ -108,13 +108,39 @@ message FillOperation {
   bool dynamic_boundary = 5;
 }
 
+// Closed vector ink silhouette(s) rendered with the evenodd fill rule.
+// Supports holes, variable-width outlines, and solid ink regions without embedded SVG XML.
+message ContourOperation {
+  // Each loop reuses PackedStrokePoints (2nd-order delta-encoded normalized coordinates in [0, 1]).
+  repeated PackedStrokePoints loops = 1;
+  // Hex color string like "#000000" (defaults to "#000000" when empty).
+  string color = 2;
+  // Opacity in (0, 1] (defaults to 1.0 when 0).
+  float opacity = 3;
+  // When true, loops are rendered as C1-continuous closed midpoint quadratic Beziers.
+  bool smooth_curves = 4;
+}
+
 message DrawingOperation {
   string id = 1;
   int64 timestamp_ms = 2;
   oneof action {
     StrokeOperation stroke = 3;
     FillOperation fill = 4;
+    ContourOperation contour = 5;
   }
+}
+
+// Native vector representation of a base coloring sheet, reusing DrawingOperation.
+message SheetLayer {
+  // Canonical logical canvas width (determines aspect ratio without SVG viewBox).
+  uint32 width = 1;
+  // Canonical logical canvas height.
+  uint32 height = 2;
+  // Ordered operations forming the base coloring sheet line art.
+  repeated DrawingOperation operations = 3;
+  // Template / sheet identifier (e.g. "mythical-classic-dragon").
+  string sheet_id = 4;
 }
 
 // Debugging and provenance metadata recorded alongside a saved artwork.
@@ -199,8 +225,9 @@ message SavedArtwork {
   string id = 1;
   string sheet_id = 2;
   string sheet_title = 3;
-  // Optional inline SVG markup if the user imported a custom coloring sheet.
-  string custom_sheet_svg = 4;
+  // Legacy inline SVG markup kept read-only for backward compatibility with older PNGs.
+  // New saves embed `base_sheet` instead and leave this empty.
+  string custom_sheet_svg = 4 [deprecated = true];
   // Ordered operation log (strokes and fills).
   repeated DrawingOperation operations = 5;
   // Number of active operations (0..operations.length) to preserve undo/redo state.
@@ -222,6 +249,8 @@ message SavedArtwork {
   uint32 paint_coverage_pct = 14;
   // Template category ID captured at save time so orphaned drawings remember their category.
   string sheet_category = 15;
+  // Native protobuf base coloring sheet (replaces legacy custom_sheet_svg).
+  SheetLayer base_sheet = 16;
 }
 
 // Container message for exporting/importing a user's local coloring book archive.

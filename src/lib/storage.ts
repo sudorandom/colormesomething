@@ -6,13 +6,16 @@ import {
   FillOperationSchema,
   SavedArtworkSchema,
   SaveMetadataSchema,
+  SheetLayerSchema,
   StrokeOperationSchema,
   StrokePointSchema,
   StrokeTool,
   type DrawingOperation,
   type SavedArtwork,
   type SaveMetadata,
+  type SheetLayer,
 } from '../gen/coloring/v1/artwork_pb';
+import { isNonEmptySheetLayer } from './sheetLayer';
 import {
   getSheetById,
   inferCategoryFromSheetId,
@@ -411,17 +414,61 @@ function openDb(): Promise<IDBDatabase> {
 }
 
 /**
- * Returns true when an artwork should have its base sheet's SVG markup embedded into
- * `customSheetSvg` (non-tracing, non-blank drawings that do not already carry base SVG).
+ * Returns true when an artwork carries a native protobuf `baseSheet` or legacy `customSheetSvg`.
  */
-export function needsBaseSvgBackfill(artwork: SavedArtwork): boolean {
-  return !artwork.traceMode && !artwork.customSheetSvg && !isBlankSheetId(artwork.sheetId);
+export function hasEmbeddedBaseSheet(artwork: SavedArtwork): boolean {
+  return isNonEmptySheetLayer(artwork.baseSheet);
 }
 
 /**
- * Embeds the base sheet's SVG markup inside `SavedArtwork.customSheetSvg` when not in
- * tracing mode (and not a blank page), so saved protobufs and exported PNGs stay
- * self-contained even if a sheet is later removed or renamed.
+ * Returns true when an artwork should have its base sheet embedded as a native protobuf
+ * `SheetLayer` (`baseSheet`) — including legacy drawings that only carry `customSheetSvg`.
+ */
+export function needsBaseSheetBackfill(artwork: SavedArtwork): boolean {
+  return !artwork.traceMode && !isNonEmptySheetLayer(artwork.baseSheet) && !isBlankSheetId(artwork.sheetId);
+}
+
+/**
+ * Embeds a native protobuf `SheetLayer` inside `SavedArtwork.baseSheet` and clears legacy
+ * `customSheetSvg` so saved protobufs and exported PNGs never embed raw SVG XML.
+ */
+export function withEmbeddedBaseSheet(
+  artwork: SavedArtwork,
+  baseSheet?: SheetLayer,
+): SavedArtwork {
+  if (!isNonEmptySheetLayer(baseSheet) || !needsBaseSheetBackfill(artwork)) {
+    return artwork;
+  }
+  const normalizedBaseSheet =
+    baseSheet.sheetId || !artwork.sheetId
+      ? baseSheet
+      : create(SheetLayerSchema, {
+          ...baseSheet,
+          sheetId: artwork.sheetId,
+        });
+  return create(SavedArtworkSchema, {
+    ...artwork,
+    baseSheet: normalizedBaseSheet,
+    customSheetSvg: '',
+  });
+}
+
+/**
+ * Legacy helper: returns true when an artwork should have its base sheet's SVG markup embedded into
+ * `customSheetSvg` (non-tracing, non-blank drawings that carry neither `baseSheet` nor `customSheetSvg`).
+ */
+export function needsBaseSvgBackfill(artwork: SavedArtwork): boolean {
+  return (
+    !artwork.traceMode &&
+    !isNonEmptySheetLayer(artwork.baseSheet) &&
+    !artwork.customSheetSvg &&
+    !isBlankSheetId(artwork.sheetId)
+  );
+}
+
+/**
+ * Legacy helper: embeds the base sheet's SVG markup inside `SavedArtwork.customSheetSvg` when not in
+ * tracing mode (and not a blank page).
  */
 export function withEmbeddedBaseSvg(artwork: SavedArtwork, baseSvg?: string): SavedArtwork {
   if (!baseSvg || !needsBaseSvgBackfill(artwork)) {
@@ -437,6 +484,7 @@ export function createNewArtwork(params: {
   sheetId: string;
   sheetTitle: string;
   sheetCategory?: string;
+  baseSheet?: SheetLayer;
   customSheetSvg?: string;
   traceMode?: boolean;
   paletteColors?: string[];
@@ -456,7 +504,8 @@ export function createNewArtwork(params: {
     sheetId: params.sheetId,
     sheetTitle: params.sheetTitle,
     sheetCategory: resolvedCategory,
-    customSheetSvg: params.customSheetSvg ?? '',
+    baseSheet: isNonEmptySheetLayer(params.baseSheet) ? params.baseSheet : undefined,
+    customSheetSvg: isNonEmptySheetLayer(params.baseSheet) ? '' : (params.customSheetSvg ?? ''),
     operations: [],
     cursor: 0,
     createdAtMs: now,
@@ -1060,9 +1109,77 @@ export async function updateSavedArtworkCompletionStatus(
 }
 
 /**
- * Quietly backfills `customSheetSvg` into an already-saved artwork (journal and/or canonical PNG)
- * while its base sheet still exists, without altering `updatedAtMs`, `saveCount`,
- * or re-rendering the PNG pixels.
+ * Quietly backfills native protobuf `baseSheet` (clearing legacy `customSheetSvg`) into an
+ * already-saved artwork (journal and/or canonical PNG) without altering `updatedAtMs`,
+ * `saveCount`, or re-rendering the PNG pixels.
+ */
+export async function backfillArtworkBaseSheet(
+  id: string,
+  baseSheet: SheetLayer,
+): Promise<boolean> {
+  if (!isNonEmptySheetLayer(baseSheet)) return false;
+  let updated = false;
+
+  if (typeof indexedDB !== 'undefined') {
+    const db = await openDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      const store = tx.objectStore(STORE_NAME);
+      const getReq = store.get(id);
+      getReq.onsuccess = () => {
+        const existing = getReq.result as StoredRecord | undefined;
+        if (!existing?.payload) return;
+        const bytes =
+          existing.payload instanceof Uint8Array
+            ? existing.payload
+            : new Uint8Array(existing.payload);
+        try {
+          const latest = decodeArtwork(bytes);
+          if (!needsBaseSheetBackfill(latest)) return;
+          const withBase = withEmbeddedBaseSheet(latest, baseSheet);
+          if (withBase === latest) return;
+          store.put({
+            ...existing,
+            payload: encodeArtwork(withBase),
+          });
+          updated = true;
+        } catch {
+          // Ignore corrupt legacy records
+        }
+      };
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error ?? new Error('Failed to backfill artwork base sheet'));
+    });
+    db.close();
+  }
+
+  const startDeleteEpoch = getArtworkDeleteEpoch(id);
+  try {
+    await withArtworkPngLock(id, async () => {
+      if (getArtworkDeleteEpoch(id) !== startDeleteEpoch) return;
+      const stored = await readStoredPngById(id);
+      if (!stored) return;
+      const existingArt = await extractArtworkFromPng(stored.bytes);
+      if (!existingArt || !needsBaseSheetBackfill(existingArt)) return;
+      const withBase = withEmbeddedBaseSheet(existingArt, baseSheet);
+      if (withBase === existingArt) return;
+      const patched = await embedArtworkInPng(stored.bytes, withBase);
+      if (getArtworkDeleteEpoch(id) !== startDeleteEpoch) return;
+      await writeStoredPngArtwork(withBase, patched, {
+        targetFilename: stored.filename,
+        artworkIdOverride: id,
+      });
+      updated = true;
+    });
+  } catch {
+    // Ignore background PNG backfill errors gracefully
+  }
+
+  return updated;
+}
+
+/**
+ * Legacy helper: quietly backfills `customSheetSvg` into an already-saved artwork.
  */
 export async function backfillArtworkBaseSvg(id: string, baseSvg: string): Promise<boolean> {
   if (!baseSvg) return false;

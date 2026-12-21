@@ -50,7 +50,7 @@ from PIL import Image
 import vtracer
 
 ROOT = Path(__file__).resolve().parent.parent
-SHEETS_DIR = ROOT / "public" / "sheets"
+SHEETS_DIR = ROOT / "assets" / "sheets"
 CARD_CONFIG_PATH = ROOT / "scripts" / "card-sheets.json"
 CARD_MANIFEST_PATH = ROOT / "src" / "data" / "card-sheets.json"
 CACHE_DIR = ROOT / ".cache" / "pokemon-cards"

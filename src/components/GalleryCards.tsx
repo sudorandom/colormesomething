@@ -645,7 +645,7 @@ export const SheetCardItem: React.FC<SheetCardItemProps> = React.memo(
     const thumbBoxRef = useRef<HTMLDivElement>(null);
     const [isHovered, setIsHovered] = useState(false);
     const isColorRevealed = isHovered || isTouchPeeking;
-    const isPublicCatalogSheet = !canEditSheet && !sheet.inlineSvg;
+    const isPublicCatalogSheet = !canEditSheet && !sheet.baseSheet && !sheet.inlineSvg;
     const completedThumbUrl = userMatch?.bestCompletedItem?.thumbnailDataUrl ?? null;
 
     const captureCardOrigin = (): SheetOpenOrigin | undefined => {
@@ -1288,6 +1288,8 @@ export const SavedArtworkThumb: React.FC<{
                 getSheetById(currentArtwork.sheetId) ?? sheetLookup.get(currentArtwork.sheetId);
               const spec = resolveLineArtCacheSpec({
                 sheetId: currentArtwork.sheetId,
+                baseSheet: currentArtwork.baseSheet,
+                sheetBaseSheet: sheet?.baseSheet,
                 customSheetSvg: currentArtwork.customSheetSvg,
                 sheetSvgUrl: sheet?.svgUrl,
                 sheetInlineSvg: sheet?.inlineSvg,
@@ -1355,6 +1357,7 @@ export const SavedArtworkThumb: React.FC<{
     }, [
       artwork.id,
       artwork.sheetId,
+      artwork.baseSheet,
       artwork.customSheetSvg,
       artworkThumbKey,
       trimCacheKey,

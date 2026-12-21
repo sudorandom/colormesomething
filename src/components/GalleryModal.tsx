@@ -59,7 +59,14 @@ import {
   type StudioBatchImportItem,
   type TemplateImportProgress,
 } from '../lib/customPacks';
-import { convertUploadedFileToLineArt } from '../lib/lineArt';
+import {
+  convertSvgTextToSheetLayer,
+  convertUploadedFileToLineArt,
+} from '../lib/lineArt';
+import {
+  encodeSheetLayerToBase64,
+  PB_BASE64_SRC_PREFIX,
+} from '../lib/sheetLayer';
 import { reportAppError } from '../lib/errorReporter';
 import {
   MAX_CONCURRENT_PRECOMPUTED_DECODES,
@@ -1284,6 +1291,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
       : byProgress.filter((s) => {
           const catLabel = (categoryLabelMap.get(s.category) ?? s.category).toLowerCase();
           return (
+            s.id.toLowerCase().includes(normalizedQuery) ||
             s.title.toLowerCase().includes(normalizedQuery) ||
             s.category.toLowerCase().includes(normalizedQuery) ||
             catLabel.includes(normalizedQuery) ||
@@ -1696,12 +1704,14 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
       }
 
       if (result.vectorizedSingle) {
+        const sheetId = `${targetCustom.id}:studio-${Date.now().toString(36)}`;
+        const baseSheet = await convertSvgTextToSheetLayer(result.vectorizedSingle.svg, sheetId);
         const sheet: CustomCategorySheet = {
-          id: `${targetCustom.id}:studio-${Date.now().toString(36)}`,
+          id: sheetId,
           title: result.title,
           difficulty: 'medium',
           svgUrl: '',
-          inlineSvg: result.vectorizedSingle.svg,
+          baseSheetB64: encodeSheetLayerToBase64(baseSheet),
           suggestedColors:
             result.vectorizedSingle.suggestedColors.length >= 2
               ? result.vectorizedSingle.suggestedColors
@@ -1892,14 +1902,16 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
           signal: controller.signal,
         });
         if (controller.signal.aborted) return;
-        const previewUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+        const baseSheet = await convertSvgTextToSheetLayer(svg, target.id);
+        const baseSheetB64 = encodeSheetLayerToBase64(baseSheet);
+        const previewUrl = `${PB_BASE64_SRC_PREFIX}${baseSheetB64}`;
         const { updatedCategory } = updateSheetInCustomCategory(
           customCategoriesRef.current,
           target.category,
           target.id,
           {
             svgUrl: '',
-            inlineSvg: svg,
+            baseSheetB64,
             suggestedColors: suggestedColors.length > 0 ? suggestedColors : undefined,
           },
         );
@@ -1912,7 +1924,8 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                   sheet: {
                     ...prev.sheet,
                     svgUrl: previewUrl,
-                    inlineSvg: svg,
+                    baseSheet,
+                    inlineSvg: undefined,
                     suggestedColors:
                       suggestedColors.length > 0 ? suggestedColors : prev.sheet.suggestedColors,
                   },
@@ -2005,8 +2018,10 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
   const sortedSavedArtworks = useMemo(() => {
     const sorted = sortSavedArtworks(savedArtworks, savedSort, savedMixedSeed);
     if (!normalizedQuery) return sorted;
-    return sorted.filter((item) =>
-      item.artwork.sheetTitle.toLowerCase().includes(normalizedQuery),
+    return sorted.filter(
+      (item) =>
+        item.artwork.sheetTitle.toLowerCase().includes(normalizedQuery) ||
+        item.artwork.sheetId.toLowerCase().includes(normalizedQuery),
     );
   }, [savedArtworks, savedSort, savedMixedSeed, activeArtworkId, normalizedQuery]);
 

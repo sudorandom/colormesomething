@@ -610,20 +610,20 @@ async function main() {
     const { renderStrokeToScratch } = strokeRendererMod;
 
     const rawLogoSvg = fs.readFileSync(
-      path.join(ROOT, 'public/sheets/color-me-something-logo.svg'),
+      path.join(ROOT, 'assets/sheets/color-me-something-logo.svg'),
       'utf8',
     );
     const logoSvg = lineArtMod.convertColoredSvgToLineArt(rawLogoSvg).svg;
     const octagonSvg = fs.readFileSync(
-      path.join(ROOT, 'public/sheets/shapes-octagon.svg'),
+      path.join(ROOT, 'assets/sheets/shapes-octagon.svg'),
       'utf8',
     );
     const artDecoFanSvg = fs.readFileSync(
-      path.join(ROOT, 'public/sheets/shapes-art-deco-fan.svg'),
+      path.join(ROOT, 'assets/sheets/shapes-art-deco-fan.svg'),
       'utf8',
     );
     const tesseractSvg = fs.readFileSync(
-      path.join(ROOT, 'public/sheets/shapes-3d-tesseract.svg'),
+      path.join(ROOT, 'assets/sheets/shapes-3d-tesseract.svg'),
       'utf8',
     );
 

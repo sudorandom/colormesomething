@@ -172,12 +172,19 @@ import {
   readBlobBytes,
 } from './lib/importFormats';
 import {
+  convertSvgTextToSheetLayer,
+  ensurePreparedBaseSheet,
   fetchRemoteSheetAsLineArt,
   getCachedLineArt,
   prepareLineArt,
   resolveLineArtCacheSpec,
-  resolveSheetSvgText,
+  resolveSheetLayer,
 } from './lib/lineArt';
+import {
+  encodeSheetLayerToBase64,
+  isCompiledSheetUrl,
+  isNonEmptySheetLayer,
+} from './lib/sheetLayer';
 import { getArtworkDeleteEpoch } from './lib/pngStore';
 import {
   dataUrlToUint8Array,
@@ -203,6 +210,7 @@ import {
   isImportableTemplateImageFile,
   listCustomCategories,
   mergeImportedCustomCategories,
+  migrateCustomCategoriesToBaseSheet,
   mergeStreamedBatchIntoCustomCategory,
   resolveEditableTemplateTargetCategory,
   saveCustomCategory,
@@ -223,7 +231,7 @@ import {
   resetNativeStorageFolder,
 } from './lib/pngStore';
 import {
-  backfillArtworkBaseSvg,
+  backfillArtworkBaseSheet,
   computeThumbnailKey,
   countArtworkOps,
   createFillOp,
@@ -234,7 +242,7 @@ import {
   isJournalNewerThanPng,
   listArtworks,
   loadArtworkFast,
-  needsBaseSvgBackfill,
+  needsBaseSheetBackfill,
   normalizeArtworkTitle,
   normalizeSavedArtworkSort,
   recordArtworkOpened,
@@ -247,7 +255,7 @@ import {
   stampArtworkWrite,
   touchArtworkRead,
   updateSavedArtworkCompletionStatus,
-  withEmbeddedBaseSvg,
+  withEmbeddedBaseSheet,
   type SavedArtworkListItem,
 } from './lib/storage';
 import {
@@ -701,7 +709,10 @@ export function App() {
   // (cross-device via PNG/protobuf) and keep a synchronous localStorage snapshot for instant reloads.
   useEffect(() => {
     if (!startupReady) return;
-    const isBlank = !artwork.customSheetSvg && isBlankSheetId(artwork.sheetId);
+    const isBlank =
+      !isNonEmptySheetLayer(artwork.baseSheet) &&
+      !artwork.customSheetSvg &&
+      isBlankSheetId(artwork.sheetId);
     const effectiveTrace = isBlank ? false : traceMode;
     const resolvedPalette =
       artwork.paletteColors.length > 0
@@ -912,16 +923,46 @@ export function App() {
     }
   }, [refreshStorageLocation]);
 
-  const resolveBaseSvgForSheet = useCallback(
-    async (sheetId: string, cats: CustomCategory[] = customCategoriesRef.current): Promise<string | undefined> => {
-      if (isBlankSheetId(sheetId)) return undefined;
-      const cachedSvg = getCachedLineArt(`sheet:${sheetId}`)?.sourceSvg;
-      if (cachedSvg) return cachedSvg;
+  const resolveBaseSheetForArtwork = useCallback(
+    async (
+      target: SavedArtwork,
+      cats: CustomCategory[] = customCategoriesRef.current,
+    ): Promise<SavedArtwork['baseSheet']> => {
+      if (isNonEmptySheetLayer(target.baseSheet)) return target.baseSheet;
+      const sheetId = target.sheetId;
+      if (!target.customSheetSvg && isBlankSheetId(sheetId)) return undefined;
+
+      const cached = getCachedLineArt(`sheet:${sheetId}`);
+      if (cached) {
+        return ensurePreparedBaseSheet(cached);
+      }
 
       const builtIn = getSheetById(sheetId);
       if (builtIn?.svgUrl) {
         try {
-          return await resolveSheetSvgText(builtIn.svgUrl, builtIn.cropPreset);
+          if (isCompiledSheetUrl(builtIn.svgUrl)) {
+            return await resolveSheetLayer(builtIn.svgUrl);
+          }
+          const spec = resolveLineArtCacheSpec({
+            sheetId,
+            sheetSvgUrl: builtIn.svgUrl,
+            cropPreset: builtIn.cropPreset,
+          });
+          const prepared = await prepareLineArt(spec.cacheKey, spec.source);
+          return ensurePreparedBaseSheet(prepared);
+        } catch {
+          return undefined;
+        }
+      }
+
+      if (target.customSheetSvg) {
+        try {
+          const spec = resolveLineArtCacheSpec({
+            sheetId,
+            customSheetSvg: target.customSheetSvg,
+          });
+          const prepared = await prepareLineArt(spec.cacheKey, spec.source);
+          return ensurePreparedBaseSheet(prepared);
         } catch {
           return undefined;
         }
@@ -931,13 +972,24 @@ export function App() {
         const customSheet = cat.sheets.find((s) => s.id === sheetId);
         if (customSheet) {
           const asColoringSheet = customSheetToColoringSheet(cat, customSheet);
-          if (asColoringSheet.inlineSvg) return asColoringSheet.inlineSvg;
-          if (asColoringSheet.svgUrl) {
-            try {
-              return await resolveSheetSvgText(asColoringSheet.svgUrl, asColoringSheet.cropPreset);
-            } catch {
-              return undefined;
+          try {
+            if (isNonEmptySheetLayer(asColoringSheet.baseSheet)) {
+              return asColoringSheet.baseSheet;
             }
+            if (asColoringSheet.svgUrl && isCompiledSheetUrl(asColoringSheet.svgUrl)) {
+              return await resolveSheetLayer(asColoringSheet.svgUrl);
+            }
+            const spec = resolveLineArtCacheSpec({
+              sheetId,
+              sheetBaseSheet: asColoringSheet.baseSheet,
+              sheetSvgUrl: asColoringSheet.svgUrl,
+              sheetInlineSvg: asColoringSheet.inlineSvg,
+              cropPreset: asColoringSheet.cropPreset,
+            });
+            const prepared = await prepareLineArt(spec.cacheKey, spec.source);
+            return ensurePreparedBaseSheet(prepared, sheetId);
+          } catch {
+            return undefined;
           }
         }
       }
@@ -972,23 +1024,23 @@ export function App() {
           });
         }
       }
-      if (!needsBaseSvgBackfill(next)) return next;
-      const svg = await resolveBaseSvgForSheet(next.sheetId, cats);
-      return withEmbeddedBaseSvg(next, svg);
+      if (!needsBaseSheetBackfill(next)) return next;
+      const baseSheet = await resolveBaseSheetForArtwork(next, cats);
+      return withEmbeddedBaseSheet(next, baseSheet);
     },
-    [resolveBaseSvgForSheet],
+    [resolveBaseSheetForArtwork],
   );
 
   const backfillSingleArtworkInBackground = useCallback(
     (target: SavedArtwork) => {
-      if (!needsBaseSvgBackfill(target)) return;
-      void resolveBaseSvgForSheet(target.sheetId)
-        .then((svg) => (svg ? backfillArtworkBaseSvg(target.id, svg) : false))
+      if (!needsBaseSheetBackfill(target)) return;
+      void resolveBaseSheetForArtwork(target)
+        .then((baseSheet) => (baseSheet ? backfillArtworkBaseSheet(target.id, baseSheet) : false))
         .catch(() => {
           // Ignore background backfill errors gracefully
         });
     },
-    [resolveBaseSvgForSheet],
+    [resolveBaseSheetForArtwork],
   );
 
   const renderArtworkToEmbeddedPngBytes = useCallback(
@@ -1008,6 +1060,8 @@ export function App() {
       }
       const spec = resolveLineArtCacheSpec({
         sheetId: item.sheetId,
+        baseSheet: item.baseSheet,
+        sheetBaseSheet: sheet?.baseSheet,
         customSheetSvg: item.customSheetSvg,
         sheetSvgUrl: sheet?.svgUrl,
         sheetInlineSvg: sheet?.inlineSvg,
@@ -1015,12 +1069,11 @@ export function App() {
         traceMode: item.traceMode,
       });
       const prepared = await prepareLineArt(spec.cacheKey, spec.source);
-      const resolvedSvg =
-        prepared.sourceSvg ??
-        (!spec.isBlankPage && !item.customSheetSvg && sheet?.svgUrl
-          ? await resolveSheetSvgText(sheet.svgUrl, sheet.cropPreset).catch(() => undefined)
-          : undefined);
-      const enriched = withEmbeddedBaseSvg(item, resolvedSvg);
+      const resolvedBaseSheet =
+        !spec.isBlankPage && !item.traceMode
+          ? ensurePreparedBaseSheet(prepared)
+          : undefined;
+      const enriched = withEmbeddedBaseSheet(item, resolvedBaseSheet);
       const canvas = await renderArtworkPreviewCanvasAsync(
         prepared,
         enriched.operations,
@@ -1121,19 +1174,20 @@ export function App() {
       cats: CustomCategory[],
       isStillActive: () => boolean,
     ) => {
-      const pending = items.filter((item) => needsBaseSvgBackfill(item.artwork));
+      const pending = items.filter((item) => needsBaseSheetBackfill(item.artwork));
       if (pending.length === 0) return;
 
       // Let startup & initial canvas reveal settle before running background backfills
       await new Promise((resolve) => window.setTimeout(resolve, 500));
       if (!isStillActive()) return;
 
-      const svgPromiseBySheetId = new Map<string, Promise<string | undefined>>();
-      const getSheetSvg = (sheetId: string) => {
-        let p = svgPromiseBySheetId.get(sheetId);
+      const sheetPromiseByKey = new Map<string, Promise<SavedArtwork['baseSheet']>>();
+      const getSheetLayer = (art: SavedArtwork) => {
+        const key = art.customSheetSvg ? `legacy:${art.id}` : `sheet:${art.sheetId}`;
+        let p = sheetPromiseByKey.get(key);
         if (!p) {
-          p = resolveBaseSvgForSheet(sheetId, cats);
-          svgPromiseBySheetId.set(sheetId, p);
+          p = resolveBaseSheetForArtwork(art, cats);
+          sheetPromiseByKey.set(key, p);
         }
         return p;
       };
@@ -1142,10 +1196,10 @@ export function App() {
       for (const item of pending) {
         if (!isStillActive()) return;
         try {
-          const svg = await getSheetSvg(item.artwork.sheetId);
+          const baseSheet = await getSheetLayer(item.artwork);
           if (!isStillActive()) return;
-          if (svg) {
-            const didWrite = await backfillArtworkBaseSvg(item.artwork.id, svg);
+          if (baseSheet) {
+            const didWrite = await backfillArtworkBaseSheet(item.artwork.id, baseSheet);
             if (didWrite) anyUpdated = true;
           }
         } catch {
@@ -1158,7 +1212,7 @@ export function App() {
         await refreshSavedList();
       }
     },
-    [resolveBaseSvgForSheet, refreshSavedList],
+    [resolveBaseSheetForArtwork, refreshSavedList],
   );
 
   const applyRestoredSavedArtwork = useCallback(
@@ -1185,7 +1239,10 @@ export function App() {
         }),
       );
       const stored = pickFreshestToolState(latest.toolState, latest.updatedAtMs, localStored);
-      const isBlankSaved = !latest.customSheetSvg && isBlankSheetId(latest.sheetId);
+      const isBlankSaved =
+        !isNonEmptySheetLayer(latest.baseSheet) &&
+        !latest.customSheetSvg &&
+        isBlankSheetId(latest.sheetId);
       const effectiveTrace = isBlankSaved
         ? false
         : pickFreshestTraceMode(latest.traceMode, latest.updatedAtMs, localStored);
@@ -1228,6 +1285,7 @@ export function App() {
       wantsTrace: boolean,
       inlineSvg?: string,
       extractedPalette?: string[],
+      baseSheetOverride?: SavedArtwork['baseSheet'],
     ) => {
       const sheetPalette =
         extractedPalette && extractedPalette.length >= 2
@@ -1235,10 +1293,12 @@ export function App() {
           : sheet.suggestedColors && sheet.suggestedColors.length > 0
             ? sheet.suggestedColors.slice(0, 6)
             : getDefaultPaletteForSheet(sheet.id);
+      const effectiveBaseSheet = baseSheetOverride ?? sheet.baseSheet;
       const fresh = createNewArtwork({
         sheetId: sheet.id,
         sheetTitle: sheet.title,
-        customSheetSvg: inlineSvg,
+        baseSheet: effectiveBaseSheet,
+        customSheetSvg: isNonEmptySheetLayer(effectiveBaseSheet) ? undefined : inlineSvg,
         traceMode: wantsTrace,
         paletteColors: sheetPalette,
       });
@@ -1339,6 +1399,16 @@ export function App() {
         const customSheet = cat.sheets.find((s) => s.id === sheetId);
         if (customSheet) {
           const asColoringSheet = customSheetToColoringSheet(cat, customSheet);
+          if (isNonEmptySheetLayer(asColoringSheet.baseSheet)) {
+            applyRestoredFreshSheet(
+              asColoringSheet,
+              wantsTrace,
+              undefined,
+              undefined,
+              asColoringSheet.baseSheet,
+            );
+            return true;
+          }
           if (asColoringSheet.inlineSvg) {
             applyRestoredFreshSheet(asColoringSheet, wantsTrace, asColoringSheet.inlineSvg);
             return true;
@@ -1437,6 +1507,11 @@ export function App() {
         if (!active) return;
         setCustomCategories(cats);
         setCustomCategoriesLoaded(true);
+        void migrateCustomCategoriesToBaseSheet(cats).then(({ nextCategories, migratedSheets }) => {
+          if (active && migratedSheets > 0) {
+            setCustomCategories(nextCategories);
+          }
+        });
         void backfillSavedArtworks(items, cats, () => active).then(() => {
           if (active) {
             void migratePendingArtworksToPng(items, cats, () => active);
@@ -1472,6 +1547,11 @@ export function App() {
       if (!active) return;
       setCustomCategories(cats);
       setCustomCategoriesLoaded(true);
+      void migrateCustomCategoriesToBaseSheet(cats).then(({ nextCategories, migratedSheets }) => {
+        if (active && migratedSheets > 0) {
+          setCustomCategories(nextCategories);
+        }
+      });
       void backfillSavedArtworks(items, cats, () => active).then(() => {
         if (active) {
           void migratePendingArtworksToPng(items, cats, () => active);
@@ -2080,7 +2160,10 @@ export function App() {
     if (!completed || artworkRef.current.id !== targetId) return;
 
     const currentArt = artworkRef.current;
-    const isSaved = currentArt.operations.length > 0 || Boolean(currentArt.customSheetSvg);
+    const isSaved =
+      currentArt.operations.length > 0 ||
+      isNonEmptySheetLayer(currentArt.baseSheet) ||
+      Boolean(currentArt.customSheetSvg);
     if (!isSaved) return;
 
     const thumbKey = computeThumbnailKey(currentArt);
@@ -2187,7 +2270,10 @@ export function App() {
     setDockArcDismissSeq((seq) => seq + 1);
   }, [dismissPopoversOnly]);
 
-  const isBlankPage = !artwork.customSheetSvg && isBlankSheetId(artwork.sheetId);
+  const isBlankPage =
+    !isNonEmptySheetLayer(artwork.baseSheet) &&
+    !artwork.customSheetSvg &&
+    isBlankSheetId(artwork.sheetId);
 
   // Toggle between Coloring (Fill/Draw under outlines) and Trace (Learn-to-Draw lightbox)
   const switchTraceMode = useCallback(
@@ -2524,7 +2610,7 @@ export function App() {
         trackActiveSheetUsage({
           artworkId: next.id,
           sheetId: next.sheetId,
-          hasCustomSheet: Boolean(next.customSheetSvg),
+          hasCustomSheet: isNonEmptySheetLayer(next.baseSheet) || Boolean(next.customSheetSvg),
           operationCount: next.cursor,
           traceMode,
         });
@@ -2891,7 +2977,10 @@ export function App() {
     galleryPushedFromCanvasRef.current = false;
     setGalleryOpen(false);
     const curr = artworkRef.current;
-    const isSaved = curr.operations.length > 0 || Boolean(curr.customSheetSvg);
+    const isSaved =
+      curr.operations.length > 0 ||
+      isNonEmptySheetLayer(curr.baseSheet) ||
+      Boolean(curr.customSheetSvg);
     pushAppRoute(
       isSaved
         ? { view: 'drawing', artworkId: curr.id }
@@ -2933,7 +3022,10 @@ export function App() {
     guidePushedFromCanvasRef.current = false;
     setGuideOpen(false);
     const curr = artworkRef.current;
-    const isSaved = curr.operations.length > 0 || Boolean(curr.customSheetSvg);
+    const isSaved =
+      curr.operations.length > 0 ||
+      isNonEmptySheetLayer(curr.baseSheet) ||
+      Boolean(curr.customSheetSvg);
     pushAppRoute(
       isSaved
         ? { view: 'drawing', artworkId: curr.id }
@@ -2978,7 +3070,10 @@ export function App() {
     setAboutInitialSection(undefined);
     setAboutOpen(false);
     const curr = artworkRef.current;
-    const isSaved = curr.operations.length > 0 || Boolean(curr.customSheetSvg);
+    const isSaved =
+      curr.operations.length > 0 ||
+      isNonEmptySheetLayer(curr.baseSheet) ||
+      Boolean(curr.customSheetSvg);
     pushAppRoute(
       isSaved
         ? { view: 'drawing', artworkId: curr.id }
@@ -3020,7 +3115,10 @@ export function App() {
     betaPushedFromCanvasRef.current = false;
     setBetaOpen(false);
     const curr = artworkRef.current;
-    const isSaved = curr.operations.length > 0 || Boolean(curr.customSheetSvg);
+    const isSaved =
+      curr.operations.length > 0 ||
+      isNonEmptySheetLayer(curr.baseSheet) ||
+      Boolean(curr.customSheetSvg);
     pushAppRoute(
       isSaved
         ? { view: 'drawing', artworkId: curr.id }
@@ -3065,7 +3163,10 @@ export function App() {
     settingsPushedFromCanvasRef.current = false;
     setSettingsOpen(false);
     const curr = artworkRef.current;
-    const isSaved = curr.operations.length > 0 || Boolean(curr.customSheetSvg);
+    const isSaved =
+      curr.operations.length > 0 ||
+      isNonEmptySheetLayer(curr.baseSheet) ||
+      Boolean(curr.customSheetSvg);
     pushAppRoute(
       isSaved
         ? { view: 'drawing', artworkId: curr.id }
@@ -3111,7 +3212,10 @@ export function App() {
     devLabPushedFromCanvasRef.current = false;
     setDevLabOpen(false);
     const curr = artworkRef.current;
-    const isSaved = curr.operations.length > 0 || Boolean(curr.customSheetSvg);
+    const isSaved =
+      curr.operations.length > 0 ||
+      isNonEmptySheetLayer(curr.baseSheet) ||
+      Boolean(curr.customSheetSvg);
     pushAppRoute(
       isSaved
         ? { view: 'drawing', artworkId: curr.id }
@@ -3319,6 +3423,7 @@ export function App() {
       const base = createNewArtwork({
         sheetId: artwork.sheetId,
         sheetTitle: artwork.sheetTitle,
+        baseSheet: artwork.baseSheet,
         customSheetSvg: artwork.customSheetSvg || undefined,
         traceMode: artwork.traceMode,
         paletteColors: artwork.paletteColors.length > 0 ? [...artwork.paletteColors] : undefined,
@@ -3712,18 +3817,24 @@ export function App() {
       canvasRef.current?.stopReplay();
       void flushPendingSave({ includePng: true });
 
-      const applyOpenedSheet = (inlineSvg?: string, extractedPalette?: string[]) => {
+      const applyOpenedSheet = (
+        inlineSvg?: string,
+        extractedPalette?: string[],
+        baseSheetOverride?: SavedArtwork['baseSheet'],
+      ) => {
         const sheetPalette =
           extractedPalette && extractedPalette.length >= 2
             ? extractedPalette.slice(0, 6)
             : sheet.suggestedColors && sheet.suggestedColors.length > 0
               ? sheet.suggestedColors.slice(0, 6)
               : getDefaultPaletteForSheet(sheet.id);
+        const effectiveBaseSheet = baseSheetOverride ?? sheet.baseSheet;
         const fresh = createNewArtwork({
           sheetId: sheet.id,
           sheetTitle: sheet.title,
           sheetCategory: sheet.category,
-          customSheetSvg: inlineSvg,
+          baseSheet: effectiveBaseSheet,
+          customSheetSvg: isNonEmptySheetLayer(effectiveBaseSheet) ? undefined : inlineSvg,
           traceMode,
           paletteColors: sheetPalette,
         });
@@ -3746,6 +3857,11 @@ export function App() {
         }
         setGalleryOpen(false);
       };
+
+      if (isNonEmptySheetLayer(sheet.baseSheet)) {
+        applyOpenedSheet(undefined, undefined, sheet.baseSheet);
+        return;
+      }
 
       if (sheet.inlineSvg) {
         applyOpenedSheet(sheet.inlineSvg);
@@ -3882,7 +3998,10 @@ export function App() {
         saved.paletteColors.length > 0
           ? saved.paletteColors
           : getDefaultPaletteForSheet(saved.sheetId);
-      const savedIsBlank = !saved.customSheetSvg && isBlankSheetId(saved.sheetId);
+      const savedIsBlank =
+        !isNonEmptySheetLayer(saved.baseSheet) &&
+        !saved.customSheetSvg &&
+        isBlankSheetId(saved.sheetId);
       const localStoredForDrawing = readStoredStudioToolState(
         getStudioPrefsKey({
           id: opened.id,
@@ -4149,7 +4268,9 @@ export function App() {
           ? artwork
           : savedArtworks.find((entry) => entry.artwork.id === artworkId)?.artwork;
       const fallbackTitle = targetArt
-        ? !targetArt.customSheetSvg && isBlankSheetId(targetArt.sheetId)
+        ? !isNonEmptySheetLayer(targetArt.baseSheet) &&
+          !targetArt.customSheetSvg &&
+          isBlankSheetId(targetArt.sheetId)
           ? 'Blank Page'
           : getSheetById(targetArt.sheetId)?.title || targetArt.sheetTitle || 'Untitled Drawing'
         : 'Untitled Drawing';
@@ -4256,10 +4377,14 @@ export function App() {
 
   const handleSaveOrphanedOutlineToMyPages = useCallback(
     async (targetArt: SavedArtwork) => {
-      const svg = targetArt.customSheetSvg?.trim();
-      if (!svg) return;
-      const title = targetArt.sheetTitle?.trim() || translate('info.untitledDrawing');
       const sheetId = targetArt.sheetId || `custom-${Date.now()}`;
+      const baseSheet = isNonEmptySheetLayer(targetArt.baseSheet)
+        ? targetArt.baseSheet
+        : targetArt.customSheetSvg?.trim()
+          ? await convertSvgTextToSheetLayer(targetArt.customSheetSvg.trim(), sheetId)
+          : null;
+      if (!baseSheet) return;
+      const title = targetArt.sheetTitle?.trim() || translate('info.untitledDrawing');
       const existingMyPages = customCategoriesRef.current.find(
         (cat) => cat.id === CUSTOM_TEMPLATES_CATEGORY_ID,
       );
@@ -4272,7 +4397,7 @@ export function App() {
         title,
         difficulty: 'medium',
         svgUrl: '',
-        inlineSvg: svg,
+        baseSheetB64: encodeSheetLayerToBase64(baseSheet),
         suggestedColors: targetArt.paletteColors.length > 0 ? [...targetArt.paletteColors] : undefined,
       };
       const { updatedCategory } = upsertCustomTemplateInCategories(
@@ -4387,7 +4512,8 @@ export function App() {
               customCategoriesRef.current,
               bundle.customCategories,
             );
-            setCustomCategories(merged.nextCategories);
+            const migrated = await migrateCustomCategoriesToBaseSheet(merged.nextCategories);
+            setCustomCategories(migrated.nextCategories);
             addedTemplates = merged.addedSheets;
           }
           await refreshSavedList();
@@ -4606,6 +4732,7 @@ export function App() {
         if (seeds.length === 0) {
           const spec = resolveLineArtCacheSpec({
             sheetId: sheet.id,
+            sheetBaseSheet: sheet.baseSheet,
             sheetSvgUrl: sheet.svgUrl,
             sheetInlineSvg: sheet.inlineSvg,
             cropPreset: sheet.cropPreset,
@@ -4916,12 +5043,14 @@ export function App() {
       }
 
       if (result.vectorizedSingle) {
+        const sheetId = `${targetCategory.id}:studio-${Date.now().toString(36)}`;
+        const baseSheet = await convertSvgTextToSheetLayer(result.vectorizedSingle.svg, sheetId);
         const sheet: CustomCategorySheet = {
-          id: `${targetCategory.id}:studio-${Date.now().toString(36)}`,
+          id: sheetId,
           title: result.title,
           difficulty: 'medium',
           svgUrl: '',
-          inlineSvg: result.vectorizedSingle.svg,
+          baseSheetB64: encodeSheetLayerToBase64(baseSheet),
           suggestedColors:
             result.vectorizedSingle.suggestedColors.length >= 2
               ? result.vectorizedSingle.suggestedColors
@@ -5131,12 +5260,14 @@ export function App() {
             ? galleryViewRef.current.category
             : CUSTOM_TEMPLATES_CATEGORY_ID,
         );
+        const sheetId = `${targetCategory.id}:tpl-${Date.now().toString(36)}`;
+        const baseSheet = await convertSvgTextToSheetLayer(svg, sheetId);
         const newSheet: CustomCategorySheet = {
-          id: `${targetCategory.id}:tpl-${Date.now().toString(36)}`,
+          id: sheetId,
           title,
           difficulty: 'medium',
           svgUrl: '',
-          inlineSvg: svg,
+          baseSheetB64: encodeSheetLayerToBase64(baseSheet),
           suggestedColors: suggestedColors.length >= 2 ? suggestedColors : undefined,
         };
         const updated = appendTemplatesToCustomCategory(targetCategory, [newSheet]);

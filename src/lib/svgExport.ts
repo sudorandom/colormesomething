@@ -10,6 +10,11 @@ import { normalizeHex } from './color';
 import { clampOpOpacity, MIN_SOURCE_OVER_FILL_OPACITY } from './floodFill';
 import type { PreparedLineArt } from './lineArt';
 import {
+  buildContourSvgElement,
+  isNonEmptySheetLayer,
+  renderSheetLayerToSvg,
+} from './sheetLayer';
+import {
   advanceInkSpeed,
   computeInkSpeedScale,
   INK_DEFAULT_SPEED,
@@ -217,6 +222,12 @@ function vectorizeLineOverlayToPathElement(
  * scalable, metadata-free SVG vector document.
  */
 export function exportLineArtToSvg(lineArt: PreparedLineArt): string {
+  if (isNonEmptySheetLayer(lineArt.baseSheet)) {
+    return renderSheetLayerToSvg(lineArt.baseSheet, {
+      includeWhiteBackground: true,
+      buildStrokeSvg: buildStrokeSvgElement,
+    });
+  }
   const { width, height, lineOverlayCanvas } = lineArt;
   const outlineElement = vectorizeLineOverlayToPathElement(lineOverlayCanvas, width, height);
   return (
@@ -344,9 +355,24 @@ export function exportArtworkToSvg(
     engine.dispose();
   }
 
-  const outlineElement = traceMode
-    ? ''
-    : vectorizeLineOverlayToPathElement(lineOverlayCanvas, width, height);
+  let outlineElement = '';
+  if (!traceMode) {
+    if (isNonEmptySheetLayer(lineArt.baseSheet)) {
+      const sheetEls: string[] = [];
+      for (const op of lineArt.baseSheet.operations) {
+        if (op.action.case === 'contour') {
+          const el = buildContourSvgElement(op.action.value, width, height);
+          if (el) sheetEls.push(el);
+        } else if (op.action.case === 'stroke') {
+          const el = buildStrokeSvgElement(op.action.value, width, height);
+          if (el) sheetEls.push(el);
+        }
+      }
+      outlineElement = sheetEls.join('');
+    } else {
+      outlineElement = vectorizeLineOverlayToPathElement(lineOverlayCanvas, width, height);
+    }
+  }
   const layers = `${paintElements.join('')}${outlineElement}${overPaintElements.join('')}`;
 
   return (
