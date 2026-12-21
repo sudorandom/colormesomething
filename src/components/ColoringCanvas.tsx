@@ -102,14 +102,7 @@ import {
 } from '../lib/paintSnapshotFlow';
 import { reportAppError } from '../lib/errorReporter';
 import { exportArtworkToSvg } from '../lib/svgExport';
-import {
-  createTripleTapState,
-  handleTripleTapDown,
-  handleTripleTapUp,
-  recordTripleTapOp,
-  resetTripleTapState,
-  type TripleTapState,
-} from '../lib/dockLayout';
+import { isThreeFingerSwipeDown } from '../lib/dockLayout';
 import {
   canStartHoldEyedropper,
   computePenTiltAndAzimuth,
@@ -200,7 +193,7 @@ interface ColoringCanvasProps {
   onDismissPopovers?: () => void;
   onCanvasDisplayMetrics?: (metrics: { width: number; scale: number }) => void;
   onCanvasReady?: (artworkId: string) => void;
-  onSummonDock?: (point: { x: number; y: number }, rollbackOpIds: string[]) => void;
+  onSummonDock?: (point: { x: number; y: number }) => void;
   onCanvasSurfaceTouch?: () => void;
   onToast?: (message: string) => void;
 }
@@ -675,15 +668,20 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       viewY: number;
       activated: boolean;
       isTouch: boolean;
-      isRightClick?: boolean;
+      isMiddleClick?: boolean;
       startedAt?: number;
     } | null>(null);
     const eyedropperPointerRef = useRef<number | null>(null);
     const penSeenRef = useRef(false);
-    const tripleTapRef = useRef<TripleTapState>(createTripleTapState());
+    const threeFingerSwipeRef = useRef<{
+      startX: number;
+      startY: number;
+      startedAt: number;
+      triggered: boolean;
+    } | null>(null);
 
     useEffect(() => {
-      resetTripleTapState(tripleTapRef.current);
+      threeFingerSwipeRef.current = null;
     }, [artwork.id, controlsOpen, eyedropperActive]);
 
     const clearHoldEyedropperTimer = useCallback(() => {
@@ -4373,7 +4371,6 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         }
 
         if (touchPointersRef.current.size >= 2) {
-          resetTripleTapState(tripleTapRef.current);
           clearHoldEyedropperTimer();
           if (holdEyedropperRef.current) {
             exitHoldEyedropper(true);
@@ -4412,6 +4409,17 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           } else {
             // Clear pinch anchor on 3+ fingers so dropping back to a different 2-finger pair re-anchors cleanly
             pinchStartRef.current = null;
+            if (touchPointersRef.current.size === 3) {
+              const pts = Array.from(touchPointersRef.current.values());
+              threeFingerSwipeRef.current = {
+                startX: (pts[0].x + pts[1].x + pts[2].x) / 3,
+                startY: (pts[0].y + pts[1].y + pts[2].y) / 3,
+                startedAt: now,
+                triggered: false,
+              };
+            } else {
+              threeFingerSwipeRef.current = null;
+            }
           }
           return;
         }
@@ -4424,26 +4432,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         // Single-finger gesture suppressed (e.g. popover open or brief post-pen lockout in Pencil Only),
         // while keeping this finger tracked so a 2nd finger can still start a 2-finger pinch immediately.
         if (suppressSingleTouch) {
-          resetTripleTapState(tripleTapRef.current);
           return;
-        }
-
-        if (onSummonDock && !eyedropperActive && !controlsOpen) {
-          const tripleRes = handleTripleTapDown(tripleTapRef.current, {
-            pointerId: native.pointerId,
-            pointerType: native.pointerType,
-            x: native.clientX,
-            y: native.clientY,
-            now,
-          });
-          if (tripleRes.triggered) {
-            clearHoldEyedropperTimer();
-            pendingFillTapRef.current = null;
-            dragFillRef.current = null;
-            panDragRef.current = null;
-            onSummonDock({ x: tripleRes.x, y: tripleRes.y }, tripleRes.rollbackOpIds);
-            return;
-          }
         }
 
         // Start 1-finger press-and-hold eyedropper timer (cancels if moved > 9px, 2nd finger lands, or pen touches down).
@@ -4474,21 +4463,23 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       }
 
       if (native.button === 1 || native.button === 2 || spacePressed) {
+        if (native.button === 1) {
+          e.preventDefault();
+        }
         clearHoldEyedropperTimer();
-        resetTripleTapState(tripleTapRef.current);
-        const isRightClickCandidate = native.button === 2 && !spacePressed;
+        const isMiddleClickCandidate = native.button === 1 && !spacePressed;
         panDragRef.current = {
           pointerId: native.pointerId,
           startX: native.clientX,
           startY: native.clientY,
           viewX: viewRef.current.x,
           viewY: viewRef.current.y,
-          activated: !isRightClickCandidate,
+          activated: !isMiddleClickCandidate,
           isTouch: false,
-          isRightClick: isRightClickCandidate,
+          isMiddleClick: isMiddleClickCandidate,
           startedAt: performance.now(),
         };
-        if (!isRightClickCandidate) {
+        if (!isMiddleClickCandidate) {
           setIsPanning(true);
         }
         try {
@@ -4502,29 +4493,6 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       if (native.pointerType === 'mouse' && native.button !== 0) return;
       if (native.pointerType === 'mouse') {
         e.preventDefault();
-      }
-
-      if (
-        native.pointerType !== 'touch' &&
-        onSummonDock &&
-        !eyedropperActive &&
-        !controlsOpen
-      ) {
-        const tripleRes = handleTripleTapDown(tripleTapRef.current, {
-          pointerId: native.pointerId,
-          pointerType: native.pointerType,
-          x: native.clientX,
-          y: native.clientY,
-          now: performance.now(),
-        });
-        if (tripleRes.triggered) {
-          clearHoldEyedropperTimer();
-          pendingFillTapRef.current = null;
-          dragFillRef.current = null;
-          panDragRef.current = null;
-          onSummonDock({ x: tripleRes.x, y: tripleRes.y }, tripleRes.rollbackOpIds);
-          return;
-        }
       }
 
       const coords = clientToCanvas(native.clientX, native.clientY);
@@ -4894,6 +4862,36 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           return;
         }
 
+        if (threeFingerSwipeRef.current?.triggered) {
+          return;
+        }
+
+        if (
+          touchPointersRef.current.size === 3 &&
+          threeFingerSwipeRef.current &&
+          onSummonDock &&
+          !eyedropperActive &&
+          !controlsOpen
+        ) {
+          const pts = Array.from(touchPointersRef.current.values());
+          const currX = (pts[0].x + pts[1].x + pts[2].x) / 3;
+          const currY = (pts[0].y + pts[1].y + pts[2].y) / 3;
+          if (
+            isThreeFingerSwipeDown({
+              startX: threeFingerSwipeRef.current.startX,
+              startY: threeFingerSwipeRef.current.startY,
+              currX,
+              currY,
+              elapsedMs: performance.now() - threeFingerSwipeRef.current.startedAt,
+            })
+          ) {
+            threeFingerSwipeRef.current.triggered = true;
+            pinchStartRef.current = null;
+            onSummonDock({ x: currX, y: currY });
+            return;
+          }
+        }
+
         if (touchPointersRef.current.size === 2 && stageRef.current) {
           const entries = Array.from(touchPointersRef.current.entries());
           const [id0, p0] = entries[0];
@@ -5059,7 +5057,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
             activePan.viewX = viewRef.current.x;
             activePan.viewY = viewRef.current.y;
           }
-        } else if (activePan.isRightClick && !activePan.activated) {
+        } else if (activePan.isMiddleClick && !activePan.activated) {
           const dist = Math.hypot(
             native.clientX - activePan.startX,
             native.clientY - activePan.startY,
@@ -5317,7 +5315,6 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
 
     const finishPointer = (e: React.PointerEvent<HTMLDivElement>, cancelled: boolean) => {
       const native = e.nativeEvent;
-      const wasMultiTouchForTap = wasMultiTouchRef.current;
 
       const domQuickKey = `dom:${native.pointerId}`;
       if (quickShapeConstraintTouchesRef.current.has(domQuickKey)) {
@@ -5342,6 +5339,36 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
 
       if (native.pointerType === 'touch' && touchPointersRef.current.has(native.pointerId)) {
         const info = touchPointersRef.current.get(native.pointerId)!;
+        info.x = native.clientX;
+        info.y = native.clientY;
+
+        if (
+          !cancelled &&
+          touchPointersRef.current.size === 3 &&
+          threeFingerSwipeRef.current &&
+          !threeFingerSwipeRef.current.triggered &&
+          onSummonDock &&
+          !eyedropperActive &&
+          !controlsOpen
+        ) {
+          const pts = Array.from(touchPointersRef.current.values());
+          const currX = (pts[0].x + pts[1].x + pts[2].x) / 3;
+          const currY = (pts[0].y + pts[1].y + pts[2].y) / 3;
+          if (
+            isThreeFingerSwipeDown({
+              startX: threeFingerSwipeRef.current.startX,
+              startY: threeFingerSwipeRef.current.startY,
+              currX,
+              currY,
+              elapsedMs: performance.now() - threeFingerSwipeRef.current.startedAt,
+            })
+          ) {
+            threeFingerSwipeRef.current.triggered = true;
+            pinchStartRef.current = null;
+            onSummonDock({ x: currX, y: currY });
+          }
+        }
+
         const moveDist = Math.hypot(info.x - info.startX, info.y - info.startY);
         touchPointersRef.current.delete(native.pointerId);
 
@@ -5380,7 +5407,9 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         if (touchPointersRef.current.size === 0) {
           const now = performance.now();
           const duration = now - gestureStartTimeRef.current;
-          if (!cancelled && !penInteraction.isPenActive()) {
+          const hadThreeFingerSwipe = Boolean(threeFingerSwipeRef.current?.triggered);
+          threeFingerSwipeRef.current = null;
+          if (!cancelled && !hadThreeFingerSwipe && !penInteraction.isPenActive()) {
             if (pencilOnly && controlsOpen) {
               const lastPenUpAt = penInteraction.getLastPenUpAt();
               const inPenLockout = lastPenUpAt > 0 && now - lastPenUpAt < PEN_LOCKOUT_MS;
@@ -5406,16 +5435,8 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         }
       }
 
-      const wasHoldEyedropperForTap = holdEyedropperRef.current;
-      const wasPanActivatedForTap = Boolean(
-        panDragRef.current &&
-          panDragRef.current.pointerId === native.pointerId &&
-          panDragRef.current.activated,
-      );
-
       // End drag-to-fill (each region was already committed as it was crossed)
       if (dragFillRef.current && dragFillRef.current.pointerId === native.pointerId) {
-        resetTripleTapState(tripleTapRef.current);
         dragFillRef.current = null;
         try {
           if (e.currentTarget.hasPointerCapture(native.pointerId)) {
@@ -5451,7 +5472,6 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           });
           const applied = engineRef.current.applyOperation(op, true);
           if (applied) {
-            recordTripleTapOp(tripleTapRef.current, native.pointerId, op.id);
             instrumentSound.playFillSound(opacity);
             onCommitOperation(op);
           }
@@ -5473,17 +5493,16 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           commitLiveView();
         } else if (
           !cancelled &&
-          finishedPan.isRightClick &&
+          finishedPan.isMiddleClick &&
           !controlsOpen &&
           !eyedropperActive &&
           performance.now() - (finishedPan.startedAt ?? 0) < 350
         ) {
-          onSummonDock?.({ x: native.clientX, y: native.clientY }, []);
+          onSummonDock?.({ x: native.clientX, y: native.clientY });
         }
       }
 
       if (eyedropperPointerRef.current === native.pointerId) {
-        resetTripleTapState(tripleTapRef.current);
         eyedropperPointerRef.current = null;
         exitHoldEyedropper(false);
         try {
@@ -5526,7 +5545,6 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           strokeRafRef.current = null;
         }
         if (cancelled) {
-          resetTripleTapState(tripleTapRef.current);
           const usedLiveComposite = active.usesLiveComposite;
           const brushSpec = getBrushRuntimeSpec(active.tool);
           if (active.brushState) {
@@ -5625,20 +5643,8 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           clipToRegion: didClipToRegion,
           paintOverLines: active.paintOverLines,
         });
-        recordTripleTapOp(tripleTapRef.current, native.pointerId, op.id);
         onCommitOperation(op);
       }
-      handleTripleTapUp(tripleTapRef.current, {
-        pointerId: native.pointerId,
-        x: native.clientX,
-        y: native.clientY,
-        now: performance.now(),
-        cancelled:
-          cancelled ||
-          wasMultiTouchForTap ||
-          wasHoldEyedropperForTap ||
-          wasPanActivatedForTap,
-      });
       if (native.pointerType === 'pen' || native.pointerType === 'touch') {
         hideBrushCursor();
       }
@@ -5672,6 +5678,12 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         ref={stageRef}
         className={stageClass}
         onContextMenu={(e) => e.preventDefault()}
+        onAuxClick={(e) => {
+          if (e.button === 1) e.preventDefault();
+        }}
+        onMouseDown={(e) => {
+          if (e.button === 1) e.preventDefault();
+        }}
         onDragStart={(e) => e.preventDefault()}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}

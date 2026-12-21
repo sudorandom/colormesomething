@@ -479,8 +479,8 @@ export const GuideView: React.FC<GuideViewProps> = ({
                       <dd>{t('guide.shortcutPencilDesc')}</dd>
                     </div>
                     <div className="guide-shortcut-row">
-                      <dt>{t('guide.shortcutTripleTap')}</dt>
-                      <dd>{t('guide.shortcutTripleTapDesc')}</dd>
+                      <dt>{t('guide.shortcut3SwipeDown')}</dt>
+                      <dd>{t('guide.shortcut3SwipeDownDesc')}</dd>
                     </div>
                   </dl>
                 </div>
@@ -521,7 +521,7 @@ export const GuideView: React.FC<GuideViewProps> = ({
                     </div>
                     <div className="guide-shortcut-row">
                       <dt>
-                        <kbd>D</kbd> / {t('guide.kbRightClick')}
+                        <kbd>D</kbd> / {t('guide.kbMiddleClick')}
                       </dt>
                       <dd>{t('guide.kbSummonDockDesc')}</dd>
                     </div>

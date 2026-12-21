@@ -2613,29 +2613,7 @@ export function App() {
   );
 
   const handleSummonDock = useCallback(
-    (point: { x: number; y: number }, rollbackOpIds: string[]) => {
-      if (rollbackOpIds.length > 0) {
-        const rollbackSet = new Set(rollbackOpIds);
-        setArtwork((prev) => {
-          let nextCursor = prev.cursor;
-          while (nextCursor > 0 && rollbackSet.has(prev.operations[nextCursor - 1]?.id ?? '')) {
-            nextCursor -= 1;
-          }
-          if (nextCursor === prev.cursor) return prev;
-          const trimmedOps = prev.operations.slice(0, nextCursor);
-          const next = stampArtworkWrite(
-            create(SavedArtworkSchema, {
-              ...prev,
-              operations: trimmedOps,
-              cursor: nextCursor,
-              updatedAtMs: BigInt(Date.now()),
-            }),
-          );
-          artworkRef.current = next;
-          persistArtwork(next);
-          return next;
-        });
-      }
+    (point: { x: number; y: number }) => {
       closeAllPopovers();
       setEyedropperActive(false);
       const baseAnchor = dockAnchorRef.current;
@@ -2658,7 +2636,7 @@ export function App() {
       summonedDockAnchorRef.current = nextSummoned;
       setSummonedDockAnchor(nextSummoned);
     },
-    [closeAllPopovers, persistArtwork],
+    [closeAllPopovers],
   );
 
   const canUndo = artwork.cursor > 0 && !isReplaying;
@@ -3752,7 +3730,7 @@ export function App() {
           } else {
             const vp = readViewportRect();
             const pt = lastPointerPosRef.current ?? { x: vp.width * 0.5, y: vp.height * 0.5 };
-            handleSummonDock(pt, []);
+            handleSummonDock(pt);
           }
         }
       }

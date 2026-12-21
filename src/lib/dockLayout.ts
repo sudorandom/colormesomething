@@ -831,137 +831,29 @@ export function computeFlickEdgeAnchor(params: {
   return { rx, ry, edge: best.edge, orientation };
 }
 
-export const TRIPLE_TAP_MAX_GAP_MS = 380;
-export const TRIPLE_TAP_MAX_SPAN_MS = 820;
-export const TRIPLE_TAP_MAX_HOLD_MS = 260;
-export const TRIPLE_TAP_MAX_MOVE_PX = 14;
-export const TRIPLE_TAP_MAX_RADIUS_PX = 36;
-
-export interface TripleTapState {
-  completedTaps: number;
-  firstDownAt: number;
-  lastUpAt: number;
-  originX: number;
-  originY: number;
-  pointerType: string;
-  activePointerId: number | null;
-  activeDownAt: number;
-  activeDownX: number;
-  activeDownY: number;
-  rollbackOpIds: string[];
-}
-
-export function createTripleTapState(): TripleTapState {
-  return {
-    completedTaps: 0,
-    firstDownAt: 0,
-    lastUpAt: 0,
-    originX: 0,
-    originY: 0,
-    pointerType: '',
-    activePointerId: null,
-    activeDownAt: 0,
-    activeDownX: 0,
-    activeDownY: 0,
-    rollbackOpIds: [],
-  };
-}
-
-export function resetTripleTapState(state: TripleTapState): void {
-  state.completedTaps = 0;
-  state.firstDownAt = 0;
-  state.lastUpAt = 0;
-  state.originX = 0;
-  state.originY = 0;
-  state.pointerType = '';
-  state.activePointerId = null;
-  state.activeDownAt = 0;
-  state.activeDownX = 0;
-  state.activeDownY = 0;
-  state.rollbackOpIds = [];
-}
+export const THREE_FINGER_SWIPE_MIN_DY_PX = 42;
+export const THREE_FINGER_SWIPE_MAX_MS = 650;
+export const THREE_FINGER_SWIPE_MIN_VERTICAL_RATIO = 1.15;
 
 /**
- * Advances the triple-click/triple-tap detector on `pointerdown`.
- * Returns `{ triggered: true, x, y, rollbackOpIds }` immediately on the 3rd rapid tap in place
- * so tap 3 never draws on the canvas and any accidental tap 1/2 marks can be rolled back.
+ * Recognizes a Procreate-style 3-finger downward swipe on a touchscreen
+ * (clearly downward, well above 3-finger tap jitter, and within a swift swipe window).
  */
-export function handleTripleTapDown(
-  state: TripleTapState,
-  params: {
-    pointerId: number;
-    pointerType: string;
-    x: number;
-    y: number;
-    now: number;
-  },
-): { triggered: false } | { triggered: true; x: number; y: number; rollbackOpIds: string[] } {
-  const { pointerId, pointerType, x, y, now } = params;
-  const continuesSequence =
-    state.completedTaps > 0 &&
-    state.pointerType === pointerType &&
-    now - state.lastUpAt <= TRIPLE_TAP_MAX_GAP_MS &&
-    now - state.firstDownAt <= TRIPLE_TAP_MAX_SPAN_MS &&
-    Math.hypot(x - state.originX, y - state.originY) <= TRIPLE_TAP_MAX_RADIUS_PX;
-
-  if (!continuesSequence) {
-    resetTripleTapState(state);
-    state.firstDownAt = now;
-    state.originX = x;
-    state.originY = y;
-    state.pointerType = pointerType;
-    state.activePointerId = pointerId;
-    state.activeDownAt = now;
-    state.activeDownX = x;
-    state.activeDownY = y;
-    return { triggered: false };
+export function isThreeFingerSwipeDown(params: {
+  startX: number;
+  startY: number;
+  currX: number;
+  currY: number;
+  elapsedMs: number;
+}): boolean {
+  const { startX, startY, currX, currY, elapsedMs } = params;
+  if (elapsedMs < 0 || elapsedMs > THREE_FINGER_SWIPE_MAX_MS) {
+    return false;
   }
-
-  if (state.completedTaps >= 2) {
-    const rollbackOpIds = [...state.rollbackOpIds];
-    resetTripleTapState(state);
-    return { triggered: true, x, y, rollbackOpIds };
+  const dx = currX - startX;
+  const dy = currY - startY;
+  if (dy < THREE_FINGER_SWIPE_MIN_DY_PX) {
+    return false;
   }
-
-  state.activePointerId = pointerId;
-  state.activeDownAt = now;
-  state.activeDownX = x;
-  state.activeDownY = y;
-  return { triggered: false };
-}
-
-/**
- * Records a DrawingOperation ID committed during an active candidate tap so it can be
- * rolled back cleanly if a 3rd tap turns the sequence into a dock-summon triple-click.
- */
-export function recordTripleTapOp(state: TripleTapState, pointerId: number, opId: string): void {
-  if (!opId || state.activePointerId !== pointerId) return;
-  if (!state.rollbackOpIds.includes(opId)) {
-    state.rollbackOpIds.push(opId);
-  }
-}
-
-/**
- * Completes a candidate tap on `pointerup` (or resets on drag, hold, or cancel).
- */
-export function handleTripleTapUp(
-  state: TripleTapState,
-  params: {
-    pointerId: number;
-    x: number;
-    y: number;
-    now: number;
-    cancelled: boolean;
-  },
-): void {
-  if (state.activePointerId !== params.pointerId) return;
-  const holdMs = params.now - state.activeDownAt;
-  const movePx = Math.hypot(params.x - state.activeDownX, params.y - state.activeDownY);
-  state.activePointerId = null;
-  if (params.cancelled || holdMs > TRIPLE_TAP_MAX_HOLD_MS || movePx > TRIPLE_TAP_MAX_MOVE_PX) {
-    resetTripleTapState(state);
-    return;
-  }
-  state.completedTaps += 1;
-  state.lastUpAt = params.now;
+  return dy >= Math.abs(dx) * THREE_FINGER_SWIPE_MIN_VERTICAL_RATIO;
 }

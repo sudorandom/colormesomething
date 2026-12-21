@@ -15,17 +15,14 @@ import {
   computeDockFlickVelocity,
   computeFlickEdgeAnchor,
   computeSummonedDockAnchor,
-  createTripleTapState,
   DEFAULT_DOCK_ANCHOR,
-  handleTripleTapDown,
-  handleTripleTapUp,
-  recordTripleTapOp,
+  isThreeFingerSwipeDown,
   shouldKeepSummonedDockOnDrop,
   type DockAnchor,
   type ViewportRect,
 } from '../dockLayout';
 
-describe('Triple-click dock summon layout & gesture detection', () => {
+describe('Dock summon layout & gesture detection', () => {
   const vp: ViewportRect = {
     width: 1024,
     height: 768,
@@ -70,67 +67,36 @@ describe('Triple-click dock summon layout & gesture detection', () => {
     expect(rect.top + rect.height).toBeLessThanOrEqual(vp.height - 12);
   });
 
-  it('triggers on 3 rapid taps in place, returns rollbackOpIds from taps 1 & 2, and resets', () => {
-    const state = createTripleTapState();
-
-    // Tap 1
+  it('recognizes a 3-finger downward swipe and rejects taps, sideways swipes, upward swipes, and slow drags', () => {
+    // Clean downward swipe
     expect(
-      handleTripleTapDown(state, { pointerId: 1, pointerType: 'mouse', x: 300, y: 240, now: 100 }),
-    ).toEqual({ triggered: false });
-    recordTripleTapOp(state, 1, 'op-tap-1');
-    handleTripleTapUp(state, { pointerId: 1, x: 302, y: 241, now: 140, cancelled: false });
+      isThreeFingerSwipeDown({ startX: 400, startY: 300, currX: 412, currY: 360, elapsedMs: 140 }),
+    ).toBe(true);
 
-    // Tap 2
+    // Slight diagonal downward swipe still clearly downward
     expect(
-      handleTripleTapDown(state, { pointerId: 1, pointerType: 'mouse', x: 305, y: 244, now: 260 }),
-    ).toEqual({ triggered: false });
-    recordTripleTapOp(state, 1, 'op-tap-2');
-    handleTripleTapUp(state, { pointerId: 1, x: 306, y: 244, now: 300, cancelled: false });
+      isThreeFingerSwipeDown({ startX: 400, startY: 300, currX: 430, currY: 350, elapsedMs: 180 }),
+    ).toBe(true);
 
-    // Tap 3 -> triggers immediately on pointerdown with both accidental ops to roll back
-    const res = handleTripleTapDown(state, {
-      pointerId: 1,
-      pointerType: 'mouse',
-      x: 308,
-      y: 246,
-      now: 440,
-    });
-    expect(res).toEqual({
-      triggered: true,
-      x: 308,
-      y: 246,
-      rollbackOpIds: ['op-tap-1', 'op-tap-2'],
-    });
-    expect(state.completedTaps).toBe(0);
-    expect(state.rollbackOpIds).toEqual([]);
-  });
-
-  it('rejects slow gaps, dragged strokes, holds, or far-apart taps', () => {
-    const state = createTripleTapState();
-
-    // Tap 1 + Tap 2, then slow gap -> does NOT trigger
-    handleTripleTapDown(state, { pointerId: 1, pointerType: 'touch', x: 200, y: 200, now: 100 });
-    handleTripleTapUp(state, { pointerId: 1, x: 200, y: 200, now: 130, cancelled: false });
-    handleTripleTapDown(state, { pointerId: 2, pointerType: 'touch', x: 204, y: 202, now: 260 });
-    handleTripleTapUp(state, { pointerId: 2, x: 204, y: 202, now: 290, cancelled: false });
+    // 3-finger tap with small jitter (Redo gesture, NOT swipe down)
     expect(
-      handleTripleTapDown(state, { pointerId: 3, pointerType: 'touch', x: 204, y: 202, now: 900 }),
-    ).toEqual({ triggered: false });
+      isThreeFingerSwipeDown({ startX: 400, startY: 300, currX: 404, currY: 314, elapsedMs: 90 }),
+    ).toBe(false);
 
-    // Dragged move on tap 2 resets sequence
-    handleTripleTapUp(state, { pointerId: 3, x: 204, y: 202, now: 940, cancelled: false });
-    handleTripleTapDown(state, { pointerId: 4, pointerType: 'touch', x: 204, y: 202, now: 1050 });
-    handleTripleTapUp(state, { pointerId: 4, x: 250, y: 202, now: 1090, cancelled: false });
-    expect(state.completedTaps).toBe(0);
-
-    // Far-apart 3rd tap resets instead of triggering
-    handleTripleTapDown(state, { pointerId: 5, pointerType: 'pen', x: 100, y: 100, now: 2000 });
-    handleTripleTapUp(state, { pointerId: 5, x: 100, y: 100, now: 2030, cancelled: false });
-    handleTripleTapDown(state, { pointerId: 5, pointerType: 'pen', x: 104, y: 102, now: 2150 });
-    handleTripleTapUp(state, { pointerId: 5, x: 104, y: 102, now: 2180, cancelled: false });
+    // Upward swipe
     expect(
-      handleTripleTapDown(state, { pointerId: 5, pointerType: 'pen', x: 240, y: 240, now: 2300 }),
-    ).toEqual({ triggered: false });
+      isThreeFingerSwipeDown({ startX: 400, startY: 300, currX: 402, currY: 220, elapsedMs: 120 }),
+    ).toBe(false);
+
+    // Horizontal swipe
+    expect(
+      isThreeFingerSwipeDown({ startX: 400, startY: 300, currX: 520, currY: 350, elapsedMs: 160 }),
+    ).toBe(false);
+
+    // Too slow
+    expect(
+      isThreeFingerSwipeDown({ startX: 400, startY: 300, currX: 402, currY: 380, elapsedMs: 900 }),
+    ).toBe(false);
   });
 
   it('applies is-summoned visual state on PencilKitDock when temporarily summoned', () => {
