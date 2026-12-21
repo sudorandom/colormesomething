@@ -1,10 +1,14 @@
 import { fromBinary, toBinary, toJson, toJsonString } from '@bufbuild/protobuf';
 import {
+  DrawingOperationSchema,
+  PackedStrokePointsSchema,
   SavedArtworkSchema,
   SheetLayerSchema,
   StrokeTool,
+  type DrawingOperation,
   type SavedArtwork,
   type SheetLayer,
+  type StrokePoint,
 } from '../gen/coloring/v1/artwork_pb';
 import {
   base64ToUint8Array,
@@ -13,14 +17,18 @@ import {
   PNG_ARTWORK_KEYWORD,
   PNG_SIGNATURE,
 } from './pngArtwork';
-import { isNonEmptySheetLayer } from './sheetLayer';
+import {
+  decodeSheetLayerBytes as decodeCompiledSheetLayerBytes,
+  isNonEmptySheetLayer,
+  unpackContourLoop,
+} from './sheetLayer';
 import {
   decodeArtworkJson,
   decodeBackupBytes,
   gunzipBytes,
   inflateBytes,
 } from './storage';
-import { hydrateArtworkFromStorage } from './strokeCompression';
+import { hydrateArtworkFromStorage, unpackStrokePoints } from './strokeCompression';
 
 const ZTXT_B64_PREFIX = 'ztxtb64:';
 const PBGZB64_PREFIX = 'pbgzb64:';
@@ -70,6 +78,71 @@ export interface PngChunkInfo {
   isArtworkChunk?: boolean;
 }
 
+export interface NormalizedBounds {
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+}
+
+export interface ContourLoopInspectionDetail {
+  index: number;
+  vertexCount: number;
+  coordScale: number;
+  bounds?: NormalizedBounds;
+  points: Array<{ x: number; y: number }>;
+}
+
+export interface OperationInspectionDetail {
+  index: number;
+  id: string;
+  timestampMs: number;
+  active: boolean;
+  kind: 'stroke' | 'fill' | 'contour' | 'unknown';
+  encodedByteSize: number;
+  color: string;
+  opacity: number;
+  /** Optional parent operation index & loop index when a multi-loop ContourOperation is flattened */
+  parentOpIndex?: number;
+  loopIndex?: number;
+  loopCount?: number;
+  /** Non-empty when this operation or loop had corrupt/missing/out-of-range data */
+  corruptError?: string;
+  // Stroke-specific
+  tool?: string;
+  size?: number;
+  seed?: number;
+  layerMode?: 'under' | 'inside' | 'over';
+  clipToRegion?: boolean;
+  paintOverLines?: boolean;
+  pointCount?: number;
+  isPacked?: boolean;
+  coordScale?: number;
+  attrScale?: number;
+  pathLength?: number;
+  durationMs?: number;
+  bounds?: NormalizedBounds;
+  pressureMin?: number;
+  pressureMax?: number;
+  tiltMin?: number;
+  tiltMax?: number;
+  hasTwist?: boolean;
+  hasAzimuth?: boolean;
+  points?: StrokePoint[];
+  // Fill-specific
+  fillX?: number;
+  fillY?: number;
+  dynamicBoundary?: boolean;
+  // Contour-specific
+  totalVertexCount?: number;
+  smoothCurves?: boolean;
+  loops?: ContourLoopInspectionDetail[];
+  loopPoints?: Array<{ x: number; y: number }>;
+  // Raw/hydrated protobuf ops for per-operation JSON inspection
+  rawOp: DrawingOperation;
+  hydratedOp: DrawingOperation;
+}
+
 export interface BaseSheetInspectionSummary {
   width: number;
   height: number;
@@ -77,8 +150,10 @@ export interface BaseSheetInspectionSummary {
   contourCount: number;
   strokeCount: number;
   fillCount: number;
+  totalVertexCount: number;
   protobufByteSize: number;
   baseSheet: SheetLayer;
+  operations: OperationInspectionDetail[];
 }
 
 export interface ArtworkInspectionSummary {
@@ -113,6 +188,7 @@ export interface ExtractedArtworkData {
   rawArtwork: SavedArtwork;
   hydratedArtwork: SavedArtwork;
   summary: ArtworkInspectionSummary;
+  userOperations: OperationInspectionDetail[];
 }
 
 export interface ImageInspectionReport {
@@ -133,6 +209,8 @@ export interface ImageInspectionReport {
     artworkChunkByteSize: number;
   };
   extractedArtwork?: ExtractedArtworkData;
+  /** Preserved raw decompressed protobuf bytes when chunk inflated cleanly but protobuf decoding failed */
+  corruptProtobufBytes?: Uint8Array;
   standaloneSheetLayer?: BaseSheetInspectionSummary;
   rawTextContent?: string;
   warnings: string[];
@@ -241,25 +319,344 @@ function detectFileFormat(bytes: Uint8Array, fileName: string, mimeType: string)
   return 'Unknown';
 }
 
-function summarizeSheetLayer(layer: SheetLayer): BaseSheetInspectionSummary {
+function computePointsBounds(
+  pts: ReadonlyArray<{ x: number; y: number }>,
+): NormalizedBounds | undefined {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  let valid = 0;
+  for (const p of pts) {
+    if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) continue;
+    valid++;
+    if (p.x < minX) minX = p.x;
+    if (p.y < minY) minY = p.y;
+    if (p.x > maxX) maxX = p.x;
+    if (p.y > maxY) maxY = p.y;
+  }
+  return valid > 0 ? { minX, minY, maxX, maxY } : undefined;
+}
+
+function computePathLength(pts: ReadonlyArray<{ x: number; y: number }>, closed = false): number {
+  if (pts.length < 2) return 0;
+  let len = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1];
+    const b = pts[i];
+    if (Number.isFinite(a.x) && Number.isFinite(a.y) && Number.isFinite(b.x) && Number.isFinite(b.y)) {
+      len += Math.hypot(b.x - a.x, b.y - a.y);
+    }
+  }
+  if (closed && pts.length >= 3) {
+    const first = pts[0];
+    const last = pts[pts.length - 1];
+    if (
+      Number.isFinite(first.x) &&
+      Number.isFinite(first.y) &&
+      Number.isFinite(last.x) &&
+      Number.isFinite(last.y)
+    ) {
+      len += Math.hypot(first.x - last.x, first.y - last.y);
+    }
+  }
+  return len;
+}
+
+function safeEncodedOpSize(op: DrawingOperation): number {
+  try {
+    return toBinary(DrawingOperationSchema, op).byteLength;
+  } catch {
+    return 0;
+  }
+}
+
+export function inspectDrawingOperations(
+  rawOps: readonly DrawingOperation[],
+  hydratedOps: readonly DrawingOperation[],
+  activeCursor?: number,
+  flattenContourLoops = false,
+): OperationInspectionDetail[] {
+  const details: OperationInspectionDetail[] = [];
+  let rowIndex = 0;
+  for (let i = 0; i < hydratedOps.length; i++) {
+    const op = hydratedOps[i];
+    const rawOp = rawOps[i] ?? op;
+    const encodedByteSize = safeEncodedOpSize(rawOp);
+    const active = activeCursor === undefined ? true : i < activeCursor;
+
+    if (op.action.case === 'stroke') {
+      const s = op.action.value;
+      const rawStroke = rawOp.action.case === 'stroke' ? rawOp.action.value : undefined;
+      const packed = rawStroke?.packedPoints;
+      let pts = s.points;
+      let corruptError: string | undefined;
+
+      if (pts.length === 0 && packed) {
+        try {
+          pts = unpackStrokePoints(packed);
+        } catch (err) {
+          corruptError = `Failed to unpack stroke points: ${err instanceof Error ? err.message : String(err)}`;
+        }
+      }
+      if (pts.length === 0 && !corruptError) {
+        corruptError = 'Stroke has 0 points';
+      }
+
+      let pathLength = 0;
+      let durationMs = 0;
+      let pressureMin = Infinity;
+      let pressureMax = -Infinity;
+      let tiltMin = Infinity;
+      let tiltMax = -Infinity;
+      let hasTwist = false;
+      let hasAzimuth = false;
+      let nonFiniteCount = 0;
+
+      for (let j = 0; j < pts.length; j++) {
+        const pt = pts[j];
+        if (!Number.isFinite(pt.x) || !Number.isFinite(pt.y)) {
+          nonFiniteCount++;
+          continue;
+        }
+        if (j > 0 && Number.isFinite(pts[j - 1].x) && Number.isFinite(pts[j - 1].y)) {
+          pathLength += Math.hypot(pt.x - pts[j - 1].x, pt.y - pts[j - 1].y);
+        }
+        if (Number.isFinite(pt.dtMs)) durationMs += pt.dtMs || 0;
+        if (Number.isFinite(pt.pressure)) {
+          if (pt.pressure < pressureMin) pressureMin = pt.pressure;
+          if (pt.pressure > pressureMax) pressureMax = pt.pressure;
+        }
+        if (Number.isFinite(pt.tilt)) {
+          if (pt.tilt < tiltMin) tiltMin = pt.tilt;
+          if (pt.tilt > tiltMax) tiltMax = pt.tilt;
+        }
+        if (pt.twist !== 0 && Number.isFinite(pt.twist)) hasTwist = true;
+        if (pt.azimuth !== 0 && Number.isFinite(pt.azimuth)) hasAzimuth = true;
+      }
+
+      if (nonFiniteCount > 0) {
+        corruptError = `${corruptError ? `${corruptError}; ` : ''}${nonFiniteCount} point(s) contain NaN/Infinity`;
+      }
+
+      const layerMode: 'under' | 'inside' | 'over' = s.paintOverLines
+        ? 'over'
+        : s.clipToRegion
+          ? 'inside'
+          : 'under';
+
+      details.push({
+        index: rowIndex++,
+        id: op.id,
+        timestampMs: Number(op.timestampMs),
+        active,
+        kind: 'stroke',
+        encodedByteSize,
+        color: s.color || '#000000',
+        opacity: Number.isFinite(s.opacity) ? s.opacity : 1,
+        corruptError,
+        tool: strokeToolName(s.tool),
+        size: s.size,
+        seed: s.seed,
+        layerMode,
+        clipToRegion: s.clipToRegion,
+        paintOverLines: s.paintOverLines,
+        pointCount: pts.length,
+        isPacked: Boolean(packed),
+        coordScale: packed?.coordScale,
+        attrScale: packed?.attrScale,
+        pathLength,
+        durationMs,
+        bounds: computePointsBounds(pts),
+        pressureMin: Number.isFinite(pressureMin) ? pressureMin : undefined,
+        pressureMax: Number.isFinite(pressureMax) ? pressureMax : undefined,
+        tiltMin: Number.isFinite(tiltMin) ? tiltMin : undefined,
+        tiltMax: Number.isFinite(tiltMax) ? tiltMax : undefined,
+        hasTwist,
+        hasAzimuth,
+        points: pts,
+        rawOp,
+        hydratedOp: op,
+      });
+    } else if (op.action.case === 'fill') {
+      const f = op.action.value;
+      const coordsValid = Number.isFinite(f.x) && Number.isFinite(f.y);
+      details.push({
+        index: rowIndex++,
+        id: op.id,
+        timestampMs: Number(op.timestampMs),
+        active,
+        kind: 'fill',
+        encodedByteSize,
+        color: f.color || '#000000',
+        opacity: Number.isFinite(f.opacity) ? f.opacity : 1,
+        corruptError: coordsValid ? undefined : 'Fill seed coordinates contain NaN/Infinity',
+        fillX: f.x,
+        fillY: f.y,
+        dynamicBoundary: f.dynamicBoundary,
+        bounds: coordsValid ? { minX: f.x, minY: f.y, maxX: f.x, maxY: f.y } : undefined,
+        rawOp,
+        hydratedOp: op,
+      });
+    } else if (op.action.case === 'contour') {
+      const c = op.action.value;
+      const color = c.color || '#000000';
+      const opacity = c.opacity > 0 && Number.isFinite(c.opacity) ? c.opacity : 1;
+
+      if (flattenContourLoops && c.loops.length > 0) {
+        for (let li = 0; li < c.loops.length; li++) {
+          const loop = c.loops[li];
+          let pts: Array<{ x: number; y: number }> = [];
+          let corruptError: string | undefined;
+          let loopByteSize = 0;
+          try {
+            loopByteSize = toBinary(PackedStrokePointsSchema, loop).byteLength;
+          } catch {
+            loopByteSize = 0;
+          }
+          try {
+            pts = unpackContourLoop(loop, 1, 1);
+            if (pts.length === 0) corruptError = 'Contour loop unpacked to 0 vertices';
+          } catch (err) {
+            corruptError = `Failed to unpack contour loop #${li}: ${err instanceof Error ? err.message : String(err)}`;
+          }
+          details.push({
+            index: rowIndex++,
+            id: c.loops.length > 1 ? `${op.id || `op-${i}`}#loop-${li}` : op.id || `op-${i}`,
+            timestampMs: Number(op.timestampMs),
+            active,
+            kind: 'contour',
+            encodedByteSize: loopByteSize,
+            color,
+            opacity,
+            parentOpIndex: i,
+            loopIndex: li,
+            loopCount: c.loops.length,
+            corruptError,
+            pointCount: pts.length,
+            totalVertexCount: pts.length,
+            isPacked: true,
+            coordScale: loop.coordScale,
+            smoothCurves: c.smoothCurves,
+            pathLength: computePathLength(pts, true),
+            bounds: computePointsBounds(pts),
+            loopPoints: pts,
+            rawOp,
+            hydratedOp: op,
+          });
+        }
+      } else {
+        const loops: ContourLoopInspectionDetail[] = [];
+        let totalVertexCount = 0;
+        let combinedBounds: NormalizedBounds | undefined;
+        const loopErrors: string[] = [];
+        for (let li = 0; li < c.loops.length; li++) {
+          const loop = c.loops[li];
+          let pts: Array<{ x: number; y: number }> = [];
+          try {
+            pts = unpackContourLoop(loop, 1, 1);
+          } catch (err) {
+            loopErrors.push(`loop #${li}: ${err instanceof Error ? err.message : String(err)}`);
+          }
+          totalVertexCount += pts.length;
+          const b = computePointsBounds(pts);
+          if (b) {
+            combinedBounds = combinedBounds
+              ? {
+                  minX: Math.min(combinedBounds.minX, b.minX),
+                  minY: Math.min(combinedBounds.minY, b.minY),
+                  maxX: Math.max(combinedBounds.maxX, b.maxX),
+                  maxY: Math.max(combinedBounds.maxY, b.maxY),
+                }
+              : b;
+          }
+          loops.push({
+            index: li,
+            vertexCount: pts.length,
+            coordScale: loop.coordScale,
+            bounds: b,
+            points: pts,
+          });
+        }
+        details.push({
+          index: rowIndex++,
+          id: op.id,
+          timestampMs: Number(op.timestampMs),
+          active,
+          kind: 'contour',
+          encodedByteSize,
+          color,
+          opacity,
+          corruptError:
+            c.loops.length === 0
+              ? 'Contour has 0 loops'
+              : loopErrors.length > 0
+                ? loopErrors.join('; ')
+                : undefined,
+          loopCount: c.loops.length,
+          totalVertexCount,
+          pointCount: totalVertexCount,
+          smoothCurves: c.smoothCurves,
+          loops,
+          bounds: combinedBounds,
+          rawOp,
+          hydratedOp: op,
+        });
+      }
+    } else {
+      details.push({
+        index: rowIndex++,
+        id: op.id,
+        timestampMs: Number(op.timestampMs),
+        active,
+        kind: 'unknown',
+        encodedByteSize,
+        color: '',
+        opacity: 1,
+        corruptError: 'Unknown or empty DrawingOperation action oneof',
+        rawOp,
+        hydratedOp: op,
+      });
+    }
+  }
+  return details;
+}
+
+export function summarizeSheetLayer(layer: SheetLayer): BaseSheetInspectionSummary {
   let contourCount = 0;
   let strokeCount = 0;
   let fillCount = 0;
-  for (const op of layer.operations) {
-    if (op.action.case === 'contour') contourCount++;
-    else if (op.action.case === 'stroke') strokeCount++;
-    else if (op.action.case === 'fill') fillCount++;
+  let totalVertexCount = 0;
+  // Flatten multi-loop contours into individual inspectable loop rows matching the User Strokes UX
+  const operations = inspectDrawingOperations(layer.operations, layer.operations, undefined, true);
+  for (const op of operations) {
+    if (op.kind === 'contour') {
+      contourCount++;
+      totalVertexCount += op.totalVertexCount ?? 0;
+    } else if (op.kind === 'stroke') {
+      strokeCount++;
+      totalVertexCount += op.pointCount ?? 0;
+    } else if (op.kind === 'fill') {
+      fillCount++;
+    }
   }
-  const pbBytes = toBinary(SheetLayerSchema, layer);
+  let protobufByteSize = 0;
+  try {
+    protobufByteSize = toBinary(SheetLayerSchema, layer).byteLength;
+  } catch {
+    protobufByteSize = 0;
+  }
   return {
     width: layer.width,
     height: layer.height,
-    operationCount: layer.operations.length,
+    operationCount: operations.length,
     contourCount,
     strokeCount,
     fillCount,
-    protobufByteSize: pbBytes.byteLength,
+    totalVertexCount,
+    protobufByteSize,
     baseSheet: layer,
+    operations,
   };
 }
 
@@ -324,8 +721,40 @@ function buildExtractedArtwork(
   encoding: string,
   compressedChunkByteSize: number,
   isLegacyChunk: boolean,
+  warnings?: string[],
 ): ExtractedArtworkData {
-  const hydratedArtwork = hydrateArtworkFromStorage(rawArtwork);
+  let hydratedArtwork: SavedArtwork = rawArtwork;
+  try {
+    hydratedArtwork = hydrateArtworkFromStorage(rawArtwork);
+  } catch (err) {
+    warnings?.push(
+      `Stroke hydration failed (showing raw unhydrated operations): ${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
+  if (hydratedArtwork.cursor > hydratedArtwork.operations.length) {
+    warnings?.push(
+      `Undo cursor (${hydratedArtwork.cursor}) exceeds total operations (${hydratedArtwork.operations.length}).`,
+    );
+  }
+  const userOperations = inspectDrawingOperations(
+    rawArtwork.operations,
+    hydratedArtwork.operations,
+    hydratedArtwork.cursor,
+    false,
+  );
+  const corruptOps = userOperations.filter((op) => op.corruptError);
+  if (corruptOps.length > 0) {
+    warnings?.push(
+      `${corruptOps.length} user operation(s) have missing or corrupt fields (highlighted in User Strokes tab).`,
+    );
+  }
+  const summary = summarizeArtwork(rawArtwork, hydratedArtwork);
+  const corruptBaseOps = summary.baseSheetSummary?.operations.filter((op) => op.corruptError) ?? [];
+  if (corruptBaseOps.length > 0) {
+    warnings?.push(
+      `${corruptBaseOps.length} template base loop(s)/operation(s) have missing or corrupt fields.`,
+    );
+  }
   return {
     sourceChunkType,
     encoding,
@@ -335,7 +764,8 @@ function buildExtractedArtwork(
     rawProtobufBytes,
     rawArtwork,
     hydratedArtwork,
-    summary: summarizeArtwork(rawArtwork, hydratedArtwork),
+    summary,
+    userOperations,
   };
 }
 
@@ -416,6 +846,11 @@ export async function inspectImageBytes(
     trailingByteCount: 0,
     warnings,
   };
+
+  if (bytes.byteLength === 0) {
+    warnings.push('File is empty (0 bytes).');
+    return report;
+  }
 
   if (detectedFormat === 'PNG') {
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -542,16 +977,25 @@ export async function inspectImageBytes(
                   artworkChunkByteSize += totalLength;
                   if (hasPb2Magic(inflated)) {
                     const pbBytes = inflated.subarray(PB2_MAGIC.length);
-                    const rawArtwork = fromBinary(SavedArtworkSchema, pbBytes);
-                    report.extractedArtwork = buildExtractedArtwork(
-                      rawArtwork,
-                      pbBytes,
-                      'zTXt',
-                      'ztxt-pb2',
-                      totalLength,
-                      false,
-                    );
-                    chunkInfo.summary = `${keyword} · ztxt-pb2 (${compressed.byteLength.toLocaleString()} B → ${pbBytes.byteLength.toLocaleString()} B protobuf)`;
+                    try {
+                      const rawArtwork = fromBinary(SavedArtworkSchema, pbBytes);
+                      report.extractedArtwork = buildExtractedArtwork(
+                        rawArtwork,
+                        pbBytes,
+                        'zTXt',
+                        'ztxt-pb2',
+                        totalLength,
+                        false,
+                        warnings,
+                      );
+                      chunkInfo.summary = `${keyword} · ztxt-pb2 (${compressed.byteLength.toLocaleString()} B → ${pbBytes.byteLength.toLocaleString()} B protobuf)`;
+                    } catch (pbErr) {
+                      report.corruptProtobufBytes = pbBytes;
+                      warnings.push(
+                        `zTXt "${keyword}" inflated (${pbBytes.byteLength.toLocaleString()} B), but protobuf decode failed: ${pbErr instanceof Error ? pbErr.message : String(pbErr)}`,
+                      );
+                      chunkInfo.summary = `${keyword} · corrupt pb2 (${pbBytes.byteLength.toLocaleString()} B)`;
+                    }
                   } else {
                     const innerText = new TextDecoder().decode(inflated);
                     chunkInfo.rawText = innerText;
@@ -612,6 +1056,9 @@ export async function inspectImageBytes(
       }
     }
 
+    if (!report.ihdr) {
+      warnings.push('PNG file is missing a valid IHDR header chunk.');
+    }
     if (!sawIend && !report.truncatedChunk) {
       warnings.push('PNG file is missing an IEND terminator chunk.');
     }
@@ -653,8 +1100,34 @@ export async function inspectImageBytes(
     return report;
   }
 
-  // Try decoding standalone .pb as SavedArtwork or SheetLayer
+  // Try decoding standalone .pb as SavedArtwork or SheetLayer (including CMS1-framed .pb)
   if (detectedFormat === 'Unknown') {
+    const hasCms1Magic =
+      bytes.length >= 4 &&
+      bytes[0] === 0x43 &&
+      bytes[1] === 0x4d &&
+      bytes[2] === 0x53 &&
+      bytes[3] === 0x31; // "CMS1"
+
+    if (hasCms1Magic) {
+      try {
+        const candidateLayer = await decodeCompiledSheetLayerBytes(bytes);
+        if (isNonEmptySheetLayer(candidateLayer)) {
+          report.detectedFormat = 'Protobuf (SheetLayer)';
+          report.standaloneSheetLayer = summarizeSheetLayer(candidateLayer);
+          return report;
+        }
+        warnings.push('File has CMS1 SheetLayer header, but decoded to an empty layer (0 operations).');
+        return report;
+      } catch (err) {
+        report.detectedFormat = 'Protobuf (SheetLayer)';
+        warnings.push(
+          `Corrupt CMS1-framed SheetLayer .pb: ${err instanceof Error ? err.message : String(err)}`,
+        );
+        return report;
+      }
+    }
+
     try {
       const candidateArt = fromBinary(SavedArtworkSchema, bytes);
       if (candidateArt.id || candidateArt.sheetId || candidateArt.operations.length > 0) {
@@ -666,6 +1139,7 @@ export async function inspectImageBytes(
           'standalone-pb',
           bytes.byteLength,
           false,
+          warnings,
         );
         return report;
       }
@@ -674,7 +1148,7 @@ export async function inspectImageBytes(
     }
 
     try {
-      const candidateLayer = fromBinary(SheetLayerSchema, bytes);
+      const candidateLayer = await decodeCompiledSheetLayerBytes(bytes);
       if (isNonEmptySheetLayer(candidateLayer)) {
         report.detectedFormat = 'Protobuf (SheetLayer)';
         report.standaloneSheetLayer = summarizeSheetLayer(candidateLayer);
@@ -683,17 +1157,61 @@ export async function inspectImageBytes(
     } catch {
       // Not a SheetLayer protobuf
     }
+
+    if (fileName.toLowerCase().endsWith('.pb')) {
+      warnings.push('Could not decode .pb file as either SavedArtwork or SheetLayer protobuf.');
+    }
   }
 
   return report;
 }
 
 export function serializeArtworkToJson(artwork: SavedArtwork, pretty = true): string {
-  return toJsonString(SavedArtworkSchema, artwork, pretty ? { prettySpaces: 2 } : undefined);
+  try {
+    return toJsonString(SavedArtworkSchema, artwork, pretty ? { prettySpaces: 2 } : undefined);
+  } catch (err) {
+    return JSON.stringify(
+      { error: `Failed to serialize SavedArtwork: ${err instanceof Error ? err.message : String(err)}` },
+      null,
+      2,
+    );
+  }
 }
 
 export function serializeSheetLayerToJson(layer: SheetLayer, pretty = true): string {
-  return toJsonString(SheetLayerSchema, layer, pretty ? { prettySpaces: 2 } : undefined);
+  try {
+    return toJsonString(SheetLayerSchema, layer, pretty ? { prettySpaces: 2 } : undefined);
+  } catch (err) {
+    return JSON.stringify(
+      { error: `Failed to serialize SheetLayer: ${err instanceof Error ? err.message : String(err)}` },
+      null,
+      2,
+    );
+  }
+}
+
+export function serializeOperationToJson(op: DrawingOperation, pretty = true): string {
+  try {
+    return toJsonString(DrawingOperationSchema, op, pretty ? { prettySpaces: 2 } : undefined);
+  } catch (err) {
+    return JSON.stringify(
+      { error: `Failed to serialize DrawingOperation: ${err instanceof Error ? err.message : String(err)}` },
+      null,
+      2,
+    );
+  }
+}
+
+export async function decodeSheetLayerSummary(
+  bytes: Uint8Array,
+): Promise<BaseSheetInspectionSummary | null> {
+  try {
+    const layer = await decodeCompiledSheetLayerBytes(bytes);
+    if (!isNonEmptySheetLayer(layer)) return null;
+    return summarizeSheetLayer(layer);
+  } catch {
+    return null;
+  }
 }
 
 export function buildFullInspectionReportJson(

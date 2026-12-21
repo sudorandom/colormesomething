@@ -119,6 +119,18 @@ describe('imageInspector', () => {
     expect(artReport.extractedArtwork?.summary.brushBreakdown).toEqual([
       { tool: 'WATERCOLOR', count: 1 },
     ]);
+    expect(artReport.extractedArtwork?.userOperations).toHaveLength(1);
+    const userOp = artReport.extractedArtwork!.userOperations[0];
+    expect(userOp.kind).toBe('stroke');
+    expect(userOp.tool).toBe('WATERCOLOR');
+    expect(userOp.color).toBe('#38BDF8');
+    expect(userOp.pointCount).toBe(2);
+    expect(userOp.active).toBe(true);
+    expect(userOp.encodedByteSize).toBeGreaterThan(0);
+    expect(userOp.bounds?.minX).toBeCloseTo(0.1, 5);
+    expect(userOp.bounds?.minY).toBeCloseTo(0.2, 5);
+    expect(userOp.bounds?.maxX).toBeCloseTo(0.4, 5);
+    expect(userOp.bounds?.maxY).toBeCloseTo(0.5, 5);
 
     const layer = create(SheetLayerSchema, {
       width: 1000,
@@ -130,6 +142,21 @@ describe('imageInspector', () => {
     expect(layerReport.detectedFormat).toBe('Protobuf (SheetLayer)');
     expect(layerReport.standaloneSheetLayer?.width).toBe(1000);
     expect(layerReport.standaloneSheetLayer?.strokeCount).toBe(1);
+    expect(layerReport.standaloneSheetLayer?.operations).toHaveLength(1);
+
+    // Inspect a real compiled catalog base sheet (.pb) with flattened contour loops
+    const catalogPbPath = path.resolve(process.cwd(), 'public', 'sheets', 'squirrel.pb');
+    const catalogPbBytes = new Uint8Array(fs.readFileSync(catalogPbPath));
+    const catalogReport = await inspectImageBytes(catalogPbBytes, 'squirrel.pb');
+    expect(catalogReport.detectedFormat).toBe('Protobuf (SheetLayer)');
+    expect(catalogReport.standaloneSheetLayer?.contourCount).toBeGreaterThan(1);
+    expect(catalogReport.standaloneSheetLayer?.totalVertexCount).toBeGreaterThan(0);
+    const firstContour = catalogReport.standaloneSheetLayer!.operations.find(
+      (o) => o.kind === 'contour',
+    );
+    expect(firstContour).toBeDefined();
+    expect(firstContour!.loopPoints!.length).toBeGreaterThan(0);
+    expect(firstContour!.pathLength).toBeGreaterThan(0);
 
     // Also verify round-trip embed + inspect preserves CRC validity
     const srcPng = stripArtworkFromPng(
@@ -139,6 +166,81 @@ describe('imageInspector', () => {
     const embeddedReport = await inspectImageBytes(embedded, 'roundtrip.png', 'image/png');
     expect(embeddedReport.extractedArtwork?.summary.id).toBe('art-inspect-1');
     expect(embeddedReport.pngChunks.every((c) => c.crcValid)).toBe(true);
+  });
+
+  it('handles empty, truncated, corrupt CRC, corrupt CMS1 .pb, and malformed operations without crashing', async () => {
+    // 1. Empty 0-byte file
+    const emptyReport = await inspectImageBytes(new Uint8Array(0), 'empty.png', 'image/png');
+    expect(emptyReport.totalByteSize).toBe(0);
+    expect(emptyReport.warnings.some((w) => /empty/i.test(w))).toBe(true);
+
+    // 2. Truncated PNG (keep signature + IHDR + cut mid-IDAT)
+    const realPng = new Uint8Array(
+      fs.readFileSync(path.join(TESTDATA_DIR, 'stress-obsessive-fills-500.png')),
+    );
+    const truncated = realPng.slice(0, 60);
+    const truncReport = await inspectImageBytes(truncated, 'truncated.png', 'image/png');
+    expect(truncReport.detectedFormat).toBe('PNG');
+    expect(truncReport.ihdr).toBeDefined();
+    expect(truncReport.truncatedChunk).toBe(true);
+    expect(truncReport.warnings.some((w) => /truncated/i.test(w))).toBe(true);
+
+    // 3. Corrupt CRC32 on IHDR chunk
+    const badCrc = new Uint8Array(realPng);
+    badCrc[32] ^= 0xff; // flip a byte in IHDR CRC
+    const crcReport = await inspectImageBytes(badCrc, 'bad-crc.png', 'image/png');
+    expect(crcReport.pngChunks[0].crcValid).toBe(false);
+    expect(crcReport.warnings.some((w) => /CRC32/i.test(w))).toBe(true);
+
+    // 4. Corrupt CMS1-framed .pb sheet
+    const badCms1 = new Uint8Array([0x43, 0x4d, 0x53, 0x31, 0xde, 0xad, 0xbe, 0xef]);
+    const cms1Report = await inspectImageBytes(badCms1, 'broken.pb');
+    expect(cms1Report.detectedFormat).toBe('Protobuf (SheetLayer)');
+    expect(cms1Report.warnings.some((w) => /corrupt CMS1/i.test(w))).toBe(true);
+
+    // 5. Artwork with 0-point stroke, NaN coordinates, and cursor > operations.length
+    const malformed = create(SavedArtworkSchema, {
+      id: 'malformed-1',
+      sheetId: 'squirrel',
+      cursor: 99,
+      operations: [
+        create(DrawingOperationSchema, {
+          id: 'empty-stroke',
+          action: {
+            case: 'stroke',
+            value: create(StrokeOperationSchema, {
+              tool: StrokeTool.PENCIL,
+              color: '#000000',
+              size: 10,
+              opacity: 1,
+              points: [],
+            }),
+          },
+        }),
+        create(DrawingOperationSchema, {
+          id: 'nan-stroke',
+          action: {
+            case: 'stroke',
+            value: create(StrokeOperationSchema, {
+              tool: StrokeTool.PEN,
+              color: '#FF0000',
+              size: 5,
+              opacity: 1,
+              points: [create(StrokePointSchema, { x: Number.NaN, y: 0.5 })],
+            }),
+          },
+        }),
+      ],
+    });
+    const malformedReport = await inspectImageBytes(
+      toBinary(SavedArtworkSchema, malformed),
+      'malformed.pb',
+    );
+    expect(malformedReport.extractedArtwork?.userOperations).toHaveLength(2);
+    expect(malformedReport.extractedArtwork?.userOperations[0].corruptError).toContain('0 points');
+    expect(malformedReport.extractedArtwork?.userOperations[1].corruptError).toContain('NaN');
+    expect(malformedReport.warnings.some((w) => /cursor/i.test(w))).toBe(true);
+    expect(malformedReport.warnings.some((w) => /missing or corrupt/i.test(w))).toBe(true);
   });
 
   it('routes /inspector as noindex and resolves native back action', () => {

@@ -70,9 +70,20 @@ async function deflateSheetBytes(raw: Uint8Array): Promise<Uint8Array> {
 async function inflateSheetBytes(compressed: Uint8Array): Promise<Uint8Array> {
   const ds = new DecompressionStream('deflate');
   const readPromise = new Response(ds.readable).arrayBuffer();
+  // Prevent unhandled rejection on the readable side if writer.write/close throws on corrupt zlib input
+  readPromise.catch(() => {});
   const writer = ds.writable.getWriter();
-  await writer.write(new Uint8Array(compressed));
-  await writer.close();
+  try {
+    await writer.write(new Uint8Array(compressed));
+    await writer.close();
+  } catch (err) {
+    try {
+      await writer.abort(err);
+    } catch {
+      // ignore
+    }
+    throw err;
+  }
   const buf = await readPromise;
   return new Uint8Array(buf);
 }
