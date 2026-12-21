@@ -648,7 +648,9 @@ for cycle_num in range(1, total_cycles_limit + 1):
     for entry in plan:
         sid = entry["id"]
         src = find_existing_image(lineart_dir, sid)
-        svg_exists = (ROOT / "public" / "sheets" / f"{sid}.svg").exists()
+        svg_rel = entry.get("svgPath")
+        svg_path = (ROOT / svg_rel) if svg_rel else (ROOT / "public" / "sheets" / f"{sid}.svg")
+        svg_exists = svg_path.exists()
         if not src:
             missing_lineart_ids.append(sid)
             if svg_exists:
@@ -717,15 +719,17 @@ for cycle_num in range(1, total_cycles_limit + 1):
             f"{len(region_plan_entries)} region-plan (mode={PREVIEW_MODE})"
         )
 
-        def stage_lineart_for_coloring(sid: str):
+        def stage_lineart_for_coloring(entry):
             """
             Stages a crisp non-gitignored line-art PNG under assets/colored-sheets/ so
             image-generator never hits Read approval prompts on .cache/ files.
             Prefers the bundled SVG rendered via magick so outlines match 1:1; falls back
             to the staged lineart PNG.
             """
+            sid = entry["id"]
             tmp_png = OVERRIDES_DIR / f"_tmp_lineart_{sid}.png"
-            svg_path = ROOT / "public" / "sheets" / f"{sid}.svg"
+            svg_rel = entry.get("svgPath")
+            svg_path = (ROOT / svg_rel) if svg_rel else (ROOT / "public" / "sheets" / f"{sid}.svg")
             if svg_path.exists():
                 res = subprocess.run(
                     [
@@ -736,11 +740,7 @@ for cycle_num in range(1, total_cycles_limit + 1):
                         "150",
                         str(svg_path),
                         "-resize",
-                        "1024x1024",
-                        "-gravity",
-                        "center",
-                        "-extent",
-                        "1024x1024",
+                        "1024x1024>",
                         "-flatten",
                         str(tmp_png),
                     ],
@@ -825,7 +825,7 @@ for cycle_num in range(1, total_cycles_limit + 1):
         async def color_raster_one(entry):
             sid = entry["id"]
             prov = active_provider
-            tmp_src = stage_lineart_for_coloring(sid)
+            tmp_src = stage_lineart_for_coloring(entry)
             if not tmp_src:
                 return (sid, None, "missing source lineart and SVG")
             out_webp = AI_RASTERS_DIR / f"{sid}.webp"
@@ -879,7 +879,8 @@ for cycle_num in range(1, total_cycles_limit + 1):
                                 agent(
                                     prompt,
                                     schema=img_schema,
-                                    role=f"Color {entry['dailyDate']}: {entry['title'][:22]}",
+                                    role=f"Color {entry.get('dailyDate') or entry.get('category', 'sheet')}: {entry['title'][:22]}",
+                                    model="inherit",
                                     type_name="image-generator",
                                 ),
                                 timeout=180,

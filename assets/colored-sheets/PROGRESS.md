@@ -1,6 +1,6 @@
 # Colored Sheet Coverage Report
 
-Overall coverage: **1709 / 2809** sheets (**60.8%**) counted as covered (**8** hand-colored + **1013** already-colored source + **688** accepted auto-colored), **1100** remaining.
+Overall coverage: **1709 / 2907** sheets (**58.8%**) counted as covered (**8** hand-colored + **1013** already-colored source + **688** accepted auto-colored), **1198** remaining.
 
 Bundled sheets: **679 / 1045** (**65.0%**: **8** hand-colored + **1** source-colored + **670** accepted), **366** remaining.
 
@@ -10,18 +10,88 @@ Drop finished Color Me Something PNGs into `assets/colored-sheets/` and run `pnp
 
 | Category | Hand-Colored | Source-Colored | Accepted | Covered | Missing | Total | Progress |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| animals | 6 | 0 | 116 | 122 | 281 | 403 | 30.3% |
-| everyday | 0 | 0 | 54 | 54 | 259 | 313 | 17.3% |
-| food | 0 | 0 | 55 | 55 | 90 | 145 | 37.9% |
+| animals | 6 | 0 | 116 | 122 | 319 | 441 | 27.7% |
+| everyday | 0 | 0 | 54 | 54 | 298 | 352 | 15.3% |
+| food | 0 | 0 | 55 | 55 | 91 | 146 | 37.7% |
 | holidays | 0 | 0 | 59 | 59 | 81 | 140 | 42.1% |
 | mythical | 0 | 0 | 55 | 55 | 36 | 91 | 60.4% |
-| nature | 0 | 1 | 53 | 54 | 100 | 154 | 35.1% |
+| nature | 0 | 1 | 53 | 54 | 104 | 158 | 34.2% |
 | patterns | 0 | 0 | 52 | 52 | 47 | 99 | 52.5% |
-| people | 2 | 0 | 82 | 84 | 33 | 117 | 71.8% |
+| people | 2 | 0 | 82 | 84 | 34 | 118 | 71.2% |
 | pokemon | 0 | 1012 | 0 | 1012 | 0 | 1012 | 100.0% |
 | shapes | 0 | 0 | 53 | 53 | 40 | 93 | 57.0% |
-| space | 0 | 0 | 54 | 54 | 65 | 119 | 45.4% |
-| vehicles | 0 | 0 | 55 | 55 | 68 | 123 | 44.7% |
+| space | 0 | 0 | 54 | 54 | 70 | 124 | 43.5% |
+| vehicles | 0 | 0 | 55 | 55 | 78 | 133 | 41.4% |
+
+## Unmatched Files in `assets/colored-sheets/`
+
+- `_tmp_lineart_coco-daisy.png` (did not match any sheet `id` or SVG filename)
+- `_tmp_lineart_food-cake-and-juice.png` (did not match any sheet `id` or SVG filename)
+- `_tmp_lineart_food-stained-glass-citrus.png` (did not match any sheet `id` or SVG filename)
+- `_tmp_lineart_mythical-alchemist-crest.png` (did not match any sheet `id` or SVG filename)
+- `_tmp_lineart_nature-desert-camel.png` (did not match any sheet `id` or SVG filename)
+- `_tmp_lineart_nature-stained-glass-lotus-pond.png` (did not match any sheet `id` or SVG filename)
+- `_tmp_lineart_nature-stained-glass-mountain.png` (did not match any sheet `id` or SVG filename)
+- `_tmp_lineart_nature-stained-glass-nautilus.png` (did not match any sheet `id` or SVG filename)
+- `_tmp_lineart_nature-stained-glass-sunflower.png` (did not match any sheet `id` or SVG filename)
+- `_tmp_lineart_nature-stained-glass-tree-of-life.png` (did not match any sheet `id` or SVG filename)
+- `_tmp_lineart_shapes-3d-cone.png` (did not match any sheet `id` or SVG filename)
+- `_tmp_lineart_shapes-3d-cube.png` (did not match any sheet `id` or SVG filename)
+- `_tmp_lineart_shapes-3d-cylinder.png` (did not match any sheet `id` or SVG filename)
+- `_tmp_lineart_shapes-3d-dodecahedron.png` (did not match any sheet `id` or SVG filename)
+- `_tmp_lineart_shapes-3d-mobius-strip.png` (did not match any sheet `id` or SVG filename)
+- `_tmp_lineart_shapes-3d-octahedron.png` (did not match any sheet `id` or SVG filename)
+- `_tmp_lineart_shapes-3d-penrose-triangle.png` (did not match any sheet `id` or SVG filename)
+- `_tmp_lineart_shapes-3d-prism.png` (did not match any sheet `id` or SVG filename)
+- `_tmp_lineart_shapes-3d-pyramid.png` (did not match any sheet `id` or SVG filename)
+- `_tmp_lineart_shapes-3d-soccer-polyhedron.png` (did not match any sheet `id` or SVG filename)
+- `_tmp_lineart_shapes-3d-sphere.png` (did not match any sheet `id` or SVG filename)
+- `_tmp_lineart_shapes-3d-stella-octangula.png` (did not match any sheet `id` or SVG filename)
+- `_tmp_lineart_shapes-3d-tesseract.png` (did not match any sheet `id` or SVG filename)
+- `_tmp_lineart_shapes-3d-torus.png` (did not match any sheet `id` or SVG filename)
+- `_tmp_lineart_shapes-arbelos.png` (did not match any sheet `id` or SVG filename)
+- `_tmp_lineart_shapes-art-deco-fan.png` (did not match any sheet `id` or SVG filename)
+- `_tmp_lineart_shapes-asanoha-mosaic.png` (did not match any sheet `id` or SVG filename)
+- `_tmp_lineart_shapes-astroid.png` (did not match any sheet `id` or SVG filename)
+- `_tmp_lineart_shapes-cardioid.png` (did not match any sheet `id` or SVG filename)
+- `_tmp_lineart_shapes-cathedral-rose-window.png` (did not match any sheet `id` or SVG filename)
+- `_tmp_lineart_shapes-circle.png` (did not match any sheet `id` or SVG filename)
+- `_tmp_lineart_shapes-crescent.png` (did not match any sheet `id` or SVG filename)
+- `_tmp_lineart_shapes-crystal-geode.png` (did not match any sheet `id` or SVG filename)
+- `_tmp_lineart_shapes-deltoid.png` (did not match any sheet `id` or SVG filename)
+- `_tmp_lineart_shapes-diamond.png` (did not match any sheet `id` or SVG filename)
+- `_tmp_lineart_shapes-flower-of-life.png` (did not match any sheet `id` or SVG filename)
+- `_tmp_lineart_shapes-heart.png` (did not match any sheet `id` or SVG filename)
+- `_tmp_lineart_shapes-heptagram.png` (did not match any sheet `id` or SVG filename)
+- `_tmp_lineart_shapes-hexagon.png` (did not match any sheet `id` or SVG filename)
+- `_tmp_lineart_shapes-islamic-star-tile.png` (did not match any sheet `id` or SVG filename)
+- `_tmp_lineart_shapes-isometric-blocks.png` (did not match any sheet `id` or SVG filename)
+- `_tmp_lineart_shapes-koch-snowflake.png` (did not match any sheet `id` or SVG filename)
+- `_tmp_lineart_shapes-lemniscate.png` (did not match any sheet `id` or SVG filename)
+- `_tmp_lineart_shapes-lotus-kaleidoscope.png` (did not match any sheet `id` or SVG filename)
+- `_tmp_lineart_shapes-mitsudomoe.png` (did not match any sheet `id` or SVG filename)
+- `_tmp_lineart_shapes-octagon.png` (did not match any sheet `id` or SVG filename)
+- `_tmp_lineart_shapes-op-art-spiral.png` (did not match any sheet `id` or SVG filename)
+- `_tmp_lineart_shapes-oval.png` (did not match any sheet `id` or SVG filename)
+- `_tmp_lineart_shapes-parallelogram.png` (did not match any sheet `id` or SVG filename)
+- `_tmp_lineart_shapes-penrose-star.png` (did not match any sheet `id` or SVG filename)
+- `_tmp_lineart_shapes-pentagon.png` (did not match any sheet `id` or SVG filename)
+- `_tmp_lineart_shapes-platonic-polyhedron.png` (did not match any sheet `id` or SVG filename)
+- `_tmp_lineart_shapes-quatrefoil.png` (did not match any sheet `id` or SVG filename)
+- `_tmp_lineart_shapes-quilt-compass-star.png` (did not match any sheet `id` or SVG filename)
+- `_tmp_lineart_shapes-rectangle.png` (did not match any sheet `id` or SVG filename)
+- `_tmp_lineart_shapes-reuleaux-triangle.png` (did not match any sheet `id` or SVG filename)
+- `_tmp_lineart_shapes-salinon.png` (did not match any sheet `id` or SVG filename)
+- `_tmp_lineart_shapes-sierpinski-triangle.png` (did not match any sheet `id` or SVG filename)
+- `_tmp_lineart_shapes-square.png` (did not match any sheet `id` or SVG filename)
+- `_tmp_lineart_shapes-stained-glass-prism.png` (did not match any sheet `id` or SVG filename)
+- `_tmp_lineart_shapes-star.png` (did not match any sheet `id` or SVG filename)
+- `_tmp_lineart_shapes-trapezoid.png` (did not match any sheet `id` or SVG filename)
+- `_tmp_lineart_shapes-triangle.png` (did not match any sheet `id` or SVG filename)
+- `_tmp_lineart_shapes-vesica-piscis.png` (did not match any sheet `id` or SVG filename)
+- `_tmp_lineart_space-celestial-astrolabe.png` (did not match any sheet `id` or SVG filename)
+- `_tmp_lineart_space-stained-glass-saturn.png` (did not match any sheet `id` or SVG filename)
+- `_tmp_lineart_vehicles-stained-glass-sailboat.png` (did not match any sheet `id` or SVG filename)
 
 ## Hand-Colored Sheets
 
