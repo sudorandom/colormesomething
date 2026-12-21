@@ -34,6 +34,13 @@ import {
   MIN_SOURCE_OVER_FILL_OPACITY,
 } from './floodFill';
 import { getAdjustedTraceGuideCanvas, type PreparedLineArt } from './lineArt';
+import {
+  canvasToPngBlob,
+  computePaintSnapshotFingerprint,
+  imageBitmapToPngBlob,
+  readBasePaintSnapshot,
+  writePaintSnapshot,
+} from './renderCache';
 import { renderStrokeToScratch } from './strokeRenderer';
 import type { RenderCanvas2D } from './artworkOpPrimitives';
 import type { FloodFillResult } from './floodFill';
@@ -851,7 +858,7 @@ export class ArtworkEngine {
     };
   }
 
-  private saveStepSnapshots(
+  saveStepSnapshots(
     step: number,
     target: number,
     tailSnapshotCount = 0,
@@ -2362,6 +2369,89 @@ function enqueueBackgroundPreview<T>(task: () => Promise<T>): Promise<T> {
   return run;
 }
 
+export interface BackgroundSnapshotPersistTarget {
+  artworkId: string;
+  sheetKey: string;
+}
+
+function isHtmlCanvasElement(source: ImageBitmap | HTMLCanvasElement): source is HTMLCanvasElement {
+  return typeof HTMLCanvasElement !== 'undefined' && source instanceof HTMLCanvasElement;
+}
+
+async function encodeSnapshotSourceToPngBlob(
+  source: ImageBitmap | HTMLCanvasElement | null | undefined,
+): Promise<Blob | null> {
+  if (!source) return null;
+  if (isHtmlCanvasElement(source)) {
+    return canvasToPngBlob(source);
+  }
+  return imageBitmapToPngBlob(source);
+}
+
+async function persistBackgroundRenderSnapshots(params: {
+  target: BackgroundSnapshotPersistTarget;
+  width: number;
+  height: number;
+  operations: readonly DrawingOperation[];
+  cursor: number;
+  baseStep: number;
+  exactPaint: ImageBitmap | HTMLCanvasElement;
+  exactOver?: HTMLCanvasElement | null;
+  basePaint?: ImageBitmap | HTMLCanvasElement | null;
+  baseOver?: HTMLCanvasElement | null;
+}): Promise<boolean> {
+  const { target, width, height, operations, cursor, baseStep } = params;
+  if (!target.artworkId || cursor <= 0 || width <= 0 || height <= 0) return false;
+
+  const hasBase = Boolean(baseStep > 0 && baseStep < cursor && params.basePaint);
+  const expectsBaseOver = Boolean(hasBase && params.baseOver);
+  const expectsExactOver = Boolean(params.exactOver);
+
+  const [basePngBlob, baseOverPngBlob, exactPngBlob, exactOverPngBlob] = await Promise.all([
+    hasBase ? encodeSnapshotSourceToPngBlob(params.basePaint) : Promise.resolve(null),
+    expectsBaseOver ? encodeSnapshotSourceToPngBlob(params.baseOver) : Promise.resolve(null),
+    encodeSnapshotSourceToPngBlob(params.exactPaint),
+    expectsExactOver ? encodeSnapshotSourceToPngBlob(params.exactOver) : Promise.resolve(null),
+  ]);
+
+  if (!exactPngBlob || (expectsExactOver && !exactOverPngBlob)) {
+    return false;
+  }
+  const validBase = Boolean(hasBase && basePngBlob && (!expectsBaseOver || baseOverPngBlob));
+  const baseFingerprint = validBase
+    ? computePaintSnapshotFingerprint({
+        sheetKey: target.sheetKey,
+        width,
+        height,
+        operations,
+        cursor: baseStep,
+      })
+    : '';
+  const exactFingerprint = computePaintSnapshotFingerprint({
+    sheetKey: target.sheetKey,
+    width,
+    height,
+    operations,
+    cursor,
+  });
+
+  await writePaintSnapshot({
+    artworkId: target.artworkId,
+    fingerprint: baseFingerprint,
+    width,
+    height,
+    cursor: validBase ? baseStep : 0,
+    ...(validBase && basePngBlob ? { pngBlob: basePngBlob } : {}),
+    ...(validBase && baseOverPngBlob ? { overPngBlob: baseOverPngBlob } : {}),
+    exactCursor: cursor,
+    exactFingerprint,
+    exactPngBlob,
+    ...(exactOverPngBlob ? { exactOverPngBlob } : {}),
+    updatedAtMs: Date.now(),
+  });
+  return true;
+}
+
 /**
  * Non-blocking preview/export canvas renderer for heavy artworks (e.g., 1,000-stroke files).
  * - Light artworks run synchronously in <10ms.
@@ -2375,7 +2465,11 @@ export function renderArtworkPreviewCanvasAsync(
   cursor: number,
   maxThumbDim = 360,
   traceMode = false,
-  options?: { maskKey?: string; signal?: AbortSignal },
+  options?: {
+    maskKey?: string;
+    signal?: AbortSignal;
+    persistSnapshot?: BackgroundSnapshotPersistTarget;
+  },
 ): Promise<HTMLCanvasElement | null> {
   const clampedCursor = Math.max(0, Math.min(cursor, operations.length));
   if (options?.signal?.aborted) {
@@ -2400,6 +2494,11 @@ export function renderArtworkPreviewCanvasAsync(
   return enqueueBackgroundPreview(async () => {
     const signal = options?.signal;
     if (signal?.aborted) return null;
+
+    const snapshotTarget = options?.persistSnapshot;
+    const baseTargetStep = snapshotTarget
+      ? computePersistedSnapshotTargetStep(clampedCursor, operations)
+      : 0;
 
     const { tw, th } = computeThumbDimensions(lineArt.width, lineArt.height, maxThumbDim);
     const buildThumbFromSource = (
@@ -2450,6 +2549,9 @@ export function renderArtworkPreviewCanvasAsync(
               }
               i++;
               engine.renderedCount = i;
+              if (baseTargetStep > 0 && i === baseTargetStep) {
+                engine.saveStepSnapshots(i, clampedCursor, 0, baseTargetStep);
+              }
               if (performance.now() - sliceStart >= FALLBACK_SLICE_BUDGET_MS) {
                 break;
               }
@@ -2462,8 +2564,30 @@ export function renderArtworkPreviewCanvasAsync(
                 engine.paintCanvas,
                 engine.hasOverPaint ? engine.overPaintCanvas : null,
               );
-              engine.dispose();
-              resolve(thumb);
+              const persistPromise = snapshotTarget
+                ? (() => {
+                    const baseCandidate =
+                      baseTargetStep > 0
+                        ? engine.getPersistedSnapshotCandidate(clampedCursor, operations)
+                        : null;
+                    return persistBackgroundRenderSnapshots({
+                      target: snapshotTarget,
+                      width: lineArt.width,
+                      height: lineArt.height,
+                      operations,
+                      cursor: clampedCursor,
+                      baseStep: baseCandidate?.step ?? 0,
+                      exactPaint: engine.paintCanvas,
+                      exactOver: engine.hasOverPaint ? engine.overPaintCanvas : null,
+                      basePaint: baseCandidate?.paint ?? null,
+                      baseOver: baseCandidate?.over ?? null,
+                    }).catch(() => false);
+                  })()
+                : Promise.resolve(false);
+              void persistPromise.finally(() => {
+                engine.dispose();
+                resolve(thumb);
+              });
             }
           } catch {
             signal?.removeEventListener('abort', onAbort);
@@ -2485,6 +2609,7 @@ export function renderArtworkPreviewCanvasAsync(
           target: clampedCursor,
           checkpointInterval: CHECKPOINT_INTERVAL,
           maxCheckpoints: 0,
+          pinnedBaseStep: baseTargetStep,
           tailSnapshotCount: 0,
           allowPreviews: false,
           initialHasNonPureMaskPaint: false,
@@ -2510,6 +2635,22 @@ export function renderArtworkPreviewCanvasAsync(
         return null;
       }
       try {
+        if (snapshotTarget) {
+          const baseCp =
+            baseTargetStep > 0
+              ? result.checkpoints.find((cp) => cp.step === baseTargetStep) ?? null
+              : null;
+          await persistBackgroundRenderSnapshots({
+            target: snapshotTarget,
+            width: lineArt.width,
+            height: lineArt.height,
+            operations,
+            cursor: clampedCursor,
+            baseStep: baseCp?.step ?? 0,
+            exactPaint: result.bitmap,
+            basePaint: baseCp?.bitmap ?? null,
+          }).catch(() => {});
+        }
         return buildThumbFromSource(result.bitmap);
       } finally {
         result.bitmap.close();
@@ -2518,6 +2659,202 @@ export function renderArtworkPreviewCanvasAsync(
     } catch {
       signal?.removeEventListener('abort', onAbort);
       if (signal?.aborted) return null;
+      return runTimeSlicedFallback();
+    }
+  });
+}
+
+/**
+ * Off-main-thread background snapshot primer for an artwork.
+ * Checks `renderCache` first so already-primed artworks incur zero rendering work;
+ * otherwise renders via the dedicated background render worker (never interfering with
+ * the interactive canvas worker) and persists both exact-cursor and base undo snapshots.
+ */
+export async function primeArtworkPaintSnapshotAsync(params: {
+  artworkId: string;
+  sheetKey: string;
+  lineArt: PreparedLineArt;
+  operations: readonly DrawingOperation[];
+  cursor: number;
+  maskKey?: string;
+  signal?: AbortSignal;
+}): Promise<'primed' | 'already-cached' | 'skipped' | 'aborted'> {
+  const { artworkId, sheetKey, lineArt, operations, maskKey, signal } = params;
+  const clampedCursor = Math.max(0, Math.min(params.cursor, operations.length));
+  if (signal?.aborted) return 'aborted';
+  if (!artworkId || clampedCursor <= 0) return 'skipped';
+
+  const skipMask = computeRedundantFillSkipMask(
+    operations,
+    0,
+    clampedCursor,
+    lineArt.boundaryMask,
+    lineArt.width,
+    lineArt.height,
+  );
+  const baseTargetStep = computePersistedSnapshotTargetStep(clampedCursor, operations);
+  const needsAsync = shouldUseAsyncRender(operations, 0, clampedCursor, skipMask);
+  if (!needsAsync && baseTargetStep === 0) {
+    return 'skipped';
+  }
+
+  const existing = await readBasePaintSnapshot({
+    artworkId,
+    sheetKey,
+    width: lineArt.width,
+    height: lineArt.height,
+    operations,
+    cursor: clampedCursor,
+  }).catch(() => null);
+  if (signal?.aborted) return 'aborted';
+  if (
+    existing &&
+    existing.cursor === clampedCursor &&
+    (baseTargetStep === 0 || (existing.baseCursor ?? 0) > 0)
+  ) {
+    return 'already-cached';
+  }
+
+  return enqueueBackgroundPreview(async () => {
+    if (signal?.aborted) return 'aborted';
+
+    const target: BackgroundSnapshotPersistTarget = { artworkId, sheetKey };
+
+    const runTimeSlicedFallback = (): Promise<'primed' | 'skipped' | 'aborted'> =>
+      new Promise((resolve) => {
+        if (signal?.aborted) {
+          resolve('aborted');
+          return;
+        }
+        const engine = new ArtworkEngine(lineArt);
+        let i = 0;
+        let timer: ReturnType<typeof setTimeout> | null = null;
+        const finishAborted = () => {
+          if (timer !== null) {
+            clearTimeout(timer);
+            timer = null;
+          }
+          engine.dispose();
+          resolve('aborted');
+        };
+        const onAbort = () => finishAborted();
+        signal?.addEventListener('abort', onAbort, { once: true });
+
+        const step = () => {
+          timer = null;
+          if (signal?.aborted) {
+            finishAborted();
+            return;
+          }
+          try {
+            const sliceStart = performance.now();
+            while (i < clampedCursor) {
+              if (!skipMask || skipMask[i] !== 1) {
+                engine.applyOperation(operations[i], false);
+              }
+              i++;
+              engine.renderedCount = i;
+              if (baseTargetStep > 0 && i === baseTargetStep) {
+                engine.saveStepSnapshots(i, clampedCursor, 0, baseTargetStep);
+              }
+              if (performance.now() - sliceStart >= FALLBACK_SLICE_BUDGET_MS) {
+                break;
+              }
+            }
+            if (i < clampedCursor) {
+              timer = setTimeout(step, 0);
+            } else {
+              signal?.removeEventListener('abort', onAbort);
+              const baseCandidate =
+                baseTargetStep > 0
+                  ? engine.getPersistedSnapshotCandidate(clampedCursor, operations)
+                  : null;
+              void persistBackgroundRenderSnapshots({
+                target,
+                width: lineArt.width,
+                height: lineArt.height,
+                operations,
+                cursor: clampedCursor,
+                baseStep: baseCandidate?.step ?? 0,
+                exactPaint: engine.paintCanvas,
+                exactOver: engine.hasOverPaint ? engine.overPaintCanvas : null,
+                basePaint: baseCandidate?.paint ?? null,
+                baseOver: baseCandidate?.over ?? null,
+              })
+                .then((ok) => resolve(ok ? 'primed' : 'skipped'))
+                .catch(() => resolve('skipped'))
+                .finally(() => {
+                  engine.dispose();
+                });
+            }
+          } catch {
+            signal?.removeEventListener('abort', onAbort);
+            engine.dispose();
+            resolve('skipped');
+          }
+        };
+
+        timer = setTimeout(step, 0);
+      });
+
+    const workerJob = hasPaintOverLineOps(operations, clampedCursor)
+      ? null
+      : backgroundPreviewWorker.startRender({
+          width: lineArt.width,
+          height: lineArt.height,
+          operations,
+          startIdx: 0,
+          target: clampedCursor,
+          checkpointInterval: CHECKPOINT_INTERVAL,
+          maxCheckpoints: 0,
+          pinnedBaseStep: baseTargetStep,
+          tailSnapshotCount: 0,
+          allowPreviews: false,
+          initialHasNonPureMaskPaint: false,
+          skipMask,
+          maskKey,
+          boundaryMask: lineArt.boundaryMask,
+        });
+
+    if (!workerJob) {
+      return runTimeSlicedFallback();
+    }
+
+    const onAbort = () => workerJob.cancel(false);
+    signal?.addEventListener('abort', onAbort, { once: true });
+    try {
+      const result = await workerJob.promise;
+      signal?.removeEventListener('abort', onAbort);
+      if (signal?.aborted || !result) {
+        if (result) {
+          result.bitmap.close();
+          for (const cp of result.checkpoints) cp.bitmap.close();
+        }
+        return 'aborted';
+      }
+      try {
+        const baseCp =
+          baseTargetStep > 0
+            ? result.checkpoints.find((cp) => cp.step === baseTargetStep) ?? null
+            : null;
+        const ok = await persistBackgroundRenderSnapshots({
+          target,
+          width: lineArt.width,
+          height: lineArt.height,
+          operations,
+          cursor: clampedCursor,
+          baseStep: baseCp?.step ?? 0,
+          exactPaint: result.bitmap,
+          basePaint: baseCp?.bitmap ?? null,
+        });
+        return ok ? 'primed' : 'skipped';
+      } finally {
+        result.bitmap.close();
+        for (const cp of result.checkpoints) cp.bitmap.close();
+      }
+    } catch {
+      signal?.removeEventListener('abort', onAbort);
+      if (signal?.aborted) return 'aborted';
       return runTimeSlicedFallback();
     }
   });

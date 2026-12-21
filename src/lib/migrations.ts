@@ -12,7 +12,6 @@ import {
 } from './customPacks';
 import { resolveSheetLayer } from './lineArt';
 import { getArtworkDeleteEpoch } from './pngStore';
-import { deletePaintSnapshot } from './renderCache';
 import {
   computeSheetLayerFingerprint,
   isCompiledSheetUrl,
@@ -496,7 +495,6 @@ export const migrateRefreshAlignedBaseSheetsMigration: BackgroundMigration = {
           await saveArtworkPngFile(enriched, pngBytes, {
             targetFilename: item.pngFilename,
           });
-          await deletePaintSnapshot(item.artwork.id).catch(() => {});
           migrated += 1;
           ctx.onArtworkMigrated?.(item.artwork.id, normalizedFresh);
         }

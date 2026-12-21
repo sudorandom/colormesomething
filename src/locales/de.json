@@ -963,6 +963,7 @@
     "cacheHeading": "Render-Cache",
     "paintSnapshots": "Mal-Snapshots",
     "paintSnapshotsDesc": "Beschleunigt das Öffnen großer Zeichnungen und Rückgängig",
+    "paintSnapshotsPriming": "Letzte Zeichnungen werden im Hintergrund vorbereitet ({done}/{total})...",
     "lineArtCache": "Linien-Masken",
     "lineArtCacheDesc": "Vorbereitete Konturen für schnelles Füllen und Wechseln",
     "clearCacheTitle": "Render-Cache leeren",

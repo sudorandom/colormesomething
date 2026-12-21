@@ -49,6 +49,11 @@ import {
   type RenderCacheStats,
 } from '../lib/renderCache';
 import {
+  getSnapshotPrimerSnapshot,
+  subscribeSnapshotPrimerStatus,
+  type SnapshotPrimerStatusSnapshot,
+} from '../lib/snapshotPrimer';
+import {
   deleteCorruptJournalRecord,
   getLastUnreadableJournalItems,
   type UnreadableJournalItem,
@@ -131,6 +136,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [migrationsExpanded, setMigrationsExpanded] = useState<boolean>(
     () => migrationSnapshot.running || migrationSnapshot.totalPending > 0,
   );
+  const [primerSnapshot, setPrimerSnapshot] = useState<SnapshotPrimerStatusSnapshot>(() =>
+    getSnapshotPrimerSnapshot(),
+  );
+  const prevPrimerRunningRef = useRef<boolean>(primerSnapshot.running);
 
   useEffect(() => {
     setMigrationSnapshot(getMigrationRunnerSnapshot());
@@ -195,6 +204,18 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         window.clearTimeout(copiedDiagTimerRef.current);
       }
     };
+  }, [refreshCacheStats]);
+
+  useEffect(() => {
+    setPrimerSnapshot(getSnapshotPrimerSnapshot());
+    return subscribeSnapshotPrimerStatus((next) => {
+      const wasRunning = prevPrimerRunningRef.current;
+      prevPrimerRunningRef.current = next.running;
+      setPrimerSnapshot(next);
+      if ((wasRunning && !next.running) || next.primedCount > 0) {
+        void refreshCacheStats();
+      }
+    });
   }, [refreshCacheStats]);
 
   useEffect(() => {
@@ -353,6 +374,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           journals: unreadableJournals,
         },
         migrations: migrationSnapshot,
+        snapshotPrimer: primerSnapshot,
         recentErrors,
       };
       const text = JSON.stringify(report, null, 2);
@@ -378,6 +400,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     customTemplateCount,
     locale,
     migrationSnapshot,
+    primerSnapshot,
     savedCount,
     storageLocation,
     t,
@@ -718,7 +741,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   </span>
                   <div className="settings-row-copy">
                     <span className="settings-row-title">{t('settings.paintSnapshots')}</span>
-                    <span className="settings-row-sub">{t('settings.paintSnapshotsDesc')}</span>
+                    <span className="settings-row-sub">
+                      {primerSnapshot.running
+                        ? t('settings.paintSnapshotsPriming', {
+                            done: formatLocalizedNumber(primerSnapshot.completedCount, locale),
+                            total: formatLocalizedNumber(primerSnapshot.totalTargets, locale),
+                          })
+                        : t('settings.paintSnapshotsDesc')}
+                    </span>
                   </div>
                 </div>
                 <span className="settings-row-value">

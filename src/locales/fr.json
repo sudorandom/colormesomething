@@ -963,6 +963,7 @@
     "cacheHeading": "Cache de rendu",
     "paintSnapshots": "Instantanés de peinture",
     "paintSnapshotsDesc": "Accélère l'ouverture des grands dessins et l'annulation",
+    "paintSnapshotsPriming": "Préparation des dessins récents en arrière-plan ({done}/{total})...",
     "lineArtCache": "Masques de contours",
     "lineArtCacheDesc": "Contours précalculés pour le remplissage et le changement de page",
     "clearCacheTitle": "Vider le cache de rendu",

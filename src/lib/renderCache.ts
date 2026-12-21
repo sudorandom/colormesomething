@@ -880,6 +880,35 @@ export async function clearRenderCache(): Promise<{
 }
 
 /**
+ * Lists all artwork IDs currently present in the paint snapshot store (including records from
+ * older schema versions) so background cache priming can automatically re-warm artworks that
+ * were cached prior to an app upgrade or migration.
+ */
+export async function listCachedPaintSnapshotArtworkIds(): Promise<string[]> {
+  const ids = new Set<string>(memoryPaintSnapshots.keys());
+  const dbIds = await withRenderCacheDb<string[]>(
+    (db) =>
+      new Promise<string[]>((resolve) => {
+        try {
+          const tx = db.transaction(PAINT_SNAPSHOT_STORE, 'readonly');
+          const req = tx.objectStore(PAINT_SNAPSHOT_STORE).getAllKeys();
+          req.onsuccess = () => {
+            const keys = Array.isArray(req.result) ? req.result : [];
+            resolve(keys.filter((k): k is string => typeof k === 'string' && k.length > 0));
+          };
+          req.onerror = () => resolve([]);
+          tx.onabort = () => resolve([]);
+        } catch {
+          resolve([]);
+        }
+      }),
+    [],
+  );
+  for (const id of dbIds) ids.add(id);
+  return Array.from(ids);
+}
+
+/**
  * Encodes a canvas to a lossless PNG Blob asynchronously without blocking the main thread.
  */
 export function canvasToPngBlob(canvas: HTMLCanvasElement): Promise<Blob | null> {
@@ -893,6 +922,42 @@ export function canvasToPngBlob(canvas: HTMLCanvasElement): Promise<Blob | null>
       resolve(null);
     }
   });
+}
+
+/**
+ * Encodes a transferred worker `ImageBitmap` to a lossless PNG Blob, preferring
+ * `OffscreenCanvas.convertToBlob` when supported.
+ */
+export async function imageBitmapToPngBlob(bitmap: ImageBitmap): Promise<Blob | null> {
+  if (bitmap.width <= 0 || bitmap.height <= 0) return null;
+  if (typeof OffscreenCanvas !== 'undefined') {
+    try {
+      const oc = new OffscreenCanvas(bitmap.width, bitmap.height);
+      const ctx = oc.getContext('2d');
+      if (ctx) {
+        ctx.drawImage(bitmap, 0, 0);
+        if (typeof oc.convertToBlob === 'function') {
+          const blob = await oc.convertToBlob({ type: 'image/png' });
+          if (blob && blob.size > 0) return blob;
+        }
+      }
+    } catch {
+      // Fall through to HTMLCanvasElement fallback
+    }
+  }
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = bitmap.width;
+  canvas.height = bitmap.height;
+  try {
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    ctx.drawImage(bitmap, 0, 0);
+    return await canvasToPngBlob(canvas);
+  } finally {
+    canvas.width = 0;
+    canvas.height = 0;
+  }
 }
 
 /**

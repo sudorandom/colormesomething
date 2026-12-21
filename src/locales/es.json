@@ -963,6 +963,7 @@
     "cacheHeading": "Caché de renderizado",
     "paintSnapshots": "Instantáneas de pintura",
     "paintSnapshotsDesc": "Acelera abrir dibujos grandes y deshacer al instante",
+    "paintSnapshotsPriming": "Preparando dibujos recientes en segundo plano ({done}/{total})...",
     "lineArtCache": "Máscaras de contorno",
     "lineArtCacheDesc": "Líneas precalculadas para rellenos y cambios de página rápidos",
     "clearCacheTitle": "Vaciar caché de renderizado",

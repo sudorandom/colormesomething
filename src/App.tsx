@@ -186,6 +186,10 @@ import {
   isNonEmptySheetLayer,
 } from './lib/sheetLayer';
 import { runBackgroundMigrations } from './lib/migrations';
+import {
+  cancelBackgroundSnapshotPriming,
+  runBackgroundSnapshotPrimer,
+} from './lib/snapshotPrimer';
 import { getArtworkDeleteEpoch } from './lib/pngStore';
 import {
   dataUrlToUint8Array,
@@ -1085,6 +1089,7 @@ export function App() {
           ? ensurePreparedBaseSheet(prepared, item.sheetId)
           : undefined;
       const enriched = withEmbeddedBaseSheet(item, resolvedBaseSheet);
+      const snapshotSheetKey = enriched.sheetId ? `sheet:${enriched.sheetId}` : spec.cacheKey;
       const canvas = await renderArtworkPreviewCanvasAsync(
         prepared,
         enriched.operations,
@@ -1093,6 +1098,9 @@ export function App() {
         enriched.traceMode,
         {
           maskKey: spec.cacheKey,
+          persistSnapshot: enriched.id
+            ? { artworkId: enriched.id, sheetKey: snapshotSheetKey }
+            : undefined,
         },
       );
       if (!canvas) {
@@ -1121,14 +1129,14 @@ export function App() {
       cats: CustomCategory[],
       isStillActive: () => boolean,
     ) => {
-      void runBackgroundMigrations({
+      const migrationCtx = {
         items,
         customCategories: cats,
         isStillActive,
         getCurrentArtwork: () => artworkRef.current,
         resolveBaseSheet: resolveBaseSheetForArtwork,
         renderArtworkToEmbeddedPngBytes,
-        onArtworkMigrated: (artworkId, baseSheet) => {
+        onArtworkMigrated: (artworkId: string, baseSheet?: SavedArtwork['baseSheet']) => {
           setArtwork((prev) => {
             if (prev.id !== artworkId) return prev;
             if (needsBaseSheetBackfill(prev)) {
@@ -1144,10 +1152,21 @@ export function App() {
             return prev;
           });
         },
-        onCustomCategoriesUpdated: (nextCategories) => {
+        onCustomCategoriesUpdated: (nextCategories: CustomCategory[]) => {
           setCustomCategories(nextCategories);
         },
         onRefreshSavedList: refreshSavedList,
+      };
+      void runBackgroundMigrations(migrationCtx).finally(() => {
+        if (!isStillActive()) return;
+        void runBackgroundSnapshotPrimer({
+          items: migrationCtx.items,
+          customCategories: migrationCtx.customCategories,
+          isStillActive,
+          getCurrentArtwork: () => artworkRef.current,
+          isUserBusy: () =>
+            Boolean(canvasRef.current?.isDrawingActive() || canvasRef.current?.isRenderActive()),
+        });
       });
     },
     [resolveBaseSheetForArtwork, renderArtworkToEmbeddedPngBytes, refreshSavedList],
@@ -3152,6 +3171,7 @@ export function App() {
 
   const handleEraseEverything = useCallback(async () => {
     cancelPendingSaves();
+    cancelBackgroundSnapshotPriming();
     if (isWebBrowserRuntime()) {
       const result = await clearAllWebAppData();
       if (result.errors.length > 0) {
@@ -6537,7 +6557,10 @@ export function App() {
             onTogglePencilOnly={togglePencilOnly}
             onChangeEdgeSliderSide={handleChangeEdgeSliderSide}
             onExportArchive={handleExportArchive}
-            onAfterClearCache={() => canvasRef.current?.notifyRenderCacheCleared()}
+            onAfterClearCache={() => {
+              cancelBackgroundSnapshotPriming();
+              canvasRef.current?.notifyRenderCacheCleared();
+            }}
             onRunMigrations={() => {
               void refreshSavedList().then((latestItems) => {
                 scheduleBackgroundMigrations(latestItems, customCategoriesRef.current, () => true);

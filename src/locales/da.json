@@ -963,6 +963,7 @@
     "cacheHeading": "Gengivelsescache",
     "paintSnapshots": "Malingssnapshots",
     "paintSnapshotsDesc": "Gør åbning af store tegninger og fortrydelse hurtigere",
+    "paintSnapshotsPriming": "Forbereder seneste tegninger i baggrunden ({done}/{total})...",
     "lineArtCache": "Stregtegning-masker",
     "lineArtCacheDesc": "Forudbehandlede konturer til hurtigere udfyldning og sideskift",
     "clearCacheTitle": "Ryd gengivelsescache",

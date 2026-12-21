@@ -963,6 +963,7 @@
     "cacheHeading": "Render Cache",
     "paintSnapshots": "Paint Snapshots",
     "paintSnapshotsDesc": "Speeds up opening large drawings and instant undo",
+    "paintSnapshotsPriming": "Priming recent drawings in background ({done}/{total})...",
     "lineArtCache": "Line-Art Masks",
     "lineArtCacheDesc": "Pre-rasterized outlines for faster flood fill and sheet switching",
     "clearCacheTitle": "Clear Render Cache",
