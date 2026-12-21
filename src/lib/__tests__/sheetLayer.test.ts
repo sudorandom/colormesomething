@@ -116,6 +116,18 @@ describe('SheetLayer protobuf encoding, contours, and SVG reconstruction', () =>
     expect(roundTripped.baseSheet?.width).toBe(100);
     expect(roundTripped.baseSheet?.sheetId).toBe('alpaca');
     expect(roundTripped.baseSheet?.operations).toHaveLength(1);
+
+    // Even trace-mode drawings carrying legacy customSheetSvg are flagged for migration
+    const legacyTrace = createNewArtwork({
+      sheetId: 'alpaca',
+      sheetTitle: 'Alpaca',
+      traceMode: true,
+      customSheetSvg: '<svg viewBox="0 0 100 100"/>',
+    });
+    expect(needsBaseSheetBackfill(legacyTrace)).toBe(true);
+    const cleanedTrace = withEmbeddedBaseSheet(legacyTrace, undefined);
+    expect(cleanedTrace.customSheetSvg).toBe('');
+    expect(needsBaseSheetBackfill(cleanedTrace)).toBe(false);
   });
 
   it('recognizes .pb sheet URLs and maps them to precomputed webp thumbnails', () => {

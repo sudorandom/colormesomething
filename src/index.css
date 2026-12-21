@@ -7946,6 +7946,142 @@ a.about-version-badge:hover {
   color: #fcd34d;
 }
 
+.settings-health-badge.running {
+  background: rgba(59, 130, 246, 0.14);
+  color: #1d4ed8;
+}
+
+:root[data-theme='dark'] .settings-health-badge.running {
+  background: rgba(96, 165, 250, 0.18);
+  color: #93c5fd;
+}
+
+.settings-health-badge.neutral {
+  background: var(--control-fill);
+  color: var(--ink-subtle);
+}
+
+.settings-row-icon.running {
+  background: rgba(59, 130, 246, 0.14);
+  color: #1d4ed8;
+}
+
+:root[data-theme='dark'] .settings-row-icon.running {
+  background: rgba(96, 165, 250, 0.18);
+  color: #93c5fd;
+}
+
+.settings-spin {
+  animation: settings-spin 1.1s linear infinite;
+}
+
+@keyframes settings-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.settings-migration-row {
+  padding: 0;
+}
+
+.settings-migration-toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 13px 16px;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  color: inherit;
+  cursor: pointer;
+}
+
+.settings-migration-toggle:hover {
+  background: var(--control-fill);
+}
+
+.settings-migration-trailing {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.settings-migration-chevron {
+  color: var(--ink-subtle);
+}
+
+.settings-migration-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 16px 12px;
+  border-top: 0.5px solid var(--border);
+  background: var(--control-fill);
+}
+
+.settings-migration-item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 0.5px solid var(--border);
+}
+
+.settings-migration-info {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.settings-migration-actions {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 2px;
+}
+
+.settings-migration-failures {
+  margin-top: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 6px;
+  border-top: 0.5px dashed var(--border);
+}
+
+.settings-migration-failure-row {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.settings-migration-failure-id {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: #b45309;
+  word-break: break-all;
+}
+
+:root[data-theme='dark'] .settings-migration-failure-id {
+  color: #fcd34d;
+}
+
+.settings-migration-failure-reason {
+  font-size: 0.71rem;
+  color: var(--ink-subtle);
+  word-break: break-word;
+}
+
 .settings-corrupt-list {
   display: flex;
   flex-direction: column;

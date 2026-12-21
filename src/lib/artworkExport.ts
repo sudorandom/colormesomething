@@ -511,7 +511,7 @@ export async function exportSavedArtworkDownload(options: {
 
     if (format === 'png-plain') {
       let rawPngBytes: Uint8Array | null = null;
-      if (!item.needsPngSync && item.pngFilename) {
+      if (!item.needsPngSync && item.pngFilename && !needsBaseSheetBackfill(item.artwork)) {
         rawPngBytes = await readStoredPngByFilename(item.pngFilename);
       }
       if (!rawPngBytes) {
@@ -535,7 +535,7 @@ export async function exportSavedArtworkDownload(options: {
       return;
     }
 
-    if (!item.needsPngSync && item.pngFilename) {
+    if (!item.needsPngSync && item.pngFilename && !needsBaseSheetBackfill(item.artwork)) {
       if (isNativePngStorageAvailable()) {
         const nativeResult = await shareStoredPngNatively(item.pngFilename, filename, anchor);
         if (nativeResult === 'shared' || nativeResult === 'cancelled') {
@@ -610,7 +610,7 @@ export async function exportArtworkArchiveZip(options: {
   if (sourceItems.length === 0 && templateCount === 0) return;
 
   const needsRenderCount = sourceItems.filter(
-    (item) => item.needsPngSync || !item.pngFilename,
+    (item) => item.needsPngSync || !item.pngFilename || needsBaseSheetBackfill(item.artwork),
   ).length;
   if (needsRenderCount > 0) {
     onToast(translatePlural('toasts.preparingZip', sourceItems.length));
@@ -640,7 +640,7 @@ export async function exportArtworkArchiveZip(options: {
 
     for (const item of sourceItems) {
       try {
-        if (!item.needsPngSync && item.pngFilename) {
+        if (!item.needsPngSync && item.pngFilename && !needsBaseSheetBackfill(item.artwork)) {
           readyItems.push({
             artwork: item.artwork,
             storedFilename: item.pngFilename,

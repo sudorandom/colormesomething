@@ -168,7 +168,9 @@ export function resolveLineArtCacheSpec(params: {
       source: { blank: true },
     };
   }
-  const isKnownCatalogSheet = Boolean(params.sheetSvgUrl && getSheetById(params.sheetId));
+  const isKnownCatalogSheet = Boolean(
+    params.sheetSvgUrl && getSheetById(params.sheetId, { includeScheduled: true }),
+  );
   if (isKnownCatalogSheet && params.sheetSvgUrl) {
     return {
       cacheKey: `sheet:${params.sheetId}`,

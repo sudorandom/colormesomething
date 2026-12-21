@@ -185,6 +185,7 @@ import {
   isCompiledSheetUrl,
   isNonEmptySheetLayer,
 } from './lib/sheetLayer';
+import { runBackgroundMigrations } from './lib/migrations';
 import { getArtworkDeleteEpoch } from './lib/pngStore';
 import {
   dataUrlToUint8Array,
@@ -352,7 +353,6 @@ export function App() {
     useState<TemplateImportProgress | null>(null);
   const [templateImportError, setTemplateImportError] = useState<string | null>(null);
   const templateImportAbortRef = useRef<AbortController | null>(null);
-  const migrationInFlightRef = useRef<boolean>(false);
   const cloudPollAttemptsRef = useRef<number>(0);
   const [customCategories, setCustomCategories] = useState<CustomCategory[]>([]);
   const [customCategoriesLoaded, setCustomCategoriesLoaded] = useState<boolean>(false);
@@ -934,10 +934,10 @@ export function App() {
 
       const cached = getCachedLineArt(`sheet:${sheetId}`);
       if (cached) {
-        return ensurePreparedBaseSheet(cached);
+        return ensurePreparedBaseSheet(cached, sheetId);
       }
 
-      const builtIn = getSheetById(sheetId);
+      const builtIn = getSheetById(sheetId, { includeScheduled: true });
       if (builtIn?.svgUrl) {
         try {
           if (isCompiledSheetUrl(builtIn.svgUrl)) {
@@ -949,7 +949,7 @@ export function App() {
             cropPreset: builtIn.cropPreset,
           });
           const prepared = await prepareLineArt(spec.cacheKey, spec.source);
-          return ensurePreparedBaseSheet(prepared);
+          return ensurePreparedBaseSheet(prepared, sheetId);
         } catch {
           return undefined;
         }
@@ -962,7 +962,7 @@ export function App() {
             customSheetSvg: target.customSheetSvg,
           });
           const prepared = await prepareLineArt(spec.cacheKey, spec.source);
-          return ensurePreparedBaseSheet(prepared);
+          return ensurePreparedBaseSheet(prepared, sheetId);
         } catch {
           return undefined;
         }
@@ -1035,7 +1035,18 @@ export function App() {
     (target: SavedArtwork) => {
       if (!needsBaseSheetBackfill(target)) return;
       void resolveBaseSheetForArtwork(target)
-        .then((baseSheet) => (baseSheet ? backfillArtworkBaseSheet(target.id, baseSheet) : false))
+        .then(async (baseSheet) => {
+          if (!baseSheet) return false;
+          const didWrite = await backfillArtworkBaseSheet(target.id, baseSheet);
+          if (didWrite) {
+            setArtwork((prev) =>
+              prev.id === target.id && needsBaseSheetBackfill(prev)
+                ? withEmbeddedBaseSheet(prev, baseSheet)
+                : prev,
+            );
+          }
+          return didWrite;
+        })
         .catch(() => {
           // Ignore background backfill errors gracefully
         });
@@ -1048,7 +1059,7 @@ export function App() {
       item: SavedArtwork,
       cats: CustomCategory[] = customCategoriesRef.current,
     ): Promise<{ artwork: SavedArtwork; pngBytes: Uint8Array }> => {
-      let sheet = getSheetById(item.sheetId);
+      let sheet = getSheetById(item.sheetId, { includeScheduled: true });
       if (!sheet) {
         for (const cat of cats) {
           const customSheet = cat.sheets.find((s) => s.id === item.sheetId);
@@ -1070,8 +1081,8 @@ export function App() {
       });
       const prepared = await prepareLineArt(spec.cacheKey, spec.source);
       const resolvedBaseSheet =
-        !spec.isBlankPage && !item.traceMode
-          ? ensurePreparedBaseSheet(prepared)
+        !spec.isBlankPage && (!item.traceMode || Boolean(item.customSheetSvg))
+          ? ensurePreparedBaseSheet(prepared, item.sheetId)
           : undefined;
       const enriched = withEmbeddedBaseSheet(item, resolvedBaseSheet);
       const canvas = await renderArtworkPreviewCanvasAsync(
@@ -1104,115 +1115,33 @@ export function App() {
     [],
   );
 
-  const migratePendingArtworksToPng = useCallback(
-    async (
+  const scheduleBackgroundMigrations = useCallback(
+    (
       items: SavedArtworkListItem[],
       cats: CustomCategory[],
       isStillActive: () => boolean,
     ) => {
-      if (migrationInFlightRef.current) return;
-      const pending = items.filter((item) => item.needsPngSync);
-      if (pending.length === 0) return;
-
-      migrationInFlightRef.current = true;
-      try {
-        // Let startup & initial canvas reveal settle before migrating legacy/journal records to PNGs
-        await new Promise((resolve) => window.setTimeout(resolve, 900));
-        while (isStillActive() && canvasRef.current?.isRenderActive()) {
-          await new Promise((resolve) => window.setTimeout(resolve, 400));
-        }
-        if (!isStillActive()) return;
-
-        let anyMigrated = false;
-        for (const item of pending) {
-          if (!isStillActive()) return;
-          const targetId = item.artwork.id;
-          const startDeleteEpoch = getArtworkDeleteEpoch(targetId);
-          // Skip if user already edited this artwork more recently or has an unsaved edit queued
-          if (
-            pendingSavesRef.current.has(targetId) ||
-            (artworkRef.current.id === targetId &&
-              artworkRef.current.updatedAtMs > item.artwork.updatedAtMs)
-          ) {
-            continue;
-          }
-          try {
-            const { artwork: enriched, pngBytes } = await renderArtworkToEmbeddedPngBytes(
-              item.artwork,
-              cats,
-            );
-            if (!isStillActive()) return;
-            if (
-              getArtworkDeleteEpoch(targetId) !== startDeleteEpoch ||
-              pendingSavesRef.current.has(targetId) ||
-              (artworkRef.current.id === targetId &&
-                artworkRef.current.updatedAtMs > item.artwork.updatedAtMs)
-            ) {
-              continue;
-            }
-            await saveArtworkPngFile(enriched, pngBytes);
-            anyMigrated = true;
-          } catch {
-            // Keep journal record intact if sheet/render temporarily fails
-          }
-          await new Promise((resolve) => window.setTimeout(resolve, 80));
-        }
-
-        if (anyMigrated && isStillActive()) {
-          await refreshSavedList();
-        }
-      } finally {
-        migrationInFlightRef.current = false;
-      }
+      void runBackgroundMigrations({
+        items,
+        customCategories: cats,
+        isStillActive,
+        getCurrentArtwork: () => artworkRef.current,
+        resolveBaseSheet: resolveBaseSheetForArtwork,
+        renderArtworkToEmbeddedPngBytes,
+        onArtworkMigrated: (artworkId, baseSheet) => {
+          setArtwork((prev) =>
+            prev.id === artworkId && needsBaseSheetBackfill(prev)
+              ? withEmbeddedBaseSheet(prev, baseSheet)
+              : prev,
+          );
+        },
+        onCustomCategoriesUpdated: (nextCategories) => {
+          setCustomCategories(nextCategories);
+        },
+        onRefreshSavedList: refreshSavedList,
+      });
     },
-    [renderArtworkToEmbeddedPngBytes, refreshSavedList],
-  );
-
-  const backfillSavedArtworks = useCallback(
-    async (
-      items: SavedArtworkListItem[],
-      cats: CustomCategory[],
-      isStillActive: () => boolean,
-    ) => {
-      const pending = items.filter((item) => needsBaseSheetBackfill(item.artwork));
-      if (pending.length === 0) return;
-
-      // Let startup & initial canvas reveal settle before running background backfills
-      await new Promise((resolve) => window.setTimeout(resolve, 500));
-      if (!isStillActive()) return;
-
-      const sheetPromiseByKey = new Map<string, Promise<SavedArtwork['baseSheet']>>();
-      const getSheetLayer = (art: SavedArtwork) => {
-        const key = art.customSheetSvg ? `legacy:${art.id}` : `sheet:${art.sheetId}`;
-        let p = sheetPromiseByKey.get(key);
-        if (!p) {
-          p = resolveBaseSheetForArtwork(art, cats);
-          sheetPromiseByKey.set(key, p);
-        }
-        return p;
-      };
-
-      let anyUpdated = false;
-      for (const item of pending) {
-        if (!isStillActive()) return;
-        try {
-          const baseSheet = await getSheetLayer(item.artwork);
-          if (!isStillActive()) return;
-          if (baseSheet) {
-            const didWrite = await backfillArtworkBaseSheet(item.artwork.id, baseSheet);
-            if (didWrite) anyUpdated = true;
-          }
-        } catch {
-          // Skip unavailable sheets or storage errors; leave untouched
-        }
-        await new Promise((resolve) => window.setTimeout(resolve, 40));
-      }
-
-      if (anyUpdated && isStillActive()) {
-        await refreshSavedList();
-      }
-    },
-    [resolveBaseSheetForArtwork, refreshSavedList],
+    [resolveBaseSheetForArtwork, renderArtworkToEmbeddedPngBytes, refreshSavedList],
   );
 
   const applyRestoredSavedArtwork = useCallback(
@@ -1507,16 +1436,7 @@ export function App() {
         if (!active) return;
         setCustomCategories(cats);
         setCustomCategoriesLoaded(true);
-        void migrateCustomCategoriesToBaseSheet(cats).then(({ nextCategories, migratedSheets }) => {
-          if (active && migratedSheets > 0) {
-            setCustomCategories(nextCategories);
-          }
-        });
-        void backfillSavedArtworks(items, cats, () => active).then(() => {
-          if (active) {
-            void migratePendingArtworksToPng(items, cats, () => active);
-          }
-        });
+        scheduleBackgroundMigrations(items, cats, () => active);
         return;
       }
 
@@ -1547,16 +1467,7 @@ export function App() {
       if (!active) return;
       setCustomCategories(cats);
       setCustomCategoriesLoaded(true);
-      void migrateCustomCategoriesToBaseSheet(cats).then(({ nextCategories, migratedSheets }) => {
-        if (active && migratedSheets > 0) {
-          setCustomCategories(nextCategories);
-        }
-      });
-      void backfillSavedArtworks(items, cats, () => active).then(() => {
-        if (active) {
-          void migratePendingArtworksToPng(items, cats, () => active);
-        }
-      });
+      scheduleBackgroundMigrations(items, cats, () => active);
 
       if (fastOpenedArtwork) {
         // Reconcile only if an external disk edit (e.g. Files app / iCloud) is strictly newer
@@ -1651,8 +1562,7 @@ export function App() {
     refreshSavedList,
     applyRestoredSavedArtwork,
     openSheetByIdNoHistory,
-    backfillSavedArtworks,
-    migratePendingArtworksToPng,
+    scheduleBackgroundMigrations,
     initialStartup.ready,
   ]);
 
@@ -2008,8 +1918,8 @@ export function App() {
       void (async () => {
         const loc = await refreshStorageLocation();
         const items = await refreshSavedList();
-        if (loc?.available !== false && items.some((it) => it.needsPngSync)) {
-          void migratePendingArtworksToPng(items, customCategoriesRef.current, () => true);
+        if (loc?.available !== false) {
+          scheduleBackgroundMigrations(items, customCategoriesRef.current, () => true);
         }
       })();
     };
@@ -2039,7 +1949,7 @@ export function App() {
       window.removeEventListener('pagehide', onPageHide);
       window.removeEventListener(APP_LIFECYCLE_EVENT_NAME, onNativeLifecycle);
     };
-  }, [flushPendingSave, refreshSavedList, refreshStorageLocation, migratePendingArtworksToPng]);
+  }, [flushPendingSave, refreshSavedList, refreshStorageLocation, scheduleBackgroundMigrations]);
 
   const handlePickStorageFolder = useCallback(
     async (anchor?: PopoverAnchor) => {
@@ -2062,8 +1972,8 @@ export function App() {
         }
         const items = await refreshSavedList();
         showToast(translate('toasts.storageFolderSet', { label: result.location.label }));
-        if (result.location.available && items.some((it) => it.needsPngSync)) {
-          void migratePendingArtworksToPng(items, customCategoriesRef.current, () => true);
+        if (result.location.available) {
+          scheduleBackgroundMigrations(items, customCategoriesRef.current, () => true);
         }
       } catch (err) {
         reportAppError('Couldn\u2019t open folder picker', err);
@@ -2071,7 +1981,7 @@ export function App() {
         setStorageBusy(false);
       }
     },
-    [storageBusy, flushPendingSave, refreshSavedList, showToast, migratePendingArtworksToPng],
+    [storageBusy, flushPendingSave, refreshSavedList, showToast, scheduleBackgroundMigrations],
   );
 
   const handleResetStorageFolder = useCallback(async () => {
@@ -2094,15 +2004,15 @@ export function App() {
       }
       const items = await refreshSavedList();
       showToast(translate('toasts.usingFolder', { label: result.location.label }));
-      if (result.location.available && items.some((it) => it.needsPngSync)) {
-        void migratePendingArtworksToPng(items, customCategoriesRef.current, () => true);
+      if (result.location.available) {
+        scheduleBackgroundMigrations(items, customCategoriesRef.current, () => true);
       }
     } catch (err) {
       reportAppError('Couldn\u2019t reset storage folder', err);
     } finally {
       setStorageBusy(false);
     }
-  }, [storageBusy, flushPendingSave, refreshSavedList, showToast, migratePendingArtworksToPng]);
+  }, [storageBusy, flushPendingSave, refreshSavedList, showToast, scheduleBackgroundMigrations]);
 
   const handleCopyPreviousFolder = useCallback(async () => {
     if (!isNativePngStorageAvailable() || storageBusy) return;
@@ -2110,9 +2020,10 @@ export function App() {
     try {
       const copied = await copyPreviousStorageFolderPngs();
       setPendingFolderMigration(null);
-      await refreshSavedList();
+      const items = await refreshSavedList();
       if (copied > 0) {
         showToast(translatePlural('toasts.copiedDrawings', copied));
+        scheduleBackgroundMigrations(items, customCategoriesRef.current, () => true);
       } else {
         showToast(translate('toasts.allDrawingsInFolder'));
       }
@@ -2121,7 +2032,7 @@ export function App() {
     } finally {
       setStorageBusy(false);
     }
-  }, [storageBusy, refreshSavedList, showToast]);
+  }, [storageBusy, refreshSavedList, showToast, scheduleBackgroundMigrations]);
 
   const handleDismissFolderMigration = useCallback(() => {
     setPendingFolderMigration(null);
@@ -2134,13 +2045,13 @@ export function App() {
       cloudPollAttemptsRef.current = 0;
       const loc = await refreshStorageLocation();
       const items = await refreshSavedList();
-      if (loc?.available !== false && items.some((it) => it.needsPngSync)) {
-        void migratePendingArtworksToPng(items, customCategoriesRef.current, () => true);
+      if (loc?.available !== false) {
+        scheduleBackgroundMigrations(items, customCategoriesRef.current, () => true);
       }
     } finally {
       setStorageBusy(false);
     }
-  }, [storageBusy, refreshStorageLocation, refreshSavedList, migratePendingArtworksToPng]);
+  }, [storageBusy, refreshStorageLocation, refreshSavedList, scheduleBackgroundMigrations]);
 
   const handleCacheThumbnail = useCallback(
     (id: string, thumbnailKey: string, thumbnailDataUrl: string) => {
@@ -4507,16 +4418,19 @@ export function App() {
                 )
               : [];
           let addedTemplates = 0;
+          let latestCategories = customCategoriesRef.current;
           if (bundle.customCategories.length > 0) {
             const merged = await mergeImportedCustomCategories(
               customCategoriesRef.current,
               bundle.customCategories,
             );
             const migrated = await migrateCustomCategoriesToBaseSheet(merged.nextCategories);
+            latestCategories = migrated.nextCategories;
             setCustomCategories(migrated.nextCategories);
             addedTemplates = merged.addedSheets;
           }
-          await refreshSavedList();
+          const refreshedZipItems = await refreshSavedList();
+          scheduleBackgroundMigrations(refreshedZipItems, latestCategories, () => true);
           const totalSkipped = bundle.skippedCount + failedSaves;
           if (savedItems.length === 1 && addedTemplates === 0) {
             handleSelectSaved(savedItems[0]);
@@ -4575,7 +4489,9 @@ export function App() {
             attachBaseSvgForPersistence,
           );
           handleSelectSaved(stamped);
-          void refreshSavedList();
+          void refreshSavedList().then((latestItems) => {
+            scheduleBackgroundMigrations(latestItems, customCategoriesRef.current, () => true);
+          });
           showToast(
             translate('toasts.openedFromPng', {
               title: stamped.sheetTitle || translate('toasts.untitledDrawing'),
@@ -4588,7 +4504,8 @@ export function App() {
           imported.map((artwork) => ({ artwork })),
           attachBaseSvgForPersistence,
         );
-        await refreshSavedList();
+        const refreshedBackupItems = await refreshSavedList();
+        scheduleBackgroundMigrations(refreshedBackupItems, customCategoriesRef.current, () => true);
         if (savedItems.length === 1) {
           handleSelectSaved(savedItems[0]);
           showToast(translate('toasts.openedTitle', { title: savedItems[0].sheetTitle }));
@@ -4600,7 +4517,14 @@ export function App() {
         showToast(translate('toasts.couldNotReadFile'));
       }
     },
-    [refreshSavedList, handleSelectSaved, openGallery, attachBaseSvgForPersistence, showToast],
+    [
+      refreshSavedList,
+      scheduleBackgroundMigrations,
+      handleSelectSaved,
+      openGallery,
+      attachBaseSvgForPersistence,
+      showToast,
+    ],
   );
 
   const handleImportDevTestdataFiles = useCallback(
@@ -6605,6 +6529,11 @@ export function App() {
             onChangeEdgeSliderSide={handleChangeEdgeSliderSide}
             onExportArchive={handleExportArchive}
             onAfterClearCache={() => canvasRef.current?.notifyRenderCacheCleared()}
+            onRunMigrations={() => {
+              void refreshSavedList().then((latestItems) => {
+                scheduleBackgroundMigrations(latestItems, customCategoriesRef.current, () => true);
+              });
+            }}
             onEraseEverything={handleEraseEverything}
             onClose={closeSettings}
           />

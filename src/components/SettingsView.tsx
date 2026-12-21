@@ -18,6 +18,7 @@ import {
   Monitor,
   Moon,
   PenTool,
+  RefreshCw,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
@@ -31,6 +32,11 @@ import { formatAppVersionDisplay } from '../lib/appVersion';
 import { getRecentAppErrors, reportAppError } from '../lib/errorReporter';
 import { formatLocalizedNumber, LOCALE_META, useI18n, type LanguagePreference } from '../lib/i18n';
 import { clearLineArtMemoryCache } from '../lib/lineArt';
+import {
+  getMigrationRunnerSnapshot,
+  subscribeMigrationStatus,
+  type MigrationRunnerSnapshot,
+} from '../lib/migrations';
 import { getElementAnchor, type NativeStorageLocation, type PopoverAnchor } from '../lib/nativeBridge';
 import {
   deleteUnreadablePngItem,
@@ -65,6 +71,7 @@ export interface SettingsViewProps {
   onChangeEdgeSliderSide?: (side: EdgeSliderSide) => void;
   onExportArchive: (anchor?: PopoverAnchor) => Promise<void> | void;
   onAfterClearCache?: () => void;
+  onRunMigrations?: () => void;
   onEraseEverything: () => Promise<void>;
   onClose: () => void;
 }
@@ -93,6 +100,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onChangeEdgeSliderSide,
   onExportArchive,
   onAfterClearCache,
+  onRunMigrations,
   onEraseEverything,
   onClose,
 }) => {
@@ -117,6 +125,22 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [diagnosticsCopied, setDiagnosticsCopied] = useState(false);
   const [diagnosticsError, setDiagnosticsError] = useState<string | null>(null);
   const copiedDiagTimerRef = useRef<number | null>(null);
+  const [migrationSnapshot, setMigrationSnapshot] = useState<MigrationRunnerSnapshot>(() =>
+    getMigrationRunnerSnapshot(),
+  );
+  const [migrationsExpanded, setMigrationsExpanded] = useState<boolean>(
+    () => migrationSnapshot.running || migrationSnapshot.totalPending > 0,
+  );
+
+  useEffect(() => {
+    setMigrationSnapshot(getMigrationRunnerSnapshot());
+    return subscribeMigrationStatus((next) => {
+      setMigrationSnapshot(next);
+      if (next.running || next.totalPending > 0) {
+        setMigrationsExpanded(true);
+      }
+    });
+  }, []);
 
   // Hidden Advanced / Danger Zone state (2-step confirmation)
   const [advancedOpen, setAdvancedOpen] = useState(false);
@@ -328,6 +352,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           pngs: unreadablePngs,
           journals: unreadableJournals,
         },
+        migrations: migrationSnapshot,
         recentErrors,
       };
       const text = JSON.stringify(report, null, 2);
@@ -352,6 +377,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     customCategoryCount,
     customTemplateCount,
     locale,
+    migrationSnapshot,
     savedCount,
     storageLocation,
     t,
@@ -852,6 +878,179 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       {corruptError}
                     </p>
                   )}
+                </div>
+              )}
+
+              <div className="settings-row settings-migration-row">
+                <button
+                  type="button"
+                  className="settings-migration-toggle"
+                  aria-expanded={migrationsExpanded}
+                  onClick={() => setMigrationsExpanded((prev) => !prev)}
+                >
+                  <div className="settings-row-leading">
+                    <span
+                      className={`settings-row-icon ${
+                        migrationSnapshot.running
+                          ? 'running'
+                          : migrationSnapshot.totalPending > 0
+                            ? 'warning'
+                            : 'healthy'
+                      }`}
+                      aria-hidden="true"
+                    >
+                      {migrationSnapshot.running ? (
+                        <RefreshCw size={16} className="settings-spin" />
+                      ) : migrationSnapshot.totalPending > 0 ? (
+                        <AlertTriangle size={16} />
+                      ) : (
+                        <CheckCircle2 size={16} />
+                      )}
+                    </span>
+                    <div className="settings-row-copy">
+                      <span className="settings-row-title">{t('settings.migrationsTitle')}</span>
+                      <span className="settings-row-sub">
+                        {migrationSnapshot.running
+                          ? t('settings.migrationsRunning', {
+                              remaining: formatLocalizedNumber(
+                                migrationSnapshot.totalPending,
+                                locale,
+                              ),
+                            })
+                          : migrationSnapshot.totalPending > 0
+                            ? tPlural(
+                                'settings.migrationsPending',
+                                migrationSnapshot.totalPending,
+                              )
+                            : t('settings.migrationsUpToDate', {
+                                count: formatLocalizedNumber(
+                                  migrationSnapshot.steps.length,
+                                  locale,
+                                ),
+                              })}
+                      </span>
+                    </div>
+                  </div>
+                  <span className="settings-migration-trailing">
+                    <span
+                      className={`settings-health-badge ${
+                        migrationSnapshot.running
+                          ? 'running'
+                          : migrationSnapshot.totalPending > 0
+                            ? 'warning'
+                            : 'healthy'
+                      }`}
+                    >
+                      {migrationSnapshot.running
+                        ? t('settings.migrationsBadgeRunning')
+                        : migrationSnapshot.totalPending > 0
+                          ? t('settings.migrationsBadgePending', {
+                              count: formatLocalizedNumber(
+                                migrationSnapshot.totalPending,
+                                locale,
+                              ),
+                            })
+                          : t('settings.migrationsBadgeUpToDate')}
+                    </span>
+                    {migrationsExpanded ? (
+                      <ChevronDown size={15} className="settings-migration-chevron" aria-hidden="true" />
+                    ) : (
+                      <ChevronRight size={15} className="settings-migration-chevron" aria-hidden="true" />
+                    )}
+                  </span>
+                </button>
+              </div>
+
+              {migrationsExpanded && (
+                <div className="settings-migration-list" role="list">
+                  {migrationSnapshot.steps.map((step) => {
+                    const statusLabelKey = {
+                      idle: 'settings.migrationsStatusIdle',
+                      pending: 'settings.migrationsStatusPending',
+                      running: 'settings.migrationsStatusRunning',
+                      completed: 'settings.migrationsStatusDone',
+                      partial: 'settings.migrationsStatusPartial',
+                    } as const;
+                    const statusBadgeTone =
+                      step.status === 'running'
+                        ? 'running'
+                        : step.status === 'pending' || step.status === 'partial'
+                          ? 'warning'
+                          : step.status === 'completed'
+                            ? 'healthy'
+                            : 'neutral';
+                    const metaParts: string[] = [];
+                    if (step.migratedCount > 0) {
+                      metaParts.push(
+                        tPlural('settings.migrationsMigratedCount', step.migratedCount),
+                      );
+                    }
+                    if (step.pendingCount > 0) {
+                      metaParts.push(
+                        tPlural('settings.migrationsRemainingCount', step.pendingCount),
+                      );
+                    }
+                    if (step.lastCompletedAtMs) {
+                      try {
+                        metaParts.push(
+                          new Intl.DateTimeFormat(locale, {
+                            dateStyle: 'medium',
+                            timeStyle: 'short',
+                          }).format(new Date(step.lastCompletedAtMs)),
+                        );
+                      } catch {
+                        // Ignore Intl locale errors
+                      }
+                    }
+                    return (
+                      <div key={step.id} className="settings-migration-item" role="listitem">
+                        <div className="settings-migration-info">
+                          <code className="settings-corrupt-name">{step.id}</code>
+                          <span className="settings-corrupt-meta">{step.description}</span>
+                          {metaParts.length > 0 && (
+                            <span className="settings-corrupt-meta">{metaParts.join(' · ')}</span>
+                          )}
+                          {step.failures.length > 0 && (
+                            <div className="settings-migration-failures">
+                              {step.failures.map((failure) => (
+                                <div
+                                  key={`${step.id}:${failure.id}`}
+                                  className="settings-migration-failure-row"
+                                >
+                                  <code className="settings-migration-failure-id">
+                                    {failure.label}
+                                    {failure.detail && failure.detail !== failure.label
+                                      ? ` (${failure.detail})`
+                                      : ''}
+                                  </code>
+                                  <span className="settings-migration-failure-reason">
+                                    {failure.reason}
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                        <span className={`settings-health-badge ${statusBadgeTone}`}>
+                          {t(statusLabelKey[step.status])}
+                        </span>
+                      </div>
+                    );
+                  })}
+                  {migrationSnapshot.totalPending > 0 &&
+                    !migrationSnapshot.running &&
+                    onRunMigrations && (
+                      <div className="settings-migration-actions">
+                        <button
+                          type="button"
+                          className="settings-action-btn"
+                          onClick={onRunMigrations}
+                        >
+                          <RefreshCw size={14} aria-hidden="true" />
+                          <span>{t('settings.migrationsRunNowBtn')}</span>
+                        </button>
+                      </div>
+                    )}
                 </div>
               )}
 

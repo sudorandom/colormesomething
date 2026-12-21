@@ -421,10 +421,11 @@ export function hasEmbeddedBaseSheet(artwork: SavedArtwork): boolean {
 }
 
 /**
- * Returns true when an artwork should have its base sheet embedded as a native protobuf
- * `SheetLayer` (`baseSheet`) — including legacy drawings that only carry `customSheetSvg`.
+ * Returns true when an artwork should be migrated to a native protobuf `SheetLayer`
+ * (`baseSheet`) — including ANY legacy drawing that still carries `customSheetSvg`.
  */
 export function needsBaseSheetBackfill(artwork: SavedArtwork): boolean {
+  if (artwork.customSheetSvg) return true;
   return !artwork.traceMode && !isNonEmptySheetLayer(artwork.baseSheet) && !isBlankSheetId(artwork.sheetId);
 }
 
@@ -436,21 +437,30 @@ export function withEmbeddedBaseSheet(
   artwork: SavedArtwork,
   baseSheet?: SheetLayer,
 ): SavedArtwork {
-  if (!isNonEmptySheetLayer(baseSheet) || !needsBaseSheetBackfill(artwork)) {
+  if (!needsBaseSheetBackfill(artwork)) {
     return artwork;
   }
-  const normalizedBaseSheet =
-    baseSheet.sheetId || !artwork.sheetId
-      ? baseSheet
-      : create(SheetLayerSchema, {
-          ...baseSheet,
-          sheetId: artwork.sheetId,
-        });
-  return create(SavedArtworkSchema, {
-    ...artwork,
-    baseSheet: normalizedBaseSheet,
-    customSheetSvg: '',
-  });
+  if (isNonEmptySheetLayer(baseSheet)) {
+    const normalizedBaseSheet =
+      baseSheet.sheetId || !artwork.sheetId
+        ? baseSheet
+        : create(SheetLayerSchema, {
+            ...baseSheet,
+            sheetId: artwork.sheetId,
+          });
+    return create(SavedArtworkSchema, {
+      ...artwork,
+      baseSheet: normalizedBaseSheet,
+      customSheetSvg: '',
+    });
+  }
+  if (artwork.customSheetSvg && (isNonEmptySheetLayer(artwork.baseSheet) || artwork.traceMode)) {
+    return create(SavedArtworkSchema, {
+      ...artwork,
+      customSheetSvg: '',
+    });
+  }
+  return artwork;
 }
 
 /**
@@ -1115,9 +1125,8 @@ export async function updateSavedArtworkCompletionStatus(
  */
 export async function backfillArtworkBaseSheet(
   id: string,
-  baseSheet: SheetLayer,
+  baseSheet?: SheetLayer,
 ): Promise<boolean> {
-  if (!isNonEmptySheetLayer(baseSheet)) return false;
   let updated = false;
 
   if (typeof indexedDB !== 'undefined') {
