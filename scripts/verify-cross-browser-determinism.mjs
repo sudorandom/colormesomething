@@ -23,7 +23,7 @@ import { createServer } from 'vite';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TESTDATA_DIR = path.join(ROOT, 'testdata');
-const SHEETS_DIR = path.join(ROOT, 'assets', 'sheets');
+const SHEETS_DIR = path.join(ROOT, 'public', 'sheets');
 
 const CATALOG_SHEETS = [
   { id: 'nps-ancient-stromatolite-reef', minIoU: 0.99 },
@@ -37,7 +37,7 @@ const CATALOG_SHEETS = [
   { id: 'mythical-hamsa-talisman', minIoU: 0.985 },
   { id: 'everyday-fineline-amsterdam-canal', minIoU: 0.985 },
   { id: 'people-greenhouse-botanist', minIoU: 0.975 },
-].filter((s) => fs.existsSync(path.join(SHEETS_DIR, `${s.id}.svg`)));
+].filter((s) => fs.existsSync(path.join(SHEETS_DIR, `${s.id}.pb`)));
 
 const FIXTURES = [
   { file: 'stress-obsessive-fills-500.png', maxMae: 0.1, maxBigDiffPct: 0.25 },
@@ -254,7 +254,7 @@ function sampleCanvasDiff(canvasA, canvasB) {
     const dummyCtx = dummyCanvas.getContext('2d', { willReadFrequently: true });
 
     const allSheets = [
-      ...SHEETS.map((s) => ({ id: s.id, minIoU: s.minIoU, source: { svgUrl: '/sheets/' + s.id + '.svg' } })),
+      ...SHEETS.map((s) => ({ id: s.id, minIoU: s.minIoU, source: { svgUrl: '/sheets/' + s.id + '.pb' } })),
       ...SYNTHETIC_SVGS.map((s) => ({ id: s.id, minIoU: s.minIoU, source: { inlineSvg: s.svg } })),
     ];
 
@@ -391,14 +391,15 @@ function sampleCanvasDiff(canvasA, canvasB) {
       const art = await extractArtworkFromPng(bytes);
       const spec = resolveLineArtCacheSpec({
         sheetId: art.sheetId,
+        baseSheet: art.baseSheet,
         customSheetSvg: art.customSheetSvg || undefined,
-        sheetSvgUrl: art.sheetId ? '/sheets/' + art.sheetId + '.svg' : undefined,
+        sheetSvgUrl: art.sheetId ? '/sheets/' + art.sheetId + '.pb' : undefined,
       });
       let lineArt;
       try {
         lineArt = await prepareLineArt('xb:fx:' + fx.file, spec.source);
       } catch (e) {
-        throw new Error('prepareLineArt failed on fixture ' + fx.file + ' (sheetId=' + art.sheetId + ', hasCustomSvg=' + Boolean(art.customSheetSvg) + '): ' + (e && e.message || e));
+        throw new Error('prepareLineArt failed on fixture ' + fx.file + ' (sheetId=' + art.sheetId + ', hasBaseSheet=' + Boolean(art.baseSheet) + ', hasCustomSvg=' + Boolean(art.customSheetSvg) + '): ' + (e && e.message || e));
       }
       const engine = new ArtworkEngine(lineArt);
       const handle = engine.renderUpToAsync(art.operations, art.cursor, {
