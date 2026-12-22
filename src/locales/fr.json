@@ -72,6 +72,8 @@
     "addTool": "Ajouter un outil",
     "addToolTitle": "Ajouter un outil à la barre",
     "swapTool": "Changer d'outil (garder la couleur)",
+    "duplicateTool": "Dupliquer l'outil dans la barre",
+    "duplicateShort": "Dupliquer",
     "removeTool": "Retirer l'outil de la barre",
     "removeShort": "Retirer",
     "ruler": "Règle",

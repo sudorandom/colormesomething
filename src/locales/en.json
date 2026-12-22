@@ -72,6 +72,8 @@
     "addTool": "Add tool",
     "addToolTitle": "Add a tool to the toolbar",
     "swapTool": "Change tool (keep color)",
+    "duplicateTool": "Duplicate tool on toolbar",
+    "duplicateShort": "Duplicate",
     "removeTool": "Remove tool from toolbar",
     "removeShort": "Remove",
     "ruler": "Ruler",

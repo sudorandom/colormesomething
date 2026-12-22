@@ -3547,7 +3547,7 @@ button:disabled {
   background: transparent;
   border: none;
   padding: 0;
-  line-height: 1;
+  line-height: 1.35;
 }
 
 .color-header-hex-btn {
@@ -3562,7 +3562,9 @@ button:disabled {
   font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Nunito', sans-serif;
   font-size: 0.86rem;
   font-weight: 700;
+  line-height: 1.35;
   letter-spacing: 0.01em;
+  padding: 2px 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -3896,6 +3898,34 @@ button:disabled {
 .color-tool-swap-chevron {
   color: var(--ink-muted);
   margin-left: -2px;
+}
+
+.color-tool-footer-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.color-tool-duplicate-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 999px;
+  color: var(--ink-muted);
+  font-size: 0.8rem;
+  font-weight: 600;
+  transition: background 0.14s ease, color 0.14s ease, transform 0.1s ease;
+}
+
+.color-tool-duplicate-btn:hover {
+  background: var(--control-fill-hover);
+  color: var(--ink);
+}
+
+.color-tool-duplicate-btn:active {
+  transform: scale(0.96);
 }
 
 .color-tool-remove-btn {

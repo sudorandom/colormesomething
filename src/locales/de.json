@@ -72,6 +72,8 @@
     "addTool": "Werkzeug hinzufügen",
     "addToolTitle": "Werkzeug zur Leiste hinzufügen",
     "swapTool": "Werkzeug wechseln (Farbe behalten)",
+    "duplicateTool": "Werkzeug in der Leiste duplizieren",
+    "duplicateShort": "Duplizieren",
     "removeTool": "Werkzeug aus der Leiste entfernen",
     "removeShort": "Entfernen",
     "ruler": "Lineal",

@@ -1,5 +1,5 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { Blend, Check, ChevronRight, Disc, Grid3x3, Pipette, SlidersHorizontal, Trash2, X } from 'lucide-react';
+import { Blend, Check, ChevronRight, Copy, Disc, Grid3x3, Pipette, SlidersHorizontal, Trash2, X } from 'lucide-react';
 import type { ConcreteStrokeTool } from '../lib/brushes/runtimeRegistry';
 import { findColorByName, getColorName } from '../lib/colorNames';
 import { BrushToolArtwork, getBrushUiMeta, PaintBucketArtwork } from './brushes/uiRegistry';
@@ -41,10 +41,12 @@ interface ColorPickerPopoverProps {
   recentColors: readonly string[];
   recentColorsAtBottom?: boolean;
   pencilOnly?: boolean;
+  canDuplicateTool?: boolean;
   canRemoveTool?: boolean;
   activeBrush?: ConcreteStrokeTool;
   activeToolIsFill?: boolean;
   onSwapTool?: () => void;
+  onDuplicateTool?: () => void;
   onRemoveTool?: () => void;
   style?: React.CSSProperties;
   onChange: (hex: string, commitAndClose?: boolean, origin?: { x: number; y: number }) => void;
@@ -165,10 +167,12 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
   recentColors,
   recentColorsAtBottom = false,
   pencilOnly = false,
+  canDuplicateTool = false,
   canRemoveTool = false,
   activeBrush,
   activeToolIsFill = false,
   onSwapTool,
+  onDuplicateTool,
   onRemoveTool,
   style,
   onChange,
@@ -817,7 +821,7 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
 
       {recentColorsAtBottom ? recentColorsSection : hexAndActionsRow}
 
-      {(onSwapTool || (canRemoveTool && onRemoveTool)) && (
+      {(onSwapTool || (canDuplicateTool && onDuplicateTool) || (canRemoveTool && onRemoveTool)) && (
         <div className="color-tool-footer">
           {onSwapTool && (
             <button
@@ -871,17 +875,34 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
             </button>
           )}
 
-          {canRemoveTool && onRemoveTool && (
-            <button
-              type="button"
-              className="color-tool-remove-btn"
-              onClick={onRemoveTool}
-              aria-label={t('tools.removeTool')}
-              title={t('tools.removeTool')}
-            >
-              <Trash2 size={14} strokeWidth={2.1} aria-hidden="true" />
-              <span>{t('tools.removeShort')}</span>
-            </button>
+          {((canDuplicateTool && onDuplicateTool) || (canRemoveTool && onRemoveTool)) && (
+            <div className="color-tool-footer-actions">
+              {canDuplicateTool && onDuplicateTool && (
+                <button
+                  type="button"
+                  className="color-tool-duplicate-btn"
+                  onClick={onDuplicateTool}
+                  aria-label={t('tools.duplicateTool')}
+                  title={t('tools.duplicateTool')}
+                >
+                  <Copy size={14} strokeWidth={2.1} aria-hidden="true" />
+                  <span>{t('tools.duplicateShort')}</span>
+                </button>
+              )}
+
+              {canRemoveTool && onRemoveTool && (
+                <button
+                  type="button"
+                  className="color-tool-remove-btn"
+                  onClick={onRemoveTool}
+                  aria-label={t('tools.removeTool')}
+                  title={t('tools.removeTool')}
+                >
+                  <Trash2 size={14} strokeWidth={2.1} aria-hidden="true" />
+                  <span>{t('tools.removeShort')}</span>
+                </button>
+              )}
+            </div>
           )}
         </div>
       )}

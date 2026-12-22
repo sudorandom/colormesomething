@@ -72,6 +72,8 @@
     "addTool": "Tilføj værktøj",
     "addToolTitle": "Tilføj et værktøj til værktøjslinjen",
     "swapTool": "Skift værktøj (behold farve)",
+    "duplicateTool": "Dupliker værktøj i værktøjslinjen",
+    "duplicateShort": "Dupliker",
     "removeTool": "Fjern værktøj fra værktøjslinjen",
     "removeShort": "Fjern",
     "ruler": "Lineal",

@@ -7,6 +7,7 @@ import { findColorByName, getColorName } from '../colorNames';
 import { DEFAULT_DOCK_ANCHOR } from '../dockLayout';
 import {
   createStarterDockToolSlots,
+  duplicateDockToolSlot,
   pickColorForNewDockTool,
   reorderDockToolSlots,
   resolveRestoredDockPalette,
@@ -139,6 +140,21 @@ describe('per-drawing dock tool palette & protobuf roundtrip', () => {
     const reordered = reorderDockToolSlots(initial, 'c', 0);
     expect(reordered.map((s) => s.id)).toEqual(['c', 'a', 'b']);
     expect(initial.map((s) => s.id)).toEqual(['a', 'b', 'c']);
+  });
+
+  it('duplicates a dock tool slot right beside the original with identical properties', () => {
+    const initial: DockToolSlotItem[] = [
+      { id: 'a', kind: 'brush', brush: StrokeTool.CRAYON, color: '#1FA2D6', size: 0.04, opacity: 0.85 },
+      { id: 'b', kind: 'brush', brush: StrokeTool.MARKER, color: '#F77F00', size: 0.032, opacity: 0.9 },
+    ];
+    const { slots, duplicated } = duplicateDockToolSlot(initial, 'a');
+    expect(duplicated).not.toBeNull();
+    expect(slots).toHaveLength(3);
+    expect(slots[1].id).toBe(duplicated?.id);
+    expect(slots[1].id).not.toBe('a');
+    expect(slots[1].brush).toBe(StrokeTool.CRAYON);
+    expect(slots[1].color).toBe('#1FA2D6');
+    expect(slots[2].id).toBe('b');
   });
 });
 

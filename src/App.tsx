@@ -55,6 +55,7 @@ import { CanvasRuler } from './components/CanvasRuler';
 import { getColorName } from './lib/colorNames';
 import {
   createDockToolSlotId,
+  duplicateDockToolSlot,
   MAX_DOCK_TOOL_SLOTS,
   pickColorForNewDockTool,
   resolveRestoredDockPalette,
@@ -3848,48 +3849,45 @@ export function App() {
           return;
         }
         if (modalBlocking || isReplaying) return;
-        if (e.shiftKey) {
-          const codeMatch = /^(?:Digit|Numpad)([0-9])$/.exec(e.code);
-          const shiftedKeyIdx = '!@#$%^&*()'.indexOf(e.key);
-          const toolIdx = codeMatch
-            ? codeMatch[1] === '0'
-              ? 9
-              : Number(codeMatch[1]) - 1
-            : shiftedKeyIdx >= 0
-              ? shiftedKeyIdx
-              : /^[0-9]$/.test(e.key)
-                ? e.key === '0'
-                  ? 9
-                  : Number(e.key) - 1
-                : -1;
-          if (toolIdx >= 0) {
-            const slots = dockSlotsRef.current;
-            if (toolIdx < slots.length) {
+        const codeMatch = /^(?:Digit|Numpad)([0-9])$/.exec(e.code);
+        const shiftedKeyIdx = '!@#$%^&*()'.indexOf(e.key);
+        const numIdx = codeMatch
+          ? codeMatch[1] === '0'
+            ? 9
+            : Number(codeMatch[1]) - 1
+          : e.shiftKey && shiftedKeyIdx >= 0
+            ? shiftedKeyIdx
+            : /^[0-9]$/.test(e.key)
+              ? e.key === '0'
+                ? 9
+                : Number(e.key) - 1
+              : -1;
+        if (numIdx >= 0) {
+          if (e.shiftKey) {
+            const quickColor = dockRecentColorsRef.current[numIdx];
+            if (quickColor) {
               e.preventDefault();
-              handleSelectDockSlotRef.current?.(slots[toolIdx].id);
-              return;
+              selectColor(quickColor, true);
+              instrumentSound.playColorSelectSound(quickColor);
             }
-            if (toolIdx === slots.length) {
-              e.preventDefault();
-              handleSelectDockTool('eraser');
-              return;
-            }
-            if (toolIdx === slots.length + 1) {
-              e.preventDefault();
-              handleToggleRulerRef.current?.();
-              return;
-            }
+            return;
           }
-        }
-        if (!e.shiftKey && /^[1-4]$/.test(e.key)) {
-          const idx = Number(e.key) - 1;
-          const quickColor = dockRecentColorsRef.current[idx];
-          if (quickColor) {
+          const slots = dockSlotsRef.current;
+          if (numIdx < slots.length) {
             e.preventDefault();
-            selectColor(quickColor, true);
-            instrumentSound.playColorSelectSound(quickColor);
+            handleSelectDockSlotRef.current?.(slots[numIdx].id);
+            return;
           }
-          return;
+          if (numIdx === slots.length) {
+            e.preventDefault();
+            handleSelectDockTool('eraser');
+            return;
+          }
+          if (numIdx === slots.length + 1) {
+            e.preventDefault();
+            handleToggleRulerRef.current?.();
+            return;
+          }
         }
         if (k === 'f') handleSelectDockTool('fill');
         else if (k === 'p') handleSelectBrush(StrokeTool.PENCIL);
@@ -5889,6 +5887,16 @@ export function App() {
     setColorPickerOpen((prev) => !prev);
   }, []);
 
+  const handleDuplicateActiveDockTool = useCallback(() => {
+    const curId = activeSlotIdRef.current;
+    if (!curId) return;
+    const { slots: nextSlots, duplicated } = duplicateDockToolSlot(dockSlotsRef.current, curId);
+    if (!duplicated) return;
+    setDockSlots(nextSlots);
+    setActiveSlotId(duplicated.id);
+    instrumentSound.playMenuClickSound(1.16);
+  }, []);
+
   const handleRemoveActiveDockTool = useCallback(() => {
     const slots = dockSlotsRef.current;
     const curId = activeSlotIdRef.current;
@@ -6136,7 +6144,7 @@ export function App() {
     [artwork.operations, artwork.cursor],
   );
   const dockRecentColors = useMemo(
-    () => buildDockRecentColors(color, recentColors, pictureColors, activePalette, 4),
+    () => buildDockRecentColors(color, recentColors, pictureColors, activePalette, 9),
     [color, recentColors, pictureColors, activePalette],
   );
   dockRecentColorsRef.current = dockRecentColors;
@@ -6942,6 +6950,11 @@ export function App() {
           pencilOnly={pencilOnly}
           activeBrush={activeBrush}
           activeToolIsFill={activeDockTool === 'fill'}
+          canDuplicateTool={
+            activeDockTool !== 'eraser' &&
+            dockSlots.length < MAX_DOCK_TOOL_SLOTS &&
+            Boolean(activeSlotId)
+          }
           canRemoveTool={activeDockTool !== 'eraser' && dockSlots.length > 1 && Boolean(activeSlotId)}
           onSwapTool={
             activeDockTool !== 'eraser' && Boolean(activeSlotId)
@@ -6953,6 +6966,7 @@ export function App() {
                 }
               : undefined
           }
+          onDuplicateTool={handleDuplicateActiveDockTool}
           onRemoveTool={handleRemoveActiveDockTool}
           style={makeDockedPopoverStyle(424, colorPickerHasTwoRecentRows ? 554 : 504)}
           onChange={(hex, commitAndClose, origin) => {

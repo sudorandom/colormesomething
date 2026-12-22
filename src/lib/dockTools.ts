@@ -348,3 +348,26 @@ export function reorderDockToolSlots(
   next.splice(clampedTo, 0, moved);
   return next;
 }
+
+/**
+ * Duplicates a dock tool slot right beside the original (preserving kind, brush,
+ * color, size, and opacity) unless the dock is already at `MAX_DOCK_TOOL_SLOTS`.
+ */
+export function duplicateDockToolSlot(
+  slots: readonly DockToolSlotItem[],
+  slotId: string,
+): { slots: DockToolSlotItem[]; duplicated: DockToolSlotItem | null } {
+  if (slots.length >= MAX_DOCK_TOOL_SLOTS) {
+    return { slots: [...slots], duplicated: null };
+  }
+  const idx = slots.findIndex((s) => s.id === slotId);
+  if (idx < 0) return { slots: [...slots], duplicated: null };
+  const source = slots[idx];
+  const duplicated: DockToolSlotItem = {
+    ...source,
+    id: createDockToolSlotId(source.kind === 'fill' ? 'fill' : 'brush'),
+  };
+  const next = [...slots];
+  next.splice(idx + 1, 0, duplicated);
+  return { slots: next, duplicated };
+}

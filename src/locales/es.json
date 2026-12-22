@@ -72,6 +72,8 @@
     "addTool": "Añadir herramienta",
     "addToolTitle": "Añadir una herramienta a la barra",
     "swapTool": "Cambiar herramienta (mantener color)",
+    "duplicateTool": "Duplicar herramienta en la barra",
+    "duplicateShort": "Duplicar",
     "removeTool": "Quitar herramienta de la barra",
     "removeShort": "Quitar",
     "ruler": "Regla",

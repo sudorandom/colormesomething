@@ -3590,7 +3590,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         }
       };
       const onKeyUp = (e: KeyboardEvent) => {
-        if (e.key === 'Shift') {
+        if (e.key === 'Shift' || (!e.shiftKey && shiftPressedRef.current)) {
           const wasPressed = shiftPressedRef.current;
           shiftPressedRef.current = false;
           const cur = activeStrokeRef.current;
@@ -4134,6 +4134,10 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         if (!el || !stage) return;
 
         const native = e.nativeEvent;
+      // Self-heal stale Shift state if a Shift keyup was missed during a shortcut or focus change
+      if (!native.shiftKey && shiftPressedRef.current) {
+        shiftPressedRef.current = false;
+      }
         if (
           !showBrushCursor ||
           native.pointerType === 'touch' ||
@@ -4291,6 +4295,10 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
 
       refreshStageRect();
       const native = e.nativeEvent;
+      // Self-heal stale Shift state if a Shift keyup was missed during a shortcut or focus change
+      if (!native.shiftKey && shiftPressedRef.current) {
+        shiftPressedRef.current = false;
+      }
       if (replayProgress.active) {
         hideBrushCursor();
       } else if (native.pointerType === 'touch' || native.pointerType === 'pen') {
@@ -4864,6 +4872,10 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
 
     const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
       const native = e.nativeEvent;
+      // Self-heal stale Shift state if a Shift keyup was missed during a shortcut or focus change
+      if (!native.shiftKey && shiftPressedRef.current) {
+        shiftPressedRef.current = false;
+      }
       if (native.pointerType !== 'touch') {
         updateBrushCursor(e);
       }
@@ -5142,7 +5154,10 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       const hasDistinctTimestamps =
         list.length > 1 && list[list.length - 1].timeStamp > list[0].timeStamp;
 
-      const shiftHeld = native.shiftKey || shiftPressedRef.current;
+      if (!native.shiftKey && shiftPressedRef.current) {
+        shiftPressedRef.current = false;
+      }
+      const shiftHeld = native.shiftKey;
       if (active.quickShape) {
         const ev = list[list.length - 1];
         const coords = clientToCanvas(ev.clientX, ev.clientY);
@@ -5354,6 +5369,10 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
 
     const finishPointer = (e: React.PointerEvent<HTMLDivElement>, cancelled: boolean) => {
       const native = e.nativeEvent;
+      // Self-heal stale Shift state if a Shift keyup was missed during a shortcut or focus change
+      if (!native.shiftKey && shiftPressedRef.current) {
+        shiftPressedRef.current = false;
+      }
 
       const domQuickKey = `dom:${native.pointerId}`;
       if (quickShapeConstraintTouchesRef.current.has(domQuickKey)) {
