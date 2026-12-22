@@ -1,5 +1,8 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Blend, Check, Disc, Grid3x3, Pipette, SlidersHorizontal, X } from 'lucide-react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { Blend, Check, ChevronRight, Disc, Grid3x3, Pipette, SlidersHorizontal, Trash2, X } from 'lucide-react';
+import type { ConcreteStrokeTool } from '../lib/brushes/runtimeRegistry';
+import { findColorByName, getColorName } from '../lib/colorNames';
+import { BrushToolArtwork, getBrushUiMeta, PaintBucketArtwork } from './brushes/uiRegistry';
 import {
   buildAutoPaletteSwatches,
   clamp,
@@ -38,6 +41,11 @@ interface ColorPickerPopoverProps {
   recentColors: readonly string[];
   recentColorsAtBottom?: boolean;
   pencilOnly?: boolean;
+  canRemoveTool?: boolean;
+  activeBrush?: ConcreteStrokeTool;
+  activeToolIsFill?: boolean;
+  onSwapTool?: () => void;
+  onRemoveTool?: () => void;
   style?: React.CSSProperties;
   onChange: (hex: string, commitAndClose?: boolean, origin?: { x: number; y: number }) => void;
   onStartEyedropper: () => void;
@@ -157,12 +165,18 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
   recentColors,
   recentColorsAtBottom = false,
   pencilOnly = false,
+  canRemoveTool = false,
+  activeBrush,
+  activeToolIsFill = false,
+  onSwapTool,
+  onRemoveTool,
   style,
   onChange,
   onStartEyedropper,
   onClose,
 }) => {
   const { t } = useI18n();
+  const idPrefix = useId().replace(/:/g, '');
   const initialPrefs = useMemo(() => readStoredColorPickerPrefs(), []);
   const [pickerMode, setPickerMode] = useState<ColorPickerMode>(initialPrefs.mode);
   const [hsv, setHsv] = useState(() => hexToHsv(color));
@@ -170,6 +184,8 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
   hsvRef.current = hsv;
   const [hexDraft, setHexDraft] = useState(() => normalizeHex(color));
   const [editingHex, setEditingHex] = useState(false);
+  const editingHexRef = useRef(editingHex);
+  editingHexRef.current = editingHex;
   const initialColorRef = useRef<string>(normalizeHex(color));
   const hexInputRef = useRef<HTMLInputElement>(null);
   const discStageRef = useRef<HTMLDivElement>(null);
@@ -202,7 +218,9 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
       hsvRef.current = next;
       setHsv(next);
     }
-    setHexDraft(norm);
+    if (!editingHexRef.current) {
+      setHexDraft(norm);
+    }
   }, [color]);
 
   // Render the 160x160 circular inner shade disc whenever hue changes or Disc tab mounts
@@ -272,6 +290,7 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
 
   const pureHueHex = hsvToHex(hsv.h, 100, 100);
   const currentHex = hsvToHex(hsv.h, hsv.s, hsv.v);
+  const currentColorName = useMemo(() => getColorName(currentHex), [currentHex]);
   const previousHex = initialColorRef.current;
   const satStartHex = hsvToHex(hsv.h, 0, hsv.v);
   const satEndHex = hsvToHex(hsv.h, 100, hsv.v);
@@ -436,7 +455,7 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
             type="text"
             className="color-header-hex-input"
             value={hexDraft}
-            maxLength={7}
+            maxLength={48}
             aria-label={t('colorPicker.hexInputAria')}
             onChange={(e) => {
               const val = e.target.value;
@@ -447,6 +466,14 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
                 hsvRef.current = next;
                 setHsv(next);
                 onChange(norm, false);
+                return;
+              }
+              const named = findColorByName(val);
+              if (named) {
+                const next = hexToHsv(named.hex);
+                hsvRef.current = next;
+                setHsv(next);
+                onChange(named.hex, false);
               }
             }}
             onKeyDown={(e) => {
@@ -463,14 +490,14 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
           <button
             type="button"
             className="color-header-hex-btn"
-            aria-label={t('colorPicker.selectedHexAria', { hex: currentHex })}
-            title={t('colorPicker.selectedHexTitle')}
+            aria-label={t('colorPicker.selectedHexAria', { hex: `${currentColorName} (${currentHex})` })}
+            title={`${currentColorName} (${currentHex}) · ${t('colorPicker.selectedHexTitle')}`}
             onClick={() => {
-              setHexDraft(currentHex);
+              setHexDraft(currentColorName);
               setEditingHex(true);
             }}
           >
-            {hexDraft}
+            <span className="color-header-name">{currentColorName}</span>
           </button>
         )}
       </div>
@@ -789,6 +816,75 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
       </div>
 
       {recentColorsAtBottom ? recentColorsSection : hexAndActionsRow}
+
+      {(onSwapTool || (canRemoveTool && onRemoveTool)) && (
+        <div className="color-tool-footer">
+          {onSwapTool && (
+            <button
+              type="button"
+              className="color-tool-swap-chip"
+              onClick={onSwapTool}
+              title={t('tools.swapTool')}
+            >
+              <span className="color-tool-swap-icon" aria-hidden="true">
+                {activeToolIsFill ? (
+                  <svg viewBox="0 6 44 58" className="color-tool-swap-svg">
+                    <defs>
+                      <linearGradient id={`cts-${idPrefix}`} x1="0" y1="0" x2="1" y2="0">
+                        <stop offset="0%" stopColor="var(--pk-tool-barrel-lo)" />
+                        <stop offset="32%" stopColor="var(--pk-tool-barrel-hi)" />
+                        <stop offset="68%" stopColor="var(--pk-tool-barrel-mid)" />
+                        <stop offset="100%" stopColor="var(--pk-tool-barrel-lo)" />
+                      </linearGradient>
+                    </defs>
+                    <g transform="translate(1, 2) rotate(-14 22 36)">
+                      <PaintBucketArtwork color={currentHex} opacity={1} gradId={`cts-${idPrefix}`} />
+                    </g>
+                  </svg>
+                ) : activeBrush !== undefined ? (
+                  <svg viewBox="0 0 44 68" className="color-tool-swap-svg">
+                    <defs>
+                      <linearGradient id={`cts-${idPrefix}`} x1="0" y1="0" x2="1" y2="0">
+                        <stop offset="0%" stopColor="var(--pk-tool-barrel-lo)" />
+                        <stop offset="32%" stopColor="var(--pk-tool-barrel-hi)" />
+                        <stop offset="68%" stopColor="var(--pk-tool-barrel-mid)" />
+                        <stop offset="100%" stopColor="var(--pk-tool-barrel-lo)" />
+                      </linearGradient>
+                    </defs>
+                    <BrushToolArtwork
+                      tool={activeBrush}
+                      color={currentHex}
+                      opacity={1}
+                      gradId={`cts-${idPrefix}`}
+                    />
+                  </svg>
+                ) : null}
+              </span>
+              <span className="color-tool-swap-label">
+                {activeToolIsFill
+                  ? t('brushes.fill.name')
+                  : activeBrush !== undefined
+                    ? t(getBrushUiMeta(activeBrush).nameKey)
+                    : t('brushes.swapToolTitle')}
+              </span>
+              <ChevronRight size={14} strokeWidth={2.3} className="color-tool-swap-chevron" aria-hidden="true" />
+            </button>
+          )}
+
+          {canRemoveTool && onRemoveTool && (
+            <button
+              type="button"
+              className="color-tool-remove-btn"
+              onClick={onRemoveTool}
+              aria-label={t('tools.removeTool')}
+              title={t('tools.removeTool')}
+            >
+              <Trash2 size={14} strokeWidth={2.1} aria-hidden="true" />
+              <span>{t('tools.removeShort')}</span>
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 };

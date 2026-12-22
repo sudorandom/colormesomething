@@ -58,7 +58,9 @@ export const ToolSwitchFlight: React.FC<ToolSwitchFlightProps> = ({
 
     const triggerDockLanding = () => {
       onArriveRef.current?.(flight);
-      const target = document.querySelector<HTMLElement>('.pk-tool-primary, .pk-minimized-btn');
+      const target = document.querySelector<HTMLElement>(
+        '.pk-tool-slot.selected, .pk-tool-primary, .pk-add-tool-btn, .pk-minimized-btn',
+      );
       if (target) {
         target.classList.remove('is-tool-received');
         void target.offsetWidth;

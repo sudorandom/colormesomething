@@ -404,9 +404,10 @@ describe('Extensible enum-versioned brush engine, direct blending, and studio co
     expect(pickerHtml).toContain('Watercolor');
     expect(pickerHtml).toContain('Glitter');
     expect(pickerHtml).toContain('Fill Bucket');
-    expect(pickerHtml).toContain('role="tab"');
-    // "All" category is removed — only 5 tabs (Recent, Sketch, Ink, Paint, Fun)
-    expect((pickerHtml.match(/role="tab"/g) ?? []).length).toBe(5);
+    expect(pickerHtml).toContain('role="option"');
+    // All 16 tools (Fill Bucket + 15 brushes) appear on one shelf with zero category tabs
+    expect((pickerHtml.match(/role="option"/g) ?? []).length).toBe(16);
+    expect(pickerHtml).not.toContain('role="tab"');
     expect(readStoredBrushPickerTab()).toBe('recent');
     const seededRecents = readStoredRecentBrushes(StrokeTool.MARKER);
     expect(seededRecents).toEqual([

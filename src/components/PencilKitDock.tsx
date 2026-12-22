@@ -7,15 +7,23 @@ import {
   GripHorizontal,
   GripVertical,
   PenTool,
+  Plus,
   Redo2,
   Undo2,
 } from 'lucide-react';
 import { StrokeTool } from '../gen/coloring/v1/artwork_pb';
 import type { ConcreteStrokeTool } from '../lib/brushes/runtimeRegistry';
 import { normalizeHex } from '../lib/color';
+import { getColorName } from '../lib/colorNames';
+import { reorderDockToolSlots, type DockToolSlotItem } from '../lib/dockTools';
 import { useI18n } from '../lib/i18n';
 import { instrumentSound } from '../lib/soundEffects';
-import { BrushToolArtwork, getBrushUiMeta, PaintBucketArtwork } from './brushes/uiRegistry';
+import {
+  BrushToolArtwork,
+  getBrushUiMeta,
+  PaintBucketArtwork,
+  RulerToolArtwork,
+} from './brushes/uiRegistry';
 import {
   computeQuickColorArcLayout,
   QuickColorArc,
@@ -68,6 +76,10 @@ export type DockToolId = 'fill' | 'pencil' | 'pen' | 'marker' | 'crayon' | 'eras
 interface PencilKitDockProps {
   activeTool: DockToolId;
   activeBrush: ConcreteStrokeTool;
+  toolSlots?: readonly DockToolSlotItem[];
+  activeSlotId?: string | null;
+  canAddTool?: boolean;
+  rulerVisible?: boolean;
   color: string;
   recentColors?: readonly string[];
   opacity: number;
@@ -87,6 +99,10 @@ interface PencilKitDockProps {
   onChangeDockAnchor: (next: DockAnchor) => void;
   onDockRectChange?: (rect: ClampedDockRect) => void;
   onSelectTool: (tool: DockToolId) => void;
+  onSelectSlot?: (slotId: string, options?: { preserveArcs?: boolean }) => void;
+  onTapActiveSlot?: (slotId: string) => void;
+  onReorderSlots?: (nextSlots: DockToolSlotItem[]) => void;
+  onToggleRuler?: () => void;
   onTapActiveTool: (tool: DockToolId) => void;
   onOpenBrushPicker: () => void;
   onOpenColorMixer: () => void;
@@ -214,7 +230,7 @@ const FillBucketToolSvg: React.FC<{
 };
 
 const EraserToolSvg: React.FC = () => (
-  <svg viewBox="0 0 40 88" className="pk-tool-svg" aria-hidden="true">
+  <svg viewBox="0 0 40 120" className="pk-tool-svg" aria-hidden="true">
     <defs>
       <linearGradient id="pk-eraser-grad" x1="0%" y1="0%" x2="100%" y2="0%">
         <stop offset="0%" stopColor="var(--pk-tool-barrel-lo)" />
@@ -231,19 +247,25 @@ const EraserToolSvg: React.FC = () => (
       strokeWidth="1.4"
       strokeLinejoin="round"
     />
-    {/* Crisp sleeve extending past bottom clip edge */}
+    {/* Crisp full-length sleeve extending past bottom clip edge */}
     <rect
       x="11"
       y="29"
       width="18"
-      height="63"
+      height="95"
       fill="url(#pk-eraser-grad)"
       stroke="var(--pk-tool-stroke)"
       strokeWidth="1.4"
     />
-    {/* Classic Apple Notes blue collar band */}
+    {/* Classic collar band */}
     <rect x="11.7" y="29.8" width="16.6" height="7" fill="var(--pk-tool-eraser-band)" />
     <rect x="14" y="13" width="3" height="12" rx="1.5" fill="var(--pk-tool-sheen)" />
+  </svg>
+);
+
+const RulerToolSvg: React.FC<{ active: boolean }> = ({ active }) => (
+  <svg viewBox="0 0 44 120" className="pk-tool-svg" aria-hidden="true">
+    <RulerToolArtwork active={active} />
   </svg>
 );
 
@@ -258,6 +280,10 @@ export function strokeToolToDockId(tool: StrokeTool): DockToolId {
 export const PencilKitDock: React.FC<PencilKitDockProps> = ({
   activeTool,
   activeBrush,
+  toolSlots,
+  activeSlotId = null,
+  canAddTool = true,
+  rulerVisible = false,
   color,
   recentColors = [],
   opacity,
@@ -277,6 +303,10 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
   onChangeDockAnchor,
   onDockRectChange,
   onSelectTool,
+  onSelectSlot,
+  onTapActiveSlot,
+  onReorderSlots,
+  onToggleRuler,
   onTapActiveTool,
   onOpenBrushPicker,
   onOpenColorMixer,
@@ -293,19 +323,19 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
   const normalizedColor = normalizeHex(color);
   const [lastPrimaryIsFill, setLastPrimaryIsFill] = useState<boolean>(activeTool === 'fill');
   const [toolPopSeq, setToolPopSeq] = useState(0);
-  const prevToolSigRef = useRef<string>(`${activeTool}:${activeBrush}`);
+  const prevToolSigRef = useRef<string>(`${activeTool}:${activeBrush}:${activeSlotId ?? ''}`);
   useEffect(() => {
     if (activeTool === 'fill') {
       setLastPrimaryIsFill(true);
     } else if (activeTool !== 'eraser') {
       setLastPrimaryIsFill(false);
     }
-    const sig = `${activeTool}:${activeBrush}`;
+    const sig = `${activeTool}:${activeBrush}:${activeSlotId ?? ''}`;
     if (prevToolSigRef.current !== sig) {
       prevToolSigRef.current = sig;
       setToolPopSeq((seq) => seq + 1);
     }
-  }, [activeTool, activeBrush]);
+  }, [activeTool, activeBrush, activeSlotId]);
 
   const [quickArcLayout, setQuickArcLayout] = useState<QuickColorArcLayout | null>(null);
   const [quickArcBaseColor, setQuickArcBaseColor] = useState<string | null>(null);
@@ -327,6 +357,17 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
   const normalizedColorRef = useRef(normalizedColor);
   normalizedColorRef.current = normalizedColor;
   const wheelBtnRef = useRef<HTMLButtonElement | null>(null);
+  const [reorderingSlot, setReorderingSlot] = useState<{
+    slotId: string;
+    originIdx: number;
+    targetIdx: number;
+    offsetPx: number;
+    slotPitchPx: number;
+  } | null>(null);
+  const toolSlotsRef = useRef<readonly DockToolSlotItem[] | undefined>(toolSlots);
+  toolSlotsRef.current = toolSlots;
+  const onReorderSlotsRef = useRef(onReorderSlots);
+  onReorderSlotsRef.current = onReorderSlots;
   const dockRecentSwatches = useMemo(
     () => recentColors.slice(0, 4).map((hex) => normalizeHex(hex)),
     [recentColors],
@@ -1019,7 +1060,13 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
   );
 
   const startQuickColorArcPointer = useCallback(
-    (e: React.PointerEvent<HTMLButtonElement>, baseHex: string, sourceKey: string) => {
+    (
+      e: React.PointerEvent<HTMLButtonElement>,
+      baseHex: string,
+      sourceKey: string,
+      onActivateBeforeOpen?: () => void,
+      reorderSlotId?: string,
+    ) => {
       if (e.pointerType === 'mouse' && e.button !== 0) return;
       if (
         shouldIgnoreControlTouch({
@@ -1045,24 +1092,174 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
 
       const btn = e.currentTarget;
       const normBase = normalizeHex(baseHex);
+      let isReordering = false;
+      let reorderStartMain = isVertical ? e.clientY : e.clientX;
+      let reorderOriginIdx = -1;
+      let reorderTargetIdx = -1;
+      let reorderSlotPitch = isVertical ? 36 : 38;
+      let reorderSlotMids: number[] = [];
+      let reorderMinOffset = -200;
+      let reorderMaxOffset = 200;
       try {
         btn.setPointerCapture(e.pointerId);
       } catch {
         // Ignore synthetic pointer capture errors
       }
 
+      const updateReorderForMain = (curMain: number) => {
+        if (!reorderSlotId || reorderOriginIdx < 0) return;
+        const clampedOffset = Math.max(
+          reorderMinOffset,
+          Math.min(reorderMaxOffset, curMain - reorderStartMain),
+        );
+        const draggedCenter = reorderSlotMids[reorderOriginIdx] + clampedOffset;
+        let nextTargetIdx = reorderOriginIdx;
+        if (draggedCenter < reorderSlotMids[reorderOriginIdx]) {
+          for (let i = reorderOriginIdx - 1; i >= 0; i--) {
+            if (draggedCenter < reorderSlotMids[i]) {
+              nextTargetIdx = i;
+            }
+          }
+        } else if (draggedCenter > reorderSlotMids[reorderOriginIdx]) {
+          for (let i = reorderOriginIdx + 1; i < reorderSlotMids.length; i++) {
+            if (draggedCenter > reorderSlotMids[i]) {
+              nextTargetIdx = i;
+            }
+          }
+        }
+        if (nextTargetIdx !== reorderTargetIdx) {
+          reorderTargetIdx = nextTargetIdx;
+          instrumentSound.playQuickColorTickSound(nextTargetIdx, reorderSlotMids.length);
+        }
+        setReorderingSlot({
+          slotId: reorderSlotId,
+          originIdx: reorderOriginIdx,
+          targetIdx: reorderTargetIdx,
+          offsetPx: clampedOffset,
+          slotPitchPx: reorderSlotPitch,
+        });
+      };
+
+      const beginSlotReorder = (anchorMain: number, curMain: number): boolean => {
+        const slots = toolSlotsRef.current;
+        if (!reorderSlotId || !onReorderSlotsRef.current || !slots || slots.length <= 1) {
+          return false;
+        }
+        const slotButtons = Array.from(
+          dockRef.current?.querySelectorAll<HTMLElement>('[data-slot-id]') ?? [],
+        );
+        const originIdx = slots.findIndex((s) => s.id === reorderSlotId);
+        if (originIdx < 0 || slotButtons.length !== slots.length) return false;
+
+        clearQuickArcTimer();
+        // Dismiss any open radial shade arc visuals without detaching our active pointer listeners
+        if (quickArcLayoutRef.current) {
+          quickArcOpenedByHoldRef.current = false;
+          quickArcOpenedByDragRef.current = false;
+          quickArcTRef.current = null;
+          quickArcTickBucketRef.current = null;
+          quickArcLayoutRef.current = null;
+          quickArcBaseColorRef.current = null;
+          setQuickArcT(null);
+          setQuickArcBaseColor(null);
+          setQuickArcSourceKey(null);
+          setQuickArcLayout(null);
+        }
+
+        isReordering = true;
+        reorderOriginIdx = originIdx;
+        reorderTargetIdx = originIdx;
+        reorderStartMain = anchorMain;
+        reorderSlotMids = slotButtons.map((el) => {
+          const r = el.getBoundingClientRect();
+          return isVertical ? r.top + r.height * 0.5 : r.left + r.width * 0.5;
+        });
+        reorderSlotPitch =
+          reorderSlotMids.length >= 2
+            ? Math.abs(reorderSlotMids[1] - reorderSlotMids[0])
+            : isVertical
+              ? 36
+              : 38;
+        reorderMinOffset = reorderSlotMids[0] - reorderSlotMids[originIdx] - 12;
+        reorderMaxOffset =
+          reorderSlotMids[reorderSlotMids.length - 1] - reorderSlotMids[originIdx] + 12;
+        instrumentSound.playMenuClickSound(1.12);
+        updateReorderForMain(curMain);
+        return true;
+      };
+
       const onWindowMove = (moveEvent: PointerEvent) => {
         if (quickArcPointerIdRef.current !== moveEvent.pointerId) return;
+
+        if (isReordering && reorderSlotId && reorderOriginIdx >= 0) {
+          const curMain = isVertical ? moveEvent.clientY : moveEvent.clientX;
+          updateReorderForMain(curMain);
+          return;
+        }
+
         const activeLayout = quickArcLayoutRef.current;
         if (!activeLayout) {
           const start = quickArcStartPosRef.current;
-          if (start && Math.hypot(moveEvent.clientX - start.x, moveEvent.clientY - start.y) >= 7) {
-            clearQuickArcTimer();
-            openQuickArc(btn, normBase, sourceKey, 'drag', moveEvent.clientX, moveEvent.clientY);
+          if (start) {
+            const dx = moveEvent.clientX - start.x;
+            const dy = moveEvent.clientY - start.y;
+            const dMain = isVertical ? dy : dx;
+            const dCross = isVertical ? dx : dy;
+            const canReorder =
+              Boolean(reorderSlotId) &&
+              Boolean(onReorderSlotsRef.current) &&
+              (toolSlotsRef.current?.length ?? 0) > 1;
+            if (canReorder && Math.abs(dMain) >= 18 && Math.abs(dMain) > Math.abs(dCross) * 1.25) {
+              const anchorMain = isVertical ? start.y : start.x;
+              const curMain = isVertical ? moveEvent.clientY : moveEvent.clientX;
+              if (beginSlotReorder(anchorMain, curMain)) {
+                return;
+              }
+            }
+            if (Math.hypot(dx, dy) >= 7 && (!canReorder || Math.abs(dCross) >= 6 || Math.abs(dMain) < 18)) {
+              if (!canReorder || Math.abs(dCross) >= Math.abs(dMain) * 0.8) {
+                clearQuickArcTimer();
+                onActivateBeforeOpen?.();
+                openQuickArc(btn, normBase, sourceKey, 'drag', moveEvent.clientX, moveEvent.clientY);
+              }
+            }
           }
           return;
         }
+
         const nextT = resolveQuickColorArcT(moveEvent.clientX, moveEvent.clientY, activeLayout, 22);
+        if (nextT === null && reorderSlotId && onReorderSlotsRef.current && (toolSlotsRef.current?.length ?? 0) > 1) {
+          const distFromCenter = Math.hypot(
+            moveEvent.clientX - activeLayout.cx,
+            moveEvent.clientY - activeLayout.cy,
+          );
+          const start = quickArcStartPosRef.current;
+          const dMain = start
+            ? isVertical
+              ? moveEvent.clientY - start.y
+              : moveEvent.clientX - start.x
+            : 0;
+          const dCross = start
+            ? isVertical
+              ? moveEvent.clientX - start.x
+              : moveEvent.clientY - start.y
+            : 0;
+          const outsideOuterRim = distFromCenter > activeLayout.radius + 26;
+          const draggedAlongDock = Math.abs(dMain) >= 22 && Math.abs(dCross) <= 48;
+          if (outsideOuterRim || draggedAlongDock) {
+            const anchorMain = start
+              ? isVertical
+                ? start.y
+                : start.x
+              : isVertical
+                ? activeLayout.cy
+                : activeLayout.cx;
+            const curMain = isVertical ? moveEvent.clientY : moveEvent.clientX;
+            if (beginSlotReorder(anchorMain, curMain)) {
+              return;
+            }
+          }
+        }
         updateQuickArcT(nextT);
       };
 
@@ -1078,6 +1275,25 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
           }
         } catch {
           // Ignore synthetic pointer capture errors
+        }
+        if (isReordering) {
+          isReordering = false;
+          const slots = toolSlotsRef.current;
+          if (
+            !cancelled &&
+            reorderSlotId &&
+            slots &&
+            reorderOriginIdx >= 0 &&
+            reorderTargetIdx >= 0 &&
+            reorderTargetIdx !== reorderOriginIdx
+          ) {
+            onReorderSlotsRef.current?.(
+              reorderDockToolSlots(slots, reorderSlotId, reorderTargetIdx),
+            );
+          }
+          setReorderingSlot(null);
+          quickArcSuppressClickUntilRef.current = performance.now() + 450;
+          return;
         }
         const activeLayout = quickArcLayoutRef.current;
         if (!activeLayout) return;
@@ -1120,12 +1336,14 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
 
       quickArcHoldTimerRef.current = window.setTimeout(() => {
         quickArcHoldTimerRef.current = null;
-        if (quickArcPointerIdRef.current !== e.pointerId) return;
+        if (quickArcPointerIdRef.current !== e.pointerId || isReordering) return;
+        onActivateBeforeOpen?.();
         openQuickArc(btn, normBase, sourceKey, 'hold');
       }, 220);
     },
     [
       pencilOnly,
+      isVertical,
       clearQuickArcTimer,
       detachWheelListeners,
       openQuickArc,
@@ -1948,18 +2166,227 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
           {isVertical ? <GripHorizontal size={15} /> : <GripVertical size={15} />}
         </div>
 
-        {/* Unified 2-Slot Hotbar: Active Tool (Fill or Brush) + Eraser */}
+        {/* Physical Object Tool Tray: Custom Colored Tools + Eraser + Ruler + Add Tool */}
         <div className="pk-tools-group" role="group" aria-label={t('tools.toolsGroup')}>
           {(() => {
+            const isMultiSlot = Array.isArray(toolSlots) && toolSlots.length > 0;
+            const isEraserSelected = activeTool === 'eraser' && !eyedropperActive;
+            const eraserLabel = t('tools.eraser');
+
+            if (isMultiSlot) {
+              return (
+                <>
+                  {toolSlots.map((slot, slotIdx) => {
+                    const isSlotSelected =
+                      !isEraserSelected && !eyedropperActive && activeSlotId === slot.id;
+                    const slotIsFill = slot.kind === 'fill';
+                    const slotBrush = slot.brush ?? StrokeTool.MARKER;
+                    const slotMeta = getBrushUiMeta(slotBrush);
+                    const slotToolName = slotIsFill ? t('brushes.fill.name') : t(slotMeta.nameKey);
+                    const slotColorName = getColorName(slot.color);
+                    const slotAriaLabel = `${slotToolName} · ${slotColorName}`;
+                    const gradId = `pkSlotGrad-${slot.id.replace(/[^a-zA-Z0-9_-]/g, '')}`;
+
+                    const isSlotReordering =
+                      reorderingSlot !== null && reorderingSlot.slotId === slot.id;
+                    let shiftPx = 0;
+                    if (reorderingSlot !== null && !isSlotReordering) {
+                      const { originIdx, targetIdx, slotPitchPx } = reorderingSlot;
+                      if (targetIdx > originIdx && slotIdx > originIdx && slotIdx <= targetIdx) {
+                        shiftPx = -slotPitchPx;
+                      } else if (
+                        targetIdx < originIdx &&
+                        slotIdx >= targetIdx &&
+                        slotIdx < originIdx
+                      ) {
+                        shiftPx = slotPitchPx;
+                      }
+                    }
+                    const reorderStyle =
+                      reorderingSlot !== null && isSlotReordering
+                        ? ({
+                            '--pk-reorder-x': isVertical ? '0px' : `${reorderingSlot.offsetPx}px`,
+                            '--pk-reorder-y': isVertical ? `${reorderingSlot.offsetPx}px` : '0px',
+                          } as React.CSSProperties)
+                        : shiftPx !== 0
+                          ? ({
+                              '--pk-reorder-x': isVertical ? '0px' : `${shiftPx}px`,
+                              '--pk-reorder-y': isVertical ? `${shiftPx}px` : '0px',
+                            } as React.CSSProperties)
+                          : undefined;
+
+                    return (
+                      <button
+                        key={slot.id}
+                        type="button"
+                        data-slot-id={slot.id}
+                        style={reorderStyle}
+                        className={`pk-tool-slot ${isSlotSelected ? 'pk-tool-primary selected' : ''} ${slotIsFill ? 'pk-tool-fill' : 'pk-tool-brush'} ${isSlotSelected && colorPickerOpen ? 'picker-open' : ''} ${isSlotReordering ? 'is-reordering' : shiftPx !== 0 ? 'is-reorder-shifted' : ''}`}
+                        aria-pressed={isSlotSelected}
+                        aria-haspopup={isSlotSelected ? 'dialog' : undefined}
+                        aria-expanded={isSlotSelected ? colorPickerOpen : undefined}
+                        aria-label={slotAriaLabel}
+                        title={
+                          isSlotSelected
+                            ? t('tools.activeSlotTitle', {
+                                tool: slotToolName,
+                                color: slotColorName,
+                              })
+                            : slotAriaLabel
+                        }
+                        onPointerDown={(e) => {
+                          startQuickColorArcPointer(
+                            e,
+                            slot.color,
+                            `slot-${slot.id}`,
+                            !isSlotSelected
+                              ? () => onSelectSlot?.(slot.id, { preserveArcs: true })
+                              : undefined,
+                            slot.id,
+                          );
+                        }}
+                        onContextMenu={(e) => {
+                          e.preventDefault();
+                          closeQuickArc();
+                          if (!isSlotSelected) {
+                            onSelectSlot?.(slot.id);
+                          }
+                          onTapActiveSlot ? onTapActiveSlot(slot.id) : onOpenColorMixer();
+                        }}
+                        onClick={() => {
+                          if (
+                            quickArcOpenedByHoldRef.current ||
+                            performance.now() < quickArcSuppressClickUntilRef.current
+                          ) {
+                            quickArcOpenedByHoldRef.current = false;
+                            return;
+                          }
+                          if (quickArcLayout) {
+                            closeQuickArc();
+                            return;
+                          }
+                          if (isSlotSelected) {
+                            if (onTapActiveSlot) {
+                              onTapActiveSlot(slot.id);
+                            } else {
+                              onOpenColorMixer();
+                            }
+                          } else {
+                            onSelectSlot?.(slot.id);
+                          }
+                        }}
+                      >
+                        {isSlotSelected && toolPopSeq > 0 && (
+                          <span
+                            key={`pulse-${slot.id}-${toolPopSeq}`}
+                            className="pk-tool-switch-pulse"
+                            style={{ borderColor: slot.color }}
+                            aria-hidden="true"
+                          />
+                        )}
+                        <span
+                          key={isSlotSelected ? `pop-${slot.id}-${toolPopSeq}` : `rest-${slot.id}`}
+                          className={`pk-tool-visual ${isSlotSelected && toolPopSeq > 0 ? 'is-tool-pop' : ''}`}
+                        >
+                          {slotIsFill ? (
+                            <FillBucketToolSvg
+                              color={slot.color}
+                              opacity={slot.opacity}
+                              selected={isSlotSelected}
+                              edge={effectiveEdge}
+                            />
+                          ) : (
+                            <svg className="pk-tool-svg" viewBox="0 0 44 120" aria-hidden="true">
+                              <defs>
+                                <linearGradient id={gradId} x1="0" y1="0" x2="1" y2="0">
+                                  <stop offset="0%" stopColor="var(--pk-tool-barrel-lo)" />
+                                  <stop offset="32%" stopColor="var(--pk-tool-barrel-hi)" />
+                                  <stop offset="68%" stopColor="var(--pk-tool-barrel-mid)" />
+                                  <stop offset="100%" stopColor="var(--pk-tool-barrel-lo)" />
+                                </linearGradient>
+                              </defs>
+                              <BrushToolArtwork
+                                tool={slotBrush}
+                                color={slot.color}
+                                opacity={slot.opacity}
+                                gradId={gradId}
+                              />
+                            </svg>
+                          )}
+                        </span>
+                      </button>
+                    );
+                  })}
+
+                  <button
+                    type="button"
+                    className={`pk-tool-slot pk-tool-eraser ${isEraserSelected ? 'selected' : ''} ${Boolean(quickEraserArcLayout) ? 'picker-open' : ''}`}
+                    aria-pressed={isEraserSelected}
+                    aria-haspopup="dialog"
+                    aria-expanded={Boolean(quickEraserArcLayout)}
+                    aria-label={eraserLabel}
+                    title={eraserLabel}
+                    onPointerDown={handleEraserPointerDown}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      openQuickEraserArc(e.currentTarget, 'hold');
+                    }}
+                    onClick={() => {
+                      if (
+                        quickEraserOpenedByHoldRef.current ||
+                        performance.now() < quickEraserSuppressClickUntilRef.current
+                      ) {
+                        quickEraserOpenedByHoldRef.current = false;
+                        return;
+                      }
+                      if (quickEraserArcLayout) {
+                        closeQuickEraserArc();
+                        return;
+                      }
+                      onSelectTool('eraser');
+                    }}
+                  >
+                    {isEraserSelected && toolPopSeq > 0 && (
+                      <span
+                        key={`pulse-e-${toolPopSeq}`}
+                        className="pk-tool-switch-pulse pk-tool-switch-pulse-eraser"
+                        aria-hidden="true"
+                      />
+                    )}
+                    <span
+                      key={isEraserSelected ? `pop-e-${toolPopSeq}` : 'rest-e'}
+                      className={`pk-tool-visual ${isEraserSelected && toolPopSeq > 0 ? 'is-tool-pop' : ''}`}
+                    >
+                      <EraserToolSvg />
+                    </span>
+                  </button>
+
+                  {onToggleRuler && (
+                    <button
+                      type="button"
+                      className={`pk-tool-slot pk-tool-ruler ${rulerVisible ? 'selected' : ''}`}
+                      aria-pressed={rulerVisible}
+                      aria-label={t('tools.ruler')}
+                      title={t('tools.rulerTitle')}
+                      onClick={onToggleRuler}
+                    >
+                      <span className="pk-tool-visual">
+                        <RulerToolSvg active={rulerVisible} />
+                      </span>
+                    </button>
+                  )}
+                </>
+              );
+            }
+
+            // Legacy 2-slot fallback when `toolSlots` is omitted
             const isFillSelected = activeTool === 'fill' && !eyedropperActive;
             const isBrushSelected =
               activeTool !== 'fill' && activeTool !== 'eraser' && !eyedropperActive;
             const isPrimarySelected = isFillSelected || isBrushSelected;
             const showFillInPrimary = activeTool === 'fill' || (activeTool === 'eraser' && lastPrimaryIsFill);
-            const isEraserSelected = activeTool === 'eraser' && !eyedropperActive;
             const activeBrushMeta = getBrushUiMeta(activeBrush);
             const primaryLabel = showFillInPrimary ? t('brushes.fill.name') : t(activeBrushMeta.nameKey);
-            const eraserLabel = t('tools.eraser');
 
             return (
               <>
@@ -2018,7 +2445,7 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
                         edge={effectiveEdge}
                       />
                     ) : (
-                      <svg className="pk-tool-svg" viewBox="0 0 44 68" aria-hidden="true">
+                      <svg className="pk-tool-svg" viewBox="0 0 44 120" aria-hidden="true">
                         <defs>
                           <linearGradient id="pkActiveBrushGrad" x1="0" y1="0" x2="1" y2="0">
                             <stop offset="0%" stopColor="var(--pk-tool-barrel-lo)" />
@@ -2085,86 +2512,105 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
           })()}
         </div>
 
+        {/* Add Tool button in multi-slot mode */}
+        {Array.isArray(toolSlots) && toolSlots.length > 0 && canAddTool && (
+          <button
+            type="button"
+            className={`pk-add-tool-btn ${brushPickerOpen ? 'active' : ''}`}
+            onClick={onOpenBrushPicker}
+            aria-label={t('tools.addTool')}
+            aria-haspopup="dialog"
+            aria-expanded={brushPickerOpen}
+            title={t('tools.addToolTitle')}
+          >
+            <Plus size={16} strokeWidth={2.5} aria-hidden="true" />
+          </button>
+        )}
+
         <div className="pk-divider" aria-hidden="true" />
 
-        {/* Active Color Wheel (tap for full mixer, hold or click-drag for radial shade gradient) + History + Collapse */}
+        {/* Tail Actions: (Legacy Color Wheel when single-slot) + History + Collapse */}
         <div className="pk-colors-group">
           <div className="pk-tail-actions">
-            <button
-              ref={wheelBtnRef}
-              type="button"
-              className={`pk-wheel-btn ${colorPickerOpen || quickArcSourceKey === 'wheel' ? 'active' : ''}`}
-              onPointerDown={handleWheelPointerDown}
-              onContextMenu={(e) => e.preventDefault()}
-              onClick={() => {
-                if (
-                  quickArcOpenedByHoldRef.current ||
-                  performance.now() < quickArcSuppressClickUntilRef.current
-                ) {
-                  quickArcOpenedByHoldRef.current = false;
-                  return;
-                }
-                if (quickArcLayout) {
-                  closeQuickArc();
-                  return;
-                }
-                onOpenColorMixer();
-              }}
-              aria-label={t('tools.colorsAria', { color })}
-              aria-haspopup="dialog"
-              aria-expanded={colorPickerOpen || quickArcSourceKey === 'wheel'}
-              title={t('tools.colorsTitle', { color })}
-            >
-              <span className="pk-wheel-ring" aria-hidden="true" />
-              <span
-                className="pk-wheel-center"
-                style={{ backgroundColor: color, opacity }}
-                aria-hidden="true"
-              />
-            </button>
+            {!(Array.isArray(toolSlots) && toolSlots.length > 0) && (
+              <>
+                <button
+                  ref={wheelBtnRef}
+                  type="button"
+                  className={`pk-wheel-btn ${colorPickerOpen || quickArcSourceKey === 'wheel' ? 'active' : ''}`}
+                  onPointerDown={handleWheelPointerDown}
+                  onContextMenu={(e) => e.preventDefault()}
+                  onClick={() => {
+                    if (
+                      quickArcOpenedByHoldRef.current ||
+                      performance.now() < quickArcSuppressClickUntilRef.current
+                    ) {
+                      quickArcOpenedByHoldRef.current = false;
+                      return;
+                    }
+                    if (quickArcLayout) {
+                      closeQuickArc();
+                      return;
+                    }
+                    onOpenColorMixer();
+                  }}
+                  aria-label={t('tools.colorsAria', { color })}
+                  aria-haspopup="dialog"
+                  aria-expanded={colorPickerOpen || quickArcSourceKey === 'wheel'}
+                  title={t('tools.colorsTitle', { color })}
+                >
+                  <span className="pk-wheel-ring" aria-hidden="true" />
+                  <span
+                    className="pk-wheel-center"
+                    style={{ backgroundColor: color, opacity }}
+                    aria-hidden="true"
+                  />
+                </button>
 
-            {dockRecentSwatches.length > 0 && (
-              <div
-                className="pk-recent-swatches"
-                role="group"
-                aria-label={t('colorPicker.recentColors')}
-              >
-                {dockRecentSwatches.map((swatchHex, idx) => {
-                  const sourceKey = `recent-${idx}`;
-                  const isArcOpen = quickArcSourceKey === sourceKey;
-                  return (
-                    <button
-                      key={`${idx}-${swatchHex}`}
-                      type="button"
-                      className={`pk-recent-swatch ${isArcOpen ? 'active' : ''}`}
-                      style={{ backgroundColor: swatchHex }}
-                      aria-label={t('tools.recentColorAria', { color: swatchHex })}
-                      aria-haspopup="dialog"
-                      aria-expanded={isArcOpen}
-                      title={t('tools.recentColorTitle', { color: swatchHex })}
-                      onPointerDown={(e) => startQuickColorArcPointer(e, swatchHex, sourceKey)}
-                      onContextMenu={(e) => e.preventDefault()}
-                      onClick={() => {
-                        if (
-                          quickArcOpenedByHoldRef.current ||
-                          performance.now() < quickArcSuppressClickUntilRef.current
-                        ) {
-                          quickArcOpenedByHoldRef.current = false;
-                          return;
-                        }
-                        if (quickArcLayout) {
-                          closeQuickArc();
-                          return;
-                        }
-                        onQuickSelectColor?.(swatchHex);
-                      }}
-                    />
-                  );
-                })}
-              </div>
+                {dockRecentSwatches.length > 0 && (
+                  <div
+                    className="pk-recent-swatches"
+                    role="group"
+                    aria-label={t('colorPicker.recentColors')}
+                  >
+                    {dockRecentSwatches.map((swatchHex, idx) => {
+                      const sourceKey = `recent-${idx}`;
+                      const isArcOpen = quickArcSourceKey === sourceKey;
+                      return (
+                        <button
+                          key={`${idx}-${swatchHex}`}
+                          type="button"
+                          className={`pk-recent-swatch ${isArcOpen ? 'active' : ''}`}
+                          style={{ backgroundColor: swatchHex }}
+                          aria-label={t('tools.recentColorAria', { color: swatchHex })}
+                          aria-haspopup="dialog"
+                          aria-expanded={isArcOpen}
+                          title={t('tools.recentColorTitle', { color: swatchHex })}
+                          onPointerDown={(e) => startQuickColorArcPointer(e, swatchHex, sourceKey)}
+                          onContextMenu={(e) => e.preventDefault()}
+                          onClick={() => {
+                            if (
+                              quickArcOpenedByHoldRef.current ||
+                              performance.now() < quickArcSuppressClickUntilRef.current
+                            ) {
+                              quickArcOpenedByHoldRef.current = false;
+                              return;
+                            }
+                            if (quickArcLayout) {
+                              closeQuickArc();
+                              return;
+                            }
+                            onQuickSelectColor?.(swatchHex);
+                          }}
+                        />
+                      );
+                    })}
+                  </div>
+                )}
+
+                <div className="pk-divider pk-tail-divider" aria-hidden="true" />
+              </>
             )}
-
-            <div className="pk-divider pk-tail-divider" aria-hidden="true" />
 
             {/* Undo / Redo on the far right (or bottom in vertical mode) */}
             <div className="pk-history-group" role="group" aria-label={t('tools.historyGroup')}>

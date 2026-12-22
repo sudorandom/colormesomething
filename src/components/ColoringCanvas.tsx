@@ -23,6 +23,11 @@ import {
 } from '../lib/artworkOpPrimitives';
 import type { FloodFillResult } from '../lib/floodFill';
 import {
+  findRulerEdgeSnap,
+  projectPointToRulerEdge,
+  type RulerState,
+} from '../lib/rulerGeometry';
+import {
   createDragFillSession,
   markFillRegionVisited,
   sampleDragFillSegment,
@@ -177,6 +182,7 @@ interface ColoringCanvasProps {
   stayInLines?: boolean; // Color mode: clip freehand strokes to starting boundary region
   paintOverLines?: boolean; // Color mode: render paint on top of black outlines instead of behind them
   eyedropperActive: boolean;
+  rulerState?: RulerState;
   pencilOnly: boolean;
   controlsOpen?: boolean;
   suspended?: boolean;
@@ -234,6 +240,7 @@ interface ActiveStrokeState {
   isDirectBlend: boolean;
   brushState: BrushStrokeState | null;
   soundStarted: boolean;
+  rulerEdgeSign: -1 | 1 | null;
 }
 
 interface GesturePoint {
@@ -265,6 +272,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       stayInLines = true,
       paintOverLines = false,
       eyedropperActive,
+      rulerState,
       pencilOnly,
       controlsOpen = false,
       suspended = false,
@@ -339,6 +347,8 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
     const lastSavedPaintFingerprintRef = useRef('');
     const savedPreviewUrlRef = useRef(savedPreviewUrl);
     savedPreviewUrlRef.current = savedPreviewUrl;
+    const rulerStateRef = useRef<RulerState | undefined>(rulerState);
+    rulerStateRef.current = rulerState;
     const latestArtworkRef = useRef<{
       id: string;
       operations: typeof artwork.operations;
@@ -4277,11 +4287,13 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
     };
 
     const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-      if (!lineArt || !engineRef.current || replayProgress.active) return;
+      if (!lineArt || !engineRef.current) return;
 
       refreshStageRect();
       const native = e.nativeEvent;
-      if (native.pointerType === 'touch' || native.pointerType === 'pen') {
+      if (replayProgress.active) {
+        hideBrushCursor();
+      } else if (native.pointerType === 'touch' || native.pointerType === 'pen') {
         hideBrushCursor();
       } else {
         updateBrushCursor(e);
@@ -4437,6 +4449,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
 
         // Start 1-finger press-and-hold eyedropper timer (cancels if moved > 9px, 2nd finger lands, or pen touches down).
         if (
+          !replayProgress.active &&
           canStartHoldEyedropper({
             pointerType: native.pointerType,
             button: native.button,
@@ -4448,7 +4461,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
           armHoldEyedropper(native.pointerId, native.pointerType, native.clientX, native.clientY);
         }
 
-        if (pencilOnly) {
+        if (pencilOnly || replayProgress.active) {
           panDragRef.current = {
             pointerId: native.pointerId,
             startX: native.clientX,
@@ -4462,12 +4475,17 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         }
       }
 
-      if (native.button === 1 || native.button === 2 || spacePressed) {
-        if (native.button === 1) {
+      if (
+        native.button === 1 ||
+        native.button === 2 ||
+        spacePressed ||
+        (replayProgress.active && (native.pointerType !== 'mouse' || native.button === 0))
+      ) {
+        if (native.button === 1 || replayProgress.active) {
           e.preventDefault();
         }
         clearHoldEyedropperTimer();
-        const isMiddleClickCandidate = native.button === 1 && !spacePressed;
+        const isMiddleClickCandidate = native.button === 1 && !spacePressed && !replayProgress.active;
         panDragRef.current = {
           pointerId: native.pointerId,
           startX: native.clientX,
@@ -4489,6 +4507,8 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         }
         return;
       }
+
+      if (replayProgress.active) return;
 
       if (native.pointerType === 'mouse' && native.button !== 0) return;
       if (native.pointerType === 'mouse') {
@@ -4573,9 +4593,15 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       const seed = (Math.floor(Math.random() * 0xffffffff) >>> 0) || 1;
       const rng = createSeededRng(seed);
       const firstTime = native.timeStamp > 0 ? native.timeStamp : performance.now();
+      const rulerSnap = rulerStateRef.current
+        ? findRulerEdgeSnap(native.clientX, native.clientY, rulerStateRef.current)
+        : null;
+      const snappedStartCoords = rulerSnap
+        ? clientToCanvas(rulerSnap.projectedX, rulerSnap.projectedY) ?? coords
+        : coords;
       const firstPt: StrokePointLike = {
-        x: clamp(coords.nx, 0, 1),
-        y: clamp(coords.ny, 0, 1),
+        x: clamp(snappedStartCoords.nx, 0, 1),
+        y: clamp(snappedStartCoords.ny, 0, 1),
         pressure,
         tilt,
         dtMs: 0,
@@ -4828,6 +4854,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
         isDirectBlend,
         brushState,
         soundStarted: native.pointerType !== 'touch',
+        rulerEdgeSign: rulerSnap ? rulerSnap.edgeSign : null,
       };
       // Defer touch stroke audio until finger drag commits so 2-finger pinches and hold-eyedropper stay silent
       if (native.pointerType !== 'touch') {
@@ -5234,7 +5261,19 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
       let lastPressure = 0.5;
       for (let idx = 0; idx < list.length; idx++) {
         const ev = list[idx];
-        const coords = clientToCanvas(ev.clientX, ev.clientY);
+        let ptClientX = ev.clientX;
+        let ptClientY = ev.clientY;
+        if (active.rulerEdgeSign && rulerStateRef.current?.visible) {
+          const projected = projectPointToRulerEdge(
+            ptClientX,
+            ptClientY,
+            rulerStateRef.current,
+            active.rulerEdgeSign,
+          );
+          ptClientX = projected.x;
+          ptClientY = projected.y;
+        }
+        const coords = clientToCanvas(ptClientX, ptClientY);
         if (!coords) continue;
 
         const rawNx = clamp(coords.nx, -2, 3);
@@ -5422,7 +5461,7 @@ export const ColoringCanvas = React.forwardRef<ColoringCanvasHandle, ColoringCan
               ) {
                 onDismissPopovers?.();
               }
-            } else if (duration < 280 && moveDist < 20) {
+            } else if (!replayActiveRef.current && duration < 280 && moveDist < 20) {
               if (maxTouchCountRef.current === 2) {
                 onUndoGesture();
               } else if (maxTouchCountRef.current === 3) {

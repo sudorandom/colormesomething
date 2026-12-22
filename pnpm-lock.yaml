@@ -20,6 +20,9 @@ importers:
       ag-psd:
         specifier: ^34.2.5
         version: 34.2.5
+      color-name-list:
+        specifier: ^14.86.0
+        version: 14.86.0
       heic-to:
         specifier: ^1.6.7
         version: 1.6.7
@@ -976,6 +979,10 @@ packages:
   color-convert@2.0.1:
     resolution: {integrity: sha512-RRECPsj7iu/xb5oKYcsFHSppFNnsj/52OVTRKb4zP5onXwVF3zVmmToNcOfGC+CRDpfK/U584fMg38ZHCaElKQ==}
     engines: {node: '>=7.0.0'}
+
+  color-name-list@14.86.0:
+    resolution: {integrity: sha512-Mn22QFvpG7uFy68vdh6r+l4zAnccx3VJjLffCUhVw246ULf2fGetAgPhyNMGj4Mq7hKegEh0xoNFmH74c7S7bw==}
+    engines: {node: ^22.14.0 || >=24.10.0, npm: '>=10.2.0'}
 
   color-name@1.1.4:
     resolution: {integrity: sha512-dOy+3AuW3a2wNbZHIuMZpTcgjGuLU/uBL/ubcZF9OXbDo8ff4O8yVp5Bf0efS8uEoYo5q4Fx7dY9OgQGXgAsQA==}
@@ -2468,6 +2475,8 @@ snapshots:
   color-convert@2.0.1:
     dependencies:
       color-name: 1.1.4
+
+  color-name-list@14.86.0: {}
 
   color-name@1.1.4: {}
 

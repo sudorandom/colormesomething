@@ -16,6 +16,12 @@ import {
   type ConcreteStrokeTool,
 } from './brushes/runtimeRegistry';
 import { isValidHex, normalizeHex } from './color';
+import {
+  parseDockToolSlotsFromProto,
+  sanitizeDockToolSlots,
+  serializeDockToolSlotsToProto,
+  type DockToolSlotItem,
+} from './dockTools';
 
 export const STUDIO_TOOL_STORAGE_KEY = 'squirrel-coloring-studio-tool-v2';
 export const EDGE_SLIDER_SIDE_STORAGE_KEY = 'cms.edgeSliderSide.v1';
@@ -422,6 +428,10 @@ export interface StoredStudioToolState {
   stayInLines?: boolean;
   /** Persisted Color mode Color Over Lines toggle (draws paint on top of black outlines). */
   paintOverLines?: boolean;
+  /** Per-drawing physical tool tray slots (each tool holds its own color, size, and opacity). */
+  dockSlots?: DockToolSlotItem[];
+  /** Active slot ID from `dockSlots` (empty when Eraser is active). */
+  activeSlotId?: string;
 }
 
 interface StoredDrawingPrefsMap {
@@ -518,6 +528,15 @@ export function buildProtoToolState(state: StoredStudioToolState): ToolState {
     }),
   );
 
+  const sanitizedDockSlots = sanitizeDockToolSlots(state.dockSlots);
+  const protoDockSlots = serializeDockToolSlotsToProto(sanitizedDockSlots);
+  const activeSlotId =
+    !eraserActive &&
+    typeof state.activeSlotId === 'string' &&
+    sanitizedDockSlots.some((s) => s.id === state.activeSlotId)
+      ? state.activeSlotId
+      : '';
+
   return create(ToolStateSchema, {
     activeTool: dockToolIdToProto(canonicalDockTool),
     color: normalizeHex(state.color),
@@ -541,6 +560,8 @@ export function buildProtoToolState(state: StoredStudioToolState): ToolState {
     fillActive,
     eraserActive,
     settings,
+    dockSlots: protoDockSlots,
+    activeSlotId,
   });
 }
 
@@ -609,6 +630,14 @@ export function parseProtoToolState(proto: ToolState | undefined): StoredStudioT
     }
   }
 
+  const dockSlots = parseDockToolSlotsFromProto(proto.dockSlots);
+  const activeSlotId =
+    !proto.eraserActive &&
+    typeof proto.activeSlotId === 'string' &&
+    dockSlots.some((s) => s.id === proto.activeSlotId)
+      ? proto.activeSlotId
+      : undefined;
+
   return {
     dockTool,
     activeBrush,
@@ -634,6 +663,8 @@ export function parseProtoToolState(proto: ToolState | undefined): StoredStudioT
     guideStrokeDelta: validGuideStrokeDeltaOrDefault(proto.guideStrokeDelta),
     stayInLines: proto.paintOverLines ? false : Boolean(proto.stayInLines),
     paintOverLines: Boolean(proto.paintOverLines),
+    ...(dockSlots.length > 0 ? { dockSlots } : {}),
+    ...(activeSlotId ? { activeSlotId } : {}),
   };
 }
 
@@ -698,6 +729,20 @@ export function isProtoToolStateEqual(
   if ((parsed.paintOverLines ?? DEFAULT_PAINT_OVER_LINES) !== (canonicalNext.paintOverLines ?? DEFAULT_PAINT_OVER_LINES)) {
     return false;
   }
+  const parsedSlots = parsed.dockSlots ?? [];
+  const nextSlots = canonicalNext.dockSlots ?? [];
+  if (parsedSlots.length !== nextSlots.length) return false;
+  if ((parsed.activeSlotId ?? '') !== (canonicalNext.activeSlotId ?? '')) return false;
+  for (let i = 0; i < parsedSlots.length; i++) {
+    const a = parsedSlots[i];
+    const b = nextSlots[i];
+    if (a.id !== b.id || a.kind !== b.kind || a.brush !== b.brush || a.color !== b.color) {
+      return false;
+    }
+    if (!approxEqual(a.size, b.size) || !approxEqual(a.opacity, b.opacity)) {
+      return false;
+    }
+  }
   return true;
 }
 
@@ -719,6 +764,8 @@ function parseEntry(raw: unknown): StoredStudioToolState | null {
     guideStrokeDelta: unknown;
     stayInLines: unknown;
     paintOverLines: unknown;
+    dockSlots: unknown;
+    activeSlotId: unknown;
   }>;
   if (!isDockToolId(parsed.dockTool)) return null;
   if (typeof parsed.color !== 'string' || !isValidHex(parsed.color)) return null;
@@ -814,6 +861,14 @@ function parseEntry(raw: unknown): StoredStudioToolState | null {
       ? parsed.guideStrokeDelta
       : undefined;
 
+  const dockSlots = Array.isArray(parsed.dockSlots)
+    ? sanitizeDockToolSlots(parsed.dockSlots as Partial<DockToolSlotItem>[])
+    : [];
+  const activeSlotId =
+    typeof parsed.activeSlotId === 'string' && dockSlots.some((s) => s.id === parsed.activeSlotId)
+      ? parsed.activeSlotId
+      : undefined;
+
   return {
     dockTool: parsed.dockTool,
     ...(activeBrush !== undefined ? { activeBrush } : {}),
@@ -835,6 +890,8 @@ function parseEntry(raw: unknown): StoredStudioToolState | null {
       ? { stayInLines: parsed.paintOverLines === true ? false : parsed.stayInLines }
       : {}),
     ...(typeof parsed.paintOverLines === 'boolean' ? { paintOverLines: parsed.paintOverLines } : {}),
+    ...(dockSlots.length > 0 ? { dockSlots } : {}),
+    ...(activeSlotId ? { activeSlotId } : {}),
   };
 }
 

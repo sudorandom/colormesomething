@@ -178,6 +178,22 @@ message ToolBrushSettings {
   float opacity = 3;
 }
 
+// Individual physical tool slot on a drawing's toolbar palette.
+message DockToolSlot {
+  // Stable slot identifier (e.g. "slot-marker-1").
+  string id = 1;
+  // When true, this slot is a Flood Fill paint bucket (`brush` is ignored).
+  bool is_fill = 2;
+  // Concrete stroke tool when `is_fill` is false.
+  StrokeTool brush = 3;
+  // Independent hex color assigned to this physical tool (e.g. "#1FA2D6").
+  string color = 4;
+  // Normalized brush diameter relative to canonical canvas width (ignored for fill).
+  float size = 5;
+  // Tool opacity in (0, 1].
+  float opacity = 6;
+}
+
 // Per-drawing active tool, color, brush size, and opacity state persisted with SavedArtwork.
 message ToolState {
   DockTool active_tool = 1;
@@ -211,6 +227,10 @@ message ToolState {
   bool fill_active = 20;
   bool eraser_active = 21;
   repeated ToolBrushSettings settings = 22;
+  // Per-drawing physical tool tray (each slot holds its own tool type, color, size, and opacity).
+  repeated DockToolSlot dock_slots = 23;
+  // Active slot ID from `dock_slots` (empty when Eraser is active or legacy state).
+  string active_slot_id = 24;
 }
 
 enum CompletionStatus {

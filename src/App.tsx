@@ -51,6 +51,17 @@ import {
 } from './components/SheetOpenFlight';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { PencilKitDock, type DockToolId } from './components/PencilKitDock';
+import { CanvasRuler } from './components/CanvasRuler';
+import { getColorName } from './lib/colorNames';
+import {
+  createDockToolSlotId,
+  MAX_DOCK_TOOL_SLOTS,
+  pickColorForNewDockTool,
+  resolveRestoredDockPalette,
+  swapDockToolSlotKind,
+  type DockToolSlotItem,
+} from './lib/dockTools';
+import { createInitialRulerState, type RulerState } from './lib/rulerGeometry';
 import { quickToolItemsEqual, type QuickToolItem } from './components/QuickToolArc';
 import { BrushPickerPopover } from './components/BrushPickerPopover';
 import { CanvasEdgeSliders } from './components/CanvasEdgeSliders';
@@ -406,6 +417,40 @@ export function App() {
   const [fillOpacity, setFillOpacity] = useState<number>(
     () => initialStartup.storedToolState?.toolOpacities.fill ?? DEFAULT_TOOL_OPACITIES.fill,
   );
+  const initialDockPalette = useMemo(() => {
+    const startBrush = resolveRestoredActiveBrush(
+      initialStartup.storedToolState,
+      initialStartup.dockTool,
+      initialStartup.traceMode ? StrokeTool.PENCIL : StrokeTool.MARKER,
+    );
+    const startPalette =
+      initialStartup.artwork.paletteColors.length > 0
+        ? initialStartup.artwork.paletteColors
+        : getDefaultPaletteForSheet(initialStartup.artwork.sheetId);
+    return resolveRestoredDockPalette({
+      savedSlots: initialStartup.storedToolState?.dockSlots,
+      savedActiveSlotId: initialStartup.storedToolState?.activeSlotId,
+      paletteColors: startPalette,
+      dockTool: initialStartup.dockTool,
+      activeBrush: startBrush,
+      color: initialStartup.color,
+    });
+  }, []);
+  const [dockSlots, setDockSlots] = useState<DockToolSlotItem[]>(initialDockPalette.slots);
+  const [activeSlotId, setActiveSlotId] = useState<string | null>(initialDockPalette.activeSlotId);
+  const dockSlotsRef = useRef<DockToolSlotItem[]>(dockSlots);
+  dockSlotsRef.current = dockSlots;
+  const activeSlotIdRef = useRef<string | null>(activeSlotId);
+  activeSlotIdRef.current = activeSlotId;
+  const handleSelectDockSlotRef = useRef<
+    ((slotId: string, options?: { preserveArcs?: boolean }) => void) | null
+  >(null);
+  const handleToggleRulerRef = useRef<(() => void) | null>(null);
+  const [rulerState, setRulerState] = useState<RulerState>(() => {
+    const vp = readViewportRect();
+    return createInitialRulerState(vp.width, vp.height);
+  });
+  const [brushPickerMode, setBrushPickerMode] = useState<'add' | 'swap'>('add');
   const [edgeSliderSide, setEdgeSliderSide] = useState<EdgeSliderSide>(() =>
     readStoredEdgeSliderSide(),
   );
@@ -733,6 +778,8 @@ export function App() {
     guideStrokeDelta,
     stayInLines,
     paintOverLines,
+    dockSlots,
+    activeSlotId: activeSlotId ?? undefined,
   });
   currentToolStateRef.current = {
     dockTool: activeDockTool,
@@ -746,6 +793,8 @@ export function App() {
     guideStrokeDelta,
     stayInLines,
     paintOverLines,
+    dockSlots,
+    activeSlotId: activeSlotId ?? undefined,
   };
   const previousDockToolRef = useRef<DockToolId>('pencil');
   const previousNonEraserToolRef = useRef<DockToolId>(
@@ -787,6 +836,8 @@ export function App() {
       guideStrokeDelta,
       stayInLines,
       paintOverLines,
+      dockSlots,
+      activeSlotId: activeSlotId ?? undefined,
     };
     const prefsKey = getStudioPrefsKey({
       id: artwork.id,
@@ -836,6 +887,8 @@ export function App() {
     guideStrokeDelta,
     stayInLines,
     paintOverLines,
+    dockSlots,
+    activeSlotId,
   ]);
 
   const handleChangeTheme = useCallback((next: ThemePreference) => {
@@ -1275,17 +1328,26 @@ export function App() {
       setActiveDockTool(restored.dockTool);
       setColor(restored.color);
       setSelectedSwatchIndex(restored.selectedSwatchIndex);
-      setActiveBrush(
-        resolveRestoredActiveBrush(
-          stored,
-          restored.dockTool,
-          isBlankSaved || effectiveTrace ? StrokeTool.PENCIL : StrokeTool.MARKER,
-        ),
+      const restoredBrush = resolveRestoredActiveBrush(
+        stored,
+        restored.dockTool,
+        isBlankSaved || effectiveTrace ? StrokeTool.PENCIL : StrokeTool.MARKER,
       );
+      setActiveBrush(restoredBrush);
       if (stored) {
         setBrushSettings(resolveFullBrushSettings(stored));
         setFillOpacity(stored.toolOpacities.fill);
       }
+      const nextPalette = resolveRestoredDockPalette({
+        savedSlots: stored?.dockSlots,
+        savedActiveSlotId: stored?.activeSlotId,
+        paletteColors: resolvedPalette,
+        dockTool: restored.dockTool,
+        activeBrush: restoredBrush,
+        color: restored.color,
+      });
+      setDockSlots(nextPalette.slots);
+      setActiveSlotId(nextPalette.activeSlotId);
     },
     [backfillSingleArtworkInBackground],
   );
@@ -1334,17 +1396,26 @@ export function App() {
       setActiveDockTool(restored.dockTool);
       setColor(restored.color);
       setSelectedSwatchIndex(restored.selectedSwatchIndex);
-      setActiveBrush(
-        resolveRestoredActiveBrush(
-          stored,
-          restored.dockTool,
-          wantsTrace ? StrokeTool.PENCIL : StrokeTool.MARKER,
-        ),
+      const restoredBrush = resolveRestoredActiveBrush(
+        stored,
+        restored.dockTool,
+        wantsTrace ? StrokeTool.PENCIL : StrokeTool.MARKER,
       );
+      setActiveBrush(restoredBrush);
       if (stored) {
         setBrushSettings(resolveFullBrushSettings(stored));
         setFillOpacity(stored.toolOpacities.fill);
       }
+      const nextPalette = resolveRestoredDockPalette({
+        savedSlots: stored?.dockSlots,
+        savedActiveSlotId: stored?.activeSlotId,
+        paletteColors: sheetPalette,
+        dockTool: restored.dockTool,
+        activeBrush: restoredBrush,
+        color: restored.color,
+      });
+      setDockSlots(nextPalette.slots);
+      setActiveSlotId(nextPalette.activeSlotId);
     },
     [],
   );
@@ -1379,11 +1450,22 @@ export function App() {
         setActiveDockTool(restored.dockTool);
         setColor(restored.color);
         setSelectedSwatchIndex(restored.selectedSwatchIndex);
-        setActiveBrush(resolveRestoredActiveBrush(stored, restored.dockTool, StrokeTool.PENCIL));
+        const restoredBrush = resolveRestoredActiveBrush(stored, restored.dockTool, StrokeTool.PENCIL);
+        setActiveBrush(restoredBrush);
         if (stored) {
           setBrushSettings(resolveFullBrushSettings(stored));
           setFillOpacity(stored.toolOpacities.fill);
         }
+        const nextPalette = resolveRestoredDockPalette({
+          savedSlots: stored?.dockSlots,
+          savedActiveSlotId: stored?.activeSlotId,
+          paletteColors: blankPalette,
+          dockTool: restored.dockTool,
+          activeBrush: restoredBrush,
+          color: restored.color,
+        });
+        setDockSlots(nextPalette.slots);
+        setActiveSlotId(nextPalette.activeSlotId);
         return true;
       }
 
@@ -2239,6 +2321,12 @@ export function App() {
 
   const handleChangeCurrentToolOpacity = useCallback(
     (nextOpacity: number) => {
+      const slotId = activeSlotIdRef.current;
+      if (activeDockTool !== 'eraser' && slotId) {
+        setDockSlots((prev) =>
+          prev.map((s) => (s.id === slotId ? { ...s, opacity: nextOpacity } : s)),
+        );
+      }
       if (activeDockTool === 'fill') {
         setFillOpacity(nextOpacity);
         return;
@@ -2409,34 +2497,39 @@ export function App() {
     ],
   );
 
-  const handleSelectBrush = useCallback((brush: ConcreteStrokeTool) => {
-    userInteractedRef.current = true;
-    const legacyDock = strokeToolToLegacyDockTool(brush);
-    const current = activeDockToolRef.current;
-    if (current !== legacyDock) {
-      previousDockToolRef.current = current;
-      if (current !== 'eraser') {
-        previousNonEraserToolRef.current = current;
+  const handleSelectBrush = useCallback(
+    (brush: ConcreteStrokeTool, options?: { preserveArcs?: boolean }) => {
+      userInteractedRef.current = true;
+      const legacyDock = strokeToolToLegacyDockTool(brush);
+      const current = activeDockToolRef.current;
+      if (current !== legacyDock) {
+        previousDockToolRef.current = current;
+        if (current !== 'eraser') {
+          previousNonEraserToolRef.current = current;
+        }
       }
-    }
-    if (brush !== StrokeTool.ERASER) {
-      previousNonEraserToolRef.current = legacyDock;
-      setActiveBrush(brush);
-      setRecentBrushes((prev) => {
-        const next = [brush, ...prev.filter((b) => b !== brush)].slice(0, 8);
-        writeStoredRecentBrushes(next);
-        return next;
-      });
-      setRecentTools((prev) => {
-        const item: QuickToolItem = { kind: 'brush', tool: brush };
-        const next = [item, ...prev.filter((existing) => !quickToolItemsEqual(existing, item))].slice(0, 8);
-        writeStoredRecentTools(next);
-        return next;
-      });
-    }
-    setEyedropperActive(false);
-    closeAllPopovers();
-    setActiveDockTool(legacyDock);
+      if (brush !== StrokeTool.ERASER) {
+        previousNonEraserToolRef.current = legacyDock;
+        setActiveBrush(brush);
+        setRecentBrushes((prev) => {
+          const next = [brush, ...prev.filter((b) => b !== brush)].slice(0, 8);
+          writeStoredRecentBrushes(next);
+          return next;
+        });
+        setRecentTools((prev) => {
+          const item: QuickToolItem = { kind: 'brush', tool: brush };
+          const next = [item, ...prev.filter((existing) => !quickToolItemsEqual(existing, item))].slice(0, 8);
+          writeStoredRecentTools(next);
+          return next;
+        });
+      }
+      setEyedropperActive(false);
+      if (options?.preserveArcs) {
+        dismissPopoversOnly();
+      } else {
+        closeAllPopovers();
+      }
+      setActiveDockTool(legacyDock);
     const strokeToolToSound = (tool: ConcreteStrokeTool) => {
       switch (tool) {
         case StrokeTool.PENCIL:
@@ -2474,23 +2567,28 @@ export function App() {
   }, []);
 
   // Selecting an illustrated tool in the floating PencilKit dock (stays in Color or Trace mode)
-  const handleSelectDockTool = useCallback((tool: DockToolId) => {
-    userInteractedRef.current = true;
-    const current = activeDockToolRef.current;
-    if (current !== tool) {
-      previousDockToolRef.current = current;
-      if (current !== 'eraser') {
-        previousNonEraserToolRef.current = current;
+  const handleSelectDockTool = useCallback(
+    (tool: DockToolId, options?: { preserveArcs?: boolean }) => {
+      userInteractedRef.current = true;
+      const current = activeDockToolRef.current;
+      if (current !== tool) {
+        previousDockToolRef.current = current;
+        if (current !== 'eraser') {
+          previousNonEraserToolRef.current = current;
+        }
       }
-    }
-    if (tool !== 'eraser') {
-      previousNonEraserToolRef.current = tool;
-    }
-    setEyedropperActive(false);
-    closeAllPopovers();
-    const resolvedDockTool: DockToolId =
-      tool === 'marker' ? strokeToolToLegacyDockTool(activeBrushRef.current) : tool;
-    setActiveDockTool(resolvedDockTool);
+      if (tool !== 'eraser') {
+        previousNonEraserToolRef.current = tool;
+      }
+      setEyedropperActive(false);
+      if (options?.preserveArcs) {
+        dismissPopoversOnly();
+      } else {
+        closeAllPopovers();
+      }
+      const resolvedDockTool: DockToolId =
+        tool === 'marker' ? strokeToolToLegacyDockTool(activeBrushRef.current) : tool;
+      setActiveDockTool(resolvedDockTool);
     if (tool === 'fill') {
       setRecentTools((prev) => {
         const item: QuickToolItem = { kind: 'fill' };
@@ -2567,6 +2665,7 @@ export function App() {
     setMenuOpen(false);
     setExportMenuAnchor(null);
     setDockArcDismissSeq((seq) => seq + 1);
+    setBrushPickerMode('add');
     setBrushPickerOpen((prev) => {
       const next = !prev;
       instrumentSound.playMenuClickSound(next ? 1.1 : 0.92);
@@ -2577,6 +2676,10 @@ export function App() {
   const handleChangeCurrentToolSize = useCallback(
     (size: number) => {
       if (activeDockTool === 'fill') return;
+      const slotId = activeSlotIdRef.current;
+      if (activeDockTool !== 'eraser' && slotId) {
+        setDockSlots((prev) => prev.map((s) => (s.id === slotId ? { ...s, size } : s)));
+      }
       const targetTool = activeDockTool === 'eraser' ? StrokeTool.ERASER : activeBrush;
       setBrushSettings((prev) => ({
         ...prev,
@@ -3606,6 +3709,14 @@ export function App() {
       setActiveDockTool((prev) =>
         prev === 'eraser' ? strokeToolToLegacyDockTool(activeBrushRef.current) : prev,
       );
+      // Update the active physical tool slot's own color
+      const curSlotId = activeSlotIdRef.current ?? dockSlotsRef.current[0]?.id ?? null;
+      if (curSlotId) {
+        if (!activeSlotIdRef.current) {
+          setActiveSlotId(curSlotId);
+        }
+        setDockSlots((prev) => prev.map((s) => (s.id === curSlotId ? { ...s, color: norm } : s)));
+      }
       if (addToRecent) {
         setRecentColors((prev) => {
           const seed = prevHex && prevHex !== norm ? [norm, prevHex] : [norm];
@@ -3738,36 +3849,34 @@ export function App() {
         }
         if (modalBlocking || isReplaying) return;
         if (e.shiftKey) {
-          const codeMatch = /^(?:Digit|Numpad)([1-8])$/.exec(e.code);
-          const shiftedKeyIdx = '!@#$%^&*'.indexOf(e.key);
+          const codeMatch = /^(?:Digit|Numpad)([0-9])$/.exec(e.code);
+          const shiftedKeyIdx = '!@#$%^&*()'.indexOf(e.key);
           const toolIdx = codeMatch
-            ? Number(codeMatch[1]) - 1
+            ? codeMatch[1] === '0'
+              ? 9
+              : Number(codeMatch[1]) - 1
             : shiftedKeyIdx >= 0
               ? shiftedKeyIdx
-              : /^[1-8]$/.test(e.key)
-                ? Number(e.key) - 1
+              : /^[0-9]$/.test(e.key)
+                ? e.key === '0'
+                  ? 9
+                  : Number(e.key) - 1
                 : -1;
-          if (toolIdx === 0) {
-            e.preventDefault();
-            handleSelectDockTool('fill');
-            return;
-          }
-          if (toolIdx === 1) {
-            e.preventDefault();
-            handleSelectBrush(activeBrush);
-            return;
-          }
-          if (toolIdx === 2) {
-            e.preventDefault();
-            handleSelectDockTool('eraser');
-            return;
-          }
-          if (toolIdx >= 3 && toolIdx <= 7) {
-            const recentOtherBrushes = recentBrushes.filter((b) => b !== activeBrush);
-            const targetBrush = recentOtherBrushes[toolIdx - 3];
-            if (targetBrush) {
+          if (toolIdx >= 0) {
+            const slots = dockSlotsRef.current;
+            if (toolIdx < slots.length) {
               e.preventDefault();
-              handleSelectBrush(targetBrush);
+              handleSelectDockSlotRef.current?.(slots[toolIdx].id);
+              return;
+            }
+            if (toolIdx === slots.length) {
+              e.preventDefault();
+              handleSelectDockTool('eraser');
+              return;
+            }
+            if (toolIdx === slots.length + 1) {
+              e.preventDefault();
+              handleToggleRulerRef.current?.();
               return;
             }
           }
@@ -4189,26 +4298,44 @@ export function App() {
         setActiveDockTool(restored.dockTool);
         setColor(restored.color);
         setSelectedSwatchIndex(restored.selectedSwatchIndex);
-        setActiveBrush(
-          resolveRestoredActiveBrush(
-            storedForDrawing,
-            restored.dockTool,
-            savedIsBlank || effectiveTrace ? StrokeTool.PENCIL : StrokeTool.MARKER,
-          ),
+        const restoredBrush = resolveRestoredActiveBrush(
+          storedForDrawing,
+          restored.dockTool,
+          savedIsBlank || effectiveTrace ? StrokeTool.PENCIL : StrokeTool.MARKER,
         );
+        setActiveBrush(restoredBrush);
         setBrushSettings(resolveFullBrushSettings(storedForDrawing));
         setFillOpacity(storedForDrawing.toolOpacities.fill);
+        const nextPalette = resolveRestoredDockPalette({
+          savedSlots: storedForDrawing.dockSlots,
+          savedActiveSlotId: storedForDrawing.activeSlotId,
+          paletteColors: savedPalette,
+          dockTool: restored.dockTool,
+          activeBrush: restoredBrush,
+          color: restored.color,
+        });
+        setDockSlots(nextPalette.slots);
+        setActiveSlotId(nextPalette.activeSlotId);
       } else if (savedIsBlank) {
         setTraceMode(false);
-        setActiveDockTool((prev) =>
-          prev === 'fill' || prev === 'eraser'
+        const blankTool =
+          activeDockToolRef.current === 'fill' || activeDockToolRef.current === 'eraser'
             ? strokeToolToLegacyDockTool(activeBrushRef.current)
-            : prev,
-        );
+            : activeDockToolRef.current;
+        setActiveDockTool(blankTool);
+        const blankColor = savedPalette[0] ?? colorRef.current;
         if (savedPalette.length > 0) {
           setColor(savedPalette[0]);
           setSelectedSwatchIndex(0);
         }
+        const nextPalette = resolveRestoredDockPalette({
+          paletteColors: savedPalette,
+          dockTool: blankTool,
+          activeBrush: activeBrushRef.current,
+          color: blankColor,
+        });
+        setDockSlots(nextPalette.slots);
+        setActiveSlotId(nextPalette.activeSlotId);
       } else if (saved.traceMode) {
         setGuideOpacity(DEFAULT_GUIDE_OPACITY);
         setGuideVisible(DEFAULT_GUIDE_VISIBLE);
@@ -4222,6 +4349,14 @@ export function App() {
           setColor(TRACE_DEFAULT_COLOR);
           setSelectedSwatchIndex(null);
         }
+        const nextPalette = resolveRestoredDockPalette({
+          paletteColors: savedPalette,
+          dockTool: 'pencil',
+          activeBrush: StrokeTool.PENCIL,
+          color: TRACE_DEFAULT_COLOR,
+        });
+        setDockSlots(nextPalette.slots);
+        setActiveSlotId(nextPalette.activeSlotId);
       } else {
         setGuideOpacity(DEFAULT_GUIDE_OPACITY);
         setGuideVisible(DEFAULT_GUIDE_VISIBLE);
@@ -4232,10 +4367,19 @@ export function App() {
           setTraceMode(false);
           setActiveDockTool('fill');
         }
+        const colorModeColor = savedPalette[0] ?? colorRef.current;
         if (savedPalette.length > 0) {
           setColor(savedPalette[0]);
           setSelectedSwatchIndex(0);
         }
+        const nextPalette = resolveRestoredDockPalette({
+          paletteColors: savedPalette,
+          dockTool: traceMode ? 'fill' : activeDockToolRef.current,
+          activeBrush: activeBrushRef.current,
+          color: colorModeColor,
+        });
+        setDockSlots(nextPalette.slots);
+        setActiveSlotId(nextPalette.activeSlotId);
       }
       setGalleryOpen(false);
     },
@@ -5709,11 +5853,99 @@ export function App() {
     return custom?.label ?? categoryId;
   }, [currentSheet, artwork.sheetCategory, artwork.sheetId, customCategories, tCategory]);
 
+  const handleSelectDockSlot = useCallback(
+    (slotId: string, options?: { preserveArcs?: boolean }) => {
+      const slot = dockSlotsRef.current.find((s) => s.id === slotId);
+      if (!slot) return;
+      userInteractedRef.current = true;
+      setActiveSlotId(slot.id);
+      setColor(normalizeHex(slot.color));
+      if (slot.kind === 'fill') {
+        setFillOpacity(slot.opacity);
+        handleSelectDockTool('fill', options);
+      } else {
+        const brush = slot.brush ?? StrokeTool.MARKER;
+        setBrushSettings((prev) => ({
+          ...prev,
+          [brush]: { size: slot.size, opacity: slot.opacity },
+        }));
+        handleSelectBrush(brush, options);
+      }
+    },
+    [handleSelectDockTool, handleSelectBrush],
+  );
+  handleSelectDockSlotRef.current = handleSelectDockSlot;
+
+  const handleTapActiveDockSlot = useCallback((slotId: string) => {
+    if (activeSlotIdRef.current !== slotId) {
+      setActiveSlotId(slotId);
+    }
+    setPopoverAnchorPoint(null);
+    setBrushPickerOpen(false);
+    setSheetModeOpen(false);
+    setMenuOpen(false);
+    setExportMenuAnchor(null);
+    setDockArcDismissSeq((seq) => seq + 1);
+    setColorPickerOpen((prev) => !prev);
+  }, []);
+
+  const handleRemoveActiveDockTool = useCallback(() => {
+    const slots = dockSlotsRef.current;
+    const curId = activeSlotIdRef.current;
+    if (!curId || slots.length <= 1) return;
+    const idx = slots.findIndex((s) => s.id === curId);
+    if (idx < 0) return;
+    const nextSlots = slots.filter((s) => s.id !== curId);
+    const fallback = nextSlots[Math.min(idx, nextSlots.length - 1)] ?? nextSlots[0];
+    setDockSlots(nextSlots);
+    setColorPickerOpen(false);
+    if (fallback) {
+      setActiveSlotId(fallback.id);
+      setColor(normalizeHex(fallback.color));
+      if (fallback.kind === 'fill') {
+        setFillOpacity(fallback.opacity);
+        handleSelectDockTool('fill');
+      } else {
+        const brush = fallback.brush ?? StrokeTool.MARKER;
+        setBrushSettings((prev) => ({
+          ...prev,
+          [brush]: { size: fallback.size, opacity: fallback.opacity },
+        }));
+        handleSelectBrush(brush);
+      }
+    }
+  }, [handleSelectDockTool, handleSelectBrush]);
+
+  const handleToggleRuler = useCallback(() => {
+    instrumentSound.playMenuClickSound(1.08);
+    setRulerState((prev) => {
+      if (prev.visible) {
+        return { ...prev, visible: false };
+      }
+      const vp = readViewportRect();
+      return {
+        ...prev,
+        visible: true,
+        x: Math.min(Math.max(prev.x, 80), Math.max(80, vp.width - 80)),
+        y: Math.min(Math.max(prev.y, 100), Math.max(100, vp.height - 120)),
+      };
+    });
+  }, []);
+  handleToggleRulerRef.current = handleToggleRuler;
+
   const launchColorFlight = useCallback(
     (hex: string, origin?: { x: number; y: number }, toastMessage?: string) => {
       instrumentSound.prime();
+      // Commit the color immediately so painting right after picking never uses the old color
+      selectColor(hex, true);
+      instrumentSound.playColorSelectSound(hex);
+      if (toastMessage) {
+        showToast(toastMessage);
+      }
       if (origin && typeof document !== 'undefined') {
-        const target = document.querySelector<HTMLElement>('.pk-wheel-btn, .pk-collapsed-pill');
+        const target = document.querySelector<HTMLElement>(
+          '.pk-tool-slot.selected, .pk-tool-primary, .pk-minimized-btn',
+        );
         if (target) {
           const rect = target.getBoundingClientRect();
           const toX = rect.left + rect.width * 0.5;
@@ -5728,15 +5960,8 @@ export function App() {
             fromY: origin.y,
             toX,
             toY,
-            toastMessage,
           });
-          return;
         }
-      }
-      selectColor(hex, true);
-      instrumentSound.playColorSelectSound(hex);
-      if (toastMessage) {
-        showToast(toastMessage);
       }
     },
     [selectColor, showToast],
@@ -5745,23 +5970,16 @@ export function App() {
   const handleEyedropperPick = useCallback(
     (hex: string, origin?: { x: number; y: number }) => {
       setEyedropperActive(false);
-      launchColorFlight(hex, origin, translate('toasts.pickedColor', { hex }));
+      const colorName = getColorName(hex);
+      launchColorFlight(hex, origin, translate('toasts.pickedColor', { hex: `${colorName} (${hex})` }));
     },
     [launchColorFlight],
   );
 
-  const handleEyedropperFlightArrive = useCallback(
-    (flight: EyedropperFlightEvent) => {
-      if (pendingEyedropperFlightIdRef.current !== flight.id) return;
-      pendingEyedropperFlightIdRef.current = null;
-      selectColor(flight.hex, true);
-      instrumentSound.playColorSelectSound(flight.hex);
-      if (flight.toastMessage) {
-        showToast(flight.toastMessage);
-      }
-    },
-    [selectColor, showToast],
-  );
+  const handleEyedropperFlightArrive = useCallback((flight: EyedropperFlightEvent) => {
+    if (pendingEyedropperFlightIdRef.current !== flight.id) return;
+    pendingEyedropperFlightIdRef.current = null;
+  }, []);
 
   const launchToolFlight = useCallback(
     (
@@ -5775,7 +5993,9 @@ export function App() {
       setMenuOpen(false);
 
       if (origin && typeof document !== 'undefined') {
-        const target = document.querySelector<HTMLElement>('.pk-tool-primary, .pk-minimized-btn');
+        const target = document.querySelector<HTMLElement>(
+          '.pk-tool-slot.selected, .pk-tool-primary, .pk-add-tool-btn, .pk-minimized-btn',
+        );
         if (target) {
           const rect = target.getBoundingClientRect();
           const toX = rect.left + rect.width * 0.5;
@@ -5820,6 +6040,80 @@ export function App() {
       }
     },
     [color, activeOpacity, dockRect?.edge, effectiveDockAnchor.edge, handleSelectDockTool, handleSelectBrush],
+  );
+
+  const handleAddDockTool = useCallback(
+    (
+      choice: { kind: 'fill' } | { kind: 'brush'; brush: ConcreteStrokeTool },
+      origin?: { x: number; y: number },
+    ) => {
+      const existing = dockSlotsRef.current;
+      if (existing.length >= MAX_DOCK_TOOL_SLOTS) {
+        setBrushPickerOpen(false);
+        return;
+      }
+      const nextColor = pickColorForNewDockTool(existing, activePalette);
+      const newSlot: DockToolSlotItem =
+        choice.kind === 'fill'
+          ? {
+              id: createDockToolSlotId('fill'),
+              kind: 'fill',
+              color: nextColor,
+              size: getBrushRuntimeSpec(StrokeTool.MARKER).defaultSize,
+              opacity: 1,
+            }
+          : {
+              id: createDockToolSlotId('brush'),
+              kind: 'brush',
+              brush: choice.brush,
+              color: nextColor,
+              size: getBrushRuntimeSpec(choice.brush).defaultSize,
+              opacity: getBrushRuntimeSpec(choice.brush).defaultOpacity,
+            };
+
+      setDockSlots((prev) => [...prev, newSlot]);
+      setActiveSlotId(newSlot.id);
+      setColor(newSlot.color);
+      if (newSlot.kind === 'fill') {
+        setFillOpacity(newSlot.opacity);
+      } else if (newSlot.brush !== undefined) {
+        setBrushSettings((prev) => ({
+          ...prev,
+          [newSlot.brush!]: { size: newSlot.size, opacity: newSlot.opacity },
+        }));
+      }
+      launchToolFlight(choice, origin);
+    },
+    [activePalette, launchToolFlight],
+  );
+
+  const handleSwapActiveDockTool = useCallback(
+    (
+      choice: { kind: 'fill' } | { kind: 'brush'; brush: ConcreteStrokeTool },
+      origin?: { x: number; y: number },
+    ) => {
+      const curId = activeSlotIdRef.current;
+      if (!curId) {
+        handleAddDockTool(choice, origin);
+        return;
+      }
+      const { slots: nextSlots, updated } = swapDockToolSlotKind(dockSlotsRef.current, curId, choice);
+      if (!updated) {
+        handleAddDockTool(choice, origin);
+        return;
+      }
+      setDockSlots(nextSlots);
+      if (updated.kind === 'fill') {
+        setFillOpacity(updated.opacity);
+      } else if (updated.brush !== undefined) {
+        setBrushSettings((prev) => ({
+          ...prev,
+          [updated.brush!]: { size: updated.size, opacity: updated.opacity },
+        }));
+      }
+      launchToolFlight(choice, origin);
+    },
+    [handleAddDockTool, launchToolFlight],
   );
 
   const handleToolFlightArrive = useCallback(
@@ -6399,6 +6693,7 @@ export function App() {
           stayInLines={stayInLines}
           paintOverLines={paintOverLines}
           eyedropperActive={eyedropperActive}
+          rulerState={rulerState}
           pencilOnly={pencilOnly}
           controlsOpen={
             colorPickerOpen ||
@@ -6496,11 +6791,24 @@ export function App() {
         />
       )}
 
+      {/* Movable & Rotatable Physical Straightedge Ruler */}
+      {startupReady && !isReplaying && rulerState.visible && (
+        <CanvasRuler
+          ruler={rulerState}
+          onChange={setRulerState}
+          onClose={() => setRulerState((prev) => ({ ...prev, visible: false }))}
+        />
+      )}
+
       {/* Floating Movable Apple Notes / PencilKit Palette Dock (hidden during Replay playback or before startup settles) */}
       {startupReady && !isReplaying && (
         <PencilKitDock
           activeTool={activeDockTool}
           activeBrush={activeBrush}
+          toolSlots={dockSlots}
+          activeSlotId={activeSlotId}
+          canAddTool={dockSlots.length < MAX_DOCK_TOOL_SLOTS}
+          rulerVisible={rulerState.visible}
           color={color}
           recentColors={dockRecentColors}
           opacity={activeOpacity}
@@ -6520,6 +6828,10 @@ export function App() {
           onChangeDockAnchor={handleChangeDockAnchor}
           onDockRectChange={setDockRect}
           onSelectTool={handleSelectDockTool}
+          onSelectSlot={handleSelectDockSlot}
+          onTapActiveSlot={handleTapActiveDockSlot}
+          onReorderSlots={setDockSlots}
+          onToggleRuler={handleToggleRuler}
           onTapActiveTool={handleTapActiveTool}
           onOpenBrushPicker={handleOpenBrushPicker}
           onOpenColorMixer={() => {
@@ -6567,17 +6879,26 @@ export function App() {
         />
       )}
 
-      {/* Live Tool & Brush Picker Popover */}
+      {/* Live Tool & Brush Picker Popover (Add a new tool or swap the active tool while keeping its color) */}
       {brushPickerOpen && (
         <BrushPickerPopover
           activeBrush={activeBrush}
           activeToolIsFill={activeDockTool === 'fill'}
+          mode={brushPickerMode}
           recentBrushes={recentBrushes}
-          color={color}
+          color={brushPickerMode === 'swap' ? color : pickColorForNewDockTool(dockSlots, activePalette)}
           opacity={activeOpacity}
-          style={makeDockedPopoverStyle(412, 468)}
-          onSelectBrush={(tool, origin) => launchToolFlight({ kind: 'brush', brush: tool }, origin)}
-          onSelectFill={(origin) => launchToolFlight({ kind: 'fill' }, origin)}
+          style={makeDockedPopoverStyle(412, 336)}
+          onSelectBrush={(tool, origin) =>
+            brushPickerMode === 'swap'
+              ? handleSwapActiveDockTool({ kind: 'brush', brush: tool }, origin)
+              : handleAddDockTool({ kind: 'brush', brush: tool }, origin)
+          }
+          onSelectFill={(origin) =>
+            brushPickerMode === 'swap'
+              ? handleSwapActiveDockTool({ kind: 'fill' }, origin)
+              : handleAddDockTool({ kind: 'fill' }, origin)
+          }
           onClose={() => setBrushPickerOpen(false)}
         />
       )}
@@ -6619,7 +6940,21 @@ export function App() {
           recentColors={recentColors}
           recentColorsAtBottom={colorPickerRecentAtBottom}
           pencilOnly={pencilOnly}
-          style={makeDockedPopoverStyle(424, colorPickerHasTwoRecentRows ? 512 : 462)}
+          activeBrush={activeBrush}
+          activeToolIsFill={activeDockTool === 'fill'}
+          canRemoveTool={activeDockTool !== 'eraser' && dockSlots.length > 1 && Boolean(activeSlotId)}
+          onSwapTool={
+            activeDockTool !== 'eraser' && Boolean(activeSlotId)
+              ? () => {
+                  setColorPickerOpen(false);
+                  setBrushPickerMode('swap');
+                  setBrushPickerOpen(true);
+                  instrumentSound.playMenuClickSound(1.1);
+                }
+              : undefined
+          }
+          onRemoveTool={handleRemoveActiveDockTool}
+          style={makeDockedPopoverStyle(424, colorPickerHasTwoRecentRows ? 554 : 504)}
           onChange={(hex, commitAndClose, origin) => {
             if (commitAndClose) {
               colorChangedInPickerRef.current = false;

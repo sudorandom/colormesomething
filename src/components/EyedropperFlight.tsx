@@ -52,7 +52,9 @@ export const EyedropperFlight: React.FC<EyedropperFlightProps> = ({
 
     const triggerDockLanding = () => {
       onArriveRef.current?.(flight);
-      const target = document.querySelector<HTMLElement>('.pk-wheel-btn, .pk-collapsed-pill');
+      const target = document.querySelector<HTMLElement>(
+        '.pk-tool-slot.selected, .pk-tool-primary, .pk-minimized-btn',
+      );
       if (target) {
         target.style.setProperty('--received-color', flight.hex);
         target.classList.remove('is-color-received');
