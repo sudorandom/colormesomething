@@ -1,4 +1,4 @@
-import React, { useMemo, useRef } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import { hslToRgb, rgbToHsl } from '../lib/brushes/pigmentMix';
 import { clamp, hexToRgb, normalizeHex, rgbToHex } from '../lib/color';
 import type { DockEdge } from '../lib/dockLayout';
@@ -213,8 +213,21 @@ export const QuickColorArc: React.FC<QuickColorArcProps> = ({
   onClose,
 }) => {
   const { t } = useI18n();
+  const layerRef = useRef<HTMLDivElement>(null);
   const dragPointerIdRef = useRef<number | null>(null);
   const normBase = normalizeHex(baseColor);
+
+  useEffect(() => {
+    const el = layerRef.current;
+    if (!el) return;
+    const onTouchMove = (ev: TouchEvent) => {
+      ev.preventDefault();
+    };
+    el.addEventListener('touchmove', onTouchMove, { passive: false });
+    return () => {
+      el.removeEventListener('touchmove', onTouchMove);
+    };
+  }, []);
   const baseT = useMemo(() => getQuickShadeBasePosition(normBase), [normBase]);
 
   const outerTrackPath = useMemo(() => {
@@ -302,6 +315,7 @@ export const QuickColorArc: React.FC<QuickColorArcProps> = ({
 
   return (
     <div
+      ref={layerRef}
       className="quick-color-arc-layer"
       role="dialog"
       aria-label={t('colorPicker.quickArcAria')}

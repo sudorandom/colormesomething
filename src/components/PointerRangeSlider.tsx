@@ -1,4 +1,4 @@
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { clamp } from '../lib/color';
 import { useI18n } from '../lib/i18n';
 import {
@@ -73,14 +73,50 @@ export const PointerRangeSlider: React.FC<PointerRangeSliderProps> = ({
   const { t } = useI18n();
   const trackRef = useRef<HTMLDivElement>(null);
   const activePointerRef = useRef<{ id: number; type: string } | null>(null);
+  const windowCleanupRef = useRef<(() => void) | null>(null);
   const [dragging, setDragging] = useState(false);
 
+  const detachWindowListeners = useCallback(() => {
+    windowCleanupRef.current?.();
+    windowCleanupRef.current = null;
+  }, []);
+
   const endActiveDrag = useCallback(() => {
+    detachWindowListeners();
     if (!activePointerRef.current) return;
     activePointerRef.current = null;
     setDragging(false);
     onDragEnd?.();
-  }, [onDragEnd]);
+  }, [detachWindowListeners, onDragEnd]);
+
+  useEffect(() => {
+    return () => {
+      detachWindowListeners();
+    };
+  }, [detachWindowListeners]);
+
+  useEffect(() => {
+    const el = trackRef.current;
+    if (!el) return;
+    const onTouchStart = (ev: TouchEvent) => {
+      for (let i = 0; i < ev.changedTouches.length; i++) {
+        const touch = ev.changedTouches[i] as Touch & { touchType?: string };
+        if (touch.touchType === 'stylus') {
+          ev.preventDefault();
+          return;
+        }
+      }
+    };
+    const onTouchMove = (ev: TouchEvent) => {
+      ev.preventDefault();
+    };
+    el.addEventListener('touchstart', onTouchStart, { passive: false });
+    el.addEventListener('touchmove', onTouchMove, { passive: false });
+    return () => {
+      el.removeEventListener('touchstart', onTouchStart);
+      el.removeEventListener('touchmove', onTouchMove);
+    };
+  }, []);
 
   const updateFromClientX = useCallback(
     (clientX: number) => {
@@ -155,17 +191,45 @@ export const PointerRangeSlider: React.FC<PointerRangeSliderProps> = ({
 
         e.preventDefault();
         e.stopPropagation();
+        detachWindowListeners();
         const wasDragging = activePointerRef.current !== null;
-        activePointerRef.current = { id: e.pointerId, type: e.pointerType };
+        const trackEl = e.currentTarget;
+        const pointerId = e.pointerId;
+        activePointerRef.current = { id: pointerId, type: e.pointerType };
         if (!wasDragging) {
           setDragging(true);
           onDragStart?.();
         }
         try {
-          e.currentTarget.setPointerCapture(e.pointerId);
+          trackEl.setPointerCapture(pointerId);
         } catch {
           // Ignore synthetic capture errors
         }
+        const onWindowMove = (moveEv: PointerEvent) => {
+          const active = activePointerRef.current;
+          if (!active || active.id !== moveEv.pointerId) return;
+          updateFromClientX(moveEv.clientX);
+        };
+        const onWindowEnd = (endEv: PointerEvent) => {
+          const active = activePointerRef.current;
+          if (!active || active.id !== endEv.pointerId) return;
+          try {
+            if (trackEl.hasPointerCapture(endEv.pointerId)) {
+              trackEl.releasePointerCapture(endEv.pointerId);
+            }
+          } catch {
+            // Ignore synthetic capture errors
+          }
+          endActiveDrag();
+        };
+        window.addEventListener('pointermove', onWindowMove);
+        window.addEventListener('pointerup', onWindowEnd);
+        window.addEventListener('pointercancel', onWindowEnd);
+        windowCleanupRef.current = () => {
+          window.removeEventListener('pointermove', onWindowMove);
+          window.removeEventListener('pointerup', onWindowEnd);
+          window.removeEventListener('pointercancel', onWindowEnd);
+        };
         updateFromClientX(e.clientX);
       }}
       onPointerMove={(e) => {
@@ -189,11 +253,6 @@ export const PointerRangeSlider: React.FC<PointerRangeSliderProps> = ({
         endActiveDrag();
       }}
       onPointerCancel={(e) => {
-        const current = activePointerRef.current;
-        if (!current || current.id !== e.pointerId) return;
-        endActiveDrag();
-      }}
-      onLostPointerCapture={(e) => {
         const current = activePointerRef.current;
         if (!current || current.id !== e.pointerId) return;
         endActiveDrag();

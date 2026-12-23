@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { StrokeTool } from '../../gen/coloring/v1/artwork_pb';
 import { PencilKitDock } from '../../components/PencilKitDock';
-import { findColorByName, getColorName } from '../colorNames';
+import { findColorByName, getColorName, peekColorName } from '../colorNames';
 import { DEFAULT_DOCK_ANCHOR } from '../dockLayout';
 import {
   createStarterDockToolSlots,
@@ -41,6 +41,15 @@ describe('perceptual color naming', () => {
     expect(redName).not.toBe(blueName);
     // Repeated lookups stay deterministic and cached
     expect(getColorName('#1fa2d6')).toBe(blueName);
+    expect(peekColorName('#1FA2D6')).toBe(blueName);
+  });
+
+  it('supports O(1) peekColorName without forcing nearest-neighbor work for uncached colors', () => {
+    const freshHex = '#7A4C91';
+    expect(peekColorName(freshHex)).toBeNull();
+    const resolved = getColorName(freshHex);
+    expect(resolved.length).toBeGreaterThan(2);
+    expect(peekColorName(freshHex)).toBe(resolved);
   });
 
   it('reverse-looks up colors by typed name (exact, prefix, and substring)', () => {

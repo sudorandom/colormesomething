@@ -14,7 +14,7 @@ import {
 import { StrokeTool } from '../gen/coloring/v1/artwork_pb';
 import type { ConcreteStrokeTool } from '../lib/brushes/runtimeRegistry';
 import { normalizeHex } from '../lib/color';
-import { getColorName } from '../lib/colorNames';
+import { getColorName, peekColorName } from '../lib/colorNames';
 import { reorderDockToolSlots, type DockToolSlotItem } from '../lib/dockTools';
 import { useI18n } from '../lib/i18n';
 import { instrumentSound } from '../lib/soundEffects';
@@ -1216,7 +1216,11 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
                 return;
               }
             }
-            if (Math.hypot(dx, dy) >= 7 && (!canReorder || Math.abs(dCross) >= 6 || Math.abs(dMain) < 18)) {
+            const dragOpenThreshold = moveEvent.pointerType === 'pen' ? 14 : 7;
+            if (
+              Math.hypot(dx, dy) >= dragOpenThreshold &&
+              (!canReorder || Math.abs(dCross) >= 6 || Math.abs(dMain) < 18)
+            ) {
               if (!canReorder || Math.abs(dCross) >= Math.abs(dMain) * 0.8) {
                 clearQuickArcTimer();
                 onActivateBeforeOpen?.();
@@ -2183,7 +2187,9 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
                     const slotBrush = slot.brush ?? StrokeTool.MARKER;
                     const slotMeta = getBrushUiMeta(slotBrush);
                     const slotToolName = slotIsFill ? t('brushes.fill.name') : t(slotMeta.nameKey);
-                    const slotColorName = getColorName(slot.color);
+                    const slotColorName = colorPickerOpen
+                      ? (peekColorName(slot.color) ?? slot.color)
+                      : getColorName(slot.color);
                     const slotAriaLabel = `${slotToolName} · ${slotColorName}`;
                     const gradId = `pkSlotGrad-${slot.id.replace(/[^a-zA-Z0-9_-]/g, '')}`;
 

@@ -1,9 +1,10 @@
 import { colornames } from 'color-name-list/bestof';
 import { hexToRgb, normalizeHex } from './color';
 
-function srgbToLinear(c: number): number {
-  const s = c / 255;
-  return s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+const SRGB_TO_LINEAR = new Float32Array(256);
+for (let i = 0; i < 256; i++) {
+  const s = i / 255;
+  SRGB_TO_LINEAR[i] = s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
 }
 
 /**
@@ -11,9 +12,9 @@ function srgbToLinear(c: number): number {
  * Euclidean distance in OKLab correlates closely with human color perception.
  */
 function rgbToOklab(r: number, g: number, b: number): { L: number; a: number; b: number } {
-  const lr = srgbToLinear(r);
-  const lg = srgbToLinear(g);
-  const lb = srgbToLinear(b);
+  const lr = SRGB_TO_LINEAR[r & 255];
+  const lg = SRGB_TO_LINEAR[g & 255];
+  const lb = SRGB_TO_LINEAR[b & 255];
 
   const l = Math.cbrt(0.4122214708 * lr + 0.5363325363 * lg + 0.0514459929 * lb);
   const m = Math.cbrt(0.2119034982 * lr + 0.6806995451 * lg + 0.1073969566 * lb);
@@ -26,56 +27,139 @@ function rgbToOklab(r: number, g: number, b: number): { L: number; a: number; b:
   };
 }
 
+// Uniform 3D OKLab spatial grid covering the full sRGB gamut
+const GRID_BINS = 10;
+const L_MIN = 0.0;
+const L_MAX = 1.0;
+const A_MIN = -0.25;
+const A_MAX = 0.3;
+const B_MIN = -0.33;
+const B_MAX = 0.22;
+const L_STEP = (L_MAX - L_MIN) / GRID_BINS;
+const A_STEP = (A_MAX - A_MIN) / GRID_BINS;
+const B_STEP = (B_MAX - B_MIN) / GRID_BINS;
+
+function clampBin(value: number, min: number, step: number): number {
+  const bin = Math.floor((value - min) / step);
+  if (bin < 0) return 0;
+  if (bin >= GRID_BINS) return GRID_BINS - 1;
+  return bin;
+}
+
 interface ColorNameIndex {
   exact: Map<string, string>;
-  byLowerName: Map<string, { name: string; hex: string }>;
-  entries: Array<{ name: string; lower: string; hex: string }>;
   names: string[];
   L: Float32Array;
   a: Float32Array;
   b: Float32Array;
+  /** Flat array of 1000 cells; each cell holds indices into names/L/a/b */
+  cells: Array<Int32Array | null>;
+}
+
+interface ReverseNameIndex {
+  byLowerName: Map<string, { name: string; hex: string }>;
+  entries: Array<{ name: string; lower: string; hex: string }>;
 }
 
 let indexCache: ColorNameIndex | null = null;
+let reverseIndexCache: ReverseNameIndex | null = null;
 
 function getColorNameIndex(): ColorNameIndex {
   if (indexCache) return indexCache;
 
   const count = colornames.length;
   const exact = new Map<string, string>();
-  const byLowerName = new Map<string, { name: string; hex: string }>();
-  const entries = new Array<{ name: string; lower: string; hex: string }>(count);
   const names = new Array<string>(count);
   const L = new Float32Array(count);
   const a = new Float32Array(count);
   const b = new Float32Array(count);
+  const buckets = new Array<number[] | null>(GRID_BINS * GRID_BINS * GRID_BINS).fill(null);
 
   for (let i = 0; i < count; i++) {
     const entry = colornames[i];
     const norm = entry.hex.toUpperCase();
-    const lower = entry.name.toLowerCase();
     exact.set(norm, entry.name);
-    if (!byLowerName.has(lower)) {
-      byLowerName.set(lower, { name: entry.name, hex: norm });
-    }
-    entries[i] = { name: entry.name, lower, hex: norm };
     names[i] = entry.name;
     const rgb = hexToRgb(norm);
     const lab = rgbToOklab(rgb.r, rgb.g, rgb.b);
     L[i] = lab.L;
     a[i] = lab.a;
     b[i] = lab.b;
+
+    const bL = clampBin(lab.L, L_MIN, L_STEP);
+    const bA = clampBin(lab.a, A_MIN, A_STEP);
+    const bB = clampBin(lab.b, B_MIN, B_STEP);
+    const cellIdx = (bL * GRID_BINS + bA) * GRID_BINS + bB;
+    let bucket = buckets[cellIdx];
+    if (!bucket) {
+      bucket = [];
+      buckets[cellIdx] = bucket;
+    }
+    bucket.push(i);
   }
 
-  indexCache = { exact, byLowerName, entries, names, L, a, b };
+  const cells = buckets.map((bucket) => (bucket ? Int32Array.from(bucket) : null));
+  indexCache = { exact, names, L, a, b, cells };
   return indexCache;
 }
 
+function getReverseNameIndex(): ReverseNameIndex {
+  if (reverseIndexCache) return reverseIndexCache;
+
+  const count = colornames.length;
+  const byLowerName = new Map<string, { name: string; hex: string }>();
+  const entries = new Array<{ name: string; lower: string; hex: string }>(count);
+
+  for (let i = 0; i < count; i++) {
+    const entry = colornames[i];
+    const norm = entry.hex.toUpperCase();
+    const lower = entry.name.toLowerCase();
+    if (!byLowerName.has(lower)) {
+      byLowerName.set(lower, { name: entry.name, hex: norm });
+    }
+    entries[i] = { name: entry.name, lower, hex: norm };
+  }
+
+  reverseIndexCache = { byLowerName, entries };
+  return reverseIndexCache;
+}
+
 const LOOKUP_CACHE = new Map<string, string>();
+const MAX_LOOKUP_CACHE = 2048;
+
+function cacheLookup(norm: string, resolved: string): void {
+  if (LOOKUP_CACHE.size >= MAX_LOOKUP_CACHE) {
+    // Evict oldest quarter to preserve hot entries without a full cache wipe
+    let evictCount = MAX_LOOKUP_CACHE >> 2;
+    for (const key of LOOKUP_CACHE.keys()) {
+      LOOKUP_CACHE.delete(key);
+      if (--evictCount <= 0) break;
+    }
+  }
+  LOOKUP_CACHE.set(norm, resolved);
+}
+
+/**
+ * Returns a color name immediately in O(1) if already cached (or exact-matched in a warm index),
+ * without building the perceptual index or running nearest-neighbor search.
+ */
+export function peekColorName(hex: string): string | null {
+  const norm = normalizeHex(hex);
+  const cached = LOOKUP_CACHE.get(norm);
+  if (cached) return cached;
+  if (indexCache) {
+    const exactMatch = indexCache.exact.get(norm);
+    if (exactMatch) {
+      cacheLookup(norm, exactMatch);
+      return exactMatch;
+    }
+  }
+  return null;
+}
 
 /**
  * Returns the closest curated color name from `color-name-list/bestof` for any hex string,
- * using O(1) exact matching and perceptual OKLab nearest-neighbor lookup.
+ * using O(1) exact matching and exact 3D OKLab spatial-grid nearest-neighbor lookup.
  */
 export function getColorName(hex: string): string {
   const norm = normalizeHex(hex);
@@ -85,33 +169,81 @@ export function getColorName(hex: string): string {
   const idx = getColorNameIndex();
   const exactMatch = idx.exact.get(norm);
   if (exactMatch) {
-    LOOKUP_CACHE.set(norm, exactMatch);
+    cacheLookup(norm, exactMatch);
     return exactMatch;
   }
 
   const { r, g, b } = hexToRgb(norm);
   const target = rgbToOklab(r, g, b);
-  const { names, L, a, b: labB } = idx;
+  const { names, L, a, b: labB, cells } = idx;
+
+  const cL = clampBin(target.L, L_MIN, L_STEP);
+  const cA = clampBin(target.a, A_MIN, A_STEP);
+  const cB = clampBin(target.b, B_MIN, B_STEP);
 
   let bestIdx = 0;
   let bestDistSq = Infinity;
 
-  for (let i = 0; i < names.length; i++) {
-    const dL = target.L - L[i];
-    const da = target.a - a[i];
-    const db = target.b - labB[i];
-    const distSq = dL * dL + da * da + db * db;
-    if (distSq < bestDistSq) {
-      bestDistSq = distSq;
-      bestIdx = i;
+  const scanCell = (bL: number, bA: number, bB: number) => {
+    const cell = cells[(bL * GRID_BINS + bA) * GRID_BINS + bB];
+    if (!cell) return;
+    for (let j = 0; j < cell.length; j++) {
+      const i = cell[j];
+      const dL = target.L - L[i];
+      const da = target.a - a[i];
+      const db = target.b - labB[i];
+      const distSq = dL * dL + da * da + db * db;
+      if (distSq < bestDistSq || (distSq === bestDistSq && i < bestIdx)) {
+        bestDistSq = distSq;
+        bestIdx = i;
+      }
+    }
+  };
+
+  for (let radius = 0; radius < GRID_BINS; radius++) {
+    const lMin = Math.max(0, cL - radius);
+    const lMax = Math.min(GRID_BINS - 1, cL + radius);
+    const aMin = Math.max(0, cA - radius);
+    const aMax = Math.min(GRID_BINS - 1, cA + radius);
+    const bMin = Math.max(0, cB - radius);
+    const bMax = Math.min(GRID_BINS - 1, cB + radius);
+
+    for (let bL = lMin; bL <= lMax; bL++) {
+      const onL = bL === cL - radius || bL === cL + radius;
+      for (let bA = aMin; bA <= aMax; bA++) {
+        const onA = bA === cA - radius || bA === cA + radius;
+        for (let bB = bMin; bB <= bMax; bB++) {
+          if (radius > 0 && !onL && !onA && bB !== cB - radius && bB !== cB + radius) {
+            continue;
+          }
+          scanCell(bL, bA, bB);
+        }
+      }
+    }
+
+    if (bestDistSq < Infinity) {
+      // Minimum possible distance from target to any cell outside the scanned box
+      let minOutsideDist = Infinity;
+      if (lMin > 0) minOutsideDist = Math.min(minOutsideDist, target.L - (L_MIN + lMin * L_STEP));
+      if (lMax < GRID_BINS - 1) {
+        minOutsideDist = Math.min(minOutsideDist, L_MIN + (lMax + 1) * L_STEP - target.L);
+      }
+      if (aMin > 0) minOutsideDist = Math.min(minOutsideDist, target.a - (A_MIN + aMin * A_STEP));
+      if (aMax < GRID_BINS - 1) {
+        minOutsideDist = Math.min(minOutsideDist, A_MIN + (aMax + 1) * A_STEP - target.a);
+      }
+      if (bMin > 0) minOutsideDist = Math.min(minOutsideDist, target.b - (B_MIN + bMin * B_STEP));
+      if (bMax < GRID_BINS - 1) {
+        minOutsideDist = Math.min(minOutsideDist, B_MIN + (bMax + 1) * B_STEP - target.b);
+      }
+      if (minOutsideDist === Infinity || (minOutsideDist > 0 && bestDistSq <= minOutsideDist * minOutsideDist)) {
+        break;
+      }
     }
   }
 
   const resolved = names[bestIdx] ?? norm;
-  if (LOOKUP_CACHE.size > 1024) {
-    LOOKUP_CACHE.clear();
-  }
-  LOOKUP_CACHE.set(norm, resolved);
+  cacheLookup(norm, resolved);
   return resolved;
 }
 
@@ -123,7 +255,7 @@ export function findColorByName(query: string): { name: string; hex: string } | 
   const q = query.trim().toLowerCase().replace(/\s+/g, ' ');
   if (q.length < 2 || q.startsWith('#')) return null;
 
-  const idx = getColorNameIndex();
+  const idx = getReverseNameIndex();
   const exact = idx.byLowerName.get(q);
   if (exact) return exact;
 

@@ -1,7 +1,7 @@
-import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Blend, Check, ChevronRight, Copy, Disc, Grid3x3, Pipette, SlidersHorizontal, Trash2, X } from 'lucide-react';
 import type { ConcreteStrokeTool } from '../lib/brushes/runtimeRegistry';
-import { findColorByName, getColorName } from '../lib/colorNames';
+import { findColorByName, getColorName, peekColorName } from '../lib/colorNames';
 import { BrushToolArtwork, getBrushUiMeta, PaintBucketArtwork } from './brushes/uiRegistry';
 import {
   buildAutoPaletteSwatches,
@@ -191,19 +191,89 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
   const editingHexRef = useRef(editingHex);
   editingHexRef.current = editingHex;
   const initialColorRef = useRef<string>(normalizeHex(color));
+  const popoverRef = useRef<HTMLDivElement>(null);
   const hexInputRef = useRef<HTMLInputElement>(null);
   const discStageRef = useRef<HTMLDivElement>(null);
   const discCanvasRef = useRef<HTMLCanvasElement>(null);
   const discImageDataRef = useRef<ImageData | null>(null);
   const activePointerRef = useRef<{ id: number; type: string; zone: 'ring' | 'disc' } | null>(null);
+  const discWindowCleanupRef = useRef<(() => void) | null>(null);
+  const pendingLiveHexRef = useRef<string | null>(null);
+  const liveChangeRafRef = useRef<number | null>(null);
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
+
+  const detachDiscWindowListeners = useCallback(() => {
+    discWindowCleanupRef.current?.();
+    discWindowCleanupRef.current = null;
+  }, []);
+
+  const flushPendingLiveColor = useCallback(() => {
+    if (liveChangeRafRef.current !== null) {
+      cancelAnimationFrame(liveChangeRafRef.current);
+      liveChangeRafRef.current = null;
+    }
+    const pending = pendingLiveHexRef.current;
+    if (pending !== null) {
+      pendingLiveHexRef.current = null;
+      onChangeRef.current(pending, false);
+    }
+  }, []);
 
   useEffect(() => {
+    return () => {
+      detachDiscWindowListeners();
+      flushPendingLiveColor();
+    };
+  }, [detachDiscWindowListeners, flushPendingLiveColor]);
+
+  // Prevent iPadOS Safari from hijacking Apple Pencil taps/drags inside this
+  // overflow-y: auto popover into scroll, callout, or Scribble gestures (which
+  // otherwise fire pointercancel and block color selection).
+  useEffect(() => {
+    const popoverEl = popoverRef.current;
+    if (!popoverEl) return;
+    const isStylusTouchEvent = (ev: TouchEvent): boolean => {
+      for (let i = 0; i < ev.changedTouches.length; i++) {
+        const touch = ev.changedTouches[i] as Touch & { touchType?: string };
+        if (touch.touchType === 'stylus') return true;
+      }
+      return false;
+    };
+    const isInteractiveColorSurface = (target: EventTarget | null): boolean => {
+      if (!(target instanceof Element)) return false;
+      return Boolean(
+        target.closest('.color-disc-stage, .color-grid-board, .color-disc-swatches, .pointer-slider'),
+      );
+    };
+    const onTouchStart = (ev: TouchEvent) => {
+      if (ev.target instanceof HTMLInputElement) return;
+      if (isStylusTouchEvent(ev)) {
+        ev.preventDefault();
+      }
+    };
+    const onTouchMove = (ev: TouchEvent) => {
+      if (ev.target instanceof HTMLInputElement) return;
+      if (isStylusTouchEvent(ev) || isInteractiveColorSurface(ev.target)) {
+        ev.preventDefault();
+      }
+    };
+    popoverEl.addEventListener('touchstart', onTouchStart, { passive: false });
+    popoverEl.addEventListener('touchmove', onTouchMove, { passive: false });
+    return () => {
+      popoverEl.removeEventListener('touchstart', onTouchStart);
+      popoverEl.removeEventListener('touchmove', onTouchMove);
+    };
+  }, []);
+
+  useEffect(() => {
+    detachDiscWindowListeners();
     activePointerRef.current = null;
     writeStoredColorPickerPrefs({
       mode: pickerMode,
       suggestionSource: initialPrefs.suggestionSource,
     });
-  }, [pickerMode, initialPrefs.suggestionSource]);
+  }, [pickerMode, initialPrefs.suggestionSource, detachDiscWindowListeners]);
 
   useEffect(() => {
     if (!editingHex) return;
@@ -258,19 +328,38 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
     ctx.putImageData(img, 0, 0);
   }, [hsv.h, pickerMode]);
 
-  const applyColor = (hex: string, commitAndClose = false, origin?: { x: number; y: number }) => {
+  const applyColor = useCallback((hex: string, commitAndClose = false, origin?: { x: number; y: number }) => {
     const norm = normalizeHex(hex);
     setHexDraft(norm);
-    onChange(norm, commitAndClose, origin);
-  };
+    if (commitAndClose) {
+      if (liveChangeRafRef.current !== null) {
+        cancelAnimationFrame(liveChangeRafRef.current);
+        liveChangeRafRef.current = null;
+      }
+      pendingLiveHexRef.current = null;
+      onChangeRef.current(norm, true, origin);
+      return;
+    }
+    pendingLiveHexRef.current = norm;
+    if (liveChangeRafRef.current === null) {
+      liveChangeRafRef.current = requestAnimationFrame(() => {
+        liveChangeRafRef.current = null;
+        const latest = pendingLiveHexRef.current;
+        if (latest !== null) {
+          pendingLiveHexRef.current = null;
+          onChangeRef.current(latest, false);
+        }
+      });
+    }
+  }, []);
 
-  const applyHsv = (next: { h: number; s: number; v: number }) => {
+  const applyHsv = useCallback((next: { h: number; s: number; v: number }) => {
     hsvRef.current = next;
     setHsv(next);
     applyColor(hsvToHex(next.h, next.s, next.v), false);
-  };
+  }, [applyColor]);
 
-  const updateFromDiscPointer = (
+  const updateFromDiscPointer = useCallback((
     clientX: number,
     clientY: number,
     zone: 'ring' | 'disc',
@@ -290,11 +379,26 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
       const nextSv = discToSv(dx / INNER_DISC_RADIUS, dy / INNER_DISC_RADIUS);
       applyHsv({ h: hsvRef.current.h, s: nextSv.s, v: nextSv.v });
     }
-  };
+  }, [applyHsv]);
 
   const pureHueHex = hsvToHex(hsv.h, 100, 100);
   const currentHex = hsvToHex(hsv.h, hsv.s, hsv.v);
-  const currentColorName = useMemo(() => getColorName(currentHex), [currentHex]);
+  const [deferredColorName, setDeferredColorName] = useState<string>(
+    () => peekColorName(currentHex) ?? currentHex,
+  );
+  useEffect(() => {
+    const cached = peekColorName(currentHex);
+    if (cached) {
+      setDeferredColorName(cached);
+      return;
+    }
+    const delayMs = activePointerRef.current ? 90 : 16;
+    const timer = window.setTimeout(() => {
+      setDeferredColorName(getColorName(currentHex));
+    }, delayMs);
+    return () => window.clearTimeout(timer);
+  }, [currentHex]);
+  const currentColorName = peekColorName(currentHex) ?? deferredColorName;
   const previousHex = initialColorRef.current;
   const satStartHex = hsvToHex(hsv.h, 0, hsv.v);
   const satEndHex = hsvToHex(hsv.h, 100, hsv.v);
@@ -315,6 +419,7 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
   // Col 0: Current color harmonies | Col 1: Page/palette complements
   // Col 2: Soft tints of those harmonies | Col 3: Deep shades of those harmonies
   const suggestedGrid = useMemo((): ColorSuggestion[] => {
+    if (pickerMode !== 'suggested') return [];
     const resolveRelation = (item: ColorSuggestion): string =>
       item.relationKey ? t(`colorHarmony.${item.relationKey}`) : item.relation;
 
@@ -381,7 +486,7 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
       }
     }
     return transposed;
-  }, [paletteColors, pictureColors, currentHex, t]);
+  }, [pickerMode, paletteColors, pictureColors, currentHex, t]);
 
   const handleSelectSwatchAndClose = (hex: string, targetEl?: HTMLElement | null) => {
     const norm = normalizeHex(hex);
@@ -497,7 +602,9 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
             aria-label={t('colorPicker.selectedHexAria', { hex: `${currentColorName} (${currentHex})` })}
             title={`${currentColorName} (${currentHex}) · ${t('colorPicker.selectedHexTitle')}`}
             onClick={() => {
-              setHexDraft(currentColorName);
+              const resolvedName = getColorName(currentHex);
+              setDeferredColorName(resolvedName);
+              setHexDraft(resolvedName);
               setEditingHex(true);
             }}
           >
@@ -539,6 +646,7 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
 
   return (
     <div
+      ref={popoverRef}
       className="ios-popover color-popover color-disc-popover"
       role="dialog"
       aria-label={t('colorPicker.title')}
@@ -640,23 +748,57 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
                 if (editingHex) setEditingHex(false);
                 e.preventDefault();
                 e.stopPropagation();
-                activePointerRef.current = { id: e.pointerId, type: e.pointerType, zone };
+                detachDiscWindowListeners();
+                const stageEl = e.currentTarget;
+                const pointerId = e.pointerId;
+                activePointerRef.current = { id: pointerId, type: e.pointerType, zone };
                 try {
-                  e.currentTarget.setPointerCapture(e.pointerId);
+                  stageEl.setPointerCapture(pointerId);
                 } catch {
                   // Ignore synthetic capture errors
                 }
+
+                const onWindowMove = (moveEv: PointerEvent) => {
+                  const active = activePointerRef.current;
+                  if (!active || active.id !== moveEv.pointerId) return;
+                  updateFromDiscPointer(moveEv.clientX, moveEv.clientY, active.zone);
+                };
+                const onWindowEnd = (endEv: PointerEvent) => {
+                  const active = activePointerRef.current;
+                  if (!active || active.id !== endEv.pointerId) return;
+                  activePointerRef.current = null;
+                  detachDiscWindowListeners();
+                  try {
+                    if (stageEl.hasPointerCapture(endEv.pointerId)) {
+                      stageEl.releasePointerCapture(endEv.pointerId);
+                    }
+                  } catch {
+                    // Ignore synthetic capture errors
+                  }
+                  flushPendingLiveColor();
+                };
+                window.addEventListener('pointermove', onWindowMove);
+                window.addEventListener('pointerup', onWindowEnd);
+                window.addEventListener('pointercancel', onWindowEnd);
+                discWindowCleanupRef.current = () => {
+                  window.removeEventListener('pointermove', onWindowMove);
+                  window.removeEventListener('pointerup', onWindowEnd);
+                  window.removeEventListener('pointercancel', onWindowEnd);
+                };
+
                 updateFromDiscPointer(e.clientX, e.clientY, zone);
               }}
               onPointerMove={(e) => {
                 const active = activePointerRef.current;
                 if (!active || active.id !== e.pointerId) return;
                 e.preventDefault();
+                e.stopPropagation();
                 updateFromDiscPointer(e.clientX, e.clientY, active.zone);
               }}
               onPointerUp={(e) => {
                 if (!activePointerRef.current || activePointerRef.current.id !== e.pointerId) return;
                 activePointerRef.current = null;
+                detachDiscWindowListeners();
                 try {
                   if (e.currentTarget.hasPointerCapture(e.pointerId)) {
                     e.currentTarget.releasePointerCapture(e.pointerId);
@@ -664,14 +806,13 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
                 } catch {
                   // Ignore synthetic capture errors
                 }
+                flushPendingLiveColor();
               }}
               onPointerCancel={(e) => {
                 if (!activePointerRef.current || activePointerRef.current.id !== e.pointerId) return;
                 activePointerRef.current = null;
-              }}
-              onLostPointerCapture={(e) => {
-                if (!activePointerRef.current || activePointerRef.current.id !== e.pointerId) return;
-                activePointerRef.current = null;
+                detachDiscWindowListeners();
+                flushPendingLiveColor();
               }}
             >
               <div className="color-disc-hue-ring" aria-hidden="true" />
@@ -742,6 +883,7 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
                   variant="color"
                   fillGradient={HUE_GRADIENT}
                   thumbColor={pureHueHex}
+                  onDragEnd={flushPendingLiveColor}
                   onChange={(nextH) =>
                     applyHsv({ h: nextH, s: hsvRef.current.s, v: hsvRef.current.v })
                   }
@@ -763,6 +905,7 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
                   variant="color"
                   fillGradient={`linear-gradient(to right, ${satStartHex}, ${satEndHex})`}
                   thumbColor={currentHex}
+                  onDragEnd={flushPendingLiveColor}
                   onChange={(nextS) =>
                     applyHsv({ h: hsvRef.current.h, s: nextS, v: hsvRef.current.v })
                   }
@@ -784,6 +927,7 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
                   variant="color"
                   fillGradient={`linear-gradient(to right, #000000, ${valEndHex})`}
                   thumbColor={currentHex}
+                  onDragEnd={flushPendingLiveColor}
                   onChange={(nextV) =>
                     applyHsv({ h: hsvRef.current.h, s: hsvRef.current.s, v: nextV })
                   }
