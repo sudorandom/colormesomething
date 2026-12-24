@@ -75,35 +75,42 @@ STYLE_ANCHORS = {
 
 STYLE_COLORING_MODES = {
     "stained-glass": (
-        "FLAT CLEAN STAINED-GLASS FILL STYLE: Fill every leaded glass pane with crisp, clean, uniform "
-        "jewel-toned color (clean flat marker / tap-to-fill appearance inside each pane, at most a gentle "
-        "luminous glow, zero muddy dark shading, zero missed panes). Keep the outer paper margin outside "
-        "the stained-glass frame crisp pure white (#FFFFFF) with zero stray color leaks."
+        "DIGITAL COLORING APP STAINED-GLASS FILL STYLE: Color this as if filled in a clean digital "
+        "coloring app using the paint-bucket tap-to-fill tool. Fill every leaded glass pane with a "
+        "simple, solid, flat jewel-toned color from a focused palette of 6-8 colors. Zero gradients, "
+        "zero painterly glow or airbrushing, zero muddy shading, and zero missed panes. Keep the "
+        "outer paper margin outside the stained-glass frame pure crisp white (#FFFFFF)."
     ),
     "nordic-folk": (
-        "CLEAN FLAT FILL STYLE: Fill every enclosed petal, leaf, animal, and folk motif with crisp, solid, "
-        "uniform flat marker colors (like a clean digital tap-to-fill or smooth flat alcohol marker with "
-        "zero grainy shading or messy gradients). Match colors consistently across symmetric pairs and keep "
-        "the background and outer paper margin clean and uniform (pure #FFFFFF white outside the art, no "
-        "stray tinted background pockets)."
+        "DIGITAL COLORING APP FLAT FILL STYLE: Color this as if created in a digital drawing app "
+        "using clean paint-bucket fills and simple flat marker strokes. Use a cohesive, simple palette "
+        "of 6-8 solid colors, repeating colors neatly across symmetric petals, leaves, and folk motifs. "
+        "Zero gradients, zero painterly textures, zero grainy shading. Keep the outer paper margin "
+        "pure white (#FFFFFF) with no stray tinted background pockets."
     ),
     "cozy-cute": (
-        "CLEAN SIMPLE MARKER FILL STYLE: Use cheerful, crisp flat marker fills inside every closed shape "
-        "(clean uniform tap-to-fill feel, with at most subtle rosy cheek blushes or tiny clean specular dots, "
-        "zero heavy shading or cross-hatching). Keep enclosed background pockets and the outer paper margin "
-        "consistent and clean (pure #FFFFFF white outside the scene)."
+        "DIGITAL COLORING APP SIMPLE FILL STYLE: Color this as if created in an iPad coloring app "
+        "using clean tap-to-fill buckets and simple solid digital markers. Stick to a cheerful, "
+        "simple palette of 6-8 flat colors with crisp, uniform fills inside every closed shape "
+        "(at most tiny simple flat cheek dots, zero complex shading, zero gradients, zero painterly "
+        "rendering). Keep enclosed background pockets consistent and the outer paper margin pure white (#FFFFFF)."
     ),
     "storybook": (
-        "ARTISTIC STORYBOOK COLORING STYLE: Color inside the existing black outlines with rich, warm "
-        "colored-pencil and soft marker/gouache shading appropriate for a finished picture-book showcase page. "
-        "Add gentle sunlit highlights and cozy depth while keeping faces bright, snow/clouds airy, background "
-        "pockets consistent, and the outer paper margin crisp pure white (#FFFFFF)."
+        "DIGITAL COLORING APP CLEAN FILL STYLE: Color this as if colored by hand inside a digital "
+        "drawing and coloring app using tap-to-fill solid fills and simple flat digital marker/crayon "
+        "tools. Use a focused, simple palette of 6-9 approachable colors rather than complex multi-tone "
+        "painting. Keep fills flat, clean, and uniform inside each black outline (at most a few simple "
+        "flat two-tone accents, zero gouache, zero airbrushed gradients, zero photorealistic lighting). "
+        "Keep faces bright, clouds/snow crisp white, background pockets consistent, and the outer "
+        "paper margin pure white (#FFFFFF)."
     ),
     "fine-line": (
-        "ARTISTIC COLORED-PENCIL SHOWCASE STYLE: Color inside the existing black outlines with nuanced "
-        "colored-pencil and soft watercolor-marker layering, subtle tonal transitions, and cohesive color "
-        "harmony across botanical, architectural, and intricate details. Keep tiny background gaps consistent "
-        "with the surrounding background, avoid muddy dark fills, and keep the outer paper margin pure white (#FFFFFF)."
+        "DIGITAL COLORING APP CLEAN MARKER FILL STYLE: Color this as if completed in a digital "
+        "drawing app using clean tap-to-fill regions and simple flat digital markers. Use a restrained, "
+        "simple palette of 6-9 harmonious colors, reusing colors cleanly across repeating botanical, "
+        "architectural, and patterned details. Avoid painterly watercolor washes, complex gradients, "
+        "and heavy shading so it genuinely looks like a finished digital coloring-app page. Keep tiny "
+        "background gaps consistent and the outer paper margin pure white (#FFFFFF)."
     ),
 }
 
@@ -831,20 +838,21 @@ for cycle_num in range(1, total_cycles_limit + 1):
             out_webp = AI_RASTERS_DIR / f"{sid}.webp"
             palette_str = ", ".join(entry.get("suggestedColors", []))
             style_instruction = resolve_coloring_instruction(entry)
-            base_prompt = f"""Color this existing black-and-white coloring page while keeping EVERY black outline identical.
+            base_prompt = f"""Color this existing black-and-white coloring page as if someone colored it inside a clean digital drawing app (using paint-bucket tap-to-fill and simple flat digital markers), while keeping EVERY black outline identical.
 
     Input line-art image: `{tmp_src}`
 
     Subject: {entry['title']} (category: {entry['category']}, style: {entry.get('style', 'storybook')})
-    Suggested color harmony: {palette_str}
+    Suggested simple color palette: {palette_str}
 
     {style_instruction}
 
     Strict Technical Rules:
     1. Edit ONLY the attached/referenced `{tmp_src}` directly so every black line stays in its exact original position, thickness, and shape. Do NOT read any other files, do NOT redraw or move objects, do NOT crop or shift, and do NOT add any text, letters, numbers, or signatures.
-    2. Color EVERY intended region completely without missing small gaps or tinting enclosed background pockets the wrong color.
-    3. Keep the outer paper margin pure crisp white (#FFFFFF), keep eye whites clean, and avoid muddy dark fills over faces.
-    4. Keep the exact 1:1 square framing (1024x1024)."""
+    2. Make it look authentically colored in a digital drawing/coloring app: clean solid flat fills inside each region, simple focused colors (reuse the palette cleanly instead of inventing dozens of subtly shaded hues), zero painterly gouache, zero airbrushed gradients, and zero photorealistic lighting or paper textures.
+    3. Color EVERY intended region completely without missing small gaps or tinting enclosed background pockets the wrong color.
+    4. Keep the outer paper margin pure crisp white (#FFFFFF), keep eye whites clean, and avoid muddy dark fills over faces.
+    5. Keep the exact 1:1 square framing (1024x1024)."""
             last_err = "failed to color raster"
             try:
                 for _attempt in range(2):

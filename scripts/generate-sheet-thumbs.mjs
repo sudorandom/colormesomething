@@ -1458,6 +1458,28 @@ async function renderOne(item) {
     colorCanvas.height = workH;
     const colorCtx = colorCanvas.getContext('2d', { alpha: false });
 
+    function drawAspectMatched(ctx, img, targetW, targetH) {
+      const srcW = img.naturalWidth || img.width || targetW;
+      const srcH = img.naturalHeight || img.height || targetH;
+      const srcAspect = srcW / srcH;
+      const dstAspect = targetW / targetH;
+      if (Math.abs(srcAspect - dstAspect) < 0.01) {
+        ctx.drawImage(img, 0, 0, targetW, targetH);
+        return;
+      }
+      if (srcAspect > dstAspect) {
+        // Source is wider than target (e.g. 1:1 square AI raster with white left/right pillarboxes)
+        const cropW = srcH * dstAspect;
+        const cropX = (srcW - cropW) / 2;
+        ctx.drawImage(img, cropX, 0, cropW, srcH, 0, 0, targetW, targetH);
+      } else {
+        // Source is taller than target (e.g. 1:1 square AI raster with white top/bottom letterboxes)
+        const cropH = srcW / dstAspect;
+        const cropY = (srcH - cropH) / 2;
+        ctx.drawImage(img, 0, cropY, srcW, cropH, 0, 0, targetW, targetH);
+      }
+    }
+
     let hasColored = false;
     if (item.coloredOverride) {
       try {
@@ -1466,7 +1488,7 @@ async function renderOne(item) {
         colorCtx.fillRect(0, 0, workW, workH);
         colorCtx.imageSmoothingEnabled = true;
         colorCtx.imageSmoothingQuality = 'high';
-        colorCtx.drawImage(overrideImg, 0, 0, workW, workH);
+        drawAspectMatched(colorCtx, overrideImg, workW, workH);
         hasColored = true;
       } catch (err) {
         console.warn('Override load failed, falling back to auto-color:', item.coloredOverride, err);
@@ -1480,7 +1502,7 @@ async function renderOne(item) {
         colorCtx.fillRect(0, 0, workW, workH);
         colorCtx.imageSmoothingEnabled = true;
         colorCtx.imageSmoothingQuality = 'high';
-        colorCtx.drawImage(aiImg, 0, 0, workW, workH);
+        drawAspectMatched(colorCtx, aiImg, workW, workH);
         hasColored = true;
       } catch (err) {
         console.warn('AI raster load failed, falling back to auto-color:', item.aiRaster, err);

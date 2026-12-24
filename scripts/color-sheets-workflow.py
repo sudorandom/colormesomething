@@ -212,7 +212,7 @@ def build_prompt(sid, meta, img_path):
         if pal
         else ""
     )
-    return f"""Color this coloring-book page by region number as a skilled children's book illustrator.
+    return f"""Color this coloring-book page by region number so it looks cleanly colored in a digital drawing/coloring app.
 
 1. Call `read_file` on `{img_path}` to inspect the numbered region guide image.
    (Ignore the faint pastel placeholder tints in the guide; they only show region boundaries.)
@@ -222,12 +222,12 @@ def build_prompt(sid, meta, img_path):
    {mood_line}
    {mirror_line}
 3. Color EVERY region 1..{region_ids[-1]} with 6-digit hex codes (`#RRGGBB`):
-   - Use natural, recognizable colors (green leaves/grass, blue sky/water, warm wood browns, golden baked goods, orange carrots/pumpkins, red apples/mushrooms, soft skin/fur tones).
+   - Keep the color palette simple and cohesive (aim for roughly 6-9 clean, distinct colors reused consistently across the page rather than inventing a different shade for every region).
+   - Use simple, recognizable digital-app colors (clean greens for leaves/grass, clear sky/water blues, warm browns, bright cheerful reds/yellows/oranges, soft skin/fur tones) as if filled with a drawing app's paint bucket.
    - Keep faces and characters readable: never use near-black (`#000000`-`#383838`) on faces or bodies; even for black cats, penguins, or dark fur use readable charcoal-navy (`#3B465E` or `#454A59`) so facial features stay crisp.
    - Keep clouds, snow, eye whites, chef hats, foam, and paper-like areas crisp `#FFFFFF` or very soft `#F5F8FC` / `#FFFDF5`.
-   - Use harmonious gouache/colored-pencil tones (avoid harsh pure neon).
-   - Give repeating details (bricks, scarf stripes, petals, roof tiles, stained-glass panes) rhythmic alternating or softly varied colors, and match symmetric left/right pairs.
-   - For huge backdrop/sky/water regions, use a soft airy tint so the foreground subject pops.
+   - Give repeating details (bricks, scarf stripes, petals, roof tiles, stained-glass panes) clean alternating colors from the same small palette, and match symmetric left/right pairs.
+   - For huge backdrop/sky/water regions, use a simple light tint so the foreground subject pops.
 4. Do NOT edit files. Call `finish` immediately with `fills` containing `id` and `color` for every region.
 """
 

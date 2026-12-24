@@ -95,10 +95,9 @@ Run via Antigravity `run_workflow` with `ScriptPath` set to `scripts/generate-da
 1. **Plan:** Reads existing `src/data/sheets.json` and `docs/daily-coloring-automation.md` to generate a balanced daily schedule (skipped if `plan_path` is supplied).
 2. **Generate line art:** Calls `image-generator` in parallel waves to render crisp black-and-white line art into `.cache/daily-staging/<tag>/lineart/<id>.png`. Already-generated files are reused on resume.
 3. **Vectorize & compress:** Runs `pnpm run import:sheets -- <manifest.json> --overwrite`, which resizes within `1200px`, vectorizes into compact relative quadratic Bezier SVGs (`public/sheets/<id>.svg`), adds `dailyDate` and `addedAt` into `src/data/sheets.json`, updates `CREDITS.md`, and generates numbered region guides.
-4. **Generate style-matched AI colored previews (`assets/colored-sheets/ai-rasters/<id>.webp`):**
-   - Renders the exact vectorized SVG to a clean 1024px raster and passes it to `image-generator` to paint inside the existing black lines without altering any outlines, saving a compact 1024px JPEG (quality 86).
-   - **Flat clean fill styles (`stained-glass`, `nordic-folk`, `cozy-cute`, and geometric `patterns`/`shapes`):** Uses clean, uniform flat marker / tap-to-fill prompts with pure white margins and zero missed pockets or stray tinted background artifacts.
-   - **Artistic shaded styles (`storybook`, `fine-line`):** Uses rich colored-pencil, soft marker, and gouache shading while preserving every outline cleanly.
+4. **Generate digital-drawing-app colored previews (`assets/colored-sheets/ai-rasters/<id>.webp`):**
+   - Renders the exact vectorized SVG to a clean 1024px raster and passes it to `image-generator` to color inside the existing black lines without altering any outlines.
+   - **All styles (`stained-glass`, `nordic-folk`, `cozy-cute`, `storybook`, `fine-line`):** Use simpler, focused palettes (roughly 6-9 clean colors) and flat paint-bucket / simple digital marker fills so finished previews look authentically created in a digital drawing/coloring app (zero painterly gouache, zero airbrushed gradients, pure white outer margins, and zero missed pockets).
    - Does not silently fall back to flood-fill `region-plan` on quota; stops cleanly on rate limits so a scheduled continuation finishes remaining previews with the same quality.
 5. **Build thumbnails & validate:** Runs `pnpm run generate:thumbs` and `pnpm run daily:check`.
 
