@@ -6569,7 +6569,16 @@ export function App() {
             <ImageIcon size={18} strokeWidth={2.05} />
           </button>
 
-          {!isBlankPage && (
+          {!isBlankPage && (() => {
+            const colorLineMode = resolveColorLineMode(stayInLines, paintOverLines);
+            const sheetModeLabel = traceMode
+              ? t('sheetMode.trace')
+              : colorLineMode === 'over'
+                ? t('sheetMode.colorOver')
+                : colorLineMode === 'inside'
+                  ? t('sheetMode.colorInside')
+                  : t('sheetMode.colorUnder');
+            return (
             <button
               ref={sheetModeBtnRef}
               type="button"
@@ -6584,17 +6593,17 @@ export function App() {
                 setSheetModeOpen((prev) => !prev);
               }}
               aria-label={t('nav.sheetMode', {
-                mode: traceMode ? t('sheetMode.trace') : t('sheetMode.color'),
+                mode: sheetModeLabel,
               })}
               aria-haspopup="dialog"
               aria-expanded={sheetModeOpen}
               title={t('nav.sheetMode', {
-                mode: traceMode ? t('sheetMode.trace') : t('sheetMode.color'),
+                mode: sheetModeLabel,
               })}
             >
               <SheetModeGlyph traceMode={traceMode} size={17} />
               <span className="notes-sheet-mode-label">
-                {traceMode ? t('sheetMode.trace') : t('sheetMode.color')}
+                {sheetModeLabel}
               </span>
               <ChevronDown
                 size={13}
@@ -6603,7 +6612,8 @@ export function App() {
                 aria-hidden="true"
               />
             </button>
-          )}
+            );
+          })()}
         </div>
 
         {/* Native iOS Notes Right Action Cluster */}
