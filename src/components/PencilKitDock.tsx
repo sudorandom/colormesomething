@@ -2187,10 +2187,6 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
                     const slotBrush = slot.brush ?? StrokeTool.MARKER;
                     const slotMeta = getBrushUiMeta(slotBrush);
                     const slotToolName = slotIsFill ? t('brushes.fill.name') : t(slotMeta.nameKey);
-                    const slotColorName = colorPickerOpen
-                      ? (peekColorName(slot.color) ?? slot.color)
-                      : getColorName(slot.color);
-                    const slotAriaLabel = `${slotToolName} · ${slotColorName}`;
                     const gradId = `pkSlotGrad-${slot.id.replace(/[^a-zA-Z0-9_-]/g, '')}`;
 
                     const isSlotReordering =
@@ -2227,23 +2223,22 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
                         type="button"
                         data-slot-id={slot.id}
                         style={reorderStyle}
-                        className={`pk-tool-slot ${isSlotSelected ? 'pk-tool-primary selected' : ''} ${slotIsFill ? 'pk-tool-fill' : 'pk-tool-brush'} ${isSlotSelected && colorPickerOpen ? 'picker-open' : ''} ${isSlotReordering ? 'is-reordering' : shiftPx !== 0 ? 'is-reorder-shifted' : ''}`}
+                        className={`pk-tool-slot ${isSlotSelected ? 'pk-tool-primary selected' : ''} ${slotIsFill ? 'pk-tool-fill' : 'pk-tool-brush'} ${isSlotSelected && brushPickerOpen ? 'picker-open' : ''} ${isSlotReordering ? 'is-reordering' : shiftPx !== 0 ? 'is-reorder-shifted' : ''}`}
                         aria-pressed={isSlotSelected}
                         aria-haspopup={isSlotSelected ? 'dialog' : undefined}
-                        aria-expanded={isSlotSelected ? colorPickerOpen : undefined}
-                        aria-label={slotAriaLabel}
+                        aria-expanded={isSlotSelected ? brushPickerOpen : undefined}
+                        aria-label={slotToolName}
                         title={
                           isSlotSelected
                             ? t('tools.activeSlotTitle', {
                                 tool: slotToolName,
-                                color: slotColorName,
                               })
-                            : slotAriaLabel
+                            : slotToolName
                         }
                         onPointerDown={(e) => {
                           startQuickColorArcPointer(
                             e,
-                            slot.color,
+                            normalizedColor,
                             `slot-${slot.id}`,
                             !isSlotSelected
                               ? () => onSelectSlot?.(slot.id, { preserveArcs: true })
@@ -2286,7 +2281,7 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
                           <span
                             key={`pulse-${slot.id}-${toolPopSeq}`}
                             className="pk-tool-switch-pulse"
-                            style={{ borderColor: slot.color }}
+                            style={{ borderColor: normalizedColor }}
                             aria-hidden="true"
                           />
                         )}
@@ -2296,7 +2291,7 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
                         >
                           {slotIsFill ? (
                             <FillBucketToolSvg
-                              color={slot.color}
+                              color={normalizedColor}
                               opacity={slot.opacity}
                               selected={isSlotSelected}
                               edge={effectiveEdge}
@@ -2313,7 +2308,7 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
                               </defs>
                               <BrushToolArtwork
                                 tool={slotBrush}
-                                color={slot.color}
+                                color={normalizedColor}
                                 opacity={slot.opacity}
                                 gradId={gradId}
                               />
@@ -2535,88 +2530,94 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
 
         <div className="pk-divider" aria-hidden="true" />
 
-        {/* Tail Actions: (Legacy Color Wheel when single-slot) + History + Collapse */}
+        {/* Tail Actions: Shared Color Wheel + 4 Distinct Recent Swatches + History + Collapse */}
         <div className="pk-colors-group">
           <div className="pk-tail-actions">
-            {!(Array.isArray(toolSlots) && toolSlots.length > 0) && (
-              <>
-                <button
-                  ref={wheelBtnRef}
-                  type="button"
-                  className={`pk-wheel-btn ${colorPickerOpen || quickArcSourceKey === 'wheel' ? 'active' : ''}`}
-                  onPointerDown={handleWheelPointerDown}
-                  onContextMenu={(e) => e.preventDefault()}
-                  onClick={() => {
-                    if (
-                      quickArcOpenedByHoldRef.current ||
-                      performance.now() < quickArcSuppressClickUntilRef.current
-                    ) {
-                      quickArcOpenedByHoldRef.current = false;
-                      return;
-                    }
-                    if (quickArcLayout) {
-                      closeQuickArc();
-                      return;
-                    }
-                    onOpenColorMixer();
-                  }}
-                  aria-label={t('tools.colorsAria', { color })}
-                  aria-haspopup="dialog"
-                  aria-expanded={colorPickerOpen || quickArcSourceKey === 'wheel'}
-                  title={t('tools.colorsTitle', { color })}
-                >
-                  <span className="pk-wheel-ring" aria-hidden="true" />
-                  <span
-                    className="pk-wheel-center"
-                    style={{ backgroundColor: color, opacity }}
-                    aria-hidden="true"
-                  />
-                </button>
+            {(() => {
+              const wheelColorName = colorPickerOpen
+                ? (peekColorName(normalizedColor) ?? normalizedColor)
+                : getColorName(normalizedColor);
+              return (
+            <button
+              ref={wheelBtnRef}
+              type="button"
+              className={`pk-wheel-btn ${colorPickerOpen || quickArcSourceKey === 'wheel' ? 'active' : ''}`}
+              onPointerDown={handleWheelPointerDown}
+              onContextMenu={(e) => e.preventDefault()}
+              onClick={() => {
+                if (
+                  quickArcOpenedByHoldRef.current ||
+                  performance.now() < quickArcSuppressClickUntilRef.current
+                ) {
+                  quickArcOpenedByHoldRef.current = false;
+                  return;
+                }
+                if (quickArcLayout) {
+                  closeQuickArc();
+                  return;
+                }
+                onOpenColorMixer();
+              }}
+              aria-label={t('tools.colorsAria', { color: wheelColorName })}
+              aria-haspopup="dialog"
+              aria-expanded={colorPickerOpen || quickArcSourceKey === 'wheel'}
+              title={t('tools.colorsTitle', { color: wheelColorName })}
+            >
+              <span className="pk-wheel-ring" aria-hidden="true" />
+              <span
+                className="pk-wheel-center"
+                style={{ backgroundColor: color, opacity }}
+                aria-hidden="true"
+              />
+            </button>
+              );
+            })()}
 
-                {dockRecentSwatches.length > 0 && (
-                  <div
-                    className="pk-recent-swatches"
-                    role="group"
-                    aria-label={t('colorPicker.recentColors')}
-                  >
-                    {dockRecentSwatches.map((swatchHex, idx) => {
-                      const sourceKey = `recent-${idx}`;
-                      const isArcOpen = quickArcSourceKey === sourceKey;
-                      return (
-                        <button
-                          key={`${idx}-${swatchHex}`}
-                          type="button"
-                          className={`pk-recent-swatch ${isArcOpen ? 'active' : ''}`}
-                          style={{ backgroundColor: swatchHex }}
-                          aria-label={t('tools.recentColorAria', { color: swatchHex })}
-                          aria-haspopup="dialog"
-                          aria-expanded={isArcOpen}
-                          title={t('tools.recentColorTitle', { color: swatchHex })}
-                          onPointerDown={(e) => startQuickColorArcPointer(e, swatchHex, sourceKey)}
-                          onContextMenu={(e) => e.preventDefault()}
-                          onClick={() => {
-                            if (
-                              quickArcOpenedByHoldRef.current ||
-                              performance.now() < quickArcSuppressClickUntilRef.current
-                            ) {
-                              quickArcOpenedByHoldRef.current = false;
-                              return;
-                            }
-                            if (quickArcLayout) {
-                              closeQuickArc();
-                              return;
-                            }
-                            onQuickSelectColor?.(swatchHex);
-                          }}
-                        />
-                      );
-                    })}
-                  </div>
-                )}
-
-                <div className="pk-divider pk-tail-divider" aria-hidden="true" />
-              </>
+            {dockRecentSwatches.length > 0 && (
+              <div
+                className="pk-recent-swatches"
+                role="group"
+                aria-label={t('colorPicker.recentColors')}
+              >
+                {dockRecentSwatches.map((swatchHex, idx) => {
+                  const sourceKey = `recent-${idx}`;
+                  const isArcOpen = quickArcSourceKey === sourceKey;
+                  const swatchColorName = colorPickerOpen
+                    ? (peekColorName(swatchHex) ?? swatchHex)
+                    : getColorName(swatchHex);
+                  return (
+                    <button
+                      key={`${idx}-${swatchHex}`}
+                      type="button"
+                      className={`pk-recent-swatch ${isArcOpen ? 'active' : ''}`}
+                      style={{ backgroundColor: swatchHex }}
+                      aria-label={t('tools.recentColorAria', { color: swatchColorName })}
+                      aria-haspopup="dialog"
+                      aria-expanded={isArcOpen}
+                      title={t('tools.recentColorTitle', { color: swatchColorName })}
+                      onPointerDown={(e) => startQuickColorArcPointer(e, swatchHex, sourceKey)}
+                      onContextMenu={(e) => e.preventDefault()}
+                      onClick={() => {
+                        if (
+                          quickArcOpenedByHoldRef.current ||
+                          performance.now() < quickArcSuppressClickUntilRef.current
+                        ) {
+                          quickArcOpenedByHoldRef.current = false;
+                          return;
+                        }
+                        if (quickArcLayout) {
+                          closeQuickArc();
+                          return;
+                        }
+                        onQuickSelectColor?.(swatchHex);
+                      }}
+                    />
+                  );
+                })}
+              </div>
             )}
+
+            <div className="pk-divider pk-tail-divider" aria-hidden="true" />
 
             {/* Undo / Redo on the far right (or bottom in vertical mode) */}
             <div className="pk-history-group" role="group" aria-label={t('tools.historyGroup')}>

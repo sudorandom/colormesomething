@@ -57,7 +57,6 @@ import {
   createDockToolSlotId,
   duplicateDockToolSlot,
   MAX_DOCK_TOOL_SLOTS,
-  pickColorForNewDockTool,
   resolveRestoredDockPalette,
   swapDockToolSlotKind,
   type DockToolSlotItem,
@@ -3710,14 +3709,14 @@ export function App() {
       setActiveDockTool((prev) =>
         prev === 'eraser' ? strokeToolToLegacyDockTool(activeBrushRef.current) : prev,
       );
-      // Update the active physical tool slot's own color
+      // Keep all physical tool slots in sync with the shared active color
       const curSlotId = activeSlotIdRef.current ?? dockSlotsRef.current[0]?.id ?? null;
-      if (curSlotId) {
-        if (!activeSlotIdRef.current) {
-          setActiveSlotId(curSlotId);
-        }
-        setDockSlots((prev) => prev.map((s) => (s.id === curSlotId ? { ...s, color: norm } : s)));
+      if (curSlotId && !activeSlotIdRef.current) {
+        setActiveSlotId(curSlotId);
       }
+      setDockSlots((prev) =>
+        prev.some((s) => s.color !== norm) ? prev.map((s) => ({ ...s, color: norm })) : prev,
+      );
       if (addToRecent) {
         setRecentColors((prev) => {
           const seed = prevHex && prevHex !== norm ? [norm, prevHex] : [norm];
@@ -3864,28 +3863,31 @@ export function App() {
               : -1;
         if (numIdx >= 0) {
           if (e.shiftKey) {
+            const slots = dockSlotsRef.current;
+            if (numIdx < slots.length) {
+              e.preventDefault();
+              handleSelectDockSlotRef.current?.(slots[numIdx].id);
+              return;
+            }
+            if (numIdx === slots.length) {
+              e.preventDefault();
+              handleSelectDockTool('eraser');
+              return;
+            }
+            if (numIdx === slots.length + 1) {
+              e.preventDefault();
+              handleToggleRulerRef.current?.();
+              return;
+            }
+            return;
+          }
+          if (numIdx < 4) {
             const quickColor = dockRecentColorsRef.current[numIdx];
             if (quickColor) {
               e.preventDefault();
               selectColor(quickColor, true);
               instrumentSound.playColorSelectSound(quickColor);
             }
-            return;
-          }
-          const slots = dockSlotsRef.current;
-          if (numIdx < slots.length) {
-            e.preventDefault();
-            handleSelectDockSlotRef.current?.(slots[numIdx].id);
-            return;
-          }
-          if (numIdx === slots.length) {
-            e.preventDefault();
-            handleSelectDockTool('eraser');
-            return;
-          }
-          if (numIdx === slots.length + 1) {
-            e.preventDefault();
-            handleToggleRulerRef.current?.();
             return;
           }
         }
@@ -5857,7 +5859,6 @@ export function App() {
       if (!slot) return;
       userInteractedRef.current = true;
       setActiveSlotId(slot.id);
-      setColor(normalizeHex(slot.color));
       if (slot.kind === 'fill') {
         setFillOpacity(slot.opacity);
         handleSelectDockTool('fill', options);
@@ -5879,12 +5880,13 @@ export function App() {
       setActiveSlotId(slotId);
     }
     setPopoverAnchorPoint(null);
-    setBrushPickerOpen(false);
+    setColorPickerOpen(false);
     setSheetModeOpen(false);
     setMenuOpen(false);
     setExportMenuAnchor(null);
     setDockArcDismissSeq((seq) => seq + 1);
-    setColorPickerOpen((prev) => !prev);
+    setBrushPickerMode('swap');
+    setBrushPickerOpen((prev) => !prev);
   }, []);
 
   const handleDuplicateActiveDockTool = useCallback(() => {
@@ -5909,7 +5911,6 @@ export function App() {
     setColorPickerOpen(false);
     if (fallback) {
       setActiveSlotId(fallback.id);
-      setColor(normalizeHex(fallback.color));
       if (fallback.kind === 'fill') {
         setFillOpacity(fallback.opacity);
         handleSelectDockTool('fill');
@@ -5951,9 +5952,11 @@ export function App() {
         showToast(toastMessage);
       }
       if (origin && typeof document !== 'undefined') {
-        const target = document.querySelector<HTMLElement>(
-          '.pk-tool-slot.selected, .pk-tool-primary, .pk-minimized-btn',
-        );
+        const target =
+          document.querySelector<HTMLElement>('.pk-wheel-btn') ??
+          document.querySelector<HTMLElement>('.pk-minimized-btn') ??
+          document.querySelector<HTMLElement>('.pk-tool-slot.selected') ??
+          document.querySelector<HTMLElement>('.pk-tool-primary');
         if (target) {
           const rect = target.getBoundingClientRect();
           const toX = rect.left + rect.width * 0.5;
@@ -6060,7 +6063,7 @@ export function App() {
         setBrushPickerOpen(false);
         return;
       }
-      const nextColor = pickColorForNewDockTool(existing, activePalette);
+      const nextColor = normalizeHex(colorRef.current);
       const newSlot: DockToolSlotItem =
         choice.kind === 'fill'
           ? {
@@ -6092,7 +6095,7 @@ export function App() {
       }
       launchToolFlight(choice, origin);
     },
-    [activePalette, launchToolFlight],
+    [launchToolFlight],
   );
 
   const handleSwapActiveDockTool = useCallback(
@@ -6144,7 +6147,7 @@ export function App() {
     [artwork.operations, artwork.cursor],
   );
   const dockRecentColors = useMemo(
-    () => buildDockRecentColors(color, recentColors, pictureColors, activePalette, 9),
+    () => buildDockRecentColors(color, recentColors, pictureColors, activePalette, 4),
     [color, recentColors, pictureColors, activePalette],
   );
   dockRecentColorsRef.current = dockRecentColors;
@@ -6904,7 +6907,7 @@ export function App() {
           activeToolIsFill={activeDockTool === 'fill'}
           mode={brushPickerMode}
           recentBrushes={recentBrushes}
-          color={brushPickerMode === 'swap' ? color : pickColorForNewDockTool(dockSlots, activePalette)}
+          color={color}
           opacity={activeOpacity}
           style={makeDockedPopoverStyle(412, 336)}
           onSelectBrush={(tool, origin) =>

@@ -1,7 +1,13 @@
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Blend, Check, ChevronRight, Copy, Disc, Grid3x3, Pipette, SlidersHorizontal, Trash2, X } from 'lucide-react';
 import type { ConcreteStrokeTool } from '../lib/brushes/runtimeRegistry';
-import { findColorByName, getColorName, peekColorName } from '../lib/colorNames';
+import {
+  ensureFullColorNames,
+  findColorByName,
+  getColorName,
+  peekColorName,
+  subscribeColorNamesUpgrade,
+} from '../lib/colorNames';
 import { BrushToolArtwork, getBrushUiMeta, PaintBucketArtwork } from './brushes/uiRegistry';
 import {
   buildAutoPaletteSwatches,
@@ -383,6 +389,11 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
 
   const pureHueHex = hsvToHex(hsv.h, 100, 100);
   const currentHex = hsvToHex(hsv.h, hsv.s, hsv.v);
+  const [colorDbVersion, setColorDbVersion] = useState(0);
+  useEffect(() => {
+    void ensureFullColorNames();
+    return subscribeColorNamesUpgrade(() => setColorDbVersion((v) => v + 1));
+  }, []);
   const [deferredColorName, setDeferredColorName] = useState<string>(
     () => peekColorName(currentHex) ?? currentHex,
   );
@@ -397,7 +408,7 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
       setDeferredColorName(getColorName(currentHex));
     }, delayMs);
     return () => window.clearTimeout(timer);
-  }, [currentHex]);
+  }, [currentHex, colorDbVersion]);
   const currentColorName = peekColorName(currentHex) ?? deferredColorName;
   const previousHex = initialColorRef.current;
   const satStartHex = hsvToHex(hsv.h, 0, hsv.v);
@@ -518,14 +529,15 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
         {autoSwatches.map((hex) => {
           const active = hex === currentHex;
           const light = isLightColor(hex);
+          const swatchName = getColorName(hex);
           return (
             <button
               key={hex}
               type="button"
               role="radio"
               aria-checked={active}
-              aria-label={t('colorPicker.selectColor', { hex })}
-              title={hex}
+              aria-label={t('colorPicker.selectColor', { hex: swatchName })}
+              title={swatchName}
               className={`color-disc-swatch ${active ? 'active' : ''}`}
               style={{
                 backgroundColor: hex,

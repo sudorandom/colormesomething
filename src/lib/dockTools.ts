@@ -86,37 +86,26 @@ export function createStarterDockToolSlots(
       opacity: 1,
     },
     {
-      id: 'slot-pencil',
-      kind: 'brush',
-      brush: StrokeTool.PENCIL,
-      color:
-        !options?.primaryIsFill && options?.primaryBrush === StrokeTool.PENCIL
-          ? primaryColor
-          : pickColor(1),
-      size: pencilSpec.defaultSize,
-      opacity: pencilSpec.defaultOpacity,
-    },
-    {
-      id: 'slot-marker',
-      kind: 'brush',
-      brush: StrokeTool.MARKER,
-      color:
-        !options?.primaryIsFill && options?.primaryBrush === StrokeTool.MARKER
-          ? primaryColor
-          : pickColor(2),
-      size: markerSpec.defaultSize,
-      opacity: markerSpec.defaultOpacity,
-    },
-    {
       id: 'slot-brush-pen',
       kind: 'brush',
       brush: StrokeTool.BRUSH_PEN,
       color:
         !options?.primaryIsFill && options?.primaryBrush === StrokeTool.BRUSH_PEN
           ? primaryColor
-          : pickColor(3),
+          : pickColor(1),
       size: brushPenSpec.defaultSize,
       opacity: brushPenSpec.defaultOpacity,
+    },
+    {
+      id: 'slot-pencil',
+      kind: 'brush',
+      brush: StrokeTool.PENCIL,
+      color:
+        !options?.primaryIsFill && options?.primaryBrush === StrokeTool.PENCIL
+          ? primaryColor
+          : pickColor(2),
+      size: pencilSpec.defaultSize,
+      opacity: pencilSpec.defaultOpacity,
     },
     {
       id: 'slot-crayon',
@@ -125,7 +114,7 @@ export function createStarterDockToolSlots(
       color:
         !options?.primaryIsFill && options?.primaryBrush === StrokeTool.CRAYON
           ? primaryColor
-          : pickColor(4),
+          : pickColor(3),
       size: crayonSpec.defaultSize,
       opacity: crayonSpec.defaultOpacity,
     },

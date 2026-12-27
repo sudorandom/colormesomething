@@ -16,8 +16,9 @@ interface EyedropperFlightProps {
   onComplete: (id: number) => void;
 }
 
-const FLIGHT_DURATION_MS = 380;
-const LAND_BURST_DURATION_MS = 380;
+const FLIGHT_DURATION_MS = 160;
+const LAND_BURST_DURATION_MS = 200;
+const LAND_TRIGGER_T = 0.72;
 
 // Smooth launch accelerating into a crisp impact on the color wheel
 function easeFlight(t: number): number {
@@ -52,9 +53,11 @@ export const EyedropperFlight: React.FC<EyedropperFlightProps> = ({
 
     const triggerDockLanding = () => {
       onArriveRef.current?.(flight);
-      const target = document.querySelector<HTMLElement>(
-        '.pk-tool-slot.selected, .pk-tool-primary, .pk-minimized-btn',
-      );
+      const target =
+        document.querySelector<HTMLElement>('.pk-wheel-btn') ??
+        document.querySelector<HTMLElement>('.pk-minimized-btn') ??
+        document.querySelector<HTMLElement>('.pk-tool-slot.selected') ??
+        document.querySelector<HTMLElement>('.pk-tool-primary');
       if (target) {
         target.style.setProperty('--received-color', flight.hex);
         target.classList.remove('is-color-received');
@@ -119,14 +122,21 @@ export const EyedropperFlight: React.FC<EyedropperFlightProps> = ({
       placeNode(trail1Ref.current, Math.max(0, (elapsed - 34) / FLIGHT_DURATION_MS), 0.82, 0.42, 0.54);
       placeNode(trail2Ref.current, Math.max(0, (elapsed - 68) / FLIGHT_DURATION_MS), 0.56, 0.26, 0.3);
 
+      if (!landed && rawT >= LAND_TRIGGER_T) {
+        landed = true;
+        triggerDockLanding();
+      }
+
       if (rawT < 1) {
         rafId = requestAnimationFrame(tick);
-      } else if (!landed) {
-        landed = true;
+      } else {
         if (orbRef.current) orbRef.current.style.opacity = '0';
         if (trail1Ref.current) trail1Ref.current.style.opacity = '0';
         if (trail2Ref.current) trail2Ref.current.style.opacity = '0';
-        triggerDockLanding();
+        if (!landed) {
+          landed = true;
+          triggerDockLanding();
+        }
         finishTimer = window.setTimeout(
           () => onCompleteRef.current(flight.id),
           LAND_BURST_DURATION_MS,

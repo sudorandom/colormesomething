@@ -3,7 +3,13 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { StrokeTool } from '../../gen/coloring/v1/artwork_pb';
 import { PencilKitDock } from '../../components/PencilKitDock';
-import { findColorByName, getColorName, peekColorName } from '../colorNames';
+import {
+  ensureFullColorNames,
+  findColorByName,
+  getColorName,
+  getColorNameDatabaseSize,
+  peekColorName,
+} from '../colorNames';
 import { DEFAULT_DOCK_ANCHOR } from '../dockLayout';
 import {
   createStarterDockToolSlots,
@@ -61,13 +67,24 @@ describe('perceptual color naming', () => {
     expect(findColorByName('#1FA2D6')).toBeNull();
     expect(findColorByName('a')).toBeNull();
   });
+
+  it('lazily upgrades to the full ~32,000-entry color-name-list database', async () => {
+    const loaded = await ensureFullColorNames();
+    expect(loaded).toBe(true);
+    expect(getColorNameDatabaseSize()).toBeGreaterThan(25000);
+    expect(getColorName('#FFFFFF')).toBe('White');
+    expect(getColorName('#000000')).toBe('Black');
+  });
 });
 
 describe('per-drawing dock tool palette & protobuf roundtrip', () => {
-  it('seeds a multi-tool palette from the drawing palette colors', () => {
+  it('seeds a 4-tool starter palette (fill, brush pen, pencil, crayon)', () => {
     const slots = createStarterDockToolSlots(['#E63946', '#1FA2D6', '#F77F00', '#43AA8B']);
-    expect(slots.length).toBeGreaterThanOrEqual(5);
+    expect(slots).toHaveLength(4);
     expect(slots[0].kind).toBe('fill');
+    expect(slots[1].brush).toBe(StrokeTool.BRUSH_PEN);
+    expect(slots[2].brush).toBe(StrokeTool.PENCIL);
+    expect(slots[3].brush).toBe(StrokeTool.CRAYON);
     expect(slots[0].color).toBe('#E63946');
     expect(slots[1].color).toBe('#1FA2D6');
     expect(slots[2].color).toBe('#F77F00');
@@ -194,7 +211,7 @@ describe('physical ruler geometry', () => {
 });
 
 describe('PencilKitDock multi-slot physical rendering', () => {
-  it('renders multiple colored physical tools with full-length barrels, ruler toggle, and add button', () => {
+  it('renders multi-slot tools with shared color, color wheel, 4 recent swatches, ruler toggle, and add button', () => {
     const slots: DockToolSlotItem[] = [
       { id: 's1', kind: 'brush', brush: StrokeTool.BRUSH_PEN, color: '#F77F00', size: 0.03, opacity: 0.9 },
       { id: 's2', kind: 'brush', brush: StrokeTool.MARKER, color: '#1FA2D6', size: 0.032, opacity: 0.9 },
@@ -208,6 +225,7 @@ describe('PencilKitDock multi-slot physical rendering', () => {
         canAddTool: true,
         rulerVisible: true,
         color: '#F77F00',
+        recentColors: ['#1FA2D6', '#E63946', '#43AA8B', '#7B2CBF'],
         opacity: 0.9,
         colorPickerOpen: false,
         brushPickerOpen: false,
@@ -231,8 +249,13 @@ describe('PencilKitDock multi-slot physical rendering', () => {
     );
 
     expect(html).toContain('viewBox="0 0 44 120"');
-    expect(html).toContain(getColorName('#F77F00'));
+    // Color wheel & recent swatches include color names; tool slots do not
+    expect(html).toContain(`title="Colors (${getColorName('#F77F00')})"`);
     expect(html).toContain(getColorName('#1FA2D6'));
+    expect(html).not.toContain(`Brush Pen · ${getColorName('#F77F00')}`);
+    expect(html).toContain('pk-wheel-btn');
+    const recentSwatches = html.match(/class="pk-recent-swatch /g) ?? [];
+    expect(recentSwatches).toHaveLength(4);
     expect(html).toContain('pk-tool-ruler selected');
     expect(html).toContain('pk-add-tool-btn');
   });

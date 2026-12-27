@@ -68,7 +68,7 @@
     "lighterShadeAria": "Hellerer Farbton ({color})",
     "lighterShadeTitle": "Hellerer Farbton ({color})",
     "minimizePalette": "Werkzeugleiste minimieren",
-    "activeSlotTitle": "{tool} ({color}) · Klicken für Farbauswahl",
+    "activeSlotTitle": "{tool} · Klicken zum Wechseln",
     "addTool": "Werkzeug hinzufügen",
     "addToolTitle": "Werkzeug zur Leiste hinzufügen",
     "swapTool": "Werkzeug wechseln (Farbe behalten)",

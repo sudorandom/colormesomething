@@ -1,5 +1,7 @@
-import { colornames } from 'color-name-list/bestof';
+import { colornames as bestofColornames } from 'color-name-list/bestof';
 import { hexToRgb, normalizeHex } from './color';
+
+type ColorNameEntry = { name: string; hex: string };
 
 const SRGB_TO_LINEAR = new Float32Array(256);
 for (let i = 0; i < 256; i++) {
@@ -27,8 +29,8 @@ function rgbToOklab(r: number, g: number, b: number): { L: number; a: number; b:
   };
 }
 
-// Uniform 3D OKLab spatial grid covering the full sRGB gamut
-const GRID_BINS = 10;
+// Uniform 3D OKLab spatial grid covering the full sRGB gamut (16^3 = 4,096 cells)
+const GRID_BINS = 16;
 const L_MIN = 0.0;
 const L_MAX = 1.0;
 const A_MIN = -0.25;
@@ -52,7 +54,7 @@ interface ColorNameIndex {
   L: Float32Array;
   a: Float32Array;
   b: Float32Array;
-  /** Flat array of 1000 cells; each cell holds indices into names/L/a/b */
+  /** Flat array of 4,096 cells; each cell holds indices into names/L/a/b */
   cells: Array<Int32Array | null>;
 }
 
@@ -61,13 +63,15 @@ interface ReverseNameIndex {
   entries: Array<{ name: string; lower: string; hex: string }>;
 }
 
+let activeSource: readonly ColorNameEntry[] = bestofColornames;
+let fullLoaded = false;
+let fullLoadPromise: Promise<boolean> | null = null;
 let indexCache: ColorNameIndex | null = null;
 let reverseIndexCache: ReverseNameIndex | null = null;
+const upgradeListeners = new Set<() => void>();
 
-function getColorNameIndex(): ColorNameIndex {
-  if (indexCache) return indexCache;
-
-  const count = colornames.length;
+function buildColorNameIndex(source: readonly ColorNameEntry[]): ColorNameIndex {
+  const count = source.length;
   const exact = new Map<string, string>();
   const names = new Array<string>(count);
   const L = new Float32Array(count);
@@ -76,7 +80,7 @@ function getColorNameIndex(): ColorNameIndex {
   const buckets = new Array<number[] | null>(GRID_BINS * GRID_BINS * GRID_BINS).fill(null);
 
   for (let i = 0; i < count; i++) {
-    const entry = colornames[i];
+    const entry = source[i];
     const norm = entry.hex.toUpperCase();
     exact.set(norm, entry.name);
     names[i] = entry.name;
@@ -99,19 +103,25 @@ function getColorNameIndex(): ColorNameIndex {
   }
 
   const cells = buckets.map((bucket) => (bucket ? Int32Array.from(bucket) : null));
-  indexCache = { exact, names, L, a, b, cells };
+  return { exact, names, L, a, b, cells };
+}
+
+function getColorNameIndex(): ColorNameIndex {
+  if (indexCache) return indexCache;
+  indexCache = buildColorNameIndex(activeSource);
   return indexCache;
 }
 
 function getReverseNameIndex(): ReverseNameIndex {
   if (reverseIndexCache) return reverseIndexCache;
 
-  const count = colornames.length;
+  const source = activeSource;
+  const count = source.length;
   const byLowerName = new Map<string, { name: string; hex: string }>();
   const entries = new Array<{ name: string; lower: string; hex: string }>(count);
 
   for (let i = 0; i < count; i++) {
-    const entry = colornames[i];
+    const entry = source[i];
     const norm = entry.hex.toUpperCase();
     const lower = entry.name.toLowerCase();
     if (!byLowerName.has(lower)) {
@@ -140,6 +150,60 @@ function cacheLookup(norm: string, resolved: string): void {
 }
 
 /**
+ * Returns whether the full 32,000+ color-name database has finished lazy-loading.
+ */
+export function isFullColorNamesLoaded(): boolean {
+  return fullLoaded;
+}
+
+/**
+ * Returns the number of entries in the currently active color-name database.
+ */
+export function getColorNameDatabaseSize(): number {
+  return activeSource.length;
+}
+
+/**
+ * Subscribes to be notified once the full 32,000+ color-name database finishes loading.
+ */
+export function subscribeColorNamesUpgrade(listener: () => void): () => void {
+  upgradeListeners.add(listener);
+  return () => {
+    upgradeListeners.delete(listener);
+  };
+}
+
+/**
+ * Lazily loads the full ~32,000-entry `color-name-list` database in a separate chunk
+ * (falling back seamlessly to the 5,000-entry `bestof` list until loaded).
+ */
+export function ensureFullColorNames(): Promise<boolean> {
+  if (fullLoaded) return Promise.resolve(true);
+  if (fullLoadPromise) return fullLoadPromise;
+
+  fullLoadPromise = import('color-name-list')
+    .then((mod) => {
+      if (Array.isArray(mod.colornames) && mod.colornames.length > activeSource.length) {
+        activeSource = mod.colornames;
+        indexCache = null;
+        reverseIndexCache = null;
+        LOOKUP_CACHE.clear();
+        fullLoaded = true;
+        for (const listener of upgradeListeners) {
+          listener();
+        }
+      }
+      return fullLoaded;
+    })
+    .catch(() => {
+      fullLoadPromise = null;
+      return false;
+    });
+
+  return fullLoadPromise;
+}
+
+/**
  * Returns a color name immediately in O(1) if already cached (or exact-matched in a warm index),
  * without building the perceptual index or running nearest-neighbor search.
  */
@@ -158,8 +222,9 @@ export function peekColorName(hex: string): string | null {
 }
 
 /**
- * Returns the closest curated color name from `color-name-list/bestof` for any hex string,
- * using O(1) exact matching and exact 3D OKLab spatial-grid nearest-neighbor lookup.
+ * Returns the closest curated color name (from the full ~32,000-entry `color-name-list`
+ * once loaded, or `color-name-list/bestof` initially) using O(1) exact matching and
+ * exact 3D OKLab spatial-grid nearest-neighbor lookup.
  */
 export function getColorName(hex: string): string {
   const norm = normalizeHex(hex);
@@ -249,7 +314,7 @@ export function getColorName(hex: string): string {
 
 /**
  * Reverse color lookup: resolves a typed color name (exact, prefix, word-start,
- * or substring match) against `color-name-list/bestof`.
+ * or substring match) against the active color-name database.
  */
 export function findColorByName(query: string): { name: string; hex: string } | null {
   const q = query.trim().toLowerCase().replace(/\s+/g, ' ');

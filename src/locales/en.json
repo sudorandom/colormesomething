@@ -68,7 +68,7 @@
     "lighterShadeAria": "Lighter shade ({color})",
     "lighterShadeTitle": "Lighter shade ({color})",
     "minimizePalette": "Minimize tool palette",
-    "activeSlotTitle": "{tool} ({color}) · Click to pick color",
+    "activeSlotTitle": "{tool} · Click to swap tool",
     "addTool": "Add tool",
     "addToolTitle": "Add a tool to the toolbar",
     "swapTool": "Change tool (keep color)",

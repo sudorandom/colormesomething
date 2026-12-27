@@ -2113,17 +2113,17 @@ button:disabled {
 }
 
 .eyedropper-land-ring.active {
-  animation: eyedropperLandRing 0.36s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: eyedropperLandRing 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 .pk-wheel-btn.is-color-received,
 .pk-collapsed-pill.is-color-received,
 .pk-minimized-btn.is-color-received {
-  animation: pkColorReceivedPop 0.36s cubic-bezier(0.22, 1, 0.36, 1);
+  animation: pkColorReceivedPop 0.2s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .pk-tool-slot.is-color-received .pk-tool-visual {
-  animation: pkToolColorReceivedPop 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+  animation: pkToolColorReceivedPop 0.2s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @keyframes pkToolColorReceivedPop {

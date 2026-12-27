@@ -68,7 +68,7 @@
     "lighterShadeAria": "Tono más claro ({color})",
     "lighterShadeTitle": "Tono más claro ({color})",
     "minimizePalette": "Minimizar barra de herramientas",
-    "activeSlotTitle": "{tool} ({color}) · Haz clic para elegir color",
+    "activeSlotTitle": "{tool} · Haz clic para cambiar herramienta",
     "addTool": "Añadir herramienta",
     "addToolTitle": "Añadir una herramienta a la barra",
     "swapTool": "Cambiar herramienta (mantener color)",
