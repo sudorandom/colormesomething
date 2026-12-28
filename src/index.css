@@ -3854,6 +3854,10 @@ button:disabled {
   border-top: 1px solid var(--border);
 }
 
+.brush-picker-footer {
+  justify-content: flex-end;
+}
+
 .color-tool-swap-chip {
   display: inline-flex;
   align-items: center;
@@ -8948,17 +8952,18 @@ a.about-version-badge:hover {
     height: 19px;
   }
 
-  /* Thumb-friendly single-row floating PencilKit capsule on phones */
+  /* Two-row floating PencilKit dock on phones: Row 1 = Tools, Row 2 = Colors */
   .pk-dock-wrap.horizontal {
     max-width: calc(100vw - 12px);
   }
 
   .pk-capsule.horizontal {
-    flex-wrap: nowrap;
-    height: 66px;
-    border-radius: var(--radius-pill);
-    padding: 0 11px;
-    gap: 7px;
+    flex-wrap: wrap;
+    height: auto;
+    border-radius: 26px;
+    padding: 4px 12px 9px;
+    row-gap: 6px;
+    column-gap: 6px;
     justify-content: center;
     align-items: center;
   }
@@ -8970,29 +8975,51 @@ a.about-version-badge:hover {
   .pk-capsule.horizontal .pk-tools-group {
     width: auto;
     justify-content: center;
-    gap: 4px;
-    height: 66px;
-    clip-path: inset(-36px -8px 0px -8px);
+    gap: 2px;
+    height: 60px;
+    padding: 0 2px;
+    clip-path: inset(-36px -10px 0px -10px);
   }
 
   .pk-capsule.horizontal .pk-colors-group {
-    width: auto;
-    gap: 6px;
+    width: 100%;
+    justify-content: center;
+    gap: 8px;
   }
 
   .pk-capsule.horizontal .pk-tool-slot {
-    width: 44px;
-    height: 66px;
+    width: 38px;
+    height: 60px;
     align-items: flex-end;
+    overflow: visible;
+    z-index: 1;
+    opacity: 0.92;
     transform: translateY(14px);
+    transition:
+      transform 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 0.18s ease,
+      filter 0.18s ease;
   }
 
-  .pk-capsule.horizontal .pk-tool-slot:hover:not(.selected) {
-    transform: translateY(8px);
+  .pk-capsule.horizontal .pk-tools-group[data-tool-density='crowded'] .pk-tool-slot {
+    width: 31px;
+  }
+
+  .pk-capsule.horizontal .pk-tool-slot:hover:not(.selected),
+  .pk-capsule.horizontal .pk-tool-slot:focus-visible:not(.selected) {
+    z-index: 3;
+    opacity: 1;
+    transform: translateY(7px);
   }
 
   .pk-capsule.horizontal .pk-tool-slot.selected {
-    transform: translateY(-11px) scale(1.12);
+    z-index: 4;
+    opacity: 1;
+    transform: translateY(-10px) scale(1.1);
+  }
+
+  .pk-capsule.horizontal .pk-tool-slot.is-reordering {
+    z-index: 6;
   }
 
   .pk-capsule.horizontal .pk-tool-slot.selected::after {
@@ -9000,16 +9027,38 @@ a.about-version-badge:hover {
   }
 
   .pk-capsule.horizontal .pk-tool-visual {
-    width: 38px;
-    height: 82px;
-    margin-bottom: -18px;
+    width: 36px;
+    height: 94px;
+    margin-bottom: -36px;
     margin-top: 0;
   }
 
-  /* Top-docked phone: tools still point downward into the canvas */
+  .pk-capsule.horizontal .pk-tool-slot.pk-tool-fill .pk-tool-visual {
+    height: 74px;
+    margin-bottom: -8px;
+  }
+
+  .pk-capsule.horizontal .pk-add-tool-btn {
+    width: 30px;
+    height: 30px;
+  }
+
+  /* Top-docked phone: colors on top row, tools on bottom row pointing down into the canvas */
+  .pk-dock-wrap[data-edge='top'] .pk-capsule.horizontal {
+    padding: 9px 12px 4px;
+  }
+
+  .pk-dock-wrap[data-edge='top'] .pk-capsule.horizontal .pk-colors-group {
+    order: -2;
+  }
+
+  .pk-dock-wrap[data-edge='top'] .pk-capsule.horizontal > .pk-divider {
+    order: -1;
+  }
+
   .pk-dock-wrap[data-edge='top'] .pk-capsule.horizontal .pk-tools-group {
     align-items: flex-start;
-    clip-path: inset(0px -8px -36px -8px);
+    clip-path: inset(0px -10px -36px -10px);
   }
 
   .pk-dock-wrap[data-edge='top'] .pk-capsule.horizontal .pk-tool-slot {
@@ -9017,12 +9066,13 @@ a.about-version-badge:hover {
     transform: translateY(-14px);
   }
 
-  .pk-dock-wrap[data-edge='top'] .pk-capsule.horizontal .pk-tool-slot:hover:not(.selected) {
-    transform: translateY(-8px);
+  .pk-dock-wrap[data-edge='top'] .pk-capsule.horizontal .pk-tool-slot:hover:not(.selected),
+  .pk-dock-wrap[data-edge='top'] .pk-capsule.horizontal .pk-tool-slot:focus-visible:not(.selected) {
+    transform: translateY(-7px);
   }
 
   .pk-dock-wrap[data-edge='top'] .pk-capsule.horizontal .pk-tool-slot.selected {
-    transform: translateY(11px) scale(1.12);
+    transform: translateY(10px) scale(1.1);
   }
 
   .pk-dock-wrap[data-edge='top'] .pk-capsule.horizontal .pk-tool-slot.selected::after {
@@ -9031,35 +9081,47 @@ a.about-version-badge:hover {
 
   .pk-dock-wrap[data-edge='top'] .pk-capsule.horizontal .pk-tool-visual {
     margin-bottom: 0;
-    margin-top: -18px;
+    margin-top: -36px;
     transform: rotate(180deg);
   }
 
-  .pk-capsule.horizontal .pk-divider {
-    height: 28px;
+  .pk-dock-wrap[data-edge='top'] .pk-capsule.horizontal .pk-tool-slot.pk-tool-fill .pk-tool-visual {
+    margin-bottom: 0;
+    margin-top: -8px;
+  }
+
+  /* Full-width horizontal hairline separating the tool row and color row */
+  .pk-capsule.horizontal > .pk-divider {
+    flex-basis: 100%;
+    width: 100%;
+    height: 1px;
+    margin: 0;
+    opacity: 0.6;
   }
 
   .pk-capsule.horizontal .pk-wheel-btn {
-    width: 38px;
-    height: 38px;
+    width: 40px;
+    height: 40px;
   }
 
   .pk-capsule.horizontal .pk-wheel-center {
-    width: 27px;
-    height: 27px;
+    width: 29px;
+    height: 29px;
   }
 
   .pk-capsule.horizontal .pk-recent-swatches {
-    gap: 5px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
   }
 
   .pk-capsule.horizontal .pk-recent-swatch {
-    width: 24px;
-    height: 24px;
+    width: 30px;
+    height: 30px;
   }
 
   .pk-capsule.horizontal .pk-tail-actions {
-    gap: 5px;
+    gap: 10px;
   }
 
   .pk-capsule.horizontal .pk-value-btn {
@@ -9078,12 +9140,8 @@ a.about-version-badge:hover {
   }
 
   .pk-capsule.horizontal .pk-utility-btn {
-    width: 38px;
-    height: 38px;
-  }
-
-  .pk-capsule.horizontal .pk-tail-actions {
-    gap: 6px;
+    width: 34px;
+    height: 34px;
   }
 
   .pk-capsule.horizontal .pk-history-group,
@@ -9096,7 +9154,7 @@ a.about-version-badge:hover {
   }
 
   .pencil-badge {
-    bottom: calc(92px + var(--safe-bottom));
+    bottom: calc(134px + var(--safe-bottom));
     left: 10px;
     font-size: 0.72rem;
   }
@@ -9449,8 +9507,10 @@ a.about-version-badge:hover {
     margin-top: -16px;
   }
 
+  .pk-capsule.horizontal > .pk-divider,
   .pk-capsule.horizontal .pk-divider {
     display: block;
+    flex-basis: auto;
     width: 1px;
     height: 24px;
   }
@@ -9471,37 +9531,55 @@ a.about-version-badge:hover {
 
 @media (max-width: 420px) {
   .pk-capsule.horizontal {
-    padding: 0 8px;
-    gap: 5px;
+    padding: 4px 10px 8px;
+    row-gap: 6px;
+    column-gap: 5px;
   }
 
   .pk-capsule.horizontal .pk-tool-slot {
-    width: 38px;
+    width: 34px;
+  }
+
+  .pk-capsule.horizontal .pk-tools-group[data-tool-density='crowded'] .pk-tool-slot {
+    width: 28px;
+  }
+
+  .pk-capsule.horizontal .pk-tool-visual {
+    width: 34px;
+  }
+
+  .pk-capsule.horizontal .pk-add-tool-btn {
+    width: 28px;
+    height: 28px;
   }
 
   .pk-capsule.horizontal .pk-wheel-btn {
-    width: 36px;
-    height: 36px;
+    width: 38px;
+    height: 38px;
   }
 
   .pk-capsule.horizontal .pk-wheel-center {
-    width: 25px;
-    height: 25px;
+    width: 27px;
+    height: 27px;
   }
 
   .pk-capsule.horizontal .pk-recent-swatches {
-    gap: 4px;
+    gap: 8px;
   }
 
   .pk-capsule.horizontal .pk-recent-swatch {
-    width: 22px;
-    height: 22px;
+    width: 28px;
+    height: 28px;
+  }
+
+  .pk-capsule.horizontal .pk-tail-actions {
+    gap: 8px;
   }
 
   .pk-capsule.horizontal .pk-mini-btn,
   .pk-capsule.horizontal .pk-utility-btn {
-    width: 27px;
-    height: 27px;
+    width: 32px;
+    height: 32px;
   }
 }
 
@@ -13183,7 +13261,8 @@ a.about-version-badge:hover {
    ============================================================================ */
 .brush-picker-popover {
   width: min(412px, calc(100vw - 20px));
-  height: min(468px, calc(100vh - 110px));
+  height: auto;
+  max-height: calc(100dvh - 110px);
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -13592,7 +13671,8 @@ a.about-version-badge:hover {
 @media (max-width: 680px) {
   .brush-picker-popover {
     width: min(420px, calc(100vw - 16px));
-    height: min(490px, calc(100dvh - 104px));
+    height: auto;
+    max-height: calc(100dvh - 104px);
   }
 
   .brush-picker-rail {

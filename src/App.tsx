@@ -5896,6 +5896,7 @@ export function App() {
     if (!duplicated) return;
     setDockSlots(nextSlots);
     setActiveSlotId(duplicated.id);
+    setBrushPickerOpen(false);
     instrumentSound.playMenuClickSound(1.16);
   }, []);
 
@@ -5908,6 +5909,7 @@ export function App() {
     const nextSlots = slots.filter((s) => s.id !== curId);
     const fallback = nextSlots[Math.min(idx, nextSlots.length - 1)] ?? nextSlots[0];
     setDockSlots(nextSlots);
+    setBrushPickerOpen(false);
     setColorPickerOpen(false);
     if (fallback) {
       setActiveSlotId(fallback.id);
@@ -6900,7 +6902,7 @@ export function App() {
         />
       )}
 
-      {/* Live Tool & Brush Picker Popover (Add a new tool or swap the active tool while keeping its color) */}
+      {/* Live Tool & Brush Picker Popover (Add a new tool or swap/duplicate/remove the active tool) */}
       {brushPickerOpen && (
         <BrushPickerPopover
           activeBrush={activeBrush}
@@ -6909,7 +6911,15 @@ export function App() {
           recentBrushes={recentBrushes}
           color={color}
           opacity={activeOpacity}
-          style={makeDockedPopoverStyle(412, 336)}
+          canDuplicateTool={
+            activeDockTool !== 'eraser' &&
+            dockSlots.length < MAX_DOCK_TOOL_SLOTS &&
+            Boolean(activeSlotId)
+          }
+          canRemoveTool={activeDockTool !== 'eraser' && dockSlots.length > 1 && Boolean(activeSlotId)}
+          onDuplicateTool={handleDuplicateActiveDockTool}
+          onRemoveTool={handleRemoveActiveDockTool}
+          style={makeDockedPopoverStyle(412, brushPickerMode === 'swap' ? 386 : 336)}
           onSelectBrush={(tool, origin) =>
             brushPickerMode === 'swap'
               ? handleSwapActiveDockTool({ kind: 'brush', brush: tool }, origin)
@@ -6961,27 +6971,7 @@ export function App() {
           recentColors={recentColors}
           recentColorsAtBottom={colorPickerRecentAtBottom}
           pencilOnly={pencilOnly}
-          activeBrush={activeBrush}
-          activeToolIsFill={activeDockTool === 'fill'}
-          canDuplicateTool={
-            activeDockTool !== 'eraser' &&
-            dockSlots.length < MAX_DOCK_TOOL_SLOTS &&
-            Boolean(activeSlotId)
-          }
-          canRemoveTool={activeDockTool !== 'eraser' && dockSlots.length > 1 && Boolean(activeSlotId)}
-          onSwapTool={
-            activeDockTool !== 'eraser' && Boolean(activeSlotId)
-              ? () => {
-                  setColorPickerOpen(false);
-                  setBrushPickerMode('swap');
-                  setBrushPickerOpen(true);
-                  instrumentSound.playMenuClickSound(1.1);
-                }
-              : undefined
-          }
-          onDuplicateTool={handleDuplicateActiveDockTool}
-          onRemoveTool={handleRemoveActiveDockTool}
-          style={makeDockedPopoverStyle(424, colorPickerHasTwoRecentRows ? 554 : 504)}
+          style={makeDockedPopoverStyle(424, colorPickerHasTwoRecentRows ? 508 : 458)}
           onChange={(hex, commitAndClose, origin) => {
             if (commitAndClose) {
               colorChangedInPickerRef.current = false;

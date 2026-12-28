@@ -2171,7 +2171,12 @@ export const PencilKitDock: React.FC<PencilKitDockProps> = ({
         </div>
 
         {/* Physical Object Tool Tray: Custom Colored Tools + Eraser + Ruler + Add Tool */}
-        <div className="pk-tools-group" role="group" aria-label={t('tools.toolsGroup')}>
+        <div
+          className="pk-tools-group"
+          data-tool-density={(toolSlots?.length ?? 0) >= 6 ? 'crowded' : 'normal'}
+          role="group"
+          aria-label={t('tools.toolsGroup')}
+        >
           {(() => {
             const isMultiSlot = Array.isArray(toolSlots) && toolSlots.length > 0;
             const isEraserSelected = activeTool === 'eraser' && !eyedropperActive;

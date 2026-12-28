@@ -1,5 +1,5 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { Check, Plus, X } from 'lucide-react';
+import { Check, Copy, Plus, Trash2, X } from 'lucide-react';
 import {
   renderFillPreviewToCanvas,
   scheduleBrushPreviewRender,
@@ -21,6 +21,10 @@ interface BrushPickerPopoverProps {
   recentBrushes: readonly ConcreteStrokeTool[];
   color: string;
   opacity: number;
+  canDuplicateTool?: boolean;
+  canRemoveTool?: boolean;
+  onDuplicateTool?: () => void;
+  onRemoveTool?: () => void;
   style?: React.CSSProperties;
   onSelectBrush: (tool: ConcreteStrokeTool, origin?: { x: number; y: number }) => void;
   onSelectFill?: (origin?: { x: number; y: number }) => void;
@@ -68,6 +72,10 @@ export const BrushPickerPopover: React.FC<BrushPickerPopoverProps> = ({
   mode = 'switch',
   color,
   opacity,
+  canDuplicateTool = false,
+  canRemoveTool = false,
+  onDuplicateTool,
+  onRemoveTool,
   style,
   onSelectBrush,
   onSelectFill,
@@ -258,6 +266,38 @@ export const BrushPickerPopover: React.FC<BrushPickerPopoverProps> = ({
           );
         })}
       </div>
+
+      {mode === 'swap' && ((canDuplicateTool && onDuplicateTool) || (canRemoveTool && onRemoveTool)) && (
+        <div className="color-tool-footer brush-picker-footer">
+          <div className="color-tool-footer-actions">
+            {canDuplicateTool && onDuplicateTool && (
+              <button
+                type="button"
+                className="color-tool-duplicate-btn"
+                onClick={onDuplicateTool}
+                aria-label={t('tools.duplicateTool')}
+                title={t('tools.duplicateTool')}
+              >
+                <Copy size={14} strokeWidth={2.1} aria-hidden="true" />
+                <span>{t('tools.duplicateShort')}</span>
+              </button>
+            )}
+
+            {canRemoveTool && onRemoveTool && (
+              <button
+                type="button"
+                className="color-tool-remove-btn"
+                onClick={onRemoveTool}
+                aria-label={t('tools.removeTool')}
+                title={t('tools.removeTool')}
+              >
+                <Trash2 size={14} strokeWidth={2.1} aria-hidden="true" />
+                <span>{t('tools.removeShort')}</span>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 };

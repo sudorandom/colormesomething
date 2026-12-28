@@ -1,6 +1,5 @@
-import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { Blend, Check, ChevronRight, Copy, Disc, Grid3x3, Pipette, SlidersHorizontal, Trash2, X } from 'lucide-react';
-import type { ConcreteStrokeTool } from '../lib/brushes/runtimeRegistry';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Blend, Check, Disc, Grid3x3, Pipette, SlidersHorizontal, X } from 'lucide-react';
 import {
   ensureFullColorNames,
   findColorByName,
@@ -8,7 +7,6 @@ import {
   peekColorName,
   subscribeColorNamesUpgrade,
 } from '../lib/colorNames';
-import { BrushToolArtwork, getBrushUiMeta, PaintBucketArtwork } from './brushes/uiRegistry';
 import {
   buildAutoPaletteSwatches,
   clamp,
@@ -47,13 +45,6 @@ interface ColorPickerPopoverProps {
   recentColors: readonly string[];
   recentColorsAtBottom?: boolean;
   pencilOnly?: boolean;
-  canDuplicateTool?: boolean;
-  canRemoveTool?: boolean;
-  activeBrush?: ConcreteStrokeTool;
-  activeToolIsFill?: boolean;
-  onSwapTool?: () => void;
-  onDuplicateTool?: () => void;
-  onRemoveTool?: () => void;
   style?: React.CSSProperties;
   onChange: (hex: string, commitAndClose?: boolean, origin?: { x: number; y: number }) => void;
   onStartEyedropper: () => void;
@@ -173,20 +164,12 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
   recentColors,
   recentColorsAtBottom = false,
   pencilOnly = false,
-  canDuplicateTool = false,
-  canRemoveTool = false,
-  activeBrush,
-  activeToolIsFill = false,
-  onSwapTool,
-  onDuplicateTool,
-  onRemoveTool,
   style,
   onChange,
   onStartEyedropper,
   onClose,
 }) => {
   const { t } = useI18n();
-  const idPrefix = useId().replace(/:/g, '');
   const initialPrefs = useMemo(() => readStoredColorPickerPrefs(), []);
   const [pickerMode, setPickerMode] = useState<ColorPickerMode>(initialPrefs.mode);
   const [hsv, setHsv] = useState(() => hexToHsv(color));
@@ -976,92 +959,6 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
       </div>
 
       {recentColorsAtBottom ? recentColorsSection : hexAndActionsRow}
-
-      {(onSwapTool || (canDuplicateTool && onDuplicateTool) || (canRemoveTool && onRemoveTool)) && (
-        <div className="color-tool-footer">
-          {onSwapTool && (
-            <button
-              type="button"
-              className="color-tool-swap-chip"
-              onClick={onSwapTool}
-              title={t('tools.swapTool')}
-            >
-              <span className="color-tool-swap-icon" aria-hidden="true">
-                {activeToolIsFill ? (
-                  <svg viewBox="0 6 44 58" className="color-tool-swap-svg">
-                    <defs>
-                      <linearGradient id={`cts-${idPrefix}`} x1="0" y1="0" x2="1" y2="0">
-                        <stop offset="0%" stopColor="var(--pk-tool-barrel-lo)" />
-                        <stop offset="32%" stopColor="var(--pk-tool-barrel-hi)" />
-                        <stop offset="68%" stopColor="var(--pk-tool-barrel-mid)" />
-                        <stop offset="100%" stopColor="var(--pk-tool-barrel-lo)" />
-                      </linearGradient>
-                    </defs>
-                    <g transform="translate(1, 2) rotate(-14 22 36)">
-                      <PaintBucketArtwork color={currentHex} opacity={1} gradId={`cts-${idPrefix}`} />
-                    </g>
-                  </svg>
-                ) : activeBrush !== undefined ? (
-                  <svg viewBox="0 0 44 68" className="color-tool-swap-svg">
-                    <defs>
-                      <linearGradient id={`cts-${idPrefix}`} x1="0" y1="0" x2="1" y2="0">
-                        <stop offset="0%" stopColor="var(--pk-tool-barrel-lo)" />
-                        <stop offset="32%" stopColor="var(--pk-tool-barrel-hi)" />
-                        <stop offset="68%" stopColor="var(--pk-tool-barrel-mid)" />
-                        <stop offset="100%" stopColor="var(--pk-tool-barrel-lo)" />
-                      </linearGradient>
-                    </defs>
-                    <BrushToolArtwork
-                      tool={activeBrush}
-                      color={currentHex}
-                      opacity={1}
-                      gradId={`cts-${idPrefix}`}
-                    />
-                  </svg>
-                ) : null}
-              </span>
-              <span className="color-tool-swap-label">
-                {activeToolIsFill
-                  ? t('brushes.fill.name')
-                  : activeBrush !== undefined
-                    ? t(getBrushUiMeta(activeBrush).nameKey)
-                    : t('brushes.swapToolTitle')}
-              </span>
-              <ChevronRight size={14} strokeWidth={2.3} className="color-tool-swap-chevron" aria-hidden="true" />
-            </button>
-          )}
-
-          {((canDuplicateTool && onDuplicateTool) || (canRemoveTool && onRemoveTool)) && (
-            <div className="color-tool-footer-actions">
-              {canDuplicateTool && onDuplicateTool && (
-                <button
-                  type="button"
-                  className="color-tool-duplicate-btn"
-                  onClick={onDuplicateTool}
-                  aria-label={t('tools.duplicateTool')}
-                  title={t('tools.duplicateTool')}
-                >
-                  <Copy size={14} strokeWidth={2.1} aria-hidden="true" />
-                  <span>{t('tools.duplicateShort')}</span>
-                </button>
-              )}
-
-              {canRemoveTool && onRemoveTool && (
-                <button
-                  type="button"
-                  className="color-tool-remove-btn"
-                  onClick={onRemoveTool}
-                  aria-label={t('tools.removeTool')}
-                  title={t('tools.removeTool')}
-                >
-                  <Trash2 size={14} strokeWidth={2.1} aria-hidden="true" />
-                  <span>{t('tools.removeShort')}</span>
-                </button>
-              )}
-            </div>
-          )}
-        </div>
-      )}
     </div>
   );
 };
